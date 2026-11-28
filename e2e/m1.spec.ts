@@ -122,6 +122,30 @@ test('the editor cannot reach settings, tokens, storage or users, in the UI or t
   }
 });
 
+test('admin error pages keep the menu and say what happened; without a session it is the login page', async ({
+  page,
+}) => {
+  await logIn(page, E2E.editor);
+  const menu = page.getByRole('link', { name: 'Pages', exact: true }).first();
+  // A refused page (permission check) inside the admin shell.
+  expect((await page.goto('/settings'))?.status()).toBe(403);
+  await expect(page.getByRole('heading', { name: 'No access' })).toBeVisible();
+  await expect(page.getByText('Error 403')).toBeVisible();
+  await expect(menu).toBeVisible();
+  // An address that does not exist, and an item that does not exist.
+  for (const path of ['/no-such-page', '/pages/00000000-0000-0000-0000-000000000000']) {
+    expect((await page.goto(path))?.status(), path).toBe(404);
+    await expect(page.getByRole('heading', { name: 'Page not found' }), path).toBeVisible();
+    await expect(menu, path).toBeVisible();
+  }
+  await page.getByRole('link', { name: 'Back to home' }).click();
+  await expect(page).toHaveURL(`${E2E.cms}/`);
+  // Without a session every admin address leads to the login page, whether it exists or not.
+  await page.context().clearCookies();
+  await page.goto('/no-such-page');
+  await expect(page).toHaveURL(`${E2E.cms}/login?next=%2Fno-such-page`);
+});
+
 test('the editor publishes a home page and a post', async ({ page }) => {
   page.on('dialog', (dialog) => dialog.accept());
   await logIn(page, E2E.editor);
