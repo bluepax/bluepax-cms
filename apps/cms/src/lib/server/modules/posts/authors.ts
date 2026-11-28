@@ -34,6 +34,7 @@ import {
   type MediaUse,
 } from './common.ts';
 import { PostError } from './errors.ts';
+import { postsUsing } from './references.ts';
 
 export const AUTHOR_NAME_MAX_LENGTH = 200;
 export const JOB_TITLE_MAX_LENGTH = 200;
@@ -506,7 +507,8 @@ export async function deleteAuthor(db: Database, id: string, actor: Actor): Prom
       .for('update');
     if (!entity) throw new PostError('not_found');
     if ((await primaryAuthorId(tx)) === id) throw new PostError('primary_author');
-    const posts = (await postCounts(tx, [id])).get(id) ?? 0;
+    // Posts that credit it, live or in the working copy of their shared fields.
+    const posts = await postsUsing(tx, 'authorIds', id);
     if (posts > 0) throw new PostError('has_posts', { count: posts });
     const versions = await tx
       .select({

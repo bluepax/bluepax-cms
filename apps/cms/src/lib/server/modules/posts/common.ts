@@ -8,6 +8,7 @@ import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { pgError } from '../../content/status.ts';
 import { seoSchema } from '../../content/seo.ts';
+import { copiesWithSlug } from '../../content/working-copies.ts';
 import { exportInstanceConfig } from '../../instance.ts';
 import { MediaError } from '../media/errors.ts';
 import {
@@ -17,6 +18,7 @@ import {
   type UsageRef,
   type UsageTarget,
 } from '../media/library.ts';
+import { sameJson } from '../pages/blocks.ts';
 import { reservedSlugs } from '../pages/slugs.ts';
 import { PostError } from './errors.ts';
 
@@ -112,7 +114,8 @@ export type TranslatedKind = keyof typeof TRANSLATIONS;
  * the same kind in that language (`slug_taken`, 409). Post slugs may not be reserved either
  * (chapter 2: "页面与文章 slug 不得重名"). Categories, tags and authors are not checked against
  * reserved slugs; the route template check never lets their `{slug}` meet a fixed segment
- * (routeTemplateIssues, docs/adr/0011).
+ * (routeTemplateIssues, docs/adr/0011). A post slug may not be claimed by another post's working
+ * copy either, unless `copies` is false, as when publishing (docs/adr/0020).
  */
 export async function checkSlug(
   db: Executor,
@@ -120,6 +123,7 @@ export async function checkSlug(
   locale: string,
   slug: string,
   entityId?: string,
+  { copies = true }: { copies?: boolean } = {},
 ): Promise<void> {
   if (!isSlug(slug)) throw new PostError('invalid', { fields: ['slug'] });
   if (kind === 'post' && (await reservedSlugs(db)).has(slug)) {
@@ -139,6 +143,9 @@ export async function checkSlug(
   if (taken) {
     throw new PostError('slug_taken', { fields: ['slug'], title: String(taken.label) });
   }
+  if (kind !== 'post' || !copies) return;
+  const [copy] = await copiesWithSlug(db, 'post', locale, slug, entityId);
+  if (copy) throw new PostError('slug_taken', { fields: ['slug'], title: copy.title });
 }
 
 /** A unique violation from a concurrent save: the slug or the language version is taken. */
@@ -260,14 +267,12 @@ export function ogImageUse(ogImage: string | null): MediaUse[] {
     : [];
 }
 
-/** Fields whose values differ, for the audit log (names only). */
+/** Fields of `after` whose values differ in `before`, for the audit log (names only). */
 export function changedFields(
   before: Record<string, unknown>,
   after: Record<string, unknown>,
 ): string[] {
-  return Object.keys(after).filter(
-    (key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]),
-  );
+  return Object.keys(after).filter((key) => !sameJson(before[key], after[key]));
 }
 
 /** Display text of a record in a language: that language, else the primary, else any. */
