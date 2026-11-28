@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -153,4 +154,59 @@ export const backupRuns = pgTable(
     finishedAt: timestamptz('finished_at'),
   },
   (t) => [index('backup_runs_started_idx').on(t.startedAt.desc())],
+);
+
+/** Review state of a working copy: being edited, or submitted for review. */
+export const DRAFT_STATUSES = ['draft', 'in_review'] as const;
+export type DraftStatus = (typeof DRAFT_STATUSES)[number];
+
+/**
+ * Working copies (chapter 3, "工作副本与版本"; docs/adr/0020): unpublished changes of content
+ * whose live version must not change before it is published. One row per part of an item: a
+ * language (`locale`), or the fields shared by all languages (`locale` empty). Shared by every
+ * module with publishable content, so there is no foreign key; modules delete their rows when
+ * they delete a language version or an item.
+ */
+export const drafts = pgTable(
+  'drafts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Kind of content, e.g. `page` or `post`. */
+    entityType: text('entity_type').notNull(),
+    entityId: uuid('entity_id').notNull(),
+    /** Content language of the part; empty for the shared fields. */
+    locale: text('locale').notNull(),
+    /** The edited content of the part, in the module's own shape (e.g. PageContent). */
+    content: jsonb('content').notNull(),
+    status: text('status').$type<DraftStatus>().notNull().default('draft'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('drafts_entity_locale_unique').on(t.entityType, t.entityId, t.locale),
+    check('drafts_status_check', sql`${t.status} in ('draft', 'in_review')`),
+  ],
+);
+
+/**
+ * Version snapshots (chapter 3; docs/adr/0020): what went live at each publication of a
+ * language — its own fields and the shared ones. The latest 50 per item and language are kept
+ * (chapter 13, "版本历史").
+ */
+export const revisions = pgTable(
+  'revisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    entityType: text('entity_type').notNull(),
+    entityId: uuid('entity_id').notNull(),
+    locale: text('locale').notNull(),
+    /** `{ content, shared }` in the module's own shape. */
+    snapshot: jsonb('snapshot').notNull(),
+    publishedBy: uuid('published_by').references(() => users.id, { onDelete: 'set null' }),
+    publishedAt: timestamptz('published_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('revisions_entity_idx').on(t.entityType, t.entityId, t.locale, t.publishedAt.desc()),
+  ],
 );
