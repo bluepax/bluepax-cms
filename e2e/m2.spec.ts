@@ -1,4 +1,4 @@
-// End-to-end tests of the M2 items (chapter 12, docs/adr/0018 and 0019), against the same
+// End-to-end tests of the M2 items (chapter 12, docs/adr/0018–0020), against the same
 // instance as m1.spec.ts. Playwright runs the files in name order in one worker, so the admin
 // and editor accounts from m1.spec.ts exist here.
 import { readFile, writeFile } from 'node:fs/promises';
@@ -70,4 +70,65 @@ test('the admin changes the schedule, downloads and deletes a backup', async ({ 
   await expect(page.getByText('Backup deleted.')).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: BACKUP })).toHaveCount(0);
   expect((await page.request.get(`/settings/backups/${BACKUP}`)).status()).toBe(404);
+});
+
+test('a published page changes only when published, and a rollback only fills the working copy', async ({
+  page,
+}) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  // A Delivery Token to read what the frontend gets.
+  await logIn(page, E2E.admin);
+  await page.goto('/integration');
+  const issue = page.locator('form[action="?/issue"]');
+  await issue.locator('input[name=name]').fill('e2e working copies');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  const token = ((await page.getByTestId('issued-token').textContent()) ?? '').trim();
+  expect(token).toMatch(/^bpxd_/);
+  const liveHero = async () => {
+    const response = await page.request.get('/api/delivery/v1/pages/home?locale=en', {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(response.status()).toBe(200);
+    return ((await response.json()) as { blocks: { data: { title: string } }[] }).blocks[0]!.data
+      .title;
+  };
+  expect(await liveHero()).toBe('Notes from an end-to-end test');
+
+  // The editor changes the published home page (from m1.spec.ts) and saves.
+  await page.context().clearCookies();
+  await logIn(page, E2E.editor);
+  await page.goto('/pages');
+  await page.getByRole('link', { name: 'Welcome' }).click();
+  const heroTitle = page
+    .getByRole('region', { name: 'Blocks' })
+    .getByLabel('Title', { exact: true });
+  await heroTitle.fill('Edited after publishing');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Saved as unpublished changes')).toBeVisible();
+  // Shown in the status bar and on the language tab.
+  const changes = page.getByText('Unpublished changes', { exact: true });
+  await expect(changes).toHaveCount(2);
+  // Chapter 12: saved, but the frontend still gets the published version.
+  expect(await liveHero()).toBe('Notes from an end-to-end test');
+
+  // Published: now it is live, and the history has a snapshot more.
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByText('Saved and published.')).toBeVisible();
+  expect(await liveHero()).toBe('Edited after publishing');
+  const history = page.getByRole('region', { name: 'Version history' });
+  const load = history.getByRole('button', { name: 'Load into working copy' });
+  await expect(load).toHaveCount(2);
+
+  // Rolling back to the first version only fills the working copy.
+  await load.nth(1).click();
+  await expect(page.getByText('The version was loaded into the working copy')).toBeVisible();
+  await expect(heroTitle).toHaveValue('Notes from an end-to-end test');
+  await expect(changes).toHaveCount(2);
+  expect(await liveHero()).toBe('Edited after publishing');
+
+  // Published again: the first version is live, and the history keeps all three.
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByText('Saved and published.')).toBeVisible();
+  expect(await liveHero()).toBe('Notes from an end-to-end test');
+  await expect(load).toHaveCount(3);
 });
