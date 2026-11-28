@@ -158,7 +158,9 @@ Restore on a new server, from a file downloaded in Settings → Backups:
 
 4. `docker compose up -d`. The instance starts where the backup left it; no setup wizard. Its
    Settings → Backups lists the run that took the backup as running until the job times out
-   (4 hours) and is marked interrupted.
+   (4 hours) and is marked interrupted, and for about 90 seconds it also lists the old
+   instance's worker (its registration is in the backup too) until three missed heartbeats
+   mark it offline. Neither affects the new instance.
 
 Try this once before you rely on it (chapter 9: a restore drill before each release).
 
