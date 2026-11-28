@@ -363,7 +363,8 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
       actor,
       { offer, version: before.updatedAt.toISOString() },
     );
-    expect(result).toEqual({ slugChanged: false, status: 'draft' });
+    // A draft is not live: it changes directly, without a working copy.
+    expect(result).toEqual({ slugChanged: false, status: 'draft', workingCopy: false });
     const saved = await getTranslation(db, id, 'en');
     expect(saved.title).toBe('Our services');
     expect(saved.seo).toMatchObject({
@@ -443,7 +444,7 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
     expect((await usagesOf(db, imageId)).filter((u) => u.module === 'pages')).toEqual([]);
   });
 
-  it('records slug changes and reports invalid fields together', async () => {
+  it('records slug edits of a version that is not live and reports invalid fields together', async () => {
     const id = await createPage(ctx, { locale: 'en', title: 'Team', slug: 'team' }, actor);
     const result = await saveTranslation(
       ctx,
@@ -454,9 +455,10 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
       { offer },
     );
     expect(result.slugChanged).toBe(true);
+    // No live address moved, so there is no `pages.slug_change` (that is logged when publishing).
     expect(await lastAudit()).toMatchObject({
-      action: 'pages.slug_change',
-      details: { locale: 'en', from: 'team', to: 'people', published: false },
+      action: 'pages.update',
+      details: { locale: 'en', fields: ['slug'], workingCopy: false },
     });
     expect(
       await failure(
@@ -514,8 +516,8 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
     const list = await listPages(db, { locale: 'en', status: 'unpublished' });
     expect(list.items.map((i) => i.id)).toContain(id);
     expect(list.items.find((i) => i.id === id)?.languages).toEqual([
-      { locale: 'ar', status: 'published' },
-      { locale: 'en', status: 'unpublished' },
+      { locale: 'ar', status: 'published', copy: null },
+      { locale: 'en', status: 'unpublished', copy: null },
     ]);
     expect((await listPages(db, { locale: 'ar', query: 'careers' })).items).toHaveLength(1);
   });
