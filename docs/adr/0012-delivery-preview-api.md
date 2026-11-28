@@ -145,7 +145,8 @@ path, alternates }`、`{ status: 301, location }` 或 `{ status: 404 }`（M2 增
 ### 预览
 
 - **“草稿内容”在 M1 的含义**：页面与文章还没有工作副本（M2），预览返回某个语言版本的当前内容，不论状态（草稿、待审核、
-  已发布、已下线）；响应带 `status`。M2 有了工作副本后改为预览工作副本，接口形状不变。
+  已发布、已下线）；响应带 `status`。M2 有了工作副本后改为预览工作副本，接口形状不变。（已在 M2 第 2 项实现，见
+  [ADR 0020](0020-working-copies-revisions-rollback.md)：预览显示工作副本，响应只增加了 `workingCopy`。）
 - **链接**：编辑器（页面与文章）的“预览”按钮向 `POST /preview-link` 请求链接，能编辑该内容的人（`pages.edit` /
   `posts.edit`）都可以；链接为 `{前台基础 URL}/preview?token=<token>`，1 小时有效（第 13 章），预览的是已保存的内容。
   `/preview` 不会与内容地址冲突：路由模板要求 `{locale}` 是第一段。
