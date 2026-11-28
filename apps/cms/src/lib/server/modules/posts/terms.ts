@@ -33,7 +33,7 @@ import {
   type Actor,
 } from './common.ts';
 import { PostError } from './errors.ts';
-import { blockUses, navUses } from './references.ts';
+import { blockUses, navUses, postsUsing, removeFromSharedCopies } from './references.ts';
 
 export type TermKind = 'category' | 'tag';
 
@@ -493,7 +493,9 @@ export async function deleteTerm(
       .where(eq(t.entityId, id));
     const posts = (await postCounts(tx, kind, [id])).get(id) ?? 0;
     if (kind === 'category') {
-      if (posts > 0) throw new PostError('has_posts', { count: posts });
+      // Posts that have it, live or in the working copy of their shared fields.
+      const using = await postsUsing(tx, 'categoryIds', id);
+      if (using > 0) throw new PostError('has_posts', { count: using });
       const { primary } = await contentSetup(tx);
       const items = [
         ...(await navUses(tx, { postCategoryId: id }, primary)),
@@ -501,6 +503,8 @@ export async function deleteTerm(
       ];
       if (items.length > 0) throw new PostError('in_use', { items });
     }
+    // A tag goes from the posts' working copies too, like from their live links.
+    if (kind === 'tag') await removeFromSharedCopies(tx, 'tagIds', id);
     await clearMediaUsages(tx, target(kind, id));
     try {
       await tx.delete(main).where(eq(main.id, id));

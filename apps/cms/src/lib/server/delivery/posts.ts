@@ -7,6 +7,8 @@ import { schema, type ContentStatus, type RichTextJson, type SeoFields } from '@
 import { absoluteUrl } from '@bluepax/presets';
 import { and, asc, count, desc, eq, exists, inArray, max, sql, type SQL } from 'drizzle-orm';
 import { addressesOf, entryPath, type RoutableType } from '../content/routes.ts';
+import { SHARED, findCopy } from '../content/working-copies.ts';
+import { readContent, readShared, type PostShared } from '../modules/posts/posts.ts';
 import type {
   Author,
   AuthorRef,
@@ -154,7 +156,79 @@ async function postLinks(ctx: DeliveryContext, locale: string, ids: readonly str
   };
 }
 
-async function summaries(ctx: DeliveryContext, rows: readonly PostRow[]): Promise<PostSummary[]> {
+/**
+ * Categories, tags and authors of one post as its shared fields' working copy names them, in
+ * that order, for a preview (docs/adr/0020). Like live links, those without a version in the
+ * language are left out.
+ */
+async function sharedLinks(
+  ctx: DeliveryContext,
+  locale: string,
+  shared: PostShared,
+): Promise<{ categories: TermRef[]; tags: TermRef[]; authors: AuthorRef[] }> {
+  const ct = schema.postCategoriesTranslations;
+  const tt = schema.tagsTranslations;
+  const at = schema.authorsTranslations;
+  const none = Promise.resolve([]);
+  const [categories, tags, authors] = await Promise.all([
+    shared.categoryIds.length === 0
+      ? none
+      : ctx.db
+          .select({ id: ct.entityId, slug: ct.slug, name: ct.name })
+          .from(ct)
+          .where(and(inArray(ct.entityId, shared.categoryIds), eq(ct.locale, locale))),
+    shared.tagIds.length === 0
+      ? none
+      : ctx.db
+          .select({ id: tt.entityId, slug: tt.slug, name: tt.name })
+          .from(tt)
+          .where(and(inArray(tt.entityId, shared.tagIds), eq(tt.locale, locale))),
+    shared.authorIds.length === 0
+      ? Promise.resolve([])
+      : ctx.db
+          .select({
+            id: at.entityId,
+            slug: at.slug,
+            name: at.name,
+            avatar: schema.authors.avatar,
+            publicPage: schema.authors.publicPage,
+          })
+          .from(at)
+          .innerJoin(schema.authors, eq(schema.authors.id, at.entityId))
+          .where(and(inArray(at.entityId, shared.authorIds), eq(at.locale, locale))),
+  ]);
+  await ctx.media.load(authors.map((a) => a.avatar));
+  const ordered = <T extends { id: string }>(ids: readonly string[], rows: readonly T[]) =>
+    ids.flatMap((id) => rows.find((r) => r.id === id) ?? []);
+  return {
+    categories: ordered(shared.categoryIds, categories).map((c) => ({
+      id: c.id,
+      slug: c.slug,
+      name: c.name,
+      path: pathOf(ctx, 'postCategory', locale, c.id, c.slug),
+    })),
+    tags: ordered(shared.tagIds, tags).map((t) => ({
+      id: t.id,
+      slug: t.slug,
+      name: t.name,
+      path: pathOf(ctx, 'tag', locale, t.id, t.slug),
+    })),
+    authors: ordered(shared.authorIds, authors).map((a) => ({
+      id: a.id,
+      slug: a.slug,
+      name: a.name,
+      path: a.publicPage ? pathOf(ctx, 'author', locale, a.id, a.slug) : null,
+      avatar: ctx.media.get(a.avatar),
+    })),
+  };
+}
+
+/** Summaries of posts in one language; `shared` replaces one post's links (a preview). */
+async function summaries(
+  ctx: DeliveryContext,
+  rows: readonly PostRow[],
+  shared?: { postId: string; fields: PostShared },
+): Promise<PostSummary[]> {
   if (rows.length === 0) return [];
   const locale = rows[0]!.locale;
   const links = await postLinks(
@@ -162,6 +236,12 @@ async function summaries(ctx: DeliveryContext, rows: readonly PostRow[]): Promis
     locale,
     rows.map((r) => r.id),
   );
+  if (shared) {
+    const own = await sharedLinks(ctx, locale, shared.fields);
+    links.categories.set(shared.postId, own.categories);
+    links.tags.set(shared.postId, own.tags);
+    links.authors.set(shared.postId, own.authors);
+  }
   await ctx.media.load(rows.map((r) => r.cover));
   return rows.map((row) => ({
     id: row.id,
@@ -271,17 +351,25 @@ export async function listPosts(
   };
 }
 
-/** The full post of a language version (published, or any status for previews). */
+/**
+ * The full post of a language version (published, or any status for previews). A preview of a
+ * working copy passes its content in `row` and the shared fields' working copy in `shared`.
+ */
 export async function postBody(
   ctx: DeliveryContext,
   row: PostRow,
-  options: { preview?: boolean } = {},
+  options: { preview?: boolean; shared?: PostShared } = {},
 ): Promise<Post> {
-  const [summary] = await summaries(ctx, [row]);
+  const [summary] = await summaries(
+    ctx,
+    [row],
+    options.shared && { postId: row.id, fields: options.shared },
+  );
   const bodyMedia = richTextMedia(row.body as never);
   await ctx.media.load([...bodyMedia, row.seo.ogImage]);
   const alternates = (await addressesOf(ctx.db, ctx.routing, 'post', [row.id])).get(row.id)!;
-  if (options.preview) alternates[row.locale] ??= summary!.path;
+  // A preview shows the address the previewed version would have.
+  if (options.preview) alternates[row.locale] = summary!.path;
   const publishers = new PublisherCache(ctx);
   const { baseUrl } = ctx.config.frontend;
   const seo = await buildSeo(ctx, publishers, {
@@ -339,10 +427,38 @@ export async function getPost(ctx: DeliveryContext, slug: string, params: URLSea
   return { body: await postBody(ctx, row), lastModified };
 }
 
-/** A post language version by ID in any status, for previews. */
+/**
+ * A post language version by ID in any status, for previews: with the working copies of the
+ * language and of the shared fields when there are any (docs/adr/0020).
+ */
 export async function postForPreview(ctx: DeliveryContext, id: string, locale: string) {
   const [row] = await postQuery(ctx).where(and(eq(pt.entityId, id), eq(pt.locale, locale)));
-  return row ? { status: row.status, post: await postBody(ctx, row, { preview: true }) } : null;
+  if (!row) return null;
+  const [copy, sharedCopy] = await Promise.all([
+    findCopy(ctx.db, 'post', id, locale),
+    findCopy(ctx.db, 'post', id, SHARED),
+  ]);
+  const content = copy ? readContent(copy.content) : undefined;
+  const shared = sharedCopy ? readShared(sharedCopy.content) : undefined;
+  const shown: PostRow = {
+    ...row,
+    ...(content && {
+      title: content.title,
+      slug: content.slug,
+      excerpt: content.excerpt,
+      body: content.body as unknown as RichTextJson,
+      keyTakeaways: content.keyTakeaways,
+      seo: content.seo,
+      updatedAt: copy!.updatedAt,
+    }),
+    ...(content?.publishedAt && { publishedAt: new Date(content.publishedAt) }),
+    ...(shared && { cover: shared.cover }),
+  };
+  return {
+    status: row.status,
+    workingCopy: copy !== undefined || sharedCopy !== undefined,
+    post: await postBody(ctx, shown, { preview: true, ...(shared && { shared }) }),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

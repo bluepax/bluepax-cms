@@ -13,8 +13,10 @@ import {
 import { schema, type ContentStatus, type SeoFields } from '@bluepax/db';
 import { and, asc, eq } from 'drizzle-orm';
 import { addressesOf, entryPath } from '../content/routes.ts';
+import { findCopy } from '../content/working-copies.ts';
 import { log } from '../log.ts';
 import { blockOffer } from '../modules/pages/blocks.ts';
+import { readContent } from '../modules/pages/pages.ts';
 import type { DeliveredBlock, Page } from '@bluepax/cms-client/contract';
 import { iso, notFound, requestLocale, type DeliveryContext } from './context.ts';
 import { richTextHtml } from './html.ts';
@@ -54,16 +56,30 @@ function pageQuery(ctx: DeliveryContext) {
     .innerJoin(schema.pages, eq(schema.pages.id, t.entityId));
 }
 
-/** The blocks of a language version that this instance offers, in their current schema form. */
-async function offeredBlocks(
-  ctx: DeliveryContext,
-  row: PageRow,
-): Promise<(BlockContent & { id: string })[]> {
-  const stored = await ctx.db
-    .select()
+interface StoredBlock {
+  id: string;
+  type: string;
+  data: unknown;
+}
+
+/** The blocks a language version stores, in order. */
+function storedBlocks(ctx: DeliveryContext, row: PageRow): Promise<StoredBlock[]> {
+  return ctx.db
+    .select({
+      id: schema.pageBlocks.id,
+      type: schema.pageBlocks.type,
+      data: schema.pageBlocks.data,
+    })
     .from(schema.pageBlocks)
     .where(eq(schema.pageBlocks.translationId, row.translationId))
     .orderBy(asc(schema.pageBlocks.sortOrder));
+}
+
+/** Of the stored blocks, those this instance offers, in their current schema form. */
+function offeredBlocks(
+  ctx: DeliveryContext,
+  stored: readonly StoredBlock[],
+): (BlockContent & { id: string })[] {
   const offer = blockOffer(ctx.config, ctx.registry, ctx.active);
   const blocks: (BlockContent & { id: string })[] = [];
   for (const block of stored) {
@@ -122,13 +138,16 @@ async function deliverBlock(
   return delivered;
 }
 
-/** The delivered page of a language version (published, or any status for previews). */
+/**
+ * The delivered page of a language version (published, or any status for previews). A preview
+ * of a working copy passes the copy's blocks; its title, slug and SEO fields are in `row`.
+ */
 export async function pageBody(
   ctx: DeliveryContext,
   row: PageRow,
-  options: { preview?: boolean } = {},
+  options: { preview?: boolean; blocks?: readonly StoredBlock[] } = {},
 ): Promise<Page> {
-  const blocks = await offeredBlocks(ctx, row);
+  const blocks = offeredBlocks(ctx, options.blocks ?? (await storedBlocks(ctx, row)));
   const mediaIds = blocks.flatMap((block) => blockMedia(block).map((ref) => ref.mediaId));
   await ctx.media.load([...mediaIds, row.seo.ogImage]);
   const delivered: DeliveredBlock[] = [];
@@ -142,7 +161,8 @@ export async function pageBody(
     slug: row.slug,
   });
   const alternates = (await addressesOf(ctx.db, ctx.routing, 'page', [row.id])).get(row.id)!;
-  if (options.preview) alternates[row.locale] ??= path;
+  // A preview shows the address the previewed version would have.
+  if (options.preview) alternates[row.locale] = path;
   const seo = await buildSeo(ctx, new PublisherCache(ctx), {
     type: 'page',
     locale: row.locale,
@@ -189,8 +209,32 @@ export async function getPage(ctx: DeliveryContext, slug: string, params: URLSea
   return { body: await pageBody(ctx, row), lastModified: row.updatedAt };
 }
 
-/** A page language version by ID in any status, for previews. */
+/**
+ * A page language version by ID in any status, for previews: its working copy when it has one
+ * (docs/adr/0020), else the version as it is.
+ */
 export async function pageForPreview(ctx: DeliveryContext, id: string, locale: string) {
   const [row] = await pageQuery(ctx).where(and(eq(t.entityId, id), eq(t.locale, locale)));
-  return row ? { status: row.status, page: await pageBody(ctx, row, { preview: true }) } : null;
+  if (!row) return null;
+  const copy = await findCopy(ctx.db, 'page', id, locale);
+  if (!copy) {
+    return {
+      status: row.status,
+      workingCopy: false,
+      page: await pageBody(ctx, row, { preview: true }),
+    };
+  }
+  const content = readContent(copy.content);
+  const page = await pageBody(
+    ctx,
+    {
+      ...row,
+      title: content.title,
+      slug: content.slug,
+      seo: content.seo,
+      updatedAt: copy.updatedAt,
+    },
+    { preview: true, blocks: content.blocks },
+  );
+  return { status: row.status, workingCopy: true, page };
 }

@@ -318,6 +318,11 @@ export const blockSchemasSchema = z
 const previewMeta = {
   expiresAt: isoDate,
   status: z.enum(['draft', 'in_review', 'published', 'unpublished']),
+  workingCopy: z
+    .boolean()
+    .describe(
+      'Whether the preview shows unpublished changes (a working copy) rather than the version as it is',
+    ),
 };
 
 export const previewSchema = z

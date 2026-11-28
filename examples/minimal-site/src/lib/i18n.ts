@@ -17,6 +17,7 @@ const en = {
   previewMissing: 'The preview link has no token.',
   preview: 'Preview',
   previewExpires: 'link valid until',
+  previewChanges: 'unpublished changes',
   status: {
     draft: 'Draft',
     in_review: 'In review',
@@ -57,6 +58,7 @@ const zh: Messages = {
   previewMissing: '预览链接缺少 token。',
   preview: '预览',
   previewExpires: '链接有效期至',
+  previewChanges: '未发布的改动',
   status: { draft: '草稿', in_review: '待审核', published: '已发布', unpublished: '已下线' },
   latestPosts: '最新文章',
   featuredPosts: '精选文章',

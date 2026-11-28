@@ -14,6 +14,7 @@
     type PageFormResult,
   } from '#lib/pages.ts';
   import { keepValues, selectClass } from '#lib/ui.ts';
+  import RevisionHistory from '#lib/components/revision-history.svelte';
   import TranslationFields from '#lib/components/translation-fields.svelte';
   import PageEditor from './page-editor.svelte';
   import type { PageProps } from './$types';
@@ -36,7 +37,13 @@
     publish: m.pages_published,
     unpublish: m.pages_unpublished,
     home: m.pages_home_set,
+    discard: m.pages_discarded,
   };
+  /** A save that went into the working copy says that the live version did not change. */
+  const savedMessage = (saved: string) =>
+    saved === 'save' && (result as { workingCopy?: boolean } | null)?.workingCopy
+      ? m.pages_saved_copy()
+      : savedText[saved]!();
 </script>
 
 <svelte:head>
@@ -76,6 +83,15 @@
       <span class="rounded px-1.5 py-0.5 text-xs {statusClass(v?.status ?? null)}">
         {v ? statusText(v.status) : m.pages_status_missing()}
       </span>
+      {#if v?.copy}
+        <span
+          class="size-2 rounded-full bg-amber-500"
+          title={v.copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
+        ></span>
+        <span class="sr-only">
+          {v.copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
+        </span>
+      {/if}
     </a>
   {/each}
 </nav>
@@ -96,7 +112,11 @@
   </Alert.Root>
 {:else if result?.saved && savedText[result.saved]}
   <Alert.Root class="mb-6" role="status">
-    <Alert.Description>{savedText[result.saved]!()}</Alert.Description>
+    <Alert.Description>{savedMessage(result.saved)}</Alert.Description>
+  </Alert.Root>
+{:else if data.rolledBack}
+  <Alert.Root class="mb-6" role="status">
+    <Alert.Description>{m.revisions_rolled_back()}</Alert.Description>
   </Alert.Root>
 {/if}
 
@@ -122,6 +142,16 @@
       {form}
     />
   {/key}
+  <div class="mt-6">
+    <RevisionHistory
+      base="/pages/{data.page.id}"
+      locale={data.translation.locale}
+      revisions={data.revisions}
+      live={data.translation.status === 'published'}
+      version={new Date(data.translation.updatedAt).toISOString()}
+      {dir}
+    />
+  </div>
 {:else}
   <form method="POST" action="?/addTranslation" use:enhance={keepValues} class="max-w-2xl">
     <input type="hidden" name="locale" value={data.locale} />

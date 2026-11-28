@@ -1,7 +1,10 @@
-// Block pages (docs/spec/README.md chapters 3, 4 and 6; docs/adr/0009). Pages are flat. Each
-// content language is a translation row with its own slug, title, SEO fields, status and
-// blocks; the status is managed per language. In M1 edits change the content directly; the
-// working copies of M2 will hold the same `PageContent` and publish it through `writeContent`.
+// Block pages (docs/spec/README.md chapters 3, 4 and 6; docs/adr/0009, 0020). Pages are flat.
+// Each content language is a translation row with its own slug, title, SEO fields, status and
+// blocks; the status is managed per language. Live data only changes when a language is
+// published: edits of a published language go into its working copy (`drafts`), publishing
+// writes the copy's `PageContent` through `writeContent` and stores a version snapshot, and a
+// rollback loads a snapshot back into the working copy. A language that is not live is edited
+// directly, as nothing of it is online.
 import { randomUUID } from 'node:crypto';
 import type { Block } from '@bluepax/cms-blocks';
 import { isSlug, type ModuleId, type ModuleRegistry } from '@bluepax/core';
@@ -9,6 +12,7 @@ import {
   schema,
   type ContentStatus,
   type Database,
+  type DraftStatus,
   type Executor,
   type Localized,
   type SeoFields,
@@ -33,12 +37,28 @@ import { audit } from '../../audit.ts';
 import { emptySeo, seoSchema } from '../../content/seo.ts';
 import {
   TRANSITIONS,
-  canTransition,
+  canAct,
+  copyState,
   escapeLike,
   isUuid,
   pgError,
   type StatusAction,
 } from '../../content/status.ts';
+import {
+  addRevision,
+  copyStates,
+  findCopy,
+  findRevision,
+  latestRevision,
+  listRevisions,
+  removeCopies,
+  removeHistory,
+  setCopyStatus,
+  unionUses,
+  writeCopy,
+  type CopyRow,
+  type RevisionSummary,
+} from '../../content/working-copies.ts';
 import { exportInstanceConfig } from '../../instance.ts';
 import { MediaError } from '../media/errors.ts';
 import {
@@ -54,6 +74,7 @@ import {
   blocksMediaUses,
   parseBlocks,
   readBlockData,
+  sameJson,
   type BlockMediaUse,
   type BlockOffer,
 } from './blocks.ts';
@@ -68,7 +89,7 @@ export interface Actor {
 
 export const TITLE_MAX_LENGTH = 200;
 
-export { STATUS_ACTIONS, canTransition, type StatusAction } from '../../content/status.ts';
+export { STATUS_ACTIONS, canAct, canTransition, type StatusAction } from '../../content/status.ts';
 
 /** Columns a status change writes: the status, and the time of publishing or going offline. */
 function statusFields(action: StatusAction) {
@@ -145,6 +166,8 @@ function slugRace(error: unknown): never {
 export interface LanguageStatus {
   locale: string;
   status: ContentStatus;
+  /** Review state of the language's working copy; null without unpublished changes. */
+  copy: DraftStatus | null;
 }
 
 export interface PageListItem {
@@ -155,6 +178,8 @@ export interface PageListItem {
   title: string;
   slug: string | null;
   status: ContentStatus | null;
+  /** Unpublished changes of the listed language (its working copy); null without. */
+  copy: DraftStatus | null;
   publishedAt: Date | null;
   updatedAt: Date;
   /** Status of every language version, for the list's language column. */
@@ -163,7 +188,10 @@ export interface PageListItem {
 
 export interface PageFilter {
   locale: string;
-  /** A status, `missing` (pages without this language) or undefined for all. */
+  /**
+   * A status, `missing` (pages without this language) or undefined for all. `in_review` also
+   * lists languages whose working copy is in review.
+   */
   status?: ContentStatus | 'missing';
   /** Part of the title or slug. */
   query?: string;
@@ -184,10 +212,20 @@ async function languageStatuses(db: Executor, ids: string[]) {
     .from(schema.pagesTranslations)
     .where(inArray(schema.pagesTranslations.entityId, ids))
     .orderBy(asc(schema.pagesTranslations.locale));
+  const copies = await copyStates(db, 'page', ids);
   for (const row of rows) {
-    map.set(row.pageId, [...(map.get(row.pageId) ?? []), row]);
+    const copy = copies.get(row.pageId)?.get(row.locale) ?? null;
+    map.set(row.pageId, [...(map.get(row.pageId) ?? []), { ...row, copy }]);
   }
   return map;
+}
+
+/** A working copy of the language row `t` that is in review. */
+function copyInReview(t: typeof schema.pagesTranslations) {
+  const d = schema.drafts;
+  return exists(
+    sql`(select 1 from ${d} where ${d.entityType} = 'page' and ${d.entityId} = ${t.entityId} and ${d.locale} = ${t.locale} and ${d.status} = 'in_review')`,
+  );
 }
 
 export async function listPages(
@@ -245,9 +283,10 @@ export async function listPages(
         title: versions[0]?.title ?? '',
         slug: null,
         status: null,
+        copy: null,
         publishedAt: null,
         updatedAt: row.updatedAt,
-        languages: versions.map(({ locale, status }) => ({ locale, status })),
+        languages: versions.map(({ locale, status, copy }) => ({ locale, status, copy })),
       };
     });
     return { items, total: total?.n ?? 0, page, pageSize };
@@ -255,7 +294,11 @@ export async function listPages(
 
   const where = and(
     eq(t.locale, filter.locale),
-    filter.status ? eq(t.status, filter.status) : undefined,
+    filter.status === 'in_review'
+      ? or(eq(t.status, 'in_review'), copyInReview(t))
+      : filter.status
+        ? eq(t.status, filter.status)
+        : undefined,
     query ? matches(query) : undefined,
   );
   const [total] = await db.select({ n: count() }).from(t).where(where);
@@ -281,10 +324,14 @@ export async function listPages(
     rows.map((r) => r.id),
   );
   return {
-    items: rows.map((row) => ({
-      ...row,
-      languages: (languages.get(row.id) ?? []).map(({ locale, status }) => ({ locale, status })),
-    })),
+    items: rows.map((row) => {
+      const versions = languages.get(row.id) ?? [];
+      return {
+        ...row,
+        copy: versions.find((v) => v.locale === row.locale)?.copy ?? null,
+        languages: versions.map(({ locale, status, copy }) => ({ locale, status, copy })),
+      };
+    }),
     total: total?.n ?? 0,
     page,
     pageSize,
@@ -318,12 +365,13 @@ export async function getPage(db: Executor, id: string): Promise<PageSummary> {
     .from(schema.pagesTranslations)
     .where(eq(schema.pagesTranslations.entityId, id))
     .orderBy(asc(schema.pagesTranslations.locale));
+  const copies = (await copyStates(db, 'page', [id])).get(id);
   return {
     id: row.id,
     isHome: row.isHome,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    translations,
+    translations: translations.map((t) => ({ ...t, copy: copies?.get(t.locale) ?? null })),
   };
 }
 
@@ -335,6 +383,17 @@ export interface PageContent {
   blocks: Block[];
 }
 
+/** A language's unpublished changes (docs/adr/0020). */
+export interface WorkingCopyInfo {
+  status: DraftStatus;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/**
+ * One language as the editor edits it: the content of its working copy when there is one,
+ * else of the language version itself. `updatedAt` is the version of that content.
+ */
 export interface PageTranslation extends PageContent {
   id: string;
   pageId: string;
@@ -344,6 +403,9 @@ export interface PageTranslation extends PageContent {
   unpublishedAt: Date | null;
   updatedAt: Date;
   updatedBy: string | null;
+  workingCopy: WorkingCopyInfo | null;
+  /** When the language version itself (the live one, when published) last changed. */
+  liveUpdatedAt: Date;
 }
 
 async function storedBlocks(db: Executor, translationId: string): Promise<Block[]> {
@@ -374,6 +436,45 @@ async function findTranslation(db: Executor, pageId: string, locale: string, loc
   return row;
 }
 
+type TranslationRow = typeof schema.pagesTranslations.$inferSelect;
+
+/** The content of the language version itself (live when it is published). */
+async function rowContent(db: Executor, row: TranslationRow): Promise<PageContent> {
+  const seo = seoSchema.safeParse(row.seo);
+  return {
+    title: row.title,
+    slug: row.slug,
+    seo: seo.success ? seo.data : row.seo,
+    blocks: await storedBlocks(db, row.id),
+  };
+}
+
+/** A stored PageContent (working copy or snapshot) in its current schema form. */
+export function readContent(value: unknown): PageContent {
+  const stored = (value ?? {}) as Partial<Record<keyof PageContent, unknown>>;
+  const seo = seoSchema.safeParse(stored.seo);
+  const blocks = Array.isArray(stored.blocks) ? stored.blocks : [];
+  return {
+    title: typeof stored.title === 'string' ? stored.title : '',
+    slug: typeof stored.slug === 'string' ? stored.slug : '',
+    seo: seo.success ? seo.data : emptySeo(),
+    blocks: blocks.map((block: { id: string; type: string; data: unknown }) => ({
+      id: block.id,
+      type: block.type,
+      data: readBlockData(block.type, block.data),
+    })) as Block[],
+  };
+}
+
+async function editorName(db: Executor, id: string | null): Promise<string | null> {
+  if (!id) return null;
+  const [editor] = await db
+    .select({ name: schema.users.displayName })
+    .from(schema.users)
+    .where(eq(schema.users.id, id));
+  return editor?.name ?? null;
+}
+
 export async function getTranslation(
   db: Executor,
   pageId: string,
@@ -381,26 +482,22 @@ export async function getTranslation(
 ): Promise<PageTranslation> {
   const row = await findTranslation(db, pageId, locale);
   if (!row) throw new PageError('not_found');
-  const [editor] = row.updatedBy
-    ? await db
-        .select({ name: schema.users.displayName })
-        .from(schema.users)
-        .where(eq(schema.users.id, row.updatedBy))
-    : [];
-  const seo = seoSchema.safeParse(row.seo);
+  const copy = await findCopy(db, 'page', pageId, locale);
+  const content = copy ? readContent(copy.content) : await rowContent(db, row);
   return {
     id: row.id,
     pageId: row.entityId,
     locale: row.locale,
-    title: row.title,
-    slug: row.slug,
     status: row.status,
     publishedAt: row.publishedAt,
     unpublishedAt: row.unpublishedAt,
-    seo: seo.success ? seo.data : row.seo,
-    blocks: await storedBlocks(db, row.id),
-    updatedAt: row.updatedAt,
-    updatedBy: editor?.name ?? null,
+    ...content,
+    updatedAt: copy?.updatedAt ?? row.updatedAt,
+    updatedBy: await editorName(db, copy ? copy.updatedBy : row.updatedBy),
+    workingCopy: copy
+      ? { status: copy.status, createdAt: copy.createdAt, updatedAt: copy.updatedAt }
+      : null,
+    liveUpdatedAt: row.updatedAt,
   };
 }
 
@@ -534,8 +631,8 @@ async function writeUsages(
 
 /**
  * Writes the content of one language: the translation row and its blocks. Callers hold the
- * row lock and have validated the content. This is the step that publishing a working copy
- * will reuse in M2.
+ * row lock and have validated the content. Publishing a working copy and saving a language
+ * that is not live both end here.
  */
 async function writeContent(
   tx: Executor,
@@ -637,11 +734,12 @@ export async function createTranslation(
   await getPage(ctx.db, pageId);
   let blocks: Block[] = [];
   if (input.copyFrom) {
-    const source = await findTranslation(ctx.db, pageId, input.copyFrom);
-    if (!source) throw new PageError('invalid', { fields: ['copyFrom'] });
-    blocks = (await storedBlocks(ctx.db, source.id)).map(
-      (block) => ({ ...block, id: randomUUID() }) as Block,
-    );
+    // The version its editor shows: the working copy when there is one.
+    const source = await getTranslation(ctx.db, pageId, input.copyFrom).catch((error: unknown) => {
+      if (error instanceof PageError) throw new PageError('invalid', { fields: ['copyFrom'] });
+      throw error;
+    });
+    blocks = source.blocks.map((block) => ({ ...block, id: randomUUID() }) as Block);
   }
   const uses = await withOgFallback(ctx.db, blocksMediaUses(blocks), null);
   await prepareMedia(ctx, uses);
@@ -703,8 +801,9 @@ export interface ContentInput {
 
 export interface SaveOptions {
   /**
-   * `updatedAt` of the language when the editor opened it (ISO 8601). If someone saved since,
-   * the save is refused with `edit_conflict` (409) instead of overwriting their changes.
+   * `updatedAt` of the version the editor opened (ISO 8601): the working copy when there is
+   * one, else the language version. If someone saved, published, discarded or rolled back
+   * since, the save is refused with `edit_conflict` (409) instead of overwriting their changes.
    */
   version?: string | undefined;
   /** A status change in the same transaction, e.g. save and publish. */
@@ -713,30 +812,35 @@ export interface SaveOptions {
   offer: BlockOffer;
 }
 
-/** Fields whose values differ, for the audit log (names only). */
+export interface SaveResult {
+  /** Status of the language version afterwards. */
+  status: ContentStatus;
+  /** Whether the content went into the working copy (the language is or was live). */
+  workingCopy: boolean;
+  /** Whether the saved slug differs from the one edited before. */
+  slugChanged: boolean;
+}
+
+/** Fields whose values differ, for the audit log and the snapshot view (names only). */
 function changedFields(before: PageContent, after: PageContent): string[] {
   const fields: string[] = [];
   if (before.title !== after.title) fields.push('title');
   if (before.slug !== after.slug) fields.push('slug');
-  if (JSON.stringify(before.seo) !== JSON.stringify(after.seo)) fields.push('seo');
-  if (JSON.stringify(before.blocks) !== JSON.stringify(after.blocks)) fields.push('blocks');
+  if (!sameJson(before.seo, after.seo)) fields.push('seo');
+  if (!sameJson(before.blocks, after.blocks)) fields.push('blocks');
   return fields;
 }
 
 /**
- * Saves the content of one language (and optionally changes its status). Validation covers the
- * title, the slug (format, reserved, unique in the language), the SEO fields, the blocks on
- * offer and the media they use. Published content changes directly in M1.
+ * Validates submitted content: the title, the slug format, the SEO fields and the blocks on
+ * offer. `stored` are the blocks that may come back unchanged although their type is no longer
+ * offered (docs/adr/0009).
  */
-export async function saveTranslation(
-  ctx: MediaContext,
-  pageId: string,
-  locale: string,
+function parseContent(
   input: ContentInput,
-  actor: Actor,
-  options: SaveOptions,
-): Promise<{ slugChanged: boolean; status: ContentStatus }> {
-  const current = await getTranslation(ctx.db, pageId, locale);
+  offer: BlockOffer,
+  stored: readonly Block[],
+): PageContent {
   const errors: string[] = [];
   const attempt = <T>(run: () => T): T | undefined => {
     try {
@@ -752,71 +856,272 @@ export async function saveTranslation(
   const title = attempt(() => parseTitle(input.title));
   const seo = attempt(() => parseSeo(input.seo));
   const blocks = attempt(() =>
-    parseBlocks(input.blocks, options.offer, new Map(current.blocks.map((b) => [b.id, b]))),
+    parseBlocks(input.blocks, offer, new Map(stored.map((b) => [b.id, b]))),
   );
   if (!isSlug(input.slug)) errors.push('slug');
   if (errors.length > 0 || !title || !seo || !blocks) {
     throw new PageError('invalid', { fields: [...new Set(errors)] });
   }
-  const content: PageContent = { title, slug: input.slug, seo, blocks };
-  const uses = await withOgFallback(ctx.db, contentMediaUses(content), content.seo.ogImage);
-  await prepareMedia(ctx, uses);
+  return { title, slug: input.slug, seo, blocks };
+}
 
+interface LanguageState {
+  row: TranslationRow;
+  copy: CopyRow | undefined;
+}
+
+/** Locks a language (its translation row, then its working copy) for the transaction. */
+async function lockLanguage(tx: Executor, pageId: string, locale: string): Promise<LanguageState> {
+  const row = await findTranslation(tx, pageId, locale, true);
+  if (!row) throw new PageError('not_found');
+  return { row, copy: await findCopy(tx, 'page', pageId, locale, true) };
+}
+
+/** Refuses a change based on an older version than the one the language has now. */
+function checkVersion(state: LanguageState, version: string | undefined): void {
+  const current = (state.copy?.updatedAt ?? state.row.updatedAt).toISOString();
+  if (version && version !== current) throw new PageError('edit_conflict');
+}
+
+/** Media of a content with the OG fallback (the first image when there is no OG image). */
+async function usesOf(db: Executor, content: PageContent): Promise<MediaUse[]> {
+  return withOgFallback(db, contentMediaUses(content), content.seo.ogImage);
+}
+
+/**
+ * Stores edited content of a language: into its working copy when the language is live (or has
+ * a working copy already), else into the language version itself, which is not online. Content
+ * equal to the language version removes the working copy: nothing is left to publish.
+ */
+async function storeContent(
+  tx: Executor,
+  pageId: string,
+  locale: string,
+  state: LanguageState,
+  content: PageContent,
+  uses: readonly MediaUse[],
+  actor: Actor,
+  entry: { action: 'pages.update' | 'pages.rollback'; details?: Record<string, unknown> },
+): Promise<{ workingCopy: boolean; slugChanged: boolean }> {
+  const { row, copy } = state;
+  const own = await rowContent(tx, row);
+  const before = copy ? readContent(copy.content) : own;
+  if (content.slug !== row.slug) await checkSlug(tx, locale, content.slug, pageId);
+  // Featured-posts and latest-posts blocks may only name posts and categories that exist.
+  const unknown = await unknownBlockReferences(tx, content.blocks);
+  if (unknown.length > 0) throw new PageError('invalid', { fields: unknown });
+  const intoCopy = row.status === 'published' || copy !== undefined;
+  if (intoCopy) {
+    if (!sameJson(content, own)) {
+      await writeCopy(tx, 'page', pageId, locale, content, actor);
+    } else if (copy) {
+      await removeCopies(tx, 'page', pageId, [locale]);
+    }
+    await writeUsages(tx, pageId, locale, unionUses(await usesOf(tx, own), uses));
+  } else {
+    await writeContent(tx, row.id, content, actor);
+    await writeUsages(tx, pageId, locale, uses);
+  }
+  await touchPage(tx, pageId);
+  const fields = changedFields(before, content);
+  if (fields.length > 0 || entry.action === 'pages.rollback') {
+    await audit(tx, {
+      action: entry.action,
+      actorId: actor.id,
+      targetType: 'page',
+      targetId: pageId,
+      details: { locale, fields, workingCopy: intoCopy, ...entry.details },
+      ip: actor.ip,
+    });
+  }
+  return { workingCopy: intoCopy, slugChanged: content.slug !== before.slug };
+}
+
+/**
+ * Publishes a locked language: its working copy, or the language version itself when it is not
+ * live. What must still hold is checked again (slug, block references, media); then the content
+ * goes live, the working copy is removed and a snapshot is stored. A slug change of a live
+ * address is logged here (`pages.slug_change`), for the redirects of the seo item.
+ */
+async function publishLocked(
+  tx: Executor,
+  pageId: string,
+  locale: string,
+  state: LanguageState,
+  actor: Actor,
+): Promise<{ revisionId: string; slugChanged: boolean }> {
+  const { row, copy } = state;
+  if (!copy && row.status === 'published') throw new PageError('no_changes');
+  const own = await rowContent(tx, row);
+  const content = copy ? readContent(copy.content) : own;
+  if (content.slug !== row.slug) {
+    await checkSlug(tx, locale, content.slug, pageId, { copies: false });
+  }
+  const unknown = await unknownBlockReferences(tx, content.blocks);
+  if (unknown.length > 0) throw new PageError('invalid', { fields: unknown });
+
+  const previous = await latestRevision(tx, 'page', pageId, locale);
+  if (!previous && row.status === 'published') {
+    // Published before working copies existed: keep the version that goes away in the history.
+    await addRevision(
+      tx,
+      'page',
+      pageId,
+      locale,
+      { content: own, shared: {} },
+      row.updatedBy,
+      row.publishedAt ?? row.updatedAt,
+    );
+  }
+  const liveSlug = row.status === 'published' ? row.slug : (previous?.slug ?? null);
+  await writeContent(tx, row.id, content, actor, 'publish');
+  await writeUsages(tx, pageId, locale, await usesOf(tx, content));
+  if (copy) await removeCopies(tx, 'page', pageId, [locale]);
+  const revisionId = await addRevision(
+    tx,
+    'page',
+    pageId,
+    locale,
+    { content, shared: {} },
+    actor.id,
+  );
+  await touchPage(tx, pageId);
+  await audit(tx, {
+    action: 'pages.publish',
+    actorId: actor.id,
+    targetType: 'page',
+    targetId: pageId,
+    details: {
+      locale,
+      from: row.status,
+      to: 'published',
+      workingCopy: copy !== undefined,
+      revisionId,
+    },
+    ip: actor.ip,
+  });
+  const slugChanged = liveSlug !== null && liveSlug !== content.slug;
+  if (slugChanged) {
+    // The live address moved: the seo item writes the 301 from this entry.
+    await audit(tx, {
+      action: 'pages.slug_change',
+      actorId: actor.id,
+      targetType: 'page',
+      targetId: pageId,
+      details: { locale, from: liveSlug, to: content.slug, published: true },
+      ip: actor.ip,
+    });
+  }
+  // TODO(M2 webhooks): emit `content.published` (and `content.slug_changed`).
+  return { revisionId, slugChanged };
+}
+
+/** Applies a status action to a locked language, through its working copy when it has one. */
+async function applyAction(
+  tx: Executor,
+  pageId: string,
+  locale: string,
+  action: StatusAction,
+  actor: Actor,
+): Promise<ContentStatus> {
+  const state = await lockLanguage(tx, pageId, locale);
+  const { row, copy } = state;
+  if (action === 'publish') {
+    await publishLocked(tx, pageId, locale, state, actor);
+    return 'published';
+  }
+  if (!canAct(row.status, copyState(copy ? [copy] : []), action)) {
+    throw new PageError('invalid_status');
+  }
+  if (copy && (action === 'submit' || action === 'withdraw')) {
+    const to = action === 'submit' ? 'in_review' : 'draft';
+    await setCopyStatus(tx, [copy.id], to, actor);
+    await touchPage(tx, pageId);
+    await audit(tx, {
+      action: 'pages.status',
+      actorId: actor.id,
+      targetType: 'page',
+      targetId: pageId,
+      details: { locale, from: copy.status, to, workingCopy: true },
+      ip: actor.ip,
+    });
+    return row.status;
+  }
+  const to = TRANSITIONS[action].to;
+  await tx
+    .update(schema.pagesTranslations)
+    .set({ ...statusFields(action), updatedBy: actor.id, updatedAt: sql`now()` })
+    .where(eq(schema.pagesTranslations.id, row.id));
+  await touchPage(tx, pageId);
+  await auditStatus(tx, pageId, locale, row.status, to, actor);
+  return to;
+}
+
+async function saveContent(
+  ctx: MediaContext,
+  pageId: string,
+  locale: string,
+  content: PageContent,
+  actor: Actor,
+  options: {
+    version?: string | undefined;
+    status?: StatusAction | undefined;
+    entry: { action: 'pages.update' | 'pages.rollback'; details?: Record<string, unknown> };
+  },
+): Promise<SaveResult> {
+  const uses = await usesOf(ctx.db, content);
+  await prepareMedia(ctx, uses);
   try {
     return await ctx.db.transaction(async (tx) => {
-      const row = await findTranslation(tx, pageId, locale, true);
-      if (!row) throw new PageError('not_found');
-      if (options.version && row.updatedAt.toISOString() !== options.version) {
-        throw new PageError('edit_conflict');
-      }
-      if (content.slug !== row.slug) await checkSlug(tx, locale, content.slug, pageId);
-      // Featured-posts and latest-posts blocks may only name posts and categories that exist.
-      const unknown = await unknownBlockReferences(tx, content.blocks);
-      if (unknown.length > 0) throw new PageError('invalid', { fields: unknown });
-      if (options.status && !canTransition(row.status, options.status)) {
-        throw new PageError('invalid_status');
-      }
-      const status = options.status ? TRANSITIONS[options.status].to : row.status;
-      const before = { ...current, slug: row.slug };
-      await writeContent(tx, row.id, content, actor, options.status);
-      await writeUsages(tx, pageId, locale, uses);
-      await touchPage(tx, pageId);
-      const fields = changedFields(before, content);
-      if (fields.length > 0) {
-        await audit(tx, {
-          action: 'pages.update',
-          actorId: actor.id,
-          targetType: 'page',
-          targetId: pageId,
-          details: { locale, fields },
-          ip: actor.ip,
-        });
-      }
-      const slugChanged = content.slug !== row.slug;
-      if (slugChanged) {
-        // Kept so that the redirects of M2 (seo) can be written for addresses that were live.
-        await audit(tx, {
-          action: 'pages.slug_change',
-          actorId: actor.id,
-          targetType: 'page',
-          targetId: pageId,
-          details: {
-            locale,
-            from: row.slug,
-            to: content.slug,
-            published: row.status === 'published',
-          },
-          ip: actor.ip,
-        });
-        // TODO(M2): write the 301 for a published address and emit `content.slug_changed`.
-      }
-      if (options.status) await auditStatus(tx, pageId, locale, row.status, status, actor);
-      return { slugChanged, status };
+      const state = await lockLanguage(tx, pageId, locale);
+      checkVersion(state, options.version);
+      const stored = await storeContent(
+        tx,
+        pageId,
+        locale,
+        state,
+        content,
+        uses,
+        actor,
+        options.entry,
+      );
+      const status = options.status
+        ? await applyAction(tx, pageId, locale, options.status, actor)
+        : state.row.status;
+      return { status, ...stored };
     });
   } catch (error) {
     if (error instanceof PageError) throw error;
     return slugRace(error);
   }
+}
+
+/**
+ * Saves the content of one language (and optionally changes its status). Validation covers the
+ * title, the slug (format, reserved, unique in the language), the SEO fields, the blocks on
+ * offer and the media they use. A live language keeps its live content: the save goes into its
+ * working copy, which is published later (docs/adr/0020).
+ */
+export async function saveTranslation(
+  ctx: MediaContext,
+  pageId: string,
+  locale: string,
+  input: ContentInput,
+  actor: Actor,
+  options: SaveOptions,
+): Promise<SaveResult> {
+  const current = await getTranslation(ctx.db, pageId, locale);
+  const content = parseContent(input, options.offer, [
+    ...current.blocks,
+    // The blocks of the language version itself keep their IDs too, e.g. when an edit of the
+    // working copy goes back to what is live.
+    ...(current.workingCopy ? await storedBlocks(ctx.db, current.id) : []),
+  ]);
+  return saveContent(ctx, pageId, locale, content, actor, {
+    version: options.version,
+    status: options.status,
+    entry: { action: 'pages.update' },
+  });
 }
 
 async function auditStatus(
@@ -827,12 +1132,7 @@ async function auditStatus(
   to: ContentStatus,
   actor: Actor,
 ): Promise<void> {
-  const action =
-    to === 'published'
-      ? 'pages.publish'
-      : to === 'unpublished'
-        ? 'pages.unpublish'
-        : 'pages.status';
+  const action = to === 'unpublished' ? 'pages.unpublish' : 'pages.status';
   await audit(tx, {
     action,
     actorId: actor.id,
@@ -841,7 +1141,7 @@ async function auditStatus(
     details: { locale, from, to },
     ip: actor.ip,
   });
-  // TODO(M2): emit `content.published` / `content.unpublished` with the affected paths.
+  // TODO(M2 webhooks): emit `content.unpublished` with the affected paths.
 }
 
 /** Changes the status of one language without saving content. */
@@ -852,18 +1152,124 @@ export async function changeStatus(
   action: StatusAction,
   actor: Actor,
 ): Promise<ContentStatus> {
-  return db.transaction(async (tx) => {
-    const row = await findTranslation(tx, pageId, locale, true);
-    if (!row) throw new PageError('not_found');
-    if (!canTransition(row.status, action)) throw new PageError('invalid_status');
-    const to = TRANSITIONS[action].to;
-    await tx
-      .update(schema.pagesTranslations)
-      .set({ ...statusFields(action), updatedBy: actor.id, updatedAt: sql`now()` })
-      .where(eq(schema.pagesTranslations.id, row.id));
+  try {
+    return await db.transaction((tx) => applyAction(tx, pageId, locale, action, actor));
+  } catch (error) {
+    if (error instanceof PageError) throw error;
+    return slugRace(error);
+  }
+}
+
+/**
+ * Publishes one language from its working copy, or the language version itself when it is not
+ * live (docs/adr/0020). The editor's publish buttons and scheduled publishing both end here.
+ */
+export async function publishPage(
+  db: Database,
+  pageId: string,
+  locale: string,
+  actor: Actor,
+): Promise<{ revisionId: string }> {
+  try {
+    return await db.transaction(async (tx) => {
+      const state = await lockLanguage(tx, pageId, locale);
+      const { revisionId } = await publishLocked(tx, pageId, locale, state, actor);
+      return { revisionId };
+    });
+  } catch (error) {
+    if (error instanceof PageError) throw error;
+    return slugRace(error);
+  }
+}
+
+/** Throws away a language's working copy; the live version stays as it is. */
+export async function discardWorkingCopy(
+  db: Database,
+  pageId: string,
+  locale: string,
+  actor: Actor,
+  options: { version?: string | undefined } = {},
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const state = await lockLanguage(tx, pageId, locale);
+    checkVersion(state, options.version);
+    if (!state.copy) throw new PageError('no_changes');
+    await removeCopies(tx, 'page', pageId, [locale]);
+    await writeUsages(tx, pageId, locale, await usesOf(tx, await rowContent(tx, state.row)));
     await touchPage(tx, pageId);
-    await auditStatus(tx, pageId, locale, row.status, to, actor);
-    return to;
+    await audit(tx, {
+      action: 'pages.discard',
+      actorId: actor.id,
+      targetType: 'page',
+      targetId: pageId,
+      details: { locale },
+      ip: actor.ip,
+    });
+  });
+}
+
+/** Version snapshots of a language, newest first. */
+export async function pageRevisions(
+  db: Executor,
+  pageId: string,
+  locale: string,
+): Promise<RevisionSummary[]> {
+  if (!isUuid(pageId)) return [];
+  return listRevisions(db, 'page', pageId, locale);
+}
+
+export interface PageRevision extends RevisionSummary {
+  content: PageContent;
+  /** Fields that differ from what the editor edits now. */
+  changed: string[];
+}
+
+/** One snapshot of a language, compared with what the editor edits now. */
+export async function getPageRevision(
+  db: Executor,
+  pageId: string,
+  locale: string,
+  revisionId: string,
+): Promise<PageRevision> {
+  const current = await getTranslation(db, pageId, locale);
+  const revision = await findRevision(db, 'page', pageId, locale, revisionId);
+  if (!revision) throw new PageError('revision_not_found');
+  const content = readContent(revision.snapshot.content);
+  return {
+    id: revision.id,
+    publishedAt: revision.publishedAt,
+    publishedBy: revision.publishedBy,
+    title: revision.title,
+    slug: revision.slug,
+    content,
+    changed: changedFields(current, content),
+  };
+}
+
+/**
+ * Loads a snapshot into the working copy (chapter 3: rollback never changes the live version);
+ * it is reviewed and published like any edit. The same checks as a save apply; block types no
+ * longer offered come back as they were.
+ */
+export async function rollbackTranslation(
+  ctx: MediaContext,
+  pageId: string,
+  locale: string,
+  revisionId: string,
+  actor: Actor,
+  options: { version?: string | undefined; offer: BlockOffer },
+): Promise<SaveResult> {
+  const current = await getTranslation(ctx.db, pageId, locale);
+  const revision = await findRevision(ctx.db, 'page', pageId, locale, revisionId);
+  if (!revision) throw new PageError('revision_not_found');
+  const snapshot = readContent(revision.snapshot.content);
+  const content = parseContent(snapshot, options.offer, [...current.blocks, ...snapshot.blocks]);
+  return saveContent(ctx, pageId, locale, content, actor, {
+    version: options.version,
+    entry: {
+      action: 'pages.rollback',
+      details: { revisionId, revisionPublishedAt: revision.publishedAt.toISOString() },
+    },
   });
 }
 
@@ -934,6 +1340,7 @@ export async function deleteTranslation(
       );
     if ((others?.n ?? 0) === 0) throw new PageError('last_translation');
     await tx.delete(schema.pagesTranslations).where(eq(schema.pagesTranslations.id, row.id));
+    await removeHistory(tx, 'page', pageId, locale);
     await clearMediaUsages(tx, target(pageId, locale));
     await touchPage(tx, pageId);
     await audit(tx, {
@@ -973,6 +1380,7 @@ export async function deletePage(db: Database, pageId: string, actor: Actor): Pr
       .from(schema.pagesTranslations)
       .where(eq(schema.pagesTranslations.entityId, pageId));
     await clearMediaUsages(tx, target(pageId));
+    await removeHistory(tx, 'page', pageId);
     try {
       await tx.delete(schema.pages).where(eq(schema.pages.id, pageId));
     } catch (error) {

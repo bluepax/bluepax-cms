@@ -1,9 +1,10 @@
-// Posts (docs/spec/README.md chapters 3, 4 and 6; docs/adr/0010). Each content language is a
-// translation row with its own slug, title, excerpt, rich text body, key takeaways, SEO fields,
+// Posts (docs/spec/README.md chapters 3, 4 and 6; docs/adr/0010, 0020). Each content language is
+// a translation row with its own slug, title, excerpt, rich text body, key takeaways, SEO fields,
 // status and dates; cover, categories, tags and authors are shared by all languages. The status
-// is managed per language with the same rules as pages. In M1 edits change the content
-// directly; the working copies of M2 will hold the same `PostContent` and `PostShared` and
-// publish them through `writeContent`.
+// is managed per language with the same rules as pages. Live data only changes when a language
+// is published: edits of a live language go into its working copy (`PostContent`), edits of the
+// shared fields while any language is live into theirs (`PostShared`); publishing a language
+// writes both through `writeContent` / `writeShared` and stores a version snapshot.
 import {
   richTextMedia,
   richTextSchema,
@@ -16,6 +17,7 @@ import {
   schema,
   type ContentStatus,
   type Database,
+  type DraftStatus,
   type Executor,
   type Localized,
   type PostSource,
@@ -41,14 +43,32 @@ import { audit } from '../../audit.ts';
 import { emptySeo, seoSchema } from '../../content/seo.ts';
 import {
   TRANSITIONS,
-  canTransition,
+  canAct,
+  copyState,
   escapeLike,
   isUuid,
   pgError,
   type StatusAction,
 } from '../../content/status.ts';
+import {
+  SHARED,
+  addRevision,
+  copyStates,
+  findCopy,
+  findRevision,
+  latestRevision,
+  listRevisions,
+  removeCopies,
+  removeHistory,
+  setCopyStatus,
+  unionUses,
+  writeCopy,
+  type CopyRow,
+  type RevisionSummary,
+} from '../../content/working-copies.ts';
 import { exportInstanceConfig } from '../../instance.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
+import { sameJson } from '../pages/blocks.ts';
 import { authorOfUser } from './authors.ts';
 import {
   changedFields,
@@ -118,6 +138,11 @@ export async function postsSetup(db: Executor): Promise<PostsSetup> {
 export interface LanguageStatus {
   locale: string;
   status: ContentStatus;
+  /**
+   * Review state of the language's unpublished changes — its working copy and that of the
+   * shared fields; null without any.
+   */
+  copy: DraftStatus | null;
 }
 
 export interface PostListItem {
@@ -127,6 +152,8 @@ export interface PostListItem {
   title: string;
   slug: string | null;
   status: ContentStatus | null;
+  /** Unpublished changes of the listed language (see LanguageStatus.copy); null without. */
+  copy: DraftStatus | null;
   publishedAt: Date | null;
   updatedAt: Date;
   /** Status of every language version, for the list's language column. */
@@ -136,13 +163,22 @@ export interface PostListItem {
 
 export interface PostFilter {
   locale: string;
-  /** A status, `missing` (posts without this language) or undefined for all. */
+  /**
+   * A status, `missing` (posts without this language) or undefined for all. `in_review` also
+   * lists languages whose working copy is in review.
+   */
   status?: ContentStatus | 'missing';
   categoryId?: string;
   /** Part of the title or slug. */
   query?: string;
   page?: number;
   pageSize?: number;
+}
+
+/** Review state of a language's working copy parts: its own and the shared one. */
+function languageCopy(parts: Map<string, DraftStatus> | undefined, locale: string) {
+  const states = [parts?.get(locale), parts?.get(SHARED)].filter((s) => s !== undefined);
+  return copyState(states.map((status) => ({ status })));
 }
 
 async function languageStatuses(db: Executor, ids: string[]) {
@@ -154,8 +190,20 @@ async function languageStatuses(db: Executor, ids: string[]) {
     .from(t)
     .where(inArray(t.entityId, ids))
     .orderBy(asc(t.locale));
-  for (const row of rows) map.set(row.postId, [...(map.get(row.postId) ?? []), row]);
+  const copies = await copyStates(db, 'post', ids);
+  for (const row of rows) {
+    const copy = languageCopy(copies.get(row.postId), row.locale);
+    map.set(row.postId, [...(map.get(row.postId) ?? []), { ...row, copy }]);
+  }
   return map;
+}
+
+/** A working copy of the language row `t` (or of its post's shared fields) in review. */
+function copyInReview(t: typeof schema.postsTranslations) {
+  const d = schema.drafts;
+  return exists(
+    sql`(select 1 from ${d} where ${d.entityType} = 'post' and ${d.entityId} = ${t.entityId} and ${d.locale} in (${t.locale}, '') and ${d.status} = 'in_review')`,
+  );
 }
 
 async function linkedIds(
@@ -207,7 +255,7 @@ export async function listPosts(
         ? sql`false`
         : undefined;
 
-  let rows: Omit<PostListItem, 'languages' | 'categoryIds'>[];
+  let rows: Omit<PostListItem, 'languages' | 'categoryIds' | 'copy'>[];
   let total: number;
   if (filter.status === 'missing') {
     const where = and(
@@ -247,7 +295,11 @@ export async function listPosts(
   } else {
     const where = and(
       eq(t.locale, filter.locale),
-      filter.status ? eq(t.status, filter.status) : undefined,
+      filter.status === 'in_review'
+        ? or(eq(t.status, 'in_review'), copyInReview(t))
+        : filter.status
+          ? eq(t.status, filter.status)
+          : undefined,
       query ? matches(query) : undefined,
       inCategory,
     );
@@ -286,7 +338,8 @@ export async function listPosts(
         ...row,
         // A post without this language is shown with the title of another one.
         title: row.locale ? row.title : (versions[0]?.title ?? ''),
-        languages: versions.map(({ locale, status }) => ({ locale, status })),
+        copy: versions.find((v) => v.locale === row.locale)?.copy ?? null,
+        languages: versions.map(({ locale, status, copy }) => ({ locale, status, copy })),
         categoryIds: categories.get(row.id) ?? [],
       };
     }),
@@ -312,11 +365,17 @@ export interface TranslationSummary extends LanguageStatus {
   slug: string;
 }
 
+/**
+ * A post as the editor edits it: the shared fields of their working copy when there is one,
+ * else the live ones. `updatedAt` is the version of those shared fields.
+ */
 export interface PostSummary extends PostShared {
   id: string;
   createdAt: Date;
-  /** Version of the shared fields: changes only when they change. */
+  /** Version of the shared fields as edited: changes only when they change. */
   updatedAt: Date;
+  /** Unpublished changes of the shared fields (docs/adr/0020); null without. */
+  sharedCopy: { status: DraftStatus; updatedAt: Date } | null;
   translations: TranslationSummary[];
 }
 
@@ -335,22 +394,45 @@ async function sharedOf(db: Executor, postId: string, cover: string | null): Pro
   };
 }
 
+const storedIds = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+
+/** Stored shared fields (working copy or snapshot). */
+export function readShared(value: unknown): PostShared {
+  const stored = (value ?? {}) as Partial<Record<keyof PostShared, unknown>>;
+  return {
+    cover: typeof stored.cover === 'string' ? stored.cover : null,
+    categoryIds: storedIds(stored.categoryIds),
+    tagIds: storedIds(stored.tagIds),
+    authorIds: storedIds(stored.authorIds),
+  };
+}
+
 export async function getPost(db: Executor, id: string): Promise<PostSummary> {
   if (!isUuid(id)) throw new PostError('not_found');
   const [row] = await db.select().from(schema.posts).where(eq(schema.posts.id, id));
   if (!row) throw new PostError('not_found');
   const t = schema.postsTranslations;
-  const translations = await db
-    .select({ locale: t.locale, status: t.status, title: t.title, slug: t.slug })
-    .from(t)
-    .where(eq(t.entityId, id))
-    .orderBy(asc(t.locale));
+  const [translations, copies, sharedCopy] = await allQueries(db, [
+    () =>
+      db
+        .select({ locale: t.locale, status: t.status, title: t.title, slug: t.slug })
+        .from(t)
+        .where(eq(t.entityId, id))
+        .orderBy(asc(t.locale)),
+    () => copyStates(db, 'post', [id]),
+    () => findCopy(db, 'post', id, SHARED),
+  ]);
   return {
     id: row.id,
     createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-    ...(await sharedOf(db, id, row.cover)),
-    translations,
+    updatedAt: sharedCopy?.updatedAt ?? row.updatedAt,
+    ...(sharedCopy ? readShared(sharedCopy.content) : await sharedOf(db, id, row.cover)),
+    sharedCopy: sharedCopy ? { status: sharedCopy.status, updatedAt: sharedCopy.updatedAt } : null,
+    translations: translations.map((v) => ({
+      ...v,
+      copy: languageCopy(copies.get(id), v.locale),
+    })),
   };
 }
 
@@ -364,6 +446,16 @@ export interface PostContent {
   seo: SeoFields;
 }
 
+/** A language's working copy: its content, and a publication date that applies when published. */
+export interface PostCopy extends PostContent {
+  /** ISO 8601; set by users who may publish, applied at publication (docs/adr/0020). */
+  publishedAt?: string;
+}
+
+/**
+ * One language as the editor edits it: the content of its working copy when there is one, else
+ * of the language version itself. `updatedAt` is the version of that content.
+ */
 export interface PostTranslation extends PostContent {
   id: string;
   postId: string;
@@ -371,10 +463,15 @@ export interface PostTranslation extends PostContent {
   status: ContentStatus;
   source: PostSource;
   publishedAt: Date | null;
+  /** A publication date waiting in the working copy; null without. */
+  pendingPublishedAt: Date | null;
   modifiedAt: Date | null;
   unpublishedAt: Date | null;
   updatedAt: Date;
   updatedBy: string | null;
+  workingCopy: { status: DraftStatus; createdAt: Date; updatedAt: Date } | null;
+  /** When the language version itself (the live one, when published) last changed. */
+  liveUpdatedAt: Date;
 }
 
 async function findTranslation(db: Executor, postId: string, locale: string, lock = false) {
@@ -388,6 +485,51 @@ async function findTranslation(db: Executor, postId: string, locale: string, loc
   return row;
 }
 
+type TranslationRow = typeof schema.postsTranslations.$inferSelect;
+
+/** The content of the language version itself (live when it is published). */
+function rowContent(row: TranslationRow): PostContent {
+  const seo = seoSchema.safeParse(row.seo);
+  const body = richTextSchema.safeParse(row.body);
+  return {
+    title: row.title,
+    slug: row.slug,
+    excerpt: row.excerpt,
+    body: body.success ? body.data : (row.body as RichTextDoc),
+    keyTakeaways: row.keyTakeaways,
+    seo: seo.success ? seo.data : row.seo,
+  };
+}
+
+/** A stored PostContent (working copy or snapshot) in its current schema form. */
+export function readContent(value: unknown): PostCopy {
+  const stored = (value ?? {}) as Partial<Record<keyof PostCopy, unknown>>;
+  const seo = seoSchema.safeParse(stored.seo);
+  const body = richTextSchema.safeParse(stored.body);
+  const text = (v: unknown) => (typeof v === 'string' ? v : '');
+  return {
+    title: text(stored.title),
+    slug: text(stored.slug),
+    excerpt: text(stored.excerpt),
+    body: body.success ? body.data : EMPTY_RICH_TEXT,
+    keyTakeaways: storedIds(stored.keyTakeaways),
+    seo: seo.success ? seo.data : emptySeo(),
+    ...(typeof stored.publishedAt === 'string' && { publishedAt: stored.publishedAt }),
+  };
+}
+
+/** The content alone, without a pending publication date. */
+function contentOf(copy: PostCopy): PostContent {
+  return {
+    title: copy.title,
+    slug: copy.slug,
+    excerpt: copy.excerpt,
+    body: copy.body,
+    keyTakeaways: copy.keyTakeaways,
+    seo: copy.seo,
+  };
+}
+
 export async function getPostTranslation(
   db: Executor,
   postId: string,
@@ -395,31 +537,32 @@ export async function getPostTranslation(
 ): Promise<PostTranslation> {
   const row = await findTranslation(db, postId, locale);
   if (!row) throw new PostError('not_found');
-  const [editor] = row.updatedBy
+  const copy = await findCopy(db, 'post', postId, locale);
+  const stored = copy ? readContent(copy.content) : undefined;
+  const editorId = copy ? copy.updatedBy : row.updatedBy;
+  const [editor] = editorId
     ? await db
         .select({ name: schema.users.displayName })
         .from(schema.users)
-        .where(eq(schema.users.id, row.updatedBy))
+        .where(eq(schema.users.id, editorId))
     : [];
-  const seo = seoSchema.safeParse(row.seo);
-  const body = richTextSchema.safeParse(row.body);
   return {
     id: row.id,
     postId: row.entityId,
     locale: row.locale,
-    title: row.title,
-    slug: row.slug,
-    excerpt: row.excerpt,
-    body: body.success ? body.data : (row.body as RichTextDoc),
-    keyTakeaways: row.keyTakeaways,
-    seo: seo.success ? seo.data : row.seo,
+    ...(stored ? contentOf(stored) : rowContent(row)),
     status: row.status,
     source: row.source,
     publishedAt: row.publishedAt,
+    pendingPublishedAt: stored?.publishedAt ? new Date(stored.publishedAt) : null,
     modifiedAt: row.modifiedAt,
     unpublishedAt: row.unpublishedAt,
-    updatedAt: row.updatedAt,
+    updatedAt: copy?.updatedAt ?? row.updatedAt,
     updatedBy: editor?.name ?? null,
+    workingCopy: copy
+      ? { status: copy.status, createdAt: copy.createdAt, updatedAt: copy.updatedAt }
+      : null,
+    liveUpdatedAt: row.updatedAt,
   };
 }
 
@@ -656,8 +799,8 @@ async function writeLinks(tx: Executor, postId: string, shared: PostShared): Pro
 
 /**
  * Writes the shared fields of a post: the cover with its media usage and the links. Callers
- * hold the post's row lock and have validated the fields. Publishing a working copy will reuse
- * this step in M2.
+ * hold the post's row lock and have validated the fields. Publishing the shared fields' working
+ * copy and saving a post that is not live both end here.
  */
 async function writeShared(tx: Executor, postId: string, shared: PostShared): Promise<void> {
   await requireLinked(tx, shared);
@@ -678,8 +821,8 @@ interface DateChange {
 
 /**
  * Writes the content of one language: the translation row and its dates. Callers hold the row
- * lock and have validated the content. This is the step that publishing a working copy will
- * reuse in M2.
+ * lock and have validated the content. Publishing a working copy and saving a language that is
+ * not live both end here.
  */
 async function writeContent(
   tx: Executor,
@@ -791,8 +934,13 @@ export async function createPostTranslation(
     keyTakeaways: [],
   };
   if (input.copyFrom) {
-    const source = await findTranslation(ctx.db, postId, input.copyFrom);
-    if (!source) throw new PostError('invalid', { fields: ['copyFrom'] });
+    // The version its editor shows: the working copy when there is one.
+    const source = await getPostTranslation(ctx.db, postId, input.copyFrom).catch(
+      (error: unknown) => {
+        if (error instanceof PostError) throw new PostError('invalid', { fields: ['copyFrom'] });
+        throw error;
+      },
+    );
     copied = {
       excerpt: source.excerpt,
       body: parseBody(source.body),
@@ -864,31 +1012,36 @@ export interface PostInput {
 
 export interface SaveOptions {
   /**
-   * `updatedAt` of the language when the editor opened it (ISO 8601). If someone saved it
-   * since, the save is refused with `edit_conflict` (409) instead of overwriting their changes.
+   * `updatedAt` of the language version the editor opened (ISO 8601): its working copy when
+   * there is one, else the language version. If someone saved, published, discarded or rolled
+   * back since, the save is refused with `edit_conflict` (409).
    */
   version?: string | undefined;
-  /** `updatedAt` of the post's shared fields when the editor opened it, checked the same way. */
+  /** `updatedAt` of the shared fields the editor opened (PostSummary), checked the same way. */
   sharedVersion?: string | undefined;
   /** A status change in the same transaction, e.g. save and publish. */
   status?: StatusAction | undefined;
+  /** Publishing: the other published languages the shared changes may reach (see publishPost). */
+  confirmShared?: readonly string[] | 'all' | undefined;
 }
 
-/**
- * Saves the content of one language, optionally the shared fields and a status change. The
- * title, slug (format, reserved, unique in the language), excerpt, body, key takeaways, SEO
- * fields, publication date, the linked categories, tags and authors and the media are checked.
- * Published content changes directly in M1, and its dateModified moves on.
- */
-export async function savePost(
-  ctx: MediaContext,
-  postId: string,
-  locale: string,
-  input: PostInput,
-  actor: Actor,
-  options: SaveOptions = {},
-): Promise<{ slugChanged: boolean; status: ContentStatus }> {
-  const current = await getPostTranslation(ctx.db, postId, locale);
+export interface SaveResult {
+  /** Status of the language version afterwards. */
+  status: ContentStatus;
+  /** Whether the language's content went into its working copy (it is or was live). */
+  workingCopy: boolean;
+  /** Whether the saved slug differs from the one edited before. */
+  slugChanged: boolean;
+}
+
+interface ParsedPost {
+  content: PostContent;
+  shared: PostShared | undefined;
+  /** undefined: unchanged; null: "when first published". */
+  publishedAt: Date | null | undefined;
+}
+
+function parsePostInput(input: PostInput): ParsedPost {
   const checks = fieldChecks();
   const title = checks.attempt(() => requiredText(input.title, 'title', TITLE_MAX_LENGTH));
   const excerpt = checks.attempt(() => optionalText(input.excerpt, 'excerpt', EXCERPT_MAX_LENGTH));
@@ -904,99 +1057,381 @@ export async function savePost(
       : checks.attempt(() => parsePublishedAt(input.publishedAt ?? null));
   if (!isSlug(input.slug)) checks.fail('slug');
   checks.throwIfFailed();
-  const content: PostContent = {
-    title: title!,
-    slug: input.slug,
-    excerpt: excerpt!,
-    body: body!,
-    keyTakeaways: takeaways.data!,
-    seo: seo!,
+  return {
+    content: {
+      title: title!,
+      slug: input.slug,
+      excerpt: excerpt!,
+      body: body!,
+      keyTakeaways: takeaways.data!,
+      seo: seo!,
+    },
+    shared,
+    publishedAt,
   };
-  const uses = contentMediaUses(content);
-  await prepareMedia(ctx, [...(shared ? sharedMediaUses(shared) : []), ...uses]);
+}
 
+interface PostState {
+  /** The post row (live shared fields), locked. */
+  post: { cover: string | null; updatedAt: Date };
+  sharedCopy: CopyRow | undefined;
+}
+
+interface LanguageState {
+  row: TranslationRow;
+  copy: CopyRow | undefined;
+}
+
+/** Locks a post's shared fields: the post row, then their working copy. */
+async function lockPost(tx: Executor, postId: string): Promise<PostState> {
+  if (!isUuid(postId)) throw new PostError('not_found');
+  const [post] = await tx
+    .select({ updatedAt: schema.posts.updatedAt, cover: schema.posts.cover })
+    .from(schema.posts)
+    .where(eq(schema.posts.id, postId))
+    .for('update');
+  if (!post) throw new PostError('not_found');
+  return { post, sharedCopy: await findCopy(tx, 'post', postId, SHARED, true) };
+}
+
+/** Locks a language: its translation row, then its working copy. Lock the post first. */
+async function lockLanguage(tx: Executor, postId: string, locale: string): Promise<LanguageState> {
+  const row = await findTranslation(tx, postId, locale, true);
+  if (!row) throw new PostError('not_found');
+  return { row, copy: await findCopy(tx, 'post', postId, locale, true) };
+}
+
+const versionOf = (copy: CopyRow | undefined, own: Date) => (copy?.updatedAt ?? own).toISOString();
+
+/** Languages of a post that are live. */
+async function publishedLocales(tx: Executor, postId: string): Promise<string[]> {
+  const t = schema.postsTranslations;
+  const rows = await tx
+    .select({ locale: t.locale })
+    .from(t)
+    .where(and(eq(t.entityId, postId), eq(t.status, 'published')))
+    .orderBy(asc(t.locale));
+  return rows.map((r) => r.locale);
+}
+
+/**
+ * Stores edited content of a language and, when given, the shared fields. A live language (or
+ * one with a working copy) keeps its content and gets the edit in its working copy; the shared
+ * fields do the same while any language is live (or they have a working copy). Content equal to
+ * what is stored removes the working copy: nothing is left to publish.
+ */
+async function storePost(
+  tx: Executor,
+  postId: string,
+  locale: string,
+  states: { post: PostState; language: LanguageState },
+  parsed: ParsedPost,
+  uses: readonly MediaUse[],
+  actor: Actor,
+  options: { sharedVersion?: string | undefined },
+  entry: { action: 'posts.update' | 'posts.rollback'; details?: Record<string, unknown> },
+): Promise<{ workingCopy: boolean; slugChanged: boolean }> {
+  const { post, sharedCopy } = states.post;
+  const { row, copy } = states.language;
+  const { content, shared } = parsed;
+
+  // Shared fields: changed compared with what the editor opened?
+  const liveShared = await sharedOf(tx, postId, post.cover);
+  const editedShared = sharedCopy ? readShared(sharedCopy.content) : liveShared;
+  const sharedFields = shared ? changedFields({ ...editedShared }, { ...shared }) : [];
+  if (
+    sharedFields.length > 0 &&
+    options.sharedVersion &&
+    versionOf(sharedCopy, post.updatedAt) !== options.sharedVersion
+  ) {
+    throw new PostError('edit_conflict');
+  }
+
+  // The language's own fields.
+  const own = rowContent(row);
+  const before = copy ? readContent(copy.content) : { ...own };
+  if (content.slug !== row.slug) await checkSlug(tx, 'post', locale, content.slug, postId);
+  const intoCopy = row.status === 'published' || copy !== undefined;
+  const contentFields = changedFields({ ...contentOf(before) }, { ...content });
+  let dateChanged: boolean;
+  if (intoCopy) {
+    // A live version keeps its date until published; clearing it there has no effect.
+    const pending =
+      parsed.publishedAt === undefined
+        ? before.publishedAt
+        : parsed.publishedAt === null || parsed.publishedAt.getTime() === row.publishedAt?.getTime()
+          ? undefined
+          : parsed.publishedAt.toISOString();
+    dateChanged = pending !== before.publishedAt;
+    const stored: PostCopy = { ...content, ...(pending !== undefined && { publishedAt: pending }) };
+    if (pending !== undefined || !sameJson(content, own)) {
+      await writeCopy(tx, 'post', postId, locale, stored, actor);
+    } else if (copy) {
+      await removeCopies(tx, 'post', postId, [locale]);
+    }
+    await writeUsages(tx, target(postId, locale), unionUses(contentMediaUses(own), uses));
+  } else {
+    // Not live: the version itself changes. A published one keeps its date (not this branch).
+    const date = parsed.publishedAt;
+    dateChanged = date !== undefined && date?.getTime() !== row.publishedAt?.getTime();
+    await writeContent(tx, row.id, content, actor, { publishedAt: date, liveChanged: false });
+    await writeUsages(tx, target(postId, locale), uses);
+  }
+
+  if (shared && sharedFields.length > 0) {
+    await requireLinked(tx, shared);
+    const live = await publishedLocales(tx, postId);
+    if (live.length > 0 || sharedCopy) {
+      if (!sameJson(shared, liveShared)) {
+        await writeCopy(tx, 'post', postId, SHARED, shared, actor);
+      } else if (sharedCopy) {
+        await removeCopies(tx, 'post', postId, [SHARED]);
+      }
+      await writeUsages(
+        tx,
+        target(postId, SHARED),
+        unionUses(sharedMediaUses(liveShared), sharedMediaUses(shared)),
+      );
+    } else {
+      await writeShared(tx, postId, shared);
+    }
+  }
+
+  const fields = [...contentFields, ...(dateChanged ? ['publishedAt'] : []), ...sharedFields];
+  if (fields.length > 0 || entry.action === 'posts.rollback') {
+    await audit(tx, {
+      action: entry.action,
+      actorId: actor.id,
+      targetType: 'post',
+      targetId: postId,
+      details: { locale, fields, workingCopy: intoCopy, ...entry.details },
+      ip: actor.ip,
+    });
+  }
+  return { workingCopy: intoCopy, slugChanged: content.slug !== before.slug };
+}
+
+/**
+ * Publishes a locked language: its working copy (or the version itself when it is not live)
+ * together with the shared fields' working copy. When the shared changes reach other published
+ * languages, those must be in `confirmShared` (chapter 3: "影响其他已发布语言时先提示"), else
+ * `shared_confirm` names them. What must still hold is checked again (slug, categories, tags,
+ * authors, media); then the content goes live, the working copies are removed and a snapshot is
+ * stored. A slug change of a live address is logged here (`posts.slug_change`).
+ */
+async function publishLocked(
+  tx: Executor,
+  postId: string,
+  locale: string,
+  states: { post: PostState; language: LanguageState },
+  actor: Actor,
+  confirmShared: readonly string[] | 'all' | undefined,
+): Promise<{ revisionId: string; slugChanged: boolean }> {
+  const { post, sharedCopy } = states.post;
+  const { row, copy } = states.language;
+  if (!copy && !sharedCopy && row.status === 'published') throw new PostError('no_changes');
+
+  const liveShared = await sharedOf(tx, postId, post.cover);
+  const shared = sharedCopy ? readShared(sharedCopy.content) : liveShared;
+  const sharedChanged = !sameJson(shared, liveShared);
+  const others = (await publishedLocales(tx, postId)).filter((l) => l !== locale);
+  if (sharedChanged && others.length > 0 && confirmShared !== 'all') {
+    if (!others.every((l) => confirmShared?.includes(l))) {
+      throw new PostError('shared_confirm', { locales: others });
+    }
+  }
+
+  const own = rowContent(row);
+  const stored = copy ? readContent(copy.content) : undefined;
+  const content = stored ? contentOf(stored) : own;
+  if (content.slug !== row.slug) {
+    await checkSlug(tx, 'post', locale, content.slug, postId, { copies: false });
+  }
+
+  const previous = await latestRevision(tx, 'post', postId, locale);
+  if (!previous && row.status === 'published') {
+    // Published before working copies existed: keep the version that goes away in the history.
+    await addRevision(
+      tx,
+      'post',
+      postId,
+      locale,
+      { content: own, shared: liveShared },
+      row.updatedBy,
+      row.modifiedAt ?? row.publishedAt ?? row.updatedAt,
+    );
+  }
+  const liveSlug = row.status === 'published' ? row.slug : (previous?.slug ?? null);
+
+  if (sharedCopy) {
+    // writeShared checks that the categories, tags and authors still exist.
+    if (sharedChanged) await writeShared(tx, postId, shared);
+    else await writeUsages(tx, target(postId, SHARED), sharedMediaUses(liveShared));
+    await removeCopies(tx, 'post', postId, [SHARED]);
+  }
+  await writeContent(
+    tx,
+    row.id,
+    content,
+    actor,
+    {
+      publishedAt: stored?.publishedAt ? new Date(stored.publishedAt) : undefined,
+      liveChanged: false,
+    },
+    'publish',
+  );
+  await writeUsages(tx, target(postId, locale), contentMediaUses(content));
+  if (copy) await removeCopies(tx, 'post', postId, [locale]);
+  if (sharedChanged && others.length > 0) {
+    // Their live content changed with the shared fields (dateModified, docs/adr/0010).
+    const t = schema.postsTranslations;
+    await tx
+      .update(t)
+      .set({ modifiedAt: sql`now()` })
+      .where(and(eq(t.entityId, postId), inArray(t.locale, others)));
+  }
+  const revisionId = await addRevision(tx, 'post', postId, locale, { content, shared }, actor.id);
+  await audit(tx, {
+    action: 'posts.publish',
+    actorId: actor.id,
+    targetType: 'post',
+    targetId: postId,
+    details: {
+      locale,
+      from: row.status,
+      to: 'published',
+      workingCopy: copy !== undefined || sharedCopy !== undefined,
+      revisionId,
+      ...(sharedChanged && { shared: true, locales: others }),
+    },
+    ip: actor.ip,
+  });
+  const slugChanged = liveSlug !== null && liveSlug !== content.slug;
+  if (slugChanged) {
+    // The live address moved: the seo item writes the 301 from this entry.
+    await audit(tx, {
+      action: 'posts.slug_change',
+      actorId: actor.id,
+      targetType: 'post',
+      targetId: postId,
+      details: { locale, from: liveSlug, to: content.slug, published: true },
+      ip: actor.ip,
+    });
+  }
+  // TODO(M2 webhooks): emit `content.published` (and `content.slug_changed`).
+  return { revisionId, slugChanged };
+}
+
+/** Applies a status action to a language, through its working copy when it has one. */
+async function applyAction(
+  tx: Executor,
+  postId: string,
+  locale: string,
+  action: StatusAction,
+  actor: Actor,
+  confirmShared: readonly string[] | 'all' | undefined,
+): Promise<ContentStatus> {
+  const post = await lockPost(tx, postId);
+  const language = await lockLanguage(tx, postId, locale);
+  if (action === 'publish') {
+    await publishLocked(tx, postId, locale, { post, language }, actor, confirmShared);
+    return 'published';
+  }
+  const { row, copy } = language;
+  const parts = [copy, post.sharedCopy].filter((p) => p !== undefined);
+  if (!canAct(row.status, copyState(parts), action)) throw new PostError('invalid_status');
+  if (parts.length > 0 && (action === 'submit' || action === 'withdraw')) {
+    const to = action === 'submit' ? 'in_review' : 'draft';
+    await setCopyStatus(
+      tx,
+      parts.map((p) => p.id),
+      to,
+      actor,
+    );
+    await audit(tx, {
+      action: 'posts.status',
+      actorId: actor.id,
+      targetType: 'post',
+      targetId: postId,
+      details: { locale, from: copyState(parts), to, workingCopy: true },
+      ip: actor.ip,
+    });
+    return row.status;
+  }
+  const t = schema.postsTranslations;
+  const to = TRANSITIONS[action].to;
+  await tx
+    .update(t)
+    .set({
+      status: to,
+      updatedBy: actor.id,
+      updatedAt: sql`now()`,
+      ...(action === 'unpublish' && { unpublishedAt: sql`now()` }),
+    })
+    .where(eq(t.id, row.id));
+  await auditStatus(tx, postId, locale, row.status, to, actor);
+  return to;
+}
+
+async function savePostContent(
+  ctx: MediaContext,
+  postId: string,
+  locale: string,
+  parsed: ParsedPost,
+  actor: Actor,
+  options: SaveOptions,
+  entry: { action: 'posts.update' | 'posts.rollback'; details?: Record<string, unknown> },
+): Promise<SaveResult> {
+  const uses = contentMediaUses(parsed.content);
+  await prepareMedia(ctx, [...(parsed.shared ? sharedMediaUses(parsed.shared) : []), ...uses]);
   try {
     return await ctx.db.transaction(async (tx) => {
-      const [post] = await tx
-        .select({ updatedAt: schema.posts.updatedAt, cover: schema.posts.cover })
-        .from(schema.posts)
-        .where(eq(schema.posts.id, postId))
-        .for('update');
-      if (!post) throw new PostError('not_found');
-      const row = await findTranslation(tx, postId, locale, true);
-      if (!row) throw new PostError('not_found');
-      if (options.version && row.updatedAt.toISOString() !== options.version) {
+      const post = await lockPost(tx, postId);
+      const language = await lockLanguage(tx, postId, locale);
+      if (options.version && versionOf(language.copy, language.row.updatedAt) !== options.version) {
         throw new PostError('edit_conflict');
       }
-      const before = await sharedOf(tx, postId, post.cover);
-      const sharedFields = shared ? changedFields({ ...before }, { ...shared }) : [];
-      if (
-        sharedFields.length > 0 &&
-        options.sharedVersion &&
-        post.updatedAt.toISOString() !== options.sharedVersion
-      ) {
-        throw new PostError('edit_conflict');
-      }
-      if (content.slug !== row.slug) await checkSlug(tx, 'post', locale, content.slug, postId);
-      if (options.status && !canTransition(row.status, options.status)) {
-        throw new PostError('invalid_status');
-      }
-      const status = options.status ? TRANSITIONS[options.status].to : row.status;
-      // A published version keeps its date; clearing it only takes effect while it is offline.
-      const date = publishedAt === null && status === 'published' ? undefined : publishedAt;
-      const contentFields = changedFields({ ...current, slug: row.slug }, { ...content });
-      const dateChanged = date !== undefined && date?.getTime() !== row.publishedAt?.getTime();
-      // Saving a live version changes what readers see, so its dateModified moves on.
-      const liveChanged =
-        row.status === 'published' &&
-        status === 'published' &&
-        contentFields.length + sharedFields.length > 0;
-      await writeContent(
+      const stored = await storePost(
         tx,
-        row.id,
-        content,
+        postId,
+        locale,
+        { post, language },
+        parsed,
+        uses,
         actor,
-        { publishedAt: date, liveChanged },
-        options.status,
+        options,
+        entry,
       );
-      await writeUsages(tx, target(postId, locale), uses);
-      if (shared && sharedFields.length > 0) await writeShared(tx, postId, shared);
-      const fields = [...contentFields, ...(dateChanged ? ['publishedAt'] : []), ...sharedFields];
-      if (fields.length > 0) {
-        await audit(tx, {
-          action: 'posts.update',
-          actorId: actor.id,
-          targetType: 'post',
-          targetId: postId,
-          details: { locale, fields },
-          ip: actor.ip,
-        });
-      }
-      const slugChanged = content.slug !== row.slug;
-      if (slugChanged) {
-        // Kept so that the redirects of M2 (seo) can be written for addresses that were live.
-        await audit(tx, {
-          action: 'posts.slug_change',
-          actorId: actor.id,
-          targetType: 'post',
-          targetId: postId,
-          details: {
-            locale,
-            from: row.slug,
-            to: content.slug,
-            published: row.status === 'published',
-          },
-          ip: actor.ip,
-        });
-        // TODO(M2): write the 301 for a published address and emit `content.slug_changed`.
-      }
-      if (options.status) await auditStatus(tx, postId, locale, row.status, status, actor);
-      return { slugChanged, status };
+      const status = options.status
+        ? await applyAction(tx, postId, locale, options.status, actor, options.confirmShared)
+        : language.row.status;
+      return { status, ...stored };
     });
   } catch (error) {
     if (error instanceof PostError) throw error;
     return uniqueRace('post', error);
   }
+}
+
+/**
+ * Saves the content of one language, optionally the shared fields and a status change. The
+ * title, slug (format, reserved, unique in the language), excerpt, body, key takeaways, SEO
+ * fields, publication date, the linked categories, tags and authors and the media are checked.
+ * Live content keeps its live version: the save goes into the working copy, which is published
+ * later (docs/adr/0020).
+ */
+export async function savePost(
+  ctx: MediaContext,
+  postId: string,
+  locale: string,
+  input: PostInput,
+  actor: Actor,
+  options: SaveOptions = {},
+): Promise<SaveResult> {
+  await getPostTranslation(ctx.db, postId, locale);
+  return savePostContent(ctx, postId, locale, parsePostInput(input), actor, options, {
+    action: 'posts.update',
+  });
 }
 
 async function auditStatus(
@@ -1007,12 +1442,7 @@ async function auditStatus(
   to: ContentStatus,
   actor: Actor,
 ): Promise<void> {
-  const action =
-    to === 'published'
-      ? 'posts.publish'
-      : to === 'unpublished'
-        ? 'posts.unpublish'
-        : 'posts.status';
+  const action = to === 'unpublished' ? 'posts.unpublish' : 'posts.status';
   await audit(tx, {
     action,
     actorId: actor.id,
@@ -1021,7 +1451,7 @@ async function auditStatus(
     details: { locale, from, to },
     ip: actor.ip,
   });
-  // TODO(M2): emit `content.published` / `content.unpublished` with the affected paths.
+  // TODO(M2 webhooks): emit `content.unpublished` with the affected paths.
 }
 
 /** Changes the status of one language without saving content. */
@@ -1031,29 +1461,175 @@ export async function changePostStatus(
   locale: string,
   action: StatusAction,
   actor: Actor,
+  options: { confirmShared?: readonly string[] | 'all' } = {},
 ): Promise<ContentStatus> {
-  return db.transaction(async (tx) => {
-    const row = await findTranslation(tx, postId, locale, true);
-    if (!row) throw new PostError('not_found');
-    if (!canTransition(row.status, action)) throw new PostError('invalid_status');
-    const t = schema.postsTranslations;
-    const to = TRANSITIONS[action].to;
-    await tx
-      .update(t)
-      .set({
-        status: to,
-        updatedBy: actor.id,
-        updatedAt: sql`now()`,
-        ...(action === 'publish' && {
-          publishedAt: sql`coalesce(${t.publishedAt}, now())`,
-          modifiedAt: sql`now()`,
-        }),
-        ...(action === 'unpublish' && { unpublishedAt: sql`now()` }),
-      })
-      .where(eq(t.id, row.id));
-    await auditStatus(tx, postId, locale, row.status, to, actor);
-    return to;
+  try {
+    return await db.transaction((tx) =>
+      applyAction(tx, postId, locale, action, actor, options.confirmShared),
+    );
+  } catch (error) {
+    if (error instanceof PostError) throw error;
+    return uniqueRace('post', error);
+  }
+}
+
+/**
+ * Publishes one language from its working copy (or the version itself when it is not live),
+ * with the shared fields' working copy (docs/adr/0020). The editor's publish buttons and
+ * scheduled publishing both end here. `confirmShared` lists the other published languages the
+ * shared changes may reach (`'all'`: whichever they are).
+ */
+export async function publishPost(
+  db: Database,
+  postId: string,
+  locale: string,
+  actor: Actor,
+  options: { confirmShared?: readonly string[] | 'all' } = {},
+): Promise<{ revisionId: string }> {
+  try {
+    return await db.transaction(async (tx) => {
+      const post = await lockPost(tx, postId);
+      const language = await lockLanguage(tx, postId, locale);
+      const { revisionId } = await publishLocked(
+        tx,
+        postId,
+        locale,
+        { post, language },
+        actor,
+        options.confirmShared,
+      );
+      return { revisionId };
+    });
+  } catch (error) {
+    if (error instanceof PostError) throw error;
+    return uniqueRace('post', error);
+  }
+}
+
+/**
+ * Throws away the unpublished changes the editor of a language shows: the language's working
+ * copy and the shared fields' one. The live versions stay as they are.
+ */
+export async function discardPostCopy(
+  db: Database,
+  postId: string,
+  locale: string,
+  actor: Actor,
+  options: { version?: string | undefined; sharedVersion?: string | undefined } = {},
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const { post, sharedCopy } = await lockPost(tx, postId);
+    const { row, copy } = await lockLanguage(tx, postId, locale);
+    if (options.version && versionOf(copy, row.updatedAt) !== options.version) {
+      throw new PostError('edit_conflict');
+    }
+    if (options.sharedVersion && versionOf(sharedCopy, post.updatedAt) !== options.sharedVersion) {
+      throw new PostError('edit_conflict');
+    }
+    if (!copy && !sharedCopy) throw new PostError('no_changes');
+    if (copy) {
+      await removeCopies(tx, 'post', postId, [locale]);
+      await writeUsages(tx, target(postId, locale), contentMediaUses(rowContent(row)));
+    }
+    if (sharedCopy) {
+      await removeCopies(tx, 'post', postId, [SHARED]);
+      const live = await sharedOf(tx, postId, post.cover);
+      await writeUsages(tx, target(postId, SHARED), sharedMediaUses(live));
+    }
+    await audit(tx, {
+      action: 'posts.discard',
+      actorId: actor.id,
+      targetType: 'post',
+      targetId: postId,
+      details: { locale, language: copy !== undefined, shared: sharedCopy !== undefined },
+      ip: actor.ip,
+    });
   });
+}
+
+/** Version snapshots of a language, newest first. */
+export async function postRevisions(
+  db: Executor,
+  postId: string,
+  locale: string,
+): Promise<RevisionSummary[]> {
+  if (!isUuid(postId)) return [];
+  return listRevisions(db, 'post', postId, locale);
+}
+
+export interface PostRevision extends RevisionSummary {
+  content: PostContent;
+  shared: PostShared;
+  /** Fields that differ from what the editor edits now (language and shared fields). */
+  changed: string[];
+}
+
+/** One snapshot of a language, compared with what the editor edits now. */
+export async function getPostRevision(
+  db: Executor,
+  postId: string,
+  locale: string,
+  revisionId: string,
+): Promise<PostRevision> {
+  const post = await getPost(db, postId);
+  const current = await getPostTranslation(db, postId, locale);
+  const revision = await findRevision(db, 'post', postId, locale, revisionId);
+  if (!revision) throw new PostError('revision_not_found');
+  const content = contentOf(readContent(revision.snapshot.content));
+  const shared = readShared(revision.snapshot.shared);
+  const summary: RevisionSummary = {
+    id: revision.id,
+    publishedAt: revision.publishedAt,
+    publishedBy: revision.publishedBy,
+    title: revision.title,
+    slug: revision.slug,
+  };
+  const editedShared: PostShared = {
+    cover: post.cover,
+    categoryIds: post.categoryIds,
+    tagIds: post.tagIds,
+    authorIds: post.authorIds,
+  };
+  return {
+    ...summary,
+    content,
+    shared,
+    changed: [
+      ...changedFields({ ...current }, { ...content }),
+      ...changedFields({ ...editedShared }, { ...shared }),
+    ],
+  };
+}
+
+/**
+ * Loads a snapshot into the working copy — the language's fields and the shared ones (chapter 3:
+ * rollback never changes the live version); it is reviewed and published like any edit. The same
+ * checks as a save apply, so categories, tags, authors or media deleted since make it fail.
+ */
+export async function rollbackPost(
+  ctx: MediaContext,
+  postId: string,
+  locale: string,
+  revisionId: string,
+  actor: Actor,
+  options: { version?: string | undefined; sharedVersion?: string | undefined } = {},
+): Promise<SaveResult> {
+  const revision = await findRevision(ctx.db, 'post', postId, locale, revisionId);
+  if (!revision) throw new PostError('revision_not_found');
+  const content = contentOf(readContent(revision.snapshot.content));
+  const parsed = parsePostInput({ ...content, shared: readShared(revision.snapshot.shared) });
+  return savePostContent(
+    ctx,
+    postId,
+    locale,
+    parsed,
+    actor,
+    { version: options.version, sharedVersion: options.sharedVersion },
+    {
+      action: 'posts.rollback',
+      details: { revisionId, revisionPublishedAt: revision.publishedAt.toISOString() },
+    },
+  );
 }
 
 /** Deletes one language version; the last one is refused (delete the post). */
@@ -1080,6 +1656,7 @@ export async function deletePostTranslation(
       .where(and(eq(t.entityId, postId), ne(t.id, row.id)));
     if ((others?.n ?? 0) === 0) throw new PostError('last_translation');
     await tx.delete(t).where(eq(t.id, row.id));
+    await removeHistory(tx, 'post', postId, locale);
     await clearMediaUsages(tx, target(postId, locale));
     await audit(tx, {
       action: 'posts.translation_delete',
@@ -1118,6 +1695,7 @@ export async function deletePost(db: Database, postId: string, actor: Actor): Pr
       .from(t)
       .where(eq(t.entityId, postId));
     await clearMediaUsages(tx, target(postId));
+    await removeHistory(tx, 'post', postId);
     try {
       await tx.delete(schema.posts).where(eq(schema.posts.id, postId));
     } catch (error) {

@@ -82,6 +82,7 @@ describe('pages access', () => {
     expect(Object.keys(modules).sort()).toEqual([
       './+page.server.ts',
       './[id]/+page.server.ts',
+      './[id]/revisions/[revisionId]/+page.server.ts',
       './new/+page.server.ts',
     ]);
     expect(handlers.filter((h) => h.method === 'POST').map((h) => h.name)).toEqual([
@@ -90,6 +91,8 @@ describe('pages access', () => {
       './[id]/+page.server.ts ?/withdraw',
       './[id]/+page.server.ts ?/publish',
       './[id]/+page.server.ts ?/unpublish',
+      './[id]/+page.server.ts ?/discard',
+      './[id]/+page.server.ts ?/rollback',
       './[id]/+page.server.ts ?/home',
       './[id]/+page.server.ts ?/addTranslation',
       './[id]/+page.server.ts ?/deleteTranslation',

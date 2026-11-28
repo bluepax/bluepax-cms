@@ -97,6 +97,7 @@ describe('posts access', () => {
     expect(Object.keys(modules).sort()).toEqual([
       './+page.server.ts',
       './[id]/+page.server.ts',
+      './[id]/revisions/[revisionId]/+page.server.ts',
       './authors/+page.server.ts',
       './authors/[id]/+page.server.ts',
       './authors/new/+page.server.ts',
@@ -113,6 +114,8 @@ describe('posts access', () => {
       './[id]/+page.server.ts ?/withdraw',
       './[id]/+page.server.ts ?/publish',
       './[id]/+page.server.ts ?/unpublish',
+      './[id]/+page.server.ts ?/discard',
+      './[id]/+page.server.ts ?/rollback',
       './[id]/+page.server.ts ?/addTranslation',
       './[id]/+page.server.ts ?/deleteTranslation',
       './[id]/+page.server.ts ?/deletePost',

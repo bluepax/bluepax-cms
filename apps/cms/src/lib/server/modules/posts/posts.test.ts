@@ -624,12 +624,14 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       details: { locale: 'en', from: 'in_review', to: 'published' },
     });
 
-    // Saving a live version changes its dateModified, not the publication date.
+    // Saving a live version goes into its working copy: the dates stay until it is published,
+    // which moves dateModified on but keeps the publication date.
     await new Promise((r) => setTimeout(r, 20));
     await savePost(ctx, id, 'en', content({ title: 'Dated again', slug: 'dated' }), actor);
     const edited = await getPostTranslation(db, id, 'en');
-    expect(edited.publishedAt).toEqual(first.publishedAt);
-    expect(edited.modifiedAt!.getTime()).toBeGreaterThan(first.modifiedAt!.getTime());
+    expect(edited.title).toBe('Dated again');
+    expect(edited.workingCopy).not.toBeNull();
+    expect(edited.modifiedAt).toEqual(first.modifiedAt);
     // Clearing the date of a published version keeps it; a future date is refused.
     await savePost(
       ctx,
@@ -638,7 +640,7 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       content({ title: 'Dated again', slug: 'dated', publishedAt: null }),
       actor,
     );
-    expect((await getPostTranslation(db, id, 'en')).publishedAt).toEqual(first.publishedAt);
+    expect((await getPostTranslation(db, id, 'en')).pendingPublishedAt).toBeNull();
     const future = new Date(Date.now() + 86_400_000).toISOString();
     expect(
       (
@@ -647,6 +649,7 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
         )
       ).fields,
     ).toEqual(['publishedAt']);
+    // A past date waits in the working copy and applies when published.
     const past = '2020-03-01T08:00:00.000Z';
     await savePost(
       ctx,
@@ -655,7 +658,15 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       content({ title: 'Dated again', slug: 'dated', publishedAt: past }),
       actor,
     );
-    expect((await getPostTranslation(db, id, 'en')).publishedAt?.toISOString()).toBe(past);
+    const pending = await getPostTranslation(db, id, 'en');
+    expect(pending.publishedAt).toEqual(first.publishedAt);
+    expect(pending.pendingPublishedAt?.toISOString()).toBe(past);
+    await changePostStatus(db, id, 'en', 'publish', actor);
+    const republished = await getPostTranslation(db, id, 'en');
+    expect(republished.publishedAt?.toISOString()).toBe(past);
+    expect(republished.title).toBe('Dated again');
+    expect(republished.workingCopy).toBeNull();
+    expect(republished.modifiedAt!.getTime()).toBeGreaterThan(first.modifiedAt!.getTime());
 
     // Offline and back: the publication date stays.
     await changePostStatus(db, id, 'en', 'unpublish', actor);
@@ -669,8 +680,11 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       (await listPosts(db, { locale: 'ar', status: 'missing' })).items.map((p) => p.id),
     ).toContain(id);
 
-    // A slug change is kept in the audit log for the redirects of M2.
-    await savePost(ctx, id, 'en', content({ title: 'Dated again', slug: 'dated-post' }), actor);
+    // A slug change of the live address is kept in the audit log when it is published, for the
+    // redirects of the seo item.
+    await savePost(ctx, id, 'en', content({ title: 'Dated again', slug: 'dated-post' }), actor, {
+      status: 'publish',
+    });
     expect(await lastAudit()).toMatchObject({
       action: 'posts.slug_change',
       details: { locale: 'en', from: 'dated', to: 'dated-post', published: true },

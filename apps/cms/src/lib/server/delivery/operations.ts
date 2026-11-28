@@ -117,11 +117,23 @@ async function preview(ctx: DeliveryContext, token: string): Promise<HandlerResu
   if (type === 'page') {
     const found = await pageForPreview(ctx, id, locale);
     if (!found) throw notFound('page');
-    body = { type, expiresAt, status: found.status, page: found.page };
+    body = {
+      type,
+      expiresAt,
+      status: found.status,
+      workingCopy: found.workingCopy,
+      page: found.page,
+    };
   } else {
     const found = await postForPreview(ctx, id, locale);
     if (!found) throw notFound('post');
-    body = { type, expiresAt, status: found.status, post: found.post };
+    body = {
+      type,
+      expiresAt,
+      status: found.status,
+      workingCopy: found.workingCopy,
+      post: found.post,
+    };
   }
   return { body };
 }
@@ -263,7 +275,8 @@ export const OPERATIONS: readonly Operation[] = [
     method: 'GET',
     path: '/preview/{token}',
     module: 'api',
-    summary: 'A page or post language version as it is now, from a signed preview link',
+    summary:
+      'A page or post language version with its unpublished changes, from a signed preview link',
     params: [
       {
         name: 'token',
