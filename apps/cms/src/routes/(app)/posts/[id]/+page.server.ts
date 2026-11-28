@@ -10,8 +10,11 @@ import {
   createPostTranslation,
   deletePost,
   deletePostTranslation,
+  discardPostCopy,
   getPost,
   getPostTranslation,
+  postRevisions,
+  rollbackPost,
   savePost,
   type PostInput,
 } from '#lib/server/modules/posts/posts.ts';
@@ -50,12 +53,13 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     ...(translation ? richTextMedia(translation.body) : []),
     ...(translation?.seo.ogImage ? [translation.seo.ogImage] : []),
   ];
-  const [views, categories, tags, authors, { site }] = await Promise.all([
+  const [views, categories, tags, authors, { site }, revisions] = await Promise.all([
     getMediaViews(db, storage, mediaIds),
     termOptions(db, 'category'),
     termOptions(db, 'tag'),
     authorOptions(db),
     exportInstanceConfig(db),
+    translation ? postRevisions(db, post.id, locale) : [],
   ]);
   return {
     post,
@@ -82,6 +86,9 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     routes: setup.routes,
     options: { categories, tags, authors },
     site: { name: site.name, publisher: site.publisher },
+    revisions,
+    /** Set after a rollback, which redirects back here. */
+    rolledBack: url.searchParams.has('rolledBack'),
     can: {
       publish: can(user, POSTS_PUBLISH),
       delete: can(user, POSTS_DELETE),
@@ -102,6 +109,8 @@ const save =
         version: field(form, 'version'),
         sharedVersion: field(form, 'sharedVersion'),
         status,
+        // The other published languages the editor confirmed the shared changes for.
+        confirmShared: field(form, 'confirmShared').split(',').filter(Boolean),
       });
     });
 
@@ -112,6 +121,31 @@ export const actions: Actions = {
   publish: save('publish', [POSTS_PUBLISH], 'publish'),
   // Taking a post offline keeps the form's edits too, so nothing typed is lost.
   unpublish: save('unpublish', [POSTS_PUBLISH], 'unpublish'),
+  // The live versions stay; the working copies go (docs/adr/0020).
+  discard: (event) =>
+    postAction(event, [POSTS_EDIT], 'discard', (form, actor) =>
+      discardPostCopy(getDatabase(), event.params.id, field(form, 'locale'), actor, {
+        version: field(form, 'version'),
+        sharedVersion: field(form, 'sharedVersion'),
+      }),
+    ),
+  // Loads a snapshot into the working copy, from the history here or the snapshot's own page.
+  rollback: (event) =>
+    postAction(event, [POSTS_EDIT], 'rollback', async (form, actor) => {
+      const locale = field(form, 'locale');
+      await rollbackPost(
+        mediaContext(),
+        event.params.id,
+        locale,
+        field(form, 'revisionId'),
+        actor,
+        {
+          version: field(form, 'version'),
+          sharedVersion: field(form, 'sharedVersion'),
+        },
+      );
+      redirect(303, `/posts/${event.params.id}?locale=${encodeURIComponent(locale)}&rolledBack`);
+    }),
   addTranslation: (event) =>
     postAction(event, [POSTS_EDIT], 'addTranslation', async (form, actor) => {
       const locale = field(form, 'locale');

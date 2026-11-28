@@ -122,6 +122,13 @@
               <span class="rounded px-2 py-0.5 text-xs {statusClass(item.status)}">
                 {item.status ? statusText(item.status) : m.pages_status_missing()}
               </span>
+              {#if item.copy}
+                <span
+                  class="ms-1 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                >
+                  {item.copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
+                </span>
+              {/if}
             </Table.Cell>
             <Table.Cell class="max-w-48 truncate text-xs">
               {item.categoryIds.map(categoryName).join(', ') || '—'}

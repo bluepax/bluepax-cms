@@ -15,8 +15,9 @@
   import BlockEditor, { type EditedBlock } from './block-editor.svelte';
 
   // The editor of one language: title, blocks and the SEO panel in one form. The status
-  // buttons save the form too, so nothing typed is lost (in M1 edits change the content
-  // directly; working copies follow in M2).
+  // buttons save the form too, so nothing typed is lost. A published language keeps its live
+  // version: saving stores the edits in its working copy, which is published or discarded
+  // later (docs/adr/0020).
   interface Translation {
     pageId: string;
     locale: string;
@@ -29,6 +30,8 @@
     updatedBy: string | null;
     seo: SeoState;
     blocks: EditedBlock[];
+    workingCopy: { status: 'draft' | 'in_review'; updatedAt: Date } | null;
+    liveUpdatedAt: Date;
   }
 
   let {
@@ -87,6 +90,16 @@
 
   const invalid = $derived(failedIn(form));
   const status = $derived(translation.status);
+  const copy = $derived(translation.workingCopy?.status ?? null);
+  // What the buttons may do: through the working copy when there is one (status.ts canAct).
+  // Edits not saved yet count, since every button saves the form first.
+  const canSubmit = $derived(
+    copy
+      ? copy === 'draft'
+      : status === 'draft' || status === 'unpublished' || (status === 'published' && dirty),
+  );
+  const canWithdraw = $derived(copy ? copy === 'in_review' : status === 'in_review');
+  const canPublish = $derived(status !== 'published' || copy !== null || dirty);
   const markDirty = () => (dirty = true);
   // The address from the route templates: the home page has its own template.
   const path = $derived(pagePath(translation.locale, slug, isHome, routes));
@@ -159,6 +172,13 @@
             name: translation.updatedBy ?? '—',
           })}
         </span>
+        {#if copy}
+          <span
+            class="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+          >
+            {copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
+          </span>
+        {/if}
         {#if dirty}<span class="text-xs text-amber-700 dark:text-amber-400">
             {m.pages_unsaved_badge()}
           </span>{/if}
@@ -166,7 +186,7 @@
       <div class="flex flex-wrap gap-2">
         <Button type="submit" size="sm" variant="outline" disabled={submitting}>{m.save()}</Button>
         <PreviewLink type="page" id={translation.pageId} locale={translation.locale} />
-        {#if status === 'draft' || status === 'unpublished'}
+        {#if canSubmit}
           <Button
             type="submit"
             size="sm"
@@ -177,7 +197,7 @@
             {m.pages_submit()}
           </Button>
         {/if}
-        {#if status === 'in_review'}
+        {#if canWithdraw}
           <Button
             type="submit"
             size="sm"
@@ -188,9 +208,22 @@
             {m.pages_withdraw()}
           </Button>
         {/if}
-        {#if can.publish && status !== 'published'}
+        {#if can.publish && canPublish}
           <Button type="submit" size="sm" formaction={act('publish')} disabled={submitting}>
-            {m.pages_publish()}
+            {status === 'published' ? m.pages_publish_changes() : m.pages_publish()}
+          </Button>
+        {/if}
+        {#if copy}
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            formaction={act('discard')}
+            formnovalidate
+            data-confirm={m.pages_discard_confirm()}
+            disabled={submitting}
+          >
+            {m.pages_discard()}
           </Button>
         {/if}
         {#if can.publish && status === 'published'}
@@ -207,7 +240,13 @@
         {/if}
       </div>
     </div>
-    {#if status === 'published'}
+    {#if copy && status === 'published'}
+      <p class="text-muted-foreground -mt-4 text-xs">
+        {m.pages_copy_hint({ time: formatDate(translation.liveUpdatedAt) })}
+      </p>
+    {:else if copy}
+      <p class="text-muted-foreground -mt-4 text-xs">{m.pages_copy_offline_hint()}</p>
+    {:else if status === 'published'}
       <p class="text-muted-foreground -mt-4 text-xs">{m.pages_live_hint()}</p>
     {/if}
 
