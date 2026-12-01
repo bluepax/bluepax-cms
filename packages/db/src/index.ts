@@ -12,7 +12,7 @@ export * from './migrate.ts';
 export * from './queries.ts';
 export * as schema from './schema/index.ts';
 export { DELIVERY_SCOPES, type DeliveryScope } from './schema/api.ts';
-export type { DraftStatus } from './schema/core.ts';
+export type { DraftStatus, ScheduleStatus } from './schema/core.ts';
 export type { ContentStatus, SeoFields } from './schema/pages.ts';
 export type { PostSource, RichTextJson } from './schema/posts.ts';
 export type { AddressLines, Localized } from './schema/site.ts';
