@@ -516,8 +516,8 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
     const list = await listPages(db, { locale: 'en', status: 'unpublished' });
     expect(list.items.map((i) => i.id)).toContain(id);
     expect(list.items.find((i) => i.id === id)?.languages).toEqual([
-      { locale: 'ar', status: 'published', copy: null },
-      { locale: 'en', status: 'unpublished', copy: null },
+      { locale: 'ar', status: 'published', copy: null, schedule: null },
+      { locale: 'en', status: 'unpublished', copy: null, schedule: null },
     ]);
     expect((await listPages(db, { locale: 'ar', query: 'careers' })).items).toHaveLength(1);
   });
