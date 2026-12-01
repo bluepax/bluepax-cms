@@ -40,6 +40,19 @@ import {
 } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
+import {
+  cancelStaleJobs,
+  claimSchedule,
+  removeSchedule,
+  schedulable,
+  scheduleInfo,
+  scheduleMarks,
+  writeSchedule,
+  type PublishQueue,
+  type ScheduleClaim,
+  type ScheduleInfo,
+  type ScheduleMark,
+} from '../../content/schedules.ts';
 import { emptySeo, seoSchema } from '../../content/seo.ts';
 import {
   TRANSITIONS,
@@ -67,6 +80,7 @@ import {
   type RevisionSummary,
 } from '../../content/working-copies.ts';
 import { exportInstanceConfig } from '../../instance.ts';
+import { log } from '../../log.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
 import { sameJson } from '../pages/blocks.ts';
 import { authorOfUser } from './authors.ts';
@@ -116,6 +130,8 @@ export interface PostsSetup {
   routes: RouteTemplates;
   /** Reserved slugs: the configured ones and the fixed segments of the route templates. */
   reserved: { configured: string[]; routes: string[] };
+  /** The site's time zone, which scheduled publications are entered and shown in. */
+  timeZone: string;
 }
 
 export async function postsSetup(db: Executor): Promise<PostsSetup> {
@@ -129,6 +145,7 @@ export async function postsSetup(db: Executor): Promise<PostsSetup> {
       configured: config.frontend.reservedSlugs,
       routes: routeFixedSegments(config.frontend.routes),
     },
+    timeZone: config.site.timezone,
   };
 }
 
@@ -143,6 +160,8 @@ export interface LanguageStatus {
    * shared fields; null without any.
    */
   copy: DraftStatus | null;
+  /** The language's scheduled publication; null without one (docs/adr/0021). */
+  schedule: ScheduleMark | null;
 }
 
 export interface PostListItem {
@@ -154,6 +173,8 @@ export interface PostListItem {
   status: ContentStatus | null;
   /** Unpublished changes of the listed language (see LanguageStatus.copy); null without. */
   copy: DraftStatus | null;
+  /** Scheduled publication of the listed language; null without. */
+  schedule: ScheduleMark | null;
   publishedAt: Date | null;
   updatedAt: Date;
   /** Status of every language version, for the list's language column. */
@@ -164,10 +185,11 @@ export interface PostListItem {
 export interface PostFilter {
   locale: string;
   /**
-   * A status, `missing` (posts without this language) or undefined for all. `in_review` also
-   * lists languages whose working copy is in review.
+   * A status, `missing` (posts without this language), `scheduled` (languages with a scheduled
+   * publication, failed ones too) or undefined for all. `in_review` also lists languages whose
+   * working copy is in review.
    */
-  status?: ContentStatus | 'missing';
+  status?: ContentStatus | 'missing' | 'scheduled';
   categoryId?: string;
   /** Part of the title or slug. */
   query?: string;
@@ -191,11 +213,21 @@ async function languageStatuses(db: Executor, ids: string[]) {
     .where(inArray(t.entityId, ids))
     .orderBy(asc(t.locale));
   const copies = await copyStates(db, 'post', ids);
+  const schedules = await scheduleMarks(db, 'post', ids);
   for (const row of rows) {
     const copy = languageCopy(copies.get(row.postId), row.locale);
-    map.set(row.postId, [...(map.get(row.postId) ?? []), { ...row, copy }]);
+    const schedule = schedules.get(row.postId)?.get(row.locale) ?? null;
+    map.set(row.postId, [...(map.get(row.postId) ?? []), { ...row, copy, schedule }]);
   }
   return map;
+}
+
+/** A scheduled publication of the language row `t`. */
+function hasSchedule(t: typeof schema.postsTranslations) {
+  const p = schema.publishSchedules;
+  return exists(
+    sql`(select 1 from ${p} where ${p.entityType} = 'post' and ${p.entityId} = ${t.entityId} and ${p.locale} = ${t.locale})`,
+  );
 }
 
 /** A working copy of the language row `t` (or of its post's shared fields) in review. */
@@ -255,7 +287,7 @@ export async function listPosts(
         ? sql`false`
         : undefined;
 
-  let rows: Omit<PostListItem, 'languages' | 'categoryIds' | 'copy'>[];
+  let rows: Omit<PostListItem, 'languages' | 'categoryIds' | 'copy' | 'schedule'>[];
   let total: number;
   if (filter.status === 'missing') {
     const where = and(
@@ -297,9 +329,11 @@ export async function listPosts(
       eq(t.locale, filter.locale),
       filter.status === 'in_review'
         ? or(eq(t.status, 'in_review'), copyInReview(t))
-        : filter.status
-          ? eq(t.status, filter.status)
-          : undefined,
+        : filter.status === 'scheduled'
+          ? hasSchedule(t)
+          : filter.status
+            ? eq(t.status, filter.status)
+            : undefined,
       query ? matches(query) : undefined,
       inCategory,
     );
@@ -334,12 +368,19 @@ export async function listPosts(
   return {
     items: rows.map((row) => {
       const versions = languages.get(row.id) ?? [];
+      const own = versions.find((v) => v.locale === row.locale);
       return {
         ...row,
         // A post without this language is shown with the title of another one.
         title: row.locale ? row.title : (versions[0]?.title ?? ''),
-        copy: versions.find((v) => v.locale === row.locale)?.copy ?? null,
-        languages: versions.map(({ locale, status, copy }) => ({ locale, status, copy })),
+        copy: own?.copy ?? null,
+        schedule: own?.schedule ?? null,
+        languages: versions.map(({ locale, status, copy, schedule }) => ({
+          locale,
+          status,
+          copy,
+          schedule,
+        })),
         categoryIds: categories.get(row.id) ?? [],
       };
     }),
@@ -413,7 +454,7 @@ export async function getPost(db: Executor, id: string): Promise<PostSummary> {
   const [row] = await db.select().from(schema.posts).where(eq(schema.posts.id, id));
   if (!row) throw new PostError('not_found');
   const t = schema.postsTranslations;
-  const [translations, copies, sharedCopy] = await allQueries(db, [
+  const [translations, copies, sharedCopy, schedules] = await allQueries(db, [
     () =>
       db
         .select({ locale: t.locale, status: t.status, title: t.title, slug: t.slug })
@@ -422,6 +463,7 @@ export async function getPost(db: Executor, id: string): Promise<PostSummary> {
         .orderBy(asc(t.locale)),
     () => copyStates(db, 'post', [id]),
     () => findCopy(db, 'post', id, SHARED),
+    () => scheduleMarks(db, 'post', [id]),
   ]);
   return {
     id: row.id,
@@ -432,6 +474,7 @@ export async function getPost(db: Executor, id: string): Promise<PostSummary> {
     translations: translations.map((v) => ({
       ...v,
       copy: languageCopy(copies.get(id), v.locale),
+      schedule: schedules.get(id)?.get(v.locale) ?? null,
     })),
   };
 }
@@ -472,6 +515,8 @@ export interface PostTranslation extends PostContent {
   workingCopy: { status: DraftStatus; createdAt: Date; updatedAt: Date } | null;
   /** When the language version itself (the live one, when published) last changed. */
   liveUpdatedAt: Date;
+  /** The language's scheduled publication (docs/adr/0021); null without one. */
+  schedule: ScheduleInfo | null;
 }
 
 async function findTranslation(db: Executor, postId: string, locale: string, lock = false) {
@@ -563,6 +608,7 @@ export async function getPostTranslation(
       ? { status: copy.status, createdAt: copy.createdAt, updatedAt: copy.updatedAt }
       : null,
     liveUpdatedAt: row.updatedAt,
+    schedule: await scheduleInfo(db, 'post', postId, locale),
   };
 }
 
@@ -1021,8 +1067,16 @@ export interface SaveOptions {
   sharedVersion?: string | undefined;
   /** A status change in the same transaction, e.g. save and publish. */
   status?: StatusAction | undefined;
-  /** Publishing: the other published languages the shared changes may reach (see publishPost). */
+  /**
+   * Publishing and scheduling: the other published languages the shared changes may reach (see
+   * publishPost).
+   */
   confirmShared?: readonly string[] | 'all' | undefined;
+  /**
+   * Schedules the language's publication in the same transaction (save, then schedule;
+   * docs/adr/0021). Needs `posts.publish`, like publishing.
+   */
+  schedule?: { at: Date; queue: PublishQueue } | undefined;
 }
 
 export interface SaveResult {
@@ -1032,6 +1086,8 @@ export interface SaveResult {
   workingCopy: boolean;
   /** Whether the saved slug differs from the one edited before. */
   slugChanged: boolean;
+  /** When the language is now scheduled to be published, if this save scheduled it. */
+  scheduledAt?: Date;
 }
 
 interface ParsedPost {
@@ -1211,13 +1267,60 @@ async function storePost(
   return { workingCopy: intoCopy, slugChanged: content.slug !== before.slug };
 }
 
+/** Logs that a language's scheduled publication went away without running. */
+async function auditUnschedule(
+  tx: Executor,
+  postId: string,
+  locale: string,
+  removed: { publishAt: Date } | undefined,
+  reason: 'cancelled' | 'published' | 'unpublished' | 'discarded',
+  actor: Actor,
+): Promise<void> {
+  if (!removed) return;
+  await audit(tx, {
+    action: 'posts.unschedule',
+    actorId: actor.id,
+    targetType: 'post',
+    targetId: postId,
+    details: { locale, at: removed.publishAt.toISOString(), reason },
+    ip: actor.ip,
+  });
+}
+
+/**
+ * The other published languages that publishing a locked language would change too, through
+ * the shared fields' working copy; empty when the shared fields stay as they are. Without all of
+ * them in `confirmShared`, `shared_confirm` names them (chapter 3: "影响其他已发布语言时先提示").
+ */
+async function sharedReach(
+  tx: Executor,
+  postId: string,
+  locale: string,
+  post: PostState,
+  confirmShared: readonly string[] | 'all' | undefined,
+): Promise<{ liveShared: PostShared; shared: PostShared; changed: boolean; others: string[] }> {
+  const liveShared = await sharedOf(tx, postId, post.post.cover);
+  const shared = post.sharedCopy ? readShared(post.sharedCopy.content) : liveShared;
+  const changed = !sameJson(shared, liveShared);
+  const others = (await publishedLocales(tx, postId)).filter((l) => l !== locale);
+  if (changed && others.length > 0 && confirmShared !== 'all') {
+    if (!others.every((l) => confirmShared?.includes(l))) {
+      throw new PostError('shared_confirm', { locales: others });
+    }
+  }
+  return { liveShared, shared, changed, others };
+}
+
 /**
  * Publishes a locked language: its working copy (or the version itself when it is not live)
  * together with the shared fields' working copy. When the shared changes reach other published
  * languages, those must be in `confirmShared` (chapter 3: "影响其他已发布语言时先提示"), else
  * `shared_confirm` names them. What must still hold is checked again (slug, categories, tags,
  * authors, media); then the content goes live, the working copies are removed and a snapshot is
- * stored. A slug change of a live address is logged here (`posts.slug_change`).
+ * stored. A slug change of a live address is logged here (`posts.slug_change`). This is the one
+ * publish path (docs/adr/0020): by hand, and at the time of a scheduled publication, whose
+ * `claim` must still be current (docs/adr/0021). A publication by hand takes the place of a
+ * pending schedule.
  */
 async function publishLocked(
   tx: Executor,
@@ -1226,20 +1329,21 @@ async function publishLocked(
   states: { post: PostState; language: LanguageState },
   actor: Actor,
   confirmShared: readonly string[] | 'all' | undefined,
+  claim?: ScheduleClaim,
 ): Promise<{ revisionId: string; slugChanged: boolean }> {
-  const { post, sharedCopy } = states.post;
+  const { sharedCopy } = states.post;
   const { row, copy } = states.language;
+  const part = { type: 'post' as const, id: postId, locale };
+  // A stale job stops here, before anything else is checked or recorded.
+  const scheduled = claim ? await claimSchedule(tx, part, claim) : undefined;
   if (!copy && !sharedCopy && row.status === 'published') throw new PostError('no_changes');
 
-  const liveShared = await sharedOf(tx, postId, post.cover);
-  const shared = sharedCopy ? readShared(sharedCopy.content) : liveShared;
-  const sharedChanged = !sameJson(shared, liveShared);
-  const others = (await publishedLocales(tx, postId)).filter((l) => l !== locale);
-  if (sharedChanged && others.length > 0 && confirmShared !== 'all') {
-    if (!others.every((l) => confirmShared?.includes(l))) {
-      throw new PostError('shared_confirm', { locales: others });
-    }
-  }
+  const {
+    liveShared,
+    shared,
+    changed: sharedChanged,
+    others,
+  } = await sharedReach(tx, postId, locale, states.post, confirmShared);
 
   const own = rowContent(row);
   const stored = copy ? readContent(copy.content) : undefined;
@@ -1303,9 +1407,20 @@ async function publishLocked(
       workingCopy: copy !== undefined || sharedCopy !== undefined,
       revisionId,
       ...(sharedChanged && { shared: true, locales: others }),
+      ...(scheduled && { scheduled: { id: scheduled.id, at: scheduled.publishAt.toISOString() } }),
     },
     ip: actor.ip,
   });
+  if (!claim) {
+    await auditUnschedule(
+      tx,
+      postId,
+      locale,
+      await removeSchedule(tx, 'post', postId, locale),
+      'published',
+      actor,
+    );
+  }
   const slugChanged = liveSlug !== null && liveSlug !== content.slug;
   if (slugChanged) {
     // The live address moved: the seo item writes the 301 from this entry.
@@ -1370,7 +1485,57 @@ async function applyAction(
     })
     .where(eq(t.id, row.id));
   await auditStatus(tx, postId, locale, row.status, to, actor);
+  if (action === 'unpublish') {
+    // Taking a language offline is a decision of its own: it must not come back at the time
+    // of a publication scheduled before (docs/adr/0021).
+    const removed = await removeSchedule(tx, 'post', postId, locale);
+    await auditUnschedule(tx, postId, locale, removed, 'unpublished', actor);
+  }
   return to;
+}
+
+/**
+ * Schedules the publication of a language at `at` (docs/adr/0021): there must be something to
+ * publish, as for the publish button, and the other published languages the shared changes
+ * would reach must be confirmed now; the confirmation is stored with the schedule. Returns the
+ * job a reschedule made stale.
+ */
+async function scheduleLocked(
+  tx: Executor,
+  postId: string,
+  locale: string,
+  schedule: { at: Date; queue: PublishQueue },
+  actor: Actor,
+  confirmShared: readonly string[] | 'all' | undefined,
+): Promise<string | undefined> {
+  const post = await lockPost(tx, postId);
+  const { row, copy } = await lockLanguage(tx, postId, locale);
+  const parts = [copy, post.sharedCopy].filter((p) => p !== undefined);
+  if (!canAct(row.status, copyState(parts), 'publish')) throw new PostError('no_changes');
+  const { changed, others } = await sharedReach(tx, postId, locale, post, confirmShared);
+  const confirmed = changed ? others : [];
+  const { previous } = await writeSchedule(
+    tx,
+    schedule.queue,
+    { type: 'post', id: postId, locale },
+    schedule.at,
+    actor,
+    { confirmShared: confirmed },
+  );
+  await audit(tx, {
+    action: 'posts.schedule',
+    actorId: actor.id,
+    targetType: 'post',
+    targetId: postId,
+    details: {
+      locale,
+      at: schedule.at.toISOString(),
+      ...(previous && { previousAt: previous.publishAt.toISOString() }),
+      ...(confirmed.length > 0 && { confirmShared: confirmed }),
+    },
+    ip: actor.ip,
+  });
+  return previous?.jobId;
 }
 
 async function savePostContent(
@@ -1382,10 +1547,16 @@ async function savePostContent(
   options: SaveOptions,
   entry: { action: 'posts.update' | 'posts.rollback'; details?: Record<string, unknown> },
 ): Promise<SaveResult> {
+  const { schedule } = options;
+  if (schedule && !schedulable(schedule.at)) {
+    throw new PostError('schedule_past', { fields: ['scheduleAt'] });
+  }
   const uses = contentMediaUses(parsed.content);
   await prepareMedia(ctx, [...(parsed.shared ? sharedMediaUses(parsed.shared) : []), ...uses]);
+  let stale: string | undefined;
+  let result: SaveResult;
   try {
-    return await ctx.db.transaction(async (tx) => {
+    result = await ctx.db.transaction(async (tx) => {
       const post = await lockPost(tx, postId);
       const language = await lockLanguage(tx, postId, locale);
       if (options.version && versionOf(language.copy, language.row.updatedAt) !== options.version) {
@@ -1405,13 +1576,20 @@ async function savePostContent(
       const status = options.status
         ? await applyAction(tx, postId, locale, options.status, actor, options.confirmShared)
         : language.row.status;
-      return { status, ...stored };
+      if (schedule) {
+        stale = await scheduleLocked(tx, postId, locale, schedule, actor, options.confirmShared);
+      }
+      return { status, ...stored, ...(schedule && { scheduledAt: schedule.at }) };
     });
   } catch (error) {
     if (error instanceof PostError) throw error;
     return uniqueRace('post', error);
   }
+  if (schedule) await cancelStaleJobs(schedule.queue, [stale], warn);
+  return result;
 }
+
+const warn = (message: string, fields: Record<string, unknown>) => log('warn', message, fields);
 
 /**
  * Saves the content of one language, optionally the shared fields and a status change. The
@@ -1476,15 +1654,16 @@ export async function changePostStatus(
 /**
  * Publishes one language from its working copy (or the version itself when it is not live),
  * with the shared fields' working copy (docs/adr/0020). The editor's publish buttons and
- * scheduled publishing both end here. `confirmShared` lists the other published languages the
- * shared changes may reach (`'all'`: whichever they are).
+ * scheduled publishing both end here: a scheduled run passes its `schedule` claim, and a stale
+ * one throws StaleSchedule without publishing anything (docs/adr/0021). `confirmShared` lists
+ * the other published languages the shared changes may reach (`'all'`: whichever they are).
  */
 export async function publishPost(
   db: Database,
   postId: string,
   locale: string,
   actor: Actor,
-  options: { confirmShared?: readonly string[] | 'all' } = {},
+  options: { confirmShared?: readonly string[] | 'all'; schedule?: ScheduleClaim } = {},
 ): Promise<{ revisionId: string }> {
   try {
     return await db.transaction(async (tx) => {
@@ -1497,6 +1676,7 @@ export async function publishPost(
         { post, language },
         actor,
         options.confirmShared,
+        options.schedule,
       );
       return { revisionId };
     });
@@ -1544,7 +1724,34 @@ export async function discardPostCopy(
       details: { locale, language: copy !== undefined, shared: sharedCopy !== undefined },
       ip: actor.ip,
     });
+    if (row.status === 'published') {
+      // Nothing is left to publish: the schedule has no purpose any more (docs/adr/0021).
+      const removed = await removeSchedule(tx, 'post', postId, locale);
+      await auditUnschedule(tx, postId, locale, removed, 'discarded', actor);
+    }
   });
+}
+
+/**
+ * Cancels a language's scheduled publication, waiting or failed (docs/adr/0021); the content
+ * stays as it is. Its job is cancelled after the change committed.
+ */
+export async function unschedulePost(
+  db: Database,
+  queue: PublishQueue,
+  postId: string,
+  locale: string,
+  actor: Actor,
+): Promise<void> {
+  const removed = await db.transaction(async (tx) => {
+    await lockPost(tx, postId);
+    await lockLanguage(tx, postId, locale);
+    const row = await removeSchedule(tx, 'post', postId, locale);
+    if (!row) throw new PostError('not_scheduled');
+    await auditUnschedule(tx, postId, locale, row, 'cancelled', actor);
+    return row;
+  });
+  await cancelStaleJobs(queue, [removed.jobId], warn);
 }
 
 /** Version snapshots of a language, newest first. */
