@@ -16,8 +16,10 @@ import {
   postRevisions,
   rollbackPost,
   savePost,
+  unschedulePost,
   type PostInput,
 } from '#lib/server/modules/posts/posts.ts';
+import { PostError } from '#lib/server/modules/posts/errors.ts';
 import { termOptions } from '#lib/server/modules/posts/terms.ts';
 import type { StatusAction } from '#lib/server/content/status.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
@@ -32,7 +34,8 @@ import {
   loadOr404,
   postAction,
 } from '#lib/server/posts-actions.ts';
-import { getDatabase } from '#lib/server/runtime.ts';
+import { getDatabase, getJobs } from '#lib/server/runtime.ts';
+import { parseZonedInput } from '#lib/time.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
@@ -89,6 +92,9 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     revisions,
     /** Set after a rollback, which redirects back here. */
     rolledBack: url.searchParams.has('rolledBack'),
+    /** Scheduled publications are entered and shown in the site's time zone (docs/adr/0021). */
+    timeZone: setup.timeZone,
+    now: new Date().toISOString(),
     can: {
       publish: can(user, POSTS_PUBLISH),
       delete: can(user, POSTS_DELETE),
@@ -98,17 +104,28 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
   };
 };
 
-/** Saves the form's content, optionally changing the status in the same step. */
+/**
+ * Saves the form's content, optionally changing the status or scheduling the publication
+ * (docs/adr/0021) in the same step.
+ */
 const save =
-  (name: string, permissions: string[], status?: StatusAction) => (event: RequestEvent) =>
+  (name: string, permissions: string[], status?: StatusAction | 'schedule') =>
+  (event: RequestEvent) =>
     postAction(event, [POSTS_EDIT, ...permissions], name, async (form, actor) => {
       const input: PostInput = postInput(form);
       // Only users who may publish change the publication date.
       if (!can(event.locals.user!, POSTS_PUBLISH)) delete input.publishedAt;
+      let schedule;
+      if (status === 'schedule') {
+        const at = parseZonedInput(field(form, 'scheduleAt'), (await currentPostsSetup()).timeZone);
+        if (!at) throw new PostError('invalid', { fields: ['scheduleAt'] });
+        schedule = { at, queue: getJobs() };
+      }
       return savePost(mediaContext(), event.params.id, field(form, 'locale'), input, actor, {
         version: field(form, 'version'),
         sharedVersion: field(form, 'sharedVersion'),
-        status,
+        status: status === 'schedule' ? undefined : status,
+        schedule,
         // The other published languages the editor confirmed the shared changes for.
         confirmShared: field(form, 'confirmShared').split(',').filter(Boolean),
       });
@@ -121,6 +138,11 @@ export const actions: Actions = {
   publish: save('publish', [POSTS_PUBLISH], 'publish'),
   // Taking a post offline keeps the form's edits too, so nothing typed is lost.
   unpublish: save('unpublish', [POSTS_PUBLISH], 'unpublish'),
+  schedule: save('schedule', [POSTS_PUBLISH], 'schedule'),
+  unschedule: (event) =>
+    postAction(event, [POSTS_EDIT, POSTS_PUBLISH], 'unschedule', (form, actor) =>
+      unschedulePost(getDatabase(), getJobs(), event.params.id, field(form, 'locale'), actor),
+    ),
   // The live versions stay; the working copies go (docs/adr/0020).
   discard: (event) =>
     postAction(event, [POSTS_EDIT], 'discard', (form, actor) =>

@@ -85,9 +85,12 @@ const area = (file: string) =>
 const posts = handlers.filter((h) => area(h.file) === 'posts');
 const managed = handlers.filter((h) => ['taxonomy', 'authors'].includes(area(h.file)));
 const authors = handlers.filter((h) => area(h.file) === 'authors');
-/** Post actions beyond writing: publishing, taking offline, deleting. */
+/**
+ * Post actions beyond writing: publishing, taking offline, scheduling and cancelling a
+ * scheduled publication (docs/adr/0021), deleting.
+ */
 const privileged = posts.filter((h) =>
-  ['publish', 'unpublish', 'deleteTranslation', 'deletePost'].some((a) =>
+  ['publish', 'unpublish', 'schedule', 'unschedule', 'deleteTranslation', 'deletePost'].some((a) =>
     h.name.endsWith(`?/${a}`),
   ),
 );
@@ -114,6 +117,8 @@ describe('posts access', () => {
       './[id]/+page.server.ts ?/withdraw',
       './[id]/+page.server.ts ?/publish',
       './[id]/+page.server.ts ?/unpublish',
+      './[id]/+page.server.ts ?/schedule',
+      './[id]/+page.server.ts ?/unschedule',
       './[id]/+page.server.ts ?/discard',
       './[id]/+page.server.ts ?/rollback',
       './[id]/+page.server.ts ?/addTranslation',
@@ -121,7 +126,7 @@ describe('posts access', () => {
       './[id]/+page.server.ts ?/deletePost',
       './new/+page.server.ts ?/create',
     ]);
-    expect(privileged).toHaveLength(4);
+    expect(privileged).toHaveLength(6);
     expect(managed.filter((h) => h.method === 'POST')).toHaveLength(12);
   });
 

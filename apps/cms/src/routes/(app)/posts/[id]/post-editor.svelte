@@ -10,11 +10,14 @@
   import RichTextEditor from '#lib/components/rich-text-editor.svelte';
   import SeoPanel, { type SchemaBase, type SeoState } from '#lib/components/seo-panel.svelte';
   import PreviewLink from '#lib/components/preview-link.svelte';
+  import ScheduleControl from '#lib/components/schedule-control.svelte';
+  import ScheduleNotice from '#lib/components/schedule-notice.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { failedIn, statusClass, statusText, type Status } from '#lib/pages.ts';
-  import { labelIn } from '#lib/posts.ts';
+  import { labelIn, postErrorText } from '#lib/posts.ts';
+  import { scheduleBadge, scheduleClass, type ScheduleDetails } from '#lib/schedules.ts';
   import { formatDate, textareaClass } from '#lib/ui.ts';
 
   // The editor of one post language: title, excerpt, body, key takeaways, the fields shared by
@@ -42,6 +45,7 @@
     seo: SeoState;
     workingCopy: { status: 'draft' | 'in_review'; updatedAt: Date } | null;
     liveUpdatedAt: Date;
+    schedule: ScheduleDetails | null;
   }
   interface Shared {
     id: string;
@@ -68,6 +72,8 @@
     can,
     canDeleteTranslation,
     otherPublished,
+    timeZone,
+    now,
     form,
   }: {
     post: Shared;
@@ -84,6 +90,10 @@
     canDeleteTranslation: boolean;
     /** Other languages that are live: changes of the shared fields reach them too. */
     otherPublished: string[];
+    /** The site's time zone, for scheduled publications. */
+    timeZone: string;
+    /** When the page was loaded (ISO 8601). */
+    now: string;
     form: unknown;
   } = $props();
 
@@ -284,6 +294,13 @@
             {copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
           </span>
         {/if}
+        {#if translation.schedule}
+          <span
+            class="rounded px-2 py-0.5 text-xs font-medium {scheduleClass(translation.schedule)}"
+          >
+            {scheduleBadge(translation.schedule, timeZone)}
+          </span>
+        {/if}
         {#if dirty}<span class="text-xs text-amber-700 dark:text-amber-400">
             {m.pages_unsaved_badge()}
           </span>{/if}
@@ -326,6 +343,20 @@
             {status === 'published' ? m.pages_publish_changes() : m.pages_publish()}
           </Button>
         {/if}
+        {#if can.publish && (canPublish || translation.schedule)}
+          <ScheduleControl
+            schedule={translation.schedule}
+            {timeZone}
+            {now}
+            canSchedule={canPublish}
+            {act}
+            {submitting}
+            invalid={invalid('scheduleAt')}
+            confirm={sharedReach.length > 0
+              ? m.posts_schedule_shared_confirm({ locales: sharedReach.join(m.list_separator()) })
+              : undefined}
+          />
+        {/if}
         {#if copy}
           <Button
             type="submit"
@@ -361,6 +392,13 @@
       <p class="text-muted-foreground -mt-4 text-xs">{m.pages_copy_offline_hint()}</p>
     {:else if status === 'published'}
       <p class="text-muted-foreground -mt-4 text-xs">{m.posts_live_hint()}</p>
+    {/if}
+    {#if translation.schedule}
+      <ScheduleNotice
+        schedule={translation.schedule}
+        {timeZone}
+        errorText={(code, details) => postErrorText(code, details)}
+      />
     {/if}
 
     <label class="grid gap-1">

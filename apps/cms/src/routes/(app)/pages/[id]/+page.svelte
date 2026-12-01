@@ -13,6 +13,8 @@
     statusText,
     type PageFormResult,
   } from '#lib/pages.ts';
+  import ScheduleMark from '#lib/components/schedule-mark.svelte';
+  import { scheduleTime } from '#lib/schedules.ts';
   import { keepValues, selectClass } from '#lib/ui.ts';
   import RevisionHistory from '#lib/components/revision-history.svelte';
   import TranslationFields from '#lib/components/translation-fields.svelte';
@@ -38,6 +40,14 @@
     unpublish: m.pages_unpublished,
     home: m.pages_home_set,
     discard: m.pages_discarded,
+    schedule: () =>
+      m.schedule_saved({
+        time: scheduleTime(
+          (result as { scheduledAt?: Date } | null)?.scheduledAt ?? new Date(),
+          data.timeZone,
+        ),
+      }),
+    unschedule: m.schedule_cancelled,
   };
   /** A save that went into the working copy says that the live version did not change. */
   const savedMessage = (saved: string) =>
@@ -92,6 +102,9 @@
           {v.copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
         </span>
       {/if}
+      {#if v?.schedule}
+        <ScheduleMark schedule={v.schedule} timeZone={data.timeZone} />
+      {/if}
     </a>
   {/each}
 </nav>
@@ -139,6 +152,8 @@
       posts={data.posts}
       can={data.can}
       canDeleteTranslation={data.page.translations.length > 1}
+      timeZone={data.timeZone}
+      now={data.now}
       {form}
     />
   {/key}

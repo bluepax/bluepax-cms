@@ -5,7 +5,7 @@ import { listPages, type PageFilter } from '#lib/server/modules/pages/pages.ts';
 import { getDatabase } from '#lib/server/runtime.ts';
 import type { PageServerLoad } from './$types';
 
-const STATUS_FILTERS = [...schema.CONTENT_STATUSES, 'missing'] as const;
+const STATUS_FILTERS = [...schema.CONTENT_STATUSES, 'scheduled', 'missing'] as const;
 
 export const load: PageServerLoad = async ({ locals, url }) => {
   requirePermission(locals, PAGES_EDIT);
@@ -27,5 +27,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     languages: setup.languages,
     primary: setup.primary,
     statuses: STATUS_FILTERS,
+    /** Scheduled publications are shown in the site's time zone (docs/adr/0021). */
+    timeZone: setup.timeZone,
   };
 };

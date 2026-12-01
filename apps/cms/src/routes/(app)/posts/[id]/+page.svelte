@@ -10,6 +10,8 @@
   import { postErrorText, type PostFormResult } from '#lib/posts.ts';
   import { keepValues, selectClass } from '#lib/ui.ts';
   import RevisionHistory from '#lib/components/revision-history.svelte';
+  import ScheduleMark from '#lib/components/schedule-mark.svelte';
+  import { scheduleTime } from '#lib/schedules.ts';
   import PostEditor from './post-editor.svelte';
   import type { PageProps } from './$types';
 
@@ -31,6 +33,14 @@
     publish: m.pages_published,
     unpublish: m.pages_unpublished,
     discard: m.pages_discarded,
+    schedule: () =>
+      m.schedule_saved({
+        time: scheduleTime(
+          (result as { scheduledAt?: Date } | null)?.scheduledAt ?? new Date(),
+          data.timeZone,
+        ),
+      }),
+    unschedule: m.schedule_cancelled,
   };
   /** A save that went into the working copy says that the live version did not change. */
   const savedMessage = (saved: string) =>
@@ -75,6 +85,9 @@
           {v.copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
         </span>
       {/if}
+      {#if v?.schedule}
+        <ScheduleMark schedule={v.schedule} timeZone={data.timeZone} />
+      {/if}
     </a>
   {/each}
 </nav>
@@ -118,6 +131,8 @@
       otherPublished={data.post.translations
         .filter((t) => t.status === 'published' && t.locale !== data.locale)
         .map((t) => t.locale)}
+      timeZone={data.timeZone}
+      now={data.now}
       {form}
     />
   {/key}
