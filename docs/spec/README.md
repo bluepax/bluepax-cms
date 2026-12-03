@@ -243,8 +243,11 @@ CMS 用路由模板生成 canonical、hreflang、sitemap、RSS、llms.txt、富�
 | `media.replaced` | 媒体文件被替换（含受影响路径，旧地址已失效）；默认发送 |
 | `redirects.updated` | 301 表变更 |
 | `inquiry.created` | 新询盘（仅启用 `inquiries`，发往询盘通知地址，不发前台） |
+| `webhook.test` | 管理员在“接入与 API”手动发送的测试事件（受影响路径为空，接收端验签后忽略即可） |
 
 **接收端校验**：签名用常量时间比较；`X-BluePax-Timestamp` 与本机时间相差超过 5 分钟拒收；`X-BluePax-Delivery-Id` 在 24 小时内去重，重复投递直接返回 2xx、不再处理。`@bluepax/cms-client` 提供 `verifyWebhook()` 完成这三步。
+
+**投递地址**：只允许 http / https，不跟随重定向；默认拒绝本机与内网地址（防 SSRF），前台与 CMS 在同一内网时，管理员可在“接入与 API”打开“允许内网地址”；链路本地（含云主机元数据地址）、未指定与组播地址始终拒绝。
 
 **健康检查**：`GET /api/health`（无鉴权）返回总体状态、版本与 build 号；`GET /api/manage/v1/system/status`（范围 `system:read`）返回各检查项 `ok` / `warn` / `fail`：数据库、worker 心跳、队列积压与失败任务、备份与异地同步、磁盘、存储同步与最近一次源站检查、邮件与 Webhook 成败数、数据源同步、AI 用量、已启用模块。`POST /api/manage/v1/storage/check` 触发前台源站检查。系统不主动推送告警。
 
