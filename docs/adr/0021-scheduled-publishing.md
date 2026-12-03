@@ -137,7 +137,7 @@
 
 - 定时下线、批量定时、仪表盘“即将发布”（仪表盘在 M2 之外）。
 - Management API 的定时接口：第 7 项。
-- `content.*` Webhook：第 4 项（挂在 `publishLocked`）。
+- `content.*` Webhook：第 4 项（挂在 `publishLocked`；已实现，见 [ADR 0022](0022-webhooks.md)）。
 
 ## 影响
 

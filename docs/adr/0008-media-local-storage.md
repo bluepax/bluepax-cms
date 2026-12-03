@@ -70,7 +70,8 @@
 ## 延后
 
 - R2 驱动、镜像与回填、分发源切换、存储状态的未同步与失败数、全量校验、前台源站检查与 `storage_checks`：M3。
-- `media.replaced` / `media.origin_changed` 的发送：M2（Webhook）。
+- `media.replaced` / `media.origin_changed` 的发送：M2（Webhook）（`media.replaced` 已在 M2 第 4 项实现，见 [ADR 0022](0022-webhooks.md)；
+  `media.origin_changed` 随 M3 的分发源切换发送）。
 - 衍生图改由 pg-boss 任务生成：随 worker 加入。
 - 媒体的 Delivery API 输出与绝对 URL（`GET /site` 中的标志、网站图标与发布者图片，发布者图片按第 2 章“发布者”
   回退）：随 Delivery API。
