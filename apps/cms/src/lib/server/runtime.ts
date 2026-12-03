@@ -240,6 +240,8 @@ export async function startup(): Promise<void> {
         db: getDatabase(),
         backupsDir: dir,
         databaseUrl: DATABASE_URL ?? '',
+        encryptionKey: encryptionKey(),
+        userAgent: `BluePax-CMS-Webhook/${__BLUEPAX_BUILD_INFO__.version}`,
       });
     }
     stopOnShutdown();
