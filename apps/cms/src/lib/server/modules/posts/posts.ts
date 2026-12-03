@@ -81,6 +81,7 @@ import {
 } from '../../content/working-copies.ts';
 import { exportInstanceConfig } from '../../instance.ts';
 import { log } from '../../log.ts';
+import { trackContent } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
 import { sameJson } from '../pages/blocks.ts';
 import { authorOfUser } from './authors.ts';
@@ -1351,6 +1352,7 @@ async function publishLocked(
   if (content.slug !== row.slug) {
     await checkSlug(tx, 'post', locale, content.slug, postId, { copies: false });
   }
+  const webhook = await trackContent(tx, { type: 'post', id: postId });
 
   const previous = await latestRevision(tx, 'post', postId, locale);
   if (!previous && row.status === 'published') {
@@ -1433,7 +1435,9 @@ async function publishLocked(
       ip: actor.ip,
     });
   }
-  // TODO(M2 webhooks): emit `content.published` (and `content.slug_changed`).
+  // Its addresses in every language, the category, tag, author and post-list pages before and
+  // after (shared fields may have changed them), and the move of this one's (docs/adr/0022).
+  await webhook?.emit('content.published', { locale, slugChange: locale });
   return { revisionId, slugChanged };
 }
 
@@ -1475,6 +1479,8 @@ async function applyAction(
   }
   const t = schema.postsTranslations;
   const to = TRANSITIONS[action].to;
+  const webhook =
+    action === 'unpublish' ? await trackContent(tx, { type: 'post', id: postId }) : null;
   await tx
     .update(t)
     .set({
@@ -1485,6 +1491,7 @@ async function applyAction(
     })
     .where(eq(t.id, row.id));
   await auditStatus(tx, postId, locale, row.status, to, actor);
+  await webhook?.emit('content.unpublished', { locale });
   if (action === 'unpublish') {
     // Taking a language offline is a decision of its own: it must not come back at the time
     // of a publication scheduled before (docs/adr/0021).
@@ -1629,7 +1636,6 @@ async function auditStatus(
     details: { locale, from, to },
     ip: actor.ip,
   });
-  // TODO(M2 webhooks): emit `content.unpublished` with the affected paths.
 }
 
 /** Changes the status of one language without saving content. */
@@ -1862,6 +1868,9 @@ export async function deletePostTranslation(
       .from(t)
       .where(and(eq(t.entityId, postId), ne(t.id, row.id)));
     if ((others?.n ?? 0) === 0) throw new PostError('last_translation');
+    // Only a live language leaves addresses behind (its own, and hreflang of the others).
+    const webhook =
+      row.status === 'published' ? await trackContent(tx, { type: 'post', id: postId }) : null;
     await tx.delete(t).where(eq(t.id, row.id));
     await removeHistory(tx, 'post', postId, locale);
     await clearMediaUsages(tx, target(postId, locale));
@@ -1873,7 +1882,8 @@ export async function deletePostTranslation(
       details: { locale, slug: row.slug, title: row.title, status: row.status },
       ip: actor.ip,
     });
-    // TODO(M2): mark a published address as 410 and emit `content.deleted`.
+    await webhook?.emit('content.deleted', { locale });
+    // TODO(M2 seo): mark a published address as 410.
   });
 }
 
@@ -1901,6 +1911,9 @@ export async function deletePost(db: Database, postId: string, actor: Actor): Pr
       .select({ locale: t.locale, slug: t.slug, status: t.status })
       .from(t)
       .where(eq(t.entityId, postId));
+    const webhook = versions.some((v) => v.status === 'published')
+      ? await trackContent(tx, { type: 'post', id: postId })
+      : null;
     await clearMediaUsages(tx, target(postId));
     await removeHistory(tx, 'post', postId);
     try {
@@ -1918,6 +1931,7 @@ export async function deletePost(db: Database, postId: string, actor: Actor): Pr
       details: { versions },
       ip: actor.ip,
     });
-    // TODO(M2): mark published addresses as 410 and emit `content.deleted`.
+    await webhook?.emit('content.deleted', { locale: null });
+    // TODO(M2 seo): mark published addresses as 410.
   });
 }

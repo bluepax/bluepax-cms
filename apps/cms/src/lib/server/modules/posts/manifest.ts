@@ -36,7 +36,8 @@ export const postsModule = defineModule({
     { method: 'GET', path: '/delivery/v1/authors' },
     { method: 'GET', path: '/delivery/v1/authors/{slug}' },
   ],
-  // TODO(M2): sent once webhooks exist (chapter 6, "Webhook 事件").
+  // Posts on publish, unpublish and delete; categories, tags and authors on every saved change
+  // and delete (they have no status); see docs/adr/0022.
   webhookEvents: [
     'content.published',
     'content.unpublished',

@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import { emptySeo } from '../../content/seo.ts';
 import { escapeLike, isUuid, pgError } from '../../content/status.ts';
+import { trackContent } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
 import {
   changedFields,
@@ -244,6 +245,10 @@ export async function getTerm(db: Executor, kind: TermKind, id: string): Promise
 const audited = (kind: TermKind, event: string) => `posts.${kind}_${event}`;
 
 /** Creates a term with its first language version. */
+/** The webhook and routing name of a term kind. */
+const termRef = (kind: TermKind, id: string) =>
+  ({ type: kind === 'category' ? 'postCategory' : 'tag', id }) as const;
+
 export async function createTerm(
   db: Database,
   kind: TermKind,
@@ -286,6 +291,9 @@ export async function createTerm(
         details: { locale: input.locale, slug: input.slug },
         ip: actor.ip,
       });
+      // Terms have no status: a saved language version is live.
+      const webhook = await trackContent(tx, termRef(kind, id));
+      await webhook?.emit('content.published', { locale: input.locale });
       return id;
     });
   } catch (error) {
@@ -351,6 +359,7 @@ export async function saveTerm(
       if (options.version && entity.updatedAt.toISOString() !== options.version) {
         throw new PostError('edit_conflict');
       }
+      const webhook = await trackContent(tx, termRef(kind, id));
       const [before] = await tx
         .select()
         .from(t)
@@ -413,7 +422,10 @@ export async function saveTerm(
           details: { locale, from: before.slug, to: input.slug },
           ip: actor.ip,
         });
-        // TODO(M2): write the 301 and emit `content.slug_changed`.
+        // TODO(M2 seo): write the 301.
+      }
+      if (!before || fields.length > 0) {
+        await webhook?.emit('content.published', { locale, slugChange: locale });
       }
       return { created: !before };
     });
@@ -450,6 +462,7 @@ export async function deleteTermTranslation(
       .from(t)
       .where(and(eq(t.entityId, id), ne(t.id, row.id)));
     if ((others?.n ?? 0) === 0) throw new PostError('last_translation');
+    const webhook = await trackContent(tx, termRef(kind, id));
     await tx.delete(t).where(eq(t.id, row.id));
     await tx
       .update(main)
@@ -464,7 +477,8 @@ export async function deleteTermTranslation(
       details: { locale, slug: row.slug, name: row.name },
       ip: actor.ip,
     });
-    // TODO(M2): mark the address as 410 and emit `content.deleted`.
+    await webhook?.emit('content.deleted', { locale });
+    // TODO(M2 seo): mark the address as 410.
   });
 }
 
@@ -503,6 +517,7 @@ export async function deleteTerm(
       ];
       if (items.length > 0) throw new PostError('in_use', { items });
     }
+    const webhook = await trackContent(tx, termRef(kind, id));
     // A tag goes from the posts' working copies too, like from their live links.
     if (kind === 'tag') await removeFromSharedCopies(tx, 'tagIds', id);
     await clearMediaUsages(tx, target(kind, id));
@@ -521,6 +536,7 @@ export async function deleteTerm(
       details: { versions, posts },
       ip: actor.ip,
     });
-    // TODO(M2): mark the addresses as 410 and emit `content.deleted`.
+    await webhook?.emit('content.deleted', { locale: null });
+    // TODO(M2 seo): mark the addresses as 410.
   });
 }
