@@ -132,6 +132,11 @@ export class Jobs {
     return this.#boss.send(name, data, options);
   }
 
+  /** Cancels jobs that have not run yet; finished or unknown ones are left alone. */
+  async cancel(name: QueueName, ids: string | string[]): Promise<void> {
+    await this.#boss.cancel(name, ids);
+  }
+
   /** Creates or replaces the schedule `key` of a queue (a cron expression in `tz`). */
   async schedule<N extends QueueName>(
     name: N,

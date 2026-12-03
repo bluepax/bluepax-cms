@@ -6,10 +6,13 @@
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import type { PickedPost } from '#lib/components/post-picker.svelte';
   import PreviewLink from '#lib/components/preview-link.svelte';
+  import ScheduleControl from '#lib/components/schedule-control.svelte';
+  import ScheduleNotice from '#lib/components/schedule-notice.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { m } from '#lib/paraglide/messages.js';
-  import { failedIn, statusClass, statusText, type Status } from '#lib/pages.ts';
+  import { failedIn, pageErrorText, statusClass, statusText, type Status } from '#lib/pages.ts';
+  import { scheduleBadge, scheduleClass, type ScheduleDetails } from '#lib/schedules.ts';
   import { formatDate } from '#lib/ui.ts';
   import SeoPanel, { type SchemaBase, type SeoState } from '#lib/components/seo-panel.svelte';
   import BlockEditor, { type EditedBlock } from './block-editor.svelte';
@@ -32,6 +35,7 @@
     blocks: EditedBlock[];
     workingCopy: { status: 'draft' | 'in_review'; updatedAt: Date } | null;
     liveUpdatedAt: Date;
+    schedule: ScheduleDetails | null;
   }
 
   let {
@@ -51,6 +55,8 @@
     posts: initialPosts,
     can,
     canDeleteTranslation,
+    timeZone,
+    now,
     form,
   }: {
     translation: Translation;
@@ -69,6 +75,10 @@
     posts: Record<string, PickedPost>;
     can: { publish: boolean; delete: boolean };
     canDeleteTranslation: boolean;
+    /** The site's time zone, for scheduled publications. */
+    timeZone: string;
+    /** When the page was loaded (ISO 8601). */
+    now: string;
     form: unknown;
   } = $props();
 
@@ -179,6 +189,13 @@
             {copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
           </span>
         {/if}
+        {#if translation.schedule}
+          <span
+            class="rounded px-2 py-0.5 text-xs font-medium {scheduleClass(translation.schedule)}"
+          >
+            {scheduleBadge(translation.schedule, timeZone)}
+          </span>
+        {/if}
         {#if dirty}<span class="text-xs text-amber-700 dark:text-amber-400">
             {m.pages_unsaved_badge()}
           </span>{/if}
@@ -212,6 +229,17 @@
           <Button type="submit" size="sm" formaction={act('publish')} disabled={submitting}>
             {status === 'published' ? m.pages_publish_changes() : m.pages_publish()}
           </Button>
+        {/if}
+        {#if can.publish && (canPublish || translation.schedule)}
+          <ScheduleControl
+            schedule={translation.schedule}
+            {timeZone}
+            {now}
+            canSchedule={canPublish}
+            {act}
+            {submitting}
+            invalid={invalid('scheduleAt')}
+          />
         {/if}
         {#if copy}
           <Button
@@ -248,6 +276,13 @@
       <p class="text-muted-foreground -mt-4 text-xs">{m.pages_copy_offline_hint()}</p>
     {:else if status === 'published'}
       <p class="text-muted-foreground -mt-4 text-xs">{m.pages_live_hint()}</p>
+    {/if}
+    {#if translation.schedule}
+      <ScheduleNotice
+        schedule={translation.schedule}
+        {timeZone}
+        errorText={(code, details) => pageErrorText(code, details)}
+      />
     {/if}
 
     <label class="grid gap-1">

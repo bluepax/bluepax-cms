@@ -9,12 +9,17 @@ export type BackupJobKind = 'daily' | 'manual';
 /** Data of each queue's jobs. */
 export interface JobData {
   backup: { kind: BackupJobKind };
+  /** A scheduled publication (docs/adr/0021); the row in `publish_schedules` says the rest. */
+  publish: { scheduleId: string };
 }
 
 export type QueueName = keyof JobData;
 
 /** How long one backup may run before pg-boss stops it (its `job.signal` aborts) and retries. */
 export const BACKUP_TIMEOUT_SECONDS = 4 * 60 * 60;
+
+/** Retries of a scheduled publication after an unexpected error; the last one records a failure. */
+export const PUBLISH_RETRY_LIMIT = 3;
 
 /**
  * Retry and retention per queue. A failed job is retried with exponential backoff
@@ -33,5 +38,21 @@ export const QUEUES = {
     expireInSeconds: BACKUP_TIMEOUT_SECONDS,
     // Finished jobs are kept for a month; the results live in `backup_runs` anyway.
     deleteAfterSeconds: 30 * 24 * 60 * 60,
+  },
+  publish: {
+    name: 'publish',
+    // One job per scheduled publication; the schedule row names the current one, so a job left
+    // over from a reschedule finds itself stale and does nothing (docs/adr/0021).
+    policy: 'standard',
+    // Refusals (slug taken, content deleted…) are recorded at once; only unexpected errors such
+    // as a lost database connection are retried.
+    retryLimit: PUBLISH_RETRY_LIMIT,
+    retryDelay: 60,
+    retryBackoff: true,
+    retryDelayMax: 10 * 60,
+    expireInSeconds: 5 * 60,
+    // A job waits from its time on for a worker to come back (catch-up) for up to 30 days.
+    retentionSeconds: 30 * 24 * 60 * 60,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
   },
 } as const satisfies Record<QueueName, Queue & { name: QueueName }>;

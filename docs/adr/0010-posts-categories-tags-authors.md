@@ -104,7 +104,8 @@
 ## 延后
 
 - 定时发布、工作副本、版本快照与回滚：M2（工作副本、版本快照与回滚已在 M2 第 2 项实现，见
-  [ADR 0020](0020-working-copies-revisions-rollback.md)；改 slug 的 `*.slug_change` 自此在发布时记录）。
+  [ADR 0020](0020-working-copies-revisions-rollback.md)；改 slug 的 `*.slug_change` 自此在发布时记录；定时发布已在
+  第 3 项实现，见 [ADR 0021](0021-scheduled-publishing.md)）。
 - 改 slug 写 301、删除记 410、`content.*` Webhook 的发送、全文检索列 `search_vector`：M2。
 - Delivery 端点 `/posts`、`/posts/{slug}`、`/post-categories`、`/tags`、`/authors`、`/authors/{slug}`、`/feed`，
   `seo` 对象（OG 回退到封面、hreflang、含主作者 publisher 的 JSON-LD）与富文本安全 HTML：Delivery API 项。

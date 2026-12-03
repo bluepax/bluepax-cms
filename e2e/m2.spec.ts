@@ -1,9 +1,10 @@
-// End-to-end tests of the M2 items (chapter 12, docs/adr/0018–0020), against the same
+// End-to-end tests of the M2 items (chapter 12, docs/adr/0018–0021), against the same
 // instance as m1.spec.ts. Playwright runs the files in name order in one worker, so the admin
 // and editor accounts from m1.spec.ts exist here.
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { createPool } from '../packages/db/src/index.ts';
 import { E2E } from './config.ts';
 
 test.describe.configure({ mode: 'serial' });
@@ -131,4 +132,164 @@ test('a published page changes only when published, and a rollback only fills th
   await expect(page.getByText('Saved and published.')).toBeVisible();
   expect(await liveHero()).toBe('Notes from an end-to-end test');
   await expect(load).toHaveCount(3);
+});
+
+/** The instance's database (e2e/serve.ts), to bring a scheduled time forward. */
+function instanceDatabase() {
+  const url = new URL(process.env.TEST_DATABASE_URL!);
+  url.pathname = `${url.pathname}_e2e`;
+  return createPool(url.toString(), 1);
+}
+
+/** A scheduled publication's time moved to now, as if the clock had reached it. */
+async function bringForward(pageId: string): Promise<void> {
+  const pool = instanceDatabase();
+  try {
+    await pool.query(
+      `update pgboss.job set start_after = now() where id = (select job_id from publish_schedules where entity_id = $1)`,
+      [pageId],
+    );
+    await pool.query(`update publish_schedules set publish_at = now() where entity_id = $1`, [
+      pageId,
+    ]);
+  } finally {
+    await pool.end();
+  }
+}
+
+/** State of a pg-boss job. */
+async function jobState(jobId: string): Promise<string | undefined> {
+  const pool = instanceDatabase();
+  try {
+    const result = await pool.query<{ state: string }>(
+      'select state from pgboss.job where id = $1',
+      [jobId],
+    );
+    return result.rows[0]?.state;
+  } finally {
+    await pool.end();
+  }
+}
+
+/** The job a page's scheduled publication currently waits on. */
+async function scheduleJob(pageId: string): Promise<string> {
+  const pool = instanceDatabase();
+  try {
+    const result = await pool.query<{ job_id: string }>(
+      'select job_id from publish_schedules where entity_id = $1',
+      [pageId],
+    );
+    return result.rows[0]!.job_id;
+  } finally {
+    await pool.end();
+  }
+}
+
+test('a scheduled page goes live at its time, a cancelled one never, and writers cannot schedule', async ({
+  page,
+}) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  // The admin issues a Delivery Token and creates a role that writes pages but may not publish.
+  await logIn(page, E2E.admin);
+  await page.goto('/integration');
+  const issue = page.locator('form[action="?/issue"]');
+  await issue.locator('input[name=name]').fill('e2e scheduling');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  const token = ((await page.getByTestId('issued-token').textContent()) ?? '').trim();
+  const delivery = (path: string) =>
+    page.request.get(`/api/delivery/v1${path}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+  await page.goto('/users/roles');
+  const role = page.locator('form[action="?/create"]');
+  await role.locator('input[name=key]').fill('writer');
+  await role.locator('input[name=name]').fill('Writer');
+  await role.locator('input[name=permission][value="pages.edit"]').check();
+  await role.getByRole('button', { name: 'Create role' }).click();
+  await expect(page.getByText('Role created.')).toBeVisible();
+  const writer = { email: 'writer@e2e.example.com', password: 'e2e writer password' };
+  await page.goto('/users/new');
+  await page.locator('input[name=email]').fill(writer.email);
+  await page.locator('input[name=displayName]').fill('E2E Writer');
+  await page.locator('input[name=password]').fill(writer.password);
+  await page.locator('select[name=roleId]').selectOption({ label: 'Writer' });
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByText('User created.')).toBeVisible();
+
+  // The editor writes a new page and schedules it two hours ahead (the site's zone is UTC).
+  await page.context().clearCookies();
+  await logIn(page, E2E.editor);
+  await page.goto('/pages/new');
+  await page.locator('input[name=title]').fill('Launch notes');
+  await page.locator('input[name=slug]').fill('launch-notes');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page).toHaveURL(/\/pages\/[0-9a-f-]{36}/);
+  const editorUrl = page.url();
+  const pageId = /\/pages\/([0-9a-f-]{36})/.exec(editorUrl)![1]!;
+  const at = new Date(Date.now() + 2 * 60 * 60_000).toISOString().slice(0, 16);
+  await page.getByText('Schedule…').click();
+  await page.locator('input[name=scheduleAt]').fill(at);
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await expect(page.getByText(/^Saved and scheduled for /)).toBeVisible();
+  await expect(
+    page.getByText(/^Goes live at .* \(UTC\), scheduled by E2E Editor\.$/),
+  ).toBeVisible();
+  // Nothing is online before the time, and the list says it is scheduled.
+  expect((await delivery('/pages/launch-notes?locale=en')).status()).toBe(404);
+  await page.goto('/pages?status=scheduled');
+  await expect(page.getByRole('link', { name: 'Launch notes' })).toBeVisible();
+  await expect(page.getByText(/^Scheduled /).first()).toBeVisible();
+
+  // A writer may edit it but neither sees the schedule controls nor gets past the API.
+  await page.context().clearCookies();
+  await logIn(page, writer);
+  await page.goto(editorUrl);
+  await expect(page.getByText(/^Goes live at /)).toBeVisible();
+  await expect(page.getByText('Schedule…')).toHaveCount(0);
+  await expect(page.getByText('Reschedule…')).toHaveCount(0);
+  for (const action of ['schedule', 'unschedule']) {
+    const response = await page.request.post(`/pages/${pageId}?/${action}`, {
+      headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
+      form: {
+        locale: 'en',
+        title: 'Launch notes',
+        slug: 'launch-notes',
+        blocks: '[]',
+        scheduleAt: at,
+      },
+    });
+    expect(response.status(), action).toBe(403);
+  }
+
+  // The time comes (brought forward): the worker publishes it.
+  await bringForward(pageId);
+  await expect
+    .poll(async () => (await delivery('/pages/launch-notes?locale=en')).status(), {
+      timeout: 20_000,
+    })
+    .toBe(200);
+
+  // Another page is scheduled, then the schedule is cancelled: it never goes live.
+  await page.context().clearCookies();
+  await logIn(page, E2E.editor);
+  await page.goto(editorUrl);
+  await expect(page.locator('main').getByText('Published', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/^Goes live at /)).toHaveCount(0);
+  await page.goto('/pages/new');
+  await page.locator('input[name=title]').fill('Never shown');
+  await page.locator('input[name=slug]').fill('never-shown');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page).toHaveURL(/\/pages\/[0-9a-f-]{36}/);
+  const otherId = /\/pages\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+  await page.getByText('Schedule…').click();
+  await page.locator('input[name=scheduleAt]').fill(at);
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await expect(page.getByText(/^Saved and scheduled for /)).toBeVisible();
+  const job = await scheduleJob(otherId);
+  await page.getByText('Reschedule…').click();
+  await page.getByRole('button', { name: 'Cancel schedule' }).click();
+  await expect(page.getByText('The scheduled publication was cancelled.')).toBeVisible();
+  await expect(page.getByText(/^Goes live at /)).toHaveCount(0);
+  expect(await jobState(job)).toBe('cancelled');
+  expect((await delivery('/pages/never-shown?locale=en')).status()).toBe(404);
 });

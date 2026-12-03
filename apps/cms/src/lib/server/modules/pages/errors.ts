@@ -28,6 +28,10 @@ export const PAGE_ERROR_CODES = [
   'no_changes',
   /** The version snapshot does not exist (any more). */
   'revision_not_found',
+  /** A scheduled publication must be at least a minute ahead (docs/adr/0021). */
+  'schedule_past',
+  /** The language has no scheduled publication to cancel. */
+  'not_scheduled',
 ] as const;
 
 export type PageErrorCode = (typeof PAGE_ERROR_CODES)[number];

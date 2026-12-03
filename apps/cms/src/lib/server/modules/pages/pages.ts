@@ -34,6 +34,19 @@ import {
 } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
+import {
+  cancelStaleJobs,
+  claimSchedule,
+  removeSchedule,
+  schedulable,
+  scheduleInfo,
+  scheduleMarks,
+  writeSchedule,
+  type PublishQueue,
+  type ScheduleClaim,
+  type ScheduleInfo,
+  type ScheduleMark,
+} from '../../content/schedules.ts';
 import { emptySeo, seoSchema } from '../../content/seo.ts';
 import {
   TRANSITIONS,
@@ -60,6 +73,7 @@ import {
   type RevisionSummary,
 } from '../../content/working-copies.ts';
 import { exportInstanceConfig } from '../../instance.ts';
+import { log } from '../../log.ts';
 import { MediaError } from '../media/errors.ts';
 import {
   clearMediaUsages,
@@ -120,6 +134,8 @@ export interface PagesSetup {
   offer: BlockOffer;
   /** Reserved slugs: the configured ones and the fixed segments of the route templates. */
   reserved: { configured: string[]; routes: string[] };
+  /** The site's time zone, which scheduled publications are entered and shown in. */
+  timeZone: string;
 }
 
 export async function pagesSetup(
@@ -138,6 +154,7 @@ export async function pagesSetup(
       configured: config.frontend.reservedSlugs,
       routes: routeFixedSegments(config.frontend.routes),
     },
+    timeZone: config.site.timezone,
   };
 }
 
@@ -168,6 +185,8 @@ export interface LanguageStatus {
   status: ContentStatus;
   /** Review state of the language's working copy; null without unpublished changes. */
   copy: DraftStatus | null;
+  /** The language's scheduled publication; null without one (docs/adr/0021). */
+  schedule: ScheduleMark | null;
 }
 
 export interface PageListItem {
@@ -180,6 +199,8 @@ export interface PageListItem {
   status: ContentStatus | null;
   /** Unpublished changes of the listed language (its working copy); null without. */
   copy: DraftStatus | null;
+  /** Scheduled publication of the listed language; null without. */
+  schedule: ScheduleMark | null;
   publishedAt: Date | null;
   updatedAt: Date;
   /** Status of every language version, for the list's language column. */
@@ -189,10 +210,11 @@ export interface PageListItem {
 export interface PageFilter {
   locale: string;
   /**
-   * A status, `missing` (pages without this language) or undefined for all. `in_review` also
-   * lists languages whose working copy is in review.
+   * A status, `missing` (pages without this language), `scheduled` (languages with a scheduled
+   * publication, failed ones too) or undefined for all. `in_review` also lists languages whose
+   * working copy is in review.
    */
-  status?: ContentStatus | 'missing';
+  status?: ContentStatus | 'missing' | 'scheduled';
   /** Part of the title or slug. */
   query?: string;
   page?: number;
@@ -213,11 +235,21 @@ async function languageStatuses(db: Executor, ids: string[]) {
     .where(inArray(schema.pagesTranslations.entityId, ids))
     .orderBy(asc(schema.pagesTranslations.locale));
   const copies = await copyStates(db, 'page', ids);
+  const schedules = await scheduleMarks(db, 'page', ids);
   for (const row of rows) {
     const copy = copies.get(row.pageId)?.get(row.locale) ?? null;
-    map.set(row.pageId, [...(map.get(row.pageId) ?? []), { ...row, copy }]);
+    const schedule = schedules.get(row.pageId)?.get(row.locale) ?? null;
+    map.set(row.pageId, [...(map.get(row.pageId) ?? []), { ...row, copy, schedule }]);
   }
   return map;
+}
+
+/** A scheduled publication of the language row `t`. */
+function hasSchedule(t: typeof schema.pagesTranslations) {
+  const p = schema.publishSchedules;
+  return exists(
+    sql`(select 1 from ${p} where ${p.entityType} = 'page' and ${p.entityId} = ${t.entityId} and ${p.locale} = ${t.locale})`,
+  );
 }
 
 /** A working copy of the language row `t` that is in review. */
@@ -284,9 +316,15 @@ export async function listPages(
         slug: null,
         status: null,
         copy: null,
+        schedule: null,
         publishedAt: null,
         updatedAt: row.updatedAt,
-        languages: versions.map(({ locale, status, copy }) => ({ locale, status, copy })),
+        languages: versions.map(({ locale, status, copy, schedule }) => ({
+          locale,
+          status,
+          copy,
+          schedule,
+        })),
       };
     });
     return { items, total: total?.n ?? 0, page, pageSize };
@@ -296,9 +334,11 @@ export async function listPages(
     eq(t.locale, filter.locale),
     filter.status === 'in_review'
       ? or(eq(t.status, 'in_review'), copyInReview(t))
-      : filter.status
-        ? eq(t.status, filter.status)
-        : undefined,
+      : filter.status === 'scheduled'
+        ? hasSchedule(t)
+        : filter.status
+          ? eq(t.status, filter.status)
+          : undefined,
     query ? matches(query) : undefined,
   );
   const [total] = await db.select({ n: count() }).from(t).where(where);
@@ -326,10 +366,17 @@ export async function listPages(
   return {
     items: rows.map((row) => {
       const versions = languages.get(row.id) ?? [];
+      const own = versions.find((v) => v.locale === row.locale);
       return {
         ...row,
-        copy: versions.find((v) => v.locale === row.locale)?.copy ?? null,
-        languages: versions.map(({ locale, status, copy }) => ({ locale, status, copy })),
+        copy: own?.copy ?? null,
+        schedule: own?.schedule ?? null,
+        languages: versions.map(({ locale, status, copy, schedule }) => ({
+          locale,
+          status,
+          copy,
+          schedule,
+        })),
       };
     }),
     total: total?.n ?? 0,
@@ -366,12 +413,17 @@ export async function getPage(db: Executor, id: string): Promise<PageSummary> {
     .where(eq(schema.pagesTranslations.entityId, id))
     .orderBy(asc(schema.pagesTranslations.locale));
   const copies = (await copyStates(db, 'page', [id])).get(id);
+  const schedules = (await scheduleMarks(db, 'page', [id])).get(id);
   return {
     id: row.id,
     isHome: row.isHome,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    translations: translations.map((t) => ({ ...t, copy: copies?.get(t.locale) ?? null })),
+    translations: translations.map((t) => ({
+      ...t,
+      copy: copies?.get(t.locale) ?? null,
+      schedule: schedules?.get(t.locale) ?? null,
+    })),
   };
 }
 
@@ -406,6 +458,8 @@ export interface PageTranslation extends PageContent {
   workingCopy: WorkingCopyInfo | null;
   /** When the language version itself (the live one, when published) last changed. */
   liveUpdatedAt: Date;
+  /** The language's scheduled publication (docs/adr/0021); null without one. */
+  schedule: ScheduleInfo | null;
 }
 
 async function storedBlocks(db: Executor, translationId: string): Promise<Block[]> {
@@ -498,6 +552,7 @@ export async function getTranslation(
       ? { status: copy.status, createdAt: copy.createdAt, updatedAt: copy.updatedAt }
       : null,
     liveUpdatedAt: row.updatedAt,
+    schedule: await scheduleInfo(db, 'page', pageId, locale),
   };
 }
 
@@ -808,6 +863,11 @@ export interface SaveOptions {
   version?: string | undefined;
   /** A status change in the same transaction, e.g. save and publish. */
   status?: StatusAction | undefined;
+  /**
+   * Schedules the language's publication in the same transaction (save, then schedule;
+   * docs/adr/0021). Needs `pages.publish`, like publishing.
+   */
+  schedule?: { at: Date; queue: PublishQueue } | undefined;
   /** The blocks and features this instance offers, see pagesSetup. */
   offer: BlockOffer;
 }
@@ -819,6 +879,8 @@ export interface SaveResult {
   workingCopy: boolean;
   /** Whether the saved slug differs from the one edited before. */
   slugChanged: boolean;
+  /** When the language is now scheduled to be published, if this save scheduled it. */
+  scheduledAt?: Date;
 }
 
 /** Fields whose values differ, for the audit log and the snapshot view (names only). */
@@ -937,11 +999,34 @@ async function storeContent(
   return { workingCopy: intoCopy, slugChanged: content.slug !== before.slug };
 }
 
+/** Logs that a language's scheduled publication went away without running. */
+async function auditUnschedule(
+  tx: Executor,
+  pageId: string,
+  locale: string,
+  removed: { publishAt: Date } | undefined,
+  reason: 'cancelled' | 'published' | 'unpublished' | 'discarded',
+  actor: Actor,
+): Promise<void> {
+  if (!removed) return;
+  await audit(tx, {
+    action: 'pages.unschedule',
+    actorId: actor.id,
+    targetType: 'page',
+    targetId: pageId,
+    details: { locale, at: removed.publishAt.toISOString(), reason },
+    ip: actor.ip,
+  });
+}
+
 /**
  * Publishes a locked language: its working copy, or the language version itself when it is not
  * live. What must still hold is checked again (slug, block references, media); then the content
  * goes live, the working copy is removed and a snapshot is stored. A slug change of a live
- * address is logged here (`pages.slug_change`), for the redirects of the seo item.
+ * address is logged here (`pages.slug_change`), for the redirects of the seo item. This is the
+ * one publish path (docs/adr/0020): by hand, and at the time of a scheduled publication, whose
+ * `claim` must still be current (docs/adr/0021). A publication by hand takes the place of a
+ * pending schedule.
  */
 async function publishLocked(
   tx: Executor,
@@ -949,8 +1034,12 @@ async function publishLocked(
   locale: string,
   state: LanguageState,
   actor: Actor,
+  claim?: ScheduleClaim,
 ): Promise<{ revisionId: string; slugChanged: boolean }> {
   const { row, copy } = state;
+  const part = { type: 'page' as const, id: pageId, locale };
+  // A stale job stops here, before anything else is checked or recorded.
+  const scheduled = claim ? await claimSchedule(tx, part, claim) : undefined;
   if (!copy && row.status === 'published') throw new PageError('no_changes');
   const own = await rowContent(tx, row);
   const content = copy ? readContent(copy.content) : own;
@@ -997,9 +1086,20 @@ async function publishLocked(
       to: 'published',
       workingCopy: copy !== undefined,
       revisionId,
+      ...(scheduled && { scheduled: { id: scheduled.id, at: scheduled.publishAt.toISOString() } }),
     },
     ip: actor.ip,
   });
+  if (!claim) {
+    await auditUnschedule(
+      tx,
+      pageId,
+      locale,
+      await removeSchedule(tx, 'page', pageId, locale),
+      'published',
+      actor,
+    );
+  }
   const slugChanged = liveSlug !== null && liveSlug !== content.slug;
   if (slugChanged) {
     // The live address moved: the seo item writes the 301 from this entry.
@@ -1054,7 +1154,51 @@ async function applyAction(
     .where(eq(schema.pagesTranslations.id, row.id));
   await touchPage(tx, pageId);
   await auditStatus(tx, pageId, locale, row.status, to, actor);
+  if (action === 'unpublish') {
+    // Taking a language offline is a decision of its own: it must not come back at the time
+    // of a publication scheduled before (docs/adr/0021).
+    const removed = await removeSchedule(tx, 'page', pageId, locale);
+    await auditUnschedule(tx, pageId, locale, removed, 'unpublished', actor);
+  }
   return to;
+}
+
+/**
+ * Schedules the publication of a locked language at `at` (docs/adr/0021): there must be
+ * something to publish, as for the publish button. Returns the job a reschedule made stale.
+ */
+async function scheduleLocked(
+  tx: Executor,
+  pageId: string,
+  locale: string,
+  schedule: { at: Date; queue: PublishQueue },
+  actor: Actor,
+): Promise<string | undefined> {
+  const { row, copy } = await lockLanguage(tx, pageId, locale);
+  if (!canAct(row.status, copyState(copy ? [copy] : []), 'publish')) {
+    throw new PageError('no_changes');
+  }
+  const { previous } = await writeSchedule(
+    tx,
+    schedule.queue,
+    { type: 'page', id: pageId, locale },
+    schedule.at,
+    actor,
+  );
+  await touchPage(tx, pageId);
+  await audit(tx, {
+    action: 'pages.schedule',
+    actorId: actor.id,
+    targetType: 'page',
+    targetId: pageId,
+    details: {
+      locale,
+      at: schedule.at.toISOString(),
+      ...(previous && { previousAt: previous.publishAt.toISOString() }),
+    },
+    ip: actor.ip,
+  });
+  return previous?.jobId;
 }
 
 async function saveContent(
@@ -1066,13 +1210,20 @@ async function saveContent(
   options: {
     version?: string | undefined;
     status?: StatusAction | undefined;
+    schedule?: { at: Date; queue: PublishQueue } | undefined;
     entry: { action: 'pages.update' | 'pages.rollback'; details?: Record<string, unknown> };
   },
 ): Promise<SaveResult> {
+  const { schedule } = options;
+  if (schedule && !schedulable(schedule.at)) {
+    throw new PageError('schedule_past', { fields: ['scheduleAt'] });
+  }
   const uses = await usesOf(ctx.db, content);
   await prepareMedia(ctx, uses);
+  let stale: string | undefined;
+  let result: SaveResult;
   try {
-    return await ctx.db.transaction(async (tx) => {
+    result = await ctx.db.transaction(async (tx) => {
       const state = await lockLanguage(tx, pageId, locale);
       checkVersion(state, options.version);
       const stored = await storeContent(
@@ -1088,13 +1239,18 @@ async function saveContent(
       const status = options.status
         ? await applyAction(tx, pageId, locale, options.status, actor)
         : state.row.status;
-      return { status, ...stored };
+      if (schedule) stale = await scheduleLocked(tx, pageId, locale, schedule, actor);
+      return { status, ...stored, ...(schedule && { scheduledAt: schedule.at }) };
     });
   } catch (error) {
     if (error instanceof PageError) throw error;
     return slugRace(error);
   }
+  if (schedule) await cancelStaleJobs(schedule.queue, [stale], warn);
+  return result;
 }
+
+const warn = (message: string, fields: Record<string, unknown>) => log('warn', message, fields);
 
 /**
  * Saves the content of one language (and optionally changes its status). Validation covers the
@@ -1120,6 +1276,7 @@ export async function saveTranslation(
   return saveContent(ctx, pageId, locale, content, actor, {
     version: options.version,
     status: options.status,
+    schedule: options.schedule,
     entry: { action: 'pages.update' },
   });
 }
@@ -1162,18 +1319,28 @@ export async function changeStatus(
 
 /**
  * Publishes one language from its working copy, or the language version itself when it is not
- * live (docs/adr/0020). The editor's publish buttons and scheduled publishing both end here.
+ * live (docs/adr/0020). The editor's publish buttons and scheduled publishing both end here: a
+ * scheduled run passes its `schedule` claim, and a stale one throws StaleSchedule without
+ * publishing anything (docs/adr/0021).
  */
 export async function publishPage(
   db: Database,
   pageId: string,
   locale: string,
   actor: Actor,
+  options: { schedule?: ScheduleClaim } = {},
 ): Promise<{ revisionId: string }> {
   try {
     return await db.transaction(async (tx) => {
       const state = await lockLanguage(tx, pageId, locale);
-      const { revisionId } = await publishLocked(tx, pageId, locale, state, actor);
+      const { revisionId } = await publishLocked(
+        tx,
+        pageId,
+        locale,
+        state,
+        actor,
+        options.schedule,
+      );
       return { revisionId };
     });
   } catch (error) {
@@ -1205,7 +1372,34 @@ export async function discardWorkingCopy(
       details: { locale },
       ip: actor.ip,
     });
+    if (state.row.status === 'published') {
+      // Nothing is left to publish: the schedule has no purpose any more (docs/adr/0021).
+      const removed = await removeSchedule(tx, 'page', pageId, locale);
+      await auditUnschedule(tx, pageId, locale, removed, 'discarded', actor);
+    }
   });
+}
+
+/**
+ * Cancels a language's scheduled publication, waiting or failed (docs/adr/0021); the content
+ * stays as it is. Its job is cancelled after the change committed.
+ */
+export async function unschedulePage(
+  db: Database,
+  queue: PublishQueue,
+  pageId: string,
+  locale: string,
+  actor: Actor,
+): Promise<void> {
+  const removed = await db.transaction(async (tx) => {
+    await lockLanguage(tx, pageId, locale);
+    const row = await removeSchedule(tx, 'page', pageId, locale);
+    if (!row) throw new PageError('not_scheduled');
+    await touchPage(tx, pageId);
+    await auditUnschedule(tx, pageId, locale, row, 'cancelled', actor);
+    return row;
+  });
+  await cancelStaleJobs(queue, [removed.jobId], warn);
 }
 
 /** Version snapshots of a language, newest first. */

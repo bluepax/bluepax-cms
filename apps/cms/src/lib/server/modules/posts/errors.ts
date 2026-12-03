@@ -35,6 +35,10 @@ export const POST_ERROR_CODES = [
    * `locales` names them, and the publication must confirm them (409).
    */
   'shared_confirm',
+  /** A scheduled publication must be at least a minute ahead (docs/adr/0021). */
+  'schedule_past',
+  /** The language has no scheduled publication to cancel. */
+  'not_scheduled',
 ] as const;
 
 export type PostErrorCode = (typeof POST_ERROR_CODES)[number];

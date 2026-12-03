@@ -6,7 +6,9 @@
   import { Input } from '#lib/components/ui/input/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import ScheduleMark from '#lib/components/schedule-mark.svelte';
   import { statusClass, statusText } from '#lib/pages.ts';
+  import { scheduleBadge, scheduleClass } from '#lib/schedules.ts';
   import { labelIn } from '#lib/posts.ts';
   import { formatDate, selectClass } from '#lib/ui.ts';
   import PostsNav from './posts-nav.svelte';
@@ -129,6 +131,11 @@
                   {item.copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
                 </span>
               {/if}
+              {#if item.schedule}
+                <span class="ms-1 rounded px-2 py-0.5 text-xs {scheduleClass(item.schedule)}">
+                  {scheduleBadge(item.schedule, data.timeZone)}
+                </span>
+              {/if}
             </Table.Cell>
             <Table.Cell class="max-w-48 truncate text-xs">
               {item.categoryIds.map(categoryName).join(', ') || '—'}
@@ -139,7 +146,7 @@
                   {@const version = item.languages.find((l) => l.locale === language.code)}
                   <a
                     href={editHref(item.id, language.code)}
-                    class="rounded px-1.5 py-0.5 font-mono text-xs {statusClass(
+                    class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs {statusClass(
                       version?.status ?? null,
                     )}"
                     title="{language.code}: {version
@@ -147,6 +154,9 @@
                       : m.pages_status_missing()}"
                   >
                     {language.code}
+                    {#if version?.schedule}
+                      <ScheduleMark schedule={version.schedule} timeZone={data.timeZone} />
+                    {/if}
                   </a>
                 {/each}
               </div>

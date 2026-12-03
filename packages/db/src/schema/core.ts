@@ -210,3 +210,44 @@ export const revisions = pgTable(
     index('revisions_entity_idx').on(t.entityType, t.entityId, t.locale, t.publishedAt.desc()),
   ],
 );
+
+/** State of a scheduled publication: waiting for its time, or refused when it came. */
+export const SCHEDULE_STATUSES = ['scheduled', 'failed'] as const;
+export type ScheduleStatus = (typeof SCHEDULE_STATUSES)[number];
+
+/**
+ * Scheduled publications (chapter 3, "定时发布"; docs/adr/0021): at most one per item and
+ * language. A pg-boss job on the `publish` queue wakes up at `publish_at`; the row says which
+ * job is current, so a job left over from a reschedule or a cancellation does nothing. The row
+ * goes away once the publication ran; a refused one stays `failed` with the reason until it is
+ * rescheduled or cancelled. Like `drafts`, shared by every module with publishable content and
+ * without a foreign key to the content tables.
+ */
+export const publishSchedules = pgTable(
+  'publish_schedules',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Kind of content, e.g. `page` or `post`. */
+    entityType: text('entity_type').notNull(),
+    entityId: uuid('entity_id').notNull(),
+    locale: text('locale').notNull(),
+    publishAt: timestamptz('publish_at').notNull(),
+    status: text('status').$type<ScheduleStatus>().notNull().default('scheduled'),
+    /** The pg-boss job that publishes; jobs with another ID are stale. */
+    jobId: uuid('job_id').notNull(),
+    /** Posts: the other published languages the shared changes were confirmed for. */
+    confirmShared: jsonb('confirm_shared').$type<string[]>().notNull().default([]),
+    /** Who scheduled (or last rescheduled) it; the publication runs in their name. */
+    scheduledBy: uuid('scheduled_by').references(() => users.id, { onDelete: 'set null' }),
+    /** Why the publication was refused: an error code of the module, `not_allowed` or `error`. */
+    error: text('error'),
+    errorDetails: jsonb('error_details').$type<Record<string, unknown>>(),
+    failedAt: timestamptz('failed_at'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('publish_schedules_entity_locale_unique').on(t.entityType, t.entityId, t.locale),
+    index('publish_schedules_publish_at_idx').on(t.publishAt),
+    check('publish_schedules_status_check', sql`${t.status} in ('scheduled', 'failed')`),
+  ],
+);
