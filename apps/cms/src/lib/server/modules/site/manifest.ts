@@ -21,7 +21,8 @@ export const siteModule = defineModule({
   jobs: ['backup'],
   menu: [{ label: 'nav_settings', href: '/settings', permission: 'site.manage' }],
   endpoints: [{ method: 'GET', path: '/delivery/v1/site' }],
-  // TODO(M2): emitted on settings, navigation and footer changes once webhooks exist.
+  // On changes of what `GET /site` returns: settings, site data, menus, entities and locations,
+  // the main author (docs/adr/0022).
   webhookEvents: ['site.updated'],
   settings: { ...SITE_DATA_DEFAULTS, 'site.smtp': null },
 });
