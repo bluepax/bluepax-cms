@@ -9,6 +9,7 @@ import { and, asc, count, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import { log } from '../../log.ts';
+import { emitMediaReplaced } from '../../webhooks/outbox.ts';
 import { localized, mergeLocalized, parseInput } from '../site/values.ts';
 import { MediaError } from './errors.ts';
 import { checkUpload, displayName, type MediaKind, type UploadLimitsMb } from './files.ts';
@@ -369,6 +370,8 @@ export async function replaceMedia(
         },
         ip: actor.ip,
       });
+      // The pages of everything that uses it (docs/adr/0022).
+      await emitMediaReplaced(tx, id);
       return old.filter((o) => o.driver === ctx.storage.name).map((o) => o.key);
     });
   } catch (error) {
@@ -384,7 +387,6 @@ export async function replaceMedia(
     ctx.storage,
     oldKeys.filter((key) => !stored.written.includes(key)),
   );
-  // TODO(M2): emit `media.replaced` with the paths affected by this item's usages.
 }
 
 /** Deletes a media item and its files. A used item is refused (`in_use`). */

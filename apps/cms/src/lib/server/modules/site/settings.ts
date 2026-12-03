@@ -18,6 +18,7 @@ import { audit } from '../../audit.ts';
 import { addressChanges } from '../../content/routes.ts';
 import { exportInstanceConfig, updateInstanceConfig, type ConfigSection } from '../../instance.ts';
 import { decrypt, encrypt } from '../../security/crypto.ts';
+import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import { MediaError } from '../media/errors.ts';
 import { pagesUsingSlugs } from '../pages/slugs.ts';
 import { postsUsingSlugs } from '../posts/slugs.ts';
@@ -62,6 +63,9 @@ export async function contentLanguages(
   return { codes: languages.content.map((l) => l.code), primary: languages.primary };
 }
 
+/** Configuration sections that `GET /site` (and the addresses) depend on. */
+const SITE_SECTIONS: readonly ConfigSection[] = ['site', 'languages', 'frontend'];
+
 async function saveConfig(
   db: Database,
   section: ConfigSection,
@@ -92,6 +96,8 @@ async function saveConfig(
         ip: actor.ip,
       });
     }
+    // What `GET /site` returns comes from these sections (docs/adr/0022).
+    if (result.changed.some((key) => SITE_SECTIONS.includes(key))) await emitSiteUpdated(tx);
     await extra?.(tx, result);
     return result.after;
   });
@@ -465,6 +471,7 @@ async function writeSiteData<K extends SiteDataKey>(
       details: { [key]: fields },
       ip: actor.ip,
     });
+    await emitSiteUpdated(tx);
   }
   if (refs) {
     try {

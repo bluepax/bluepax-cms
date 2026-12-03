@@ -45,7 +45,7 @@
 
 - 标志、网站图标（由正方形 PNG 生成 favicon / Apple Touch / PWA 图标）与发布者的标志或头像依赖 media 模块，
   随它加入；博客的 Person 发布者关联主作者随 posts 模块加入。
-- `site.updated` Webhook 已在清单中声明，M2 实现 Webhook 后发送。
+- `site.updated` Webhook 已在清单中声明，M2 实现 Webhook 后发送（已在 M2 第 4 项实现，见 [ADR 0022](0022-webhooks.md)）。
 - `GET /site` 随 Delivery API 实现，读取本模块的数据。
 - 发信（含“发送测试邮件”与邮件重置密码）随 worker 的邮件任务加入。
 - 被询盘归属或区域分部引用的法律主体不可删除，随这些模块加入。

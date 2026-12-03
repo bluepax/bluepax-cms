@@ -3,8 +3,10 @@
 // secrets live here. Tokens are stored as hashes only and shown once (chapter 9).
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   index,
+  integer,
   jsonb,
   pgTable,
   text,
@@ -21,9 +23,9 @@ export const DELIVERY_SCOPES = ['delivery:read', 'events:write'] as const;
 export type DeliveryScope = (typeof DELIVERY_SCOPES)[number];
 
 /**
- * The frontend's secrets; at most one row. The preview secret signs preview links (encrypted
- * with ENCRYPTION_KEY, since the CMS signs with it). The webhook URL and secret follow with
- * webhooks (M2), the form key with `inquiries` (M4).
+ * The frontend's secrets; at most one row. The preview secret signs preview links and the
+ * webhook secret signs webhook deliveries (both encrypted with ENCRYPTION_KEY, since the CMS
+ * signs with them; docs/adr/0012, 0022). The form key follows with `inquiries` (M4).
  */
 export const frontends = pgTable(
   'frontends',
@@ -33,6 +35,12 @@ export const frontends = pgTable(
     key: text('key').notNull().default('default'),
     previewSecret: text('preview_secret'),
     previewSecretChangedAt: timestamptz('preview_secret_changed_at'),
+    /** Where webhook deliveries go; null when webhooks are off (docs/adr/0022). */
+    webhookUrl: text('webhook_url'),
+    webhookSecret: text('webhook_secret'),
+    webhookSecretChangedAt: timestamptz('webhook_secret_changed_at'),
+    /** Loopback and private network targets are refused unless the admin allows them. */
+    webhookAllowPrivate: boolean('webhook_allow_private').notNull().default(false),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
   },
@@ -65,5 +73,69 @@ export const apiTokens = pgTable(
     uniqueIndex('api_tokens_hash_unique').on(t.tokenHash),
     index('api_tokens_kind_idx').on(t.kind, t.createdAt.desc()),
     check('api_tokens_kind_check', sql`${t.kind} in ('delivery')`),
+  ],
+);
+
+/** States of a webhook delivery (docs/adr/0022). */
+export const WEBHOOK_DELIVERY_STATUSES = ['pending', 'delivered', 'failed'] as const;
+export type WebhookDeliveryStatus = (typeof WEBHOOK_DELIVERY_STATUSES)[number];
+
+/** One attempt of a delivery, as stored in `webhook_deliveries.attempts`. */
+export interface WebhookAttempt {
+  /** 1 for the first attempt. */
+  n: number;
+  /** ISO 8601. */
+  at: string;
+  ms: number;
+  /** HTTP status of the response; null when there was none. */
+  status: number | null;
+  /** Why the attempt failed (`timeout`, `network`, `http_status`, …); null on success. */
+  error: string | null;
+  /** The start of the response body, at most 1024 bytes as text. */
+  body: string | null;
+}
+
+/**
+ * Webhook deliveries (chapter 4; docs/adr/0022): the outbox and the delivery log in one table.
+ * A row is written in the transaction of the change it reports, the worker hands it to the
+ * `webhook` queue (the job ID is the row ID, which is also the delivery ID the frontend sees) and
+ * records every attempt here. Kept 30 days.
+ */
+export const webhookDeliveries = pgTable(
+  'webhook_deliveries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    event: text('event').notNull(),
+    /** The JSON body sent, `WebhookPayload` of the cms-client contract. */
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+    status: text('status').$type<WebhookDeliveryStatus>().notNull().default('pending'),
+    attempts: jsonb('attempts').$type<WebhookAttempt[]>().notNull().default([]),
+    attemptCount: integer('attempt_count').notNull().default(0),
+    /** Latest response status, if any. */
+    responseStatus: integer('response_status'),
+    /** Latest error code, if the latest attempt failed. */
+    error: text('error'),
+    /** When the worker handed it to the queue. */
+    queuedAt: timestamptz('queued_at'),
+    lastAttemptAt: timestamptz('last_attempt_at'),
+    deliveredAt: timestamptz('delivered_at'),
+    failedAt: timestamptz('failed_at'),
+    /** A manual resend: the delivery it repeats. */
+    resendOf: uuid('resend_of'),
+    /** The admin who resent it or sent the test event; null for events of changes. */
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('webhook_deliveries_created_idx').on(t.createdAt.desc()),
+    index('webhook_deliveries_status_idx').on(t.status, t.createdAt.desc()),
+    // The worker's hand-over looks for these.
+    index('webhook_deliveries_unqueued_idx')
+      .on(t.createdAt)
+      .where(sql`${t.status} = 'pending' and ${t.queuedAt} is null`),
+    check(
+      'webhook_deliveries_status_check',
+      sql`${t.status} in ('pending', 'delivered', 'failed')`,
+    ),
   ],
 );

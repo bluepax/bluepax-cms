@@ -117,7 +117,42 @@ try {
   this version does not know (ignore and log it).
 - `@bluepax/cms-client/contract`: the Zod schemas of every response, e.g. to validate responses.
 
-`verifyWebhook()` follows with the webhooks (M2).
+### Webhooks
+
+The CMS posts its events (`content.published`, `content.unpublished`, `content.deleted`,
+`content.slug_changed`, `site.updated`, `media.replaced`, `webhook.test`…) to the webhook URL set
+on "接入与 API", as JSON (`WebhookPayload`: `event`, `occurredAt`, `contentType`, `contentId`,
+`locale`, the affected frontend `paths`, `allPaths`, `pathChange`) signed with the webhook secret.
+`verifyWebhook()` checks a request in constant time, refuses timestamps more than 5 minutes away
+and recognises a delivery ID it has seen in the last 24 hours (a retry, or the same delivery
+twice):
+
+```ts
+import { verifyWebhook } from '@bluepax/cms-client';
+
+export async function POST({ request }: { request: Request }) {
+  const result = await verifyWebhook(request, { secret: process.env.BLUEPAX_WEBHOOK_SECRET! });
+  if (!result.ok) return new Response(result.reason, { status: result.status }); // 400 / 401
+  if (result.duplicate) return new Response(null, { status: 204 }); // handled before
+  try {
+    await refresh(result.payload.allPaths ? 'everything' : result.payload.paths);
+  } catch (error) {
+    await result.release(); // the CMS retries, and the retry is handled again
+    throw error;
+  }
+  return new Response(null, { status: 204 });
+}
+```
+
+- Pass the **raw** body: a `Request`, or `{ headers, body }` with the body as received (string or
+  bytes). A parsed and re-serialised body fails the signature.
+- Delivery IDs are kept in an in-process `memoryDeliveryStore()` by default. With several frontend
+  instances, pass a shared `store` whose `claim(id, expiresAt)` is atomic (e.g. Redis
+  `SET key 1 NX PXAT`).
+- Unknown events pass: v1 only adds events and fields. Answer 2xx to events you ignore; `410`
+  tells the CMS to stop retrying.
+- Signature: `X-BluePax-Signature: sha256=<hex>`, the HMAC-SHA256 of `{X-BluePax-Timestamp}.{body}`
+  keyed with the secret's UTF-8 bytes, signed anew for every attempt.
 
 ## License
 

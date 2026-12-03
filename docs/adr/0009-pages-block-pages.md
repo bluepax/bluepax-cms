@@ -93,7 +93,8 @@
 - 工作副本、版本快照与回滚、定时发布：M2（工作副本、版本快照与回滚已在 M2 第 2 项实现，见
   [ADR 0020](0020-working-copies-revisions-rollback.md)；改 slug 的 `*.slug_change` 自此在发布时记录；定时发布已在
   第 3 项实现，见 [ADR 0021](0021-scheduled-publishing.md)）。
-- 改 slug 自动写 301、永久删除记 410、`content.*` Webhook 的发送：M2（seo、Webhook）。
+- 改 slug 自动写 301、永久删除记 410、`content.*` Webhook 的发送：M2（seo、Webhook）（Webhook 已在第 4 项实现，见
+  [ADR 0022](0022-webhooks.md)）。
 - Delivery `GET /pages/{slug}`、富文本的安全 HTML、`seo` 对象（回退、hreflang、含 publisher 的 JSON-LD）、媒体绝对
   URL：Delivery API 项。
 - 路由模板的配置、`/routes/resolve`（含首页 slug 地址的处理）与按模板计算的固定段：路由模板项（已完成，见 ADR

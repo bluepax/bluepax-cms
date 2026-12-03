@@ -1,12 +1,12 @@
 import { defineModule } from '@bluepax/core';
 
-/** The "接入与 API" page: frontend base URL, Delivery Tokens, preview secret (admin only). */
+/** The "接入与 API" page: frontend base URL, Delivery Tokens, preview secret, webhook (admins). */
 export const API_MANAGE = 'api.manage';
 
-// api module (chapter 3): the frontend (its base URL) and its secrets, the OpenAPI document and
-// the Delivery API layer (tokens, rate limits, CORS; docs/adr/0012). The content endpoints are
-// declared by the modules that own the content. Management Tokens, webhooks and the form key
-// follow with the Management API (M2), webhooks (M2) and `inquiries` (M4).
+// api module (chapter 3): the frontend (its base URL), its secrets and its webhook (docs/adr/0022),
+// the OpenAPI document and the Delivery API layer (tokens, rate limits, CORS; docs/adr/0012). The
+// content endpoints and webhook events are declared by the modules that own them. Management
+// Tokens and the form key follow with the Management API (M2) and `inquiries` (M4).
 export const apiModule = defineModule({
   id: 'api',
   version: '1.0.0',

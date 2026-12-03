@@ -5,6 +5,7 @@
 // (chapter 12). Pure Zod, no server imports. Importing this module registers the schemas, with
 // their `.meta({ id })`, in Zod's global registry.
 import { z } from 'zod';
+import { WEBHOOK_CONTENT_TYPES, WEBHOOK_EVENTS } from './webhook-events.ts';
 
 const isoDate = z.iso.datetime({ offset: true }).describe('ISO 8601, UTC');
 const nullableDate = isoDate.nullable();
@@ -332,6 +333,38 @@ export const previewSchema = z
   ])
   .meta({ id: 'Preview' });
 
+// ---------------------------------------------------------------------------------------------
+// Webhooks (chapter 6, "Webhook 事件"; docs/adr/0022): the JSON body the CMS posts to the
+// frontend. The OpenAPI document lists it under `webhooks`.
+
+export const webhookEventSchema = z
+  .enum(WEBHOOK_EVENTS)
+  .describe('`<object>.<event>`; ignore events you do not know')
+  .meta({ id: 'WebhookEvent' });
+
+export const webhookPayloadSchema = z
+  .object({
+    event: webhookEventSchema,
+    occurredAt: isoDate.describe('When the change happened (a resend keeps it), ISO 8601, UTC'),
+    contentType: z
+      .enum(WEBHOOK_CONTENT_TYPES)
+      .nullable()
+      .describe('Routable content as `/routes/resolve` names it, or `media`; null for site events'),
+    contentId: z.uuid().nullable(),
+    locale: z.string().nullable().describe('The content language concerned; null for all of them'),
+    paths: z
+      .array(path)
+      .describe('Frontend paths whose pages changed, before and after the change; refresh these'),
+    allPaths: z
+      .boolean()
+      .describe('Every page is affected (then `paths` is empty): refresh everything'),
+    pathChange: z
+      .object({ from: path, to: path })
+      .nullable()
+      .describe('`content.slug_changed`: the old and the new address; null for other events'),
+  })
+  .meta({ id: 'WebhookPayload' });
+
 export type ErrorBody = z.infer<typeof errorSchema>;
 export type Media = z.infer<typeof mediaSchema>;
 export type MediaVariant = z.infer<typeof mediaVariantSchema>;
@@ -350,6 +383,7 @@ export type Site = z.infer<typeof siteSchema>;
 export type Resolution = z.infer<typeof resolutionSchema>;
 export type Preview = z.infer<typeof previewSchema>;
 export type BlockSchemas = z.infer<typeof blockSchemasSchema>;
+export type WebhookPayload = z.infer<typeof webhookPayloadSchema>;
 export type PostList = z.infer<typeof postListSchema>;
 export type TermList = z.infer<typeof termListSchema>;
 export type AuthorList = z.infer<typeof authorListSchema>;
@@ -359,3 +393,9 @@ export interface List<T> {
   pageSize: number;
   total: number;
 }
+export {
+  WEBHOOK_CONTENT_TYPES,
+  WEBHOOK_EVENTS,
+  type WebhookContentType,
+  type WebhookEvent,
+} from './webhook-events.ts';

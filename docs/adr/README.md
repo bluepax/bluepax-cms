@@ -28,3 +28,4 @@
 | [0019](0019-jobs-and-daily-backups.md)               | 后台任务（`packages/jobs` 与 pg-boss）与每日备份                   | 已采纳            |
 | [0020](0020-working-copies-revisions-rollback.md)    | 工作副本、版本快照与回滚                                           | 已采纳            |
 | [0021](0021-scheduled-publishing.md)                 | 定时发布                                                           | 已采纳            |
+| [0022](0022-webhooks.md)                             | Webhook：事件、受影响路径、outbox 投递、重试与接收端校验           | 已采纳            |

@@ -796,9 +796,17 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
         'Error',
         'NavItem',
         'Preview',
+        'WebhookPayload',
       ]) {
         expect(body.components.schemas[id], id).toBeTruthy();
       }
+      // What the CMS posts to the frontend (docs/adr/0022).
+      expect(body.webhooks['content.published'].post.requestBody.content).toEqual({
+        'application/json': { schema: { $ref: '#/components/schemas/WebhookPayload' } },
+      });
+      expect(Object.keys(body.webhooks)).toEqual(
+        expect.arrayContaining(['content.slug_changed', 'site.updated', 'webhook.test']),
+      );
       expect(JSON.stringify(openApiDocument())).not.toContain('__schema');
     });
   });

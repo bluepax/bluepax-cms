@@ -146,7 +146,7 @@
 ## 延后
 
 - 定时发布：第 3 项，调用 `publishPage` / `publishPost`（已完成，见 [ADR 0021](0021-scheduled-publishing.md)）。
-- 发布、下线时的 `content.*` Webhook：第 4 项，挂在同一发布函数上。
+- 发布、下线时的 `content.*` Webhook：第 4 项，挂在同一发布函数上（已实现，见 [ADR 0022](0022-webhooks.md)）。
 - 改 slug 的 301：第 5 项，读发布时记录的 `*.slug_change`。
 - 搜索：第 6 项，只索引翻译行（线上与未上线的语言版本，按状态过滤），工作副本不可搜。
 - 逐字的版本对比、分类 / 标签 / 作者的版本历史：需要时再加。

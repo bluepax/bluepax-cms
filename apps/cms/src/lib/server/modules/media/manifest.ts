@@ -17,8 +17,8 @@ export const mediaModule = defineModule({
     { name: STORAGE_PERMISSION, kind: 'settings' },
   ],
   menu: [{ label: 'nav_media', href: '/media', permission: MEDIA_PERMISSION }],
-  // TODO(M2): sent once webhooks exist. `media.replaced` on every replacement (default on);
-  // `media.origin_changed` when the distribution origin switches (M3, with R2).
+  // `media.replaced` on every replacement (docs/adr/0022); `media.origin_changed` is declared
+  // for the switch of the distribution origin and sent from M3 (R2) on.
   webhookEvents: ['media.replaced', 'media.origin_changed'],
   // Stored in the `storage` section of the instance configuration (chapter 2).
   settings: {

@@ -1,0 +1,135 @@
+// Affected paths of webhook events (docs/spec/README.md chapter 6: "Webhook 的受影响路径" come
+// from the route templates; docs/adr/0022). A snapshot holds the addresses of a content item in
+// every language and the pages that show it — taken before and after a change, their union is
+// what the frontend refreshes, so old and new addresses are both in it.
+import { schema, type Executor } from '@bluepax/db';
+import { and, eq, inArray } from 'drizzle-orm';
+import {
+  addressesOf,
+  contentAddresses,
+  type ContentRef,
+  type RoutableType,
+  type RoutingSetup,
+} from '../content/routes.ts';
+
+/** The addresses of a content item and of the pages that show it, at one moment. */
+export interface PathSnapshot {
+  /** The item's own address per language that has one. */
+  own: Record<string, string>;
+  /** Addresses of pages that list or show it (category pages, post lists…). */
+  related: string[];
+}
+
+/** Blocks whose pages list posts, so they change with any post (docs/adr/0022). */
+export const POST_LIST_BLOCKS = ['featured-posts', 'latest-posts'] as const;
+
+const values = (map: Map<string, Record<string, string>>) =>
+  [...map.values()].flatMap((byLocale) => Object.values(byLocale));
+
+/** Published pages with a post list, in the languages they are published in. */
+async function postListPages(db: Executor, setup: RoutingSetup): Promise<string[]> {
+  const t = schema.pagesTranslations;
+  const rows = await db
+    .selectDistinct({ id: t.entityId, locale: t.locale })
+    .from(schema.pageBlocks)
+    .innerJoin(t, eq(t.id, schema.pageBlocks.translationId))
+    .where(and(inArray(schema.pageBlocks.type, [...POST_LIST_BLOCKS]), eq(t.status, 'published')));
+  if (rows.length === 0) return [];
+  const addresses = await addressesOf(
+    db,
+    setup,
+    'page',
+    rows.map((r) => r.id),
+  );
+  return rows.flatMap((r) => {
+    const path = addresses.get(r.id)?.[r.locale];
+    return path ? [path] : [];
+  });
+}
+
+/** IDs linked to a post: its categories, tags and authors. */
+async function linksOfPost(db: Executor, postId: string) {
+  const categories = await db
+    .select({ id: schema.postCategoryLinks.categoryId })
+    .from(schema.postCategoryLinks)
+    .where(eq(schema.postCategoryLinks.postId, postId));
+  const tags = await db
+    .select({ id: schema.postTagLinks.tagId })
+    .from(schema.postTagLinks)
+    .where(eq(schema.postTagLinks.postId, postId));
+  const authors = await db
+    .select({ id: schema.postAuthorLinks.authorId })
+    .from(schema.postAuthorLinks)
+    .where(eq(schema.postAuthorLinks.postId, postId));
+  return {
+    postCategory: categories.map((r) => r.id),
+    tag: tags.map((r) => r.id),
+    author: authors.map((r) => r.id),
+  };
+}
+
+/** Posts linked to a category, tag or author. */
+async function postsOf(db: Executor, ref: ContentRef): Promise<string[]> {
+  const rows =
+    ref.type === 'postCategory'
+      ? await db
+          .select({ id: schema.postCategoryLinks.postId })
+          .from(schema.postCategoryLinks)
+          .where(eq(schema.postCategoryLinks.categoryId, ref.id))
+      : ref.type === 'tag'
+        ? await db
+            .select({ id: schema.postTagLinks.postId })
+            .from(schema.postTagLinks)
+            .where(eq(schema.postTagLinks.tagId, ref.id))
+        : await db
+            .select({ id: schema.postAuthorLinks.postId })
+            .from(schema.postAuthorLinks)
+            .where(eq(schema.postAuthorLinks.authorId, ref.id));
+  return rows.map((r) => r.id);
+}
+
+/**
+ * The addresses a change of `ref` may affect, as they are now: its own in every language, and
+ * for posts the category, tag and author pages and the pages with post lists; for categories,
+ * tags and authors the posts that name them and the pages with post lists. Pages show nothing
+ * of each other (menus are `site.updated`).
+ */
+export async function snapshotPaths(
+  db: Executor,
+  setup: RoutingSetup,
+  ref: ContentRef,
+): Promise<PathSnapshot> {
+  const own = await contentAddresses(db, setup, ref);
+  const related: string[] = [];
+  if (ref.type === 'post') {
+    const links = await linksOfPost(db, ref.id);
+    for (const type of ['postCategory', 'tag', 'author'] as const) {
+      related.push(...values(await addressesOf(db, setup, type, links[type])));
+    }
+    related.push(...(await postListPages(db, setup)));
+  } else if (ref.type !== 'page') {
+    related.push(...values(await addressesOf(db, setup, 'post', await postsOf(db, ref))));
+    related.push(...(await postListPages(db, setup)));
+  }
+  return { own, related };
+}
+
+/** Sorted, without duplicates. */
+export function pathUnion(...snapshots: (PathSnapshot | undefined)[]): string[] {
+  const all = new Set<string>();
+  for (const snapshot of snapshots) {
+    if (!snapshot) continue;
+    for (const path of Object.values(snapshot.own)) all.add(path);
+    for (const path of snapshot.related) all.add(path);
+  }
+  return [...all].sort();
+}
+
+/** Media usage targets (module/targetType) and the content they belong to. */
+export const USAGE_CONTENT: Readonly<Record<string, RoutableType>> = {
+  'pages/page': 'page',
+  'posts/post': 'post',
+  'posts/category': 'postCategory',
+  'posts/tag': 'tag',
+  'posts/author': 'author',
+};

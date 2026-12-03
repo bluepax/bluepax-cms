@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import { emptySeo } from '../../content/seo.ts';
 import { isUuid, pgError } from '../../content/status.ts';
+import { emitSiteUpdated, trackContent } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
 import {
   changedFields,
@@ -280,6 +281,8 @@ export async function createAuthor(
         details: { locale: input.locale, slug: input.slug, linked: Boolean(input.userId) },
         ip: actor.ip,
       });
+      const webhook = await trackContent(tx, { type: 'author', id });
+      await webhook?.emit('content.published', { locale: input.locale });
       return id;
     });
   } catch (error) {
@@ -358,6 +361,7 @@ export async function saveAuthor(
         throw new PostError('edit_conflict');
       }
       if (shared.userId !== entity.userId) await checkAccount(tx, shared.userId, id);
+      const webhook = await trackContent(tx, { type: 'author', id });
       const [before] = await tx
         .select()
         .from(t)
@@ -438,7 +442,17 @@ export async function saveAuthor(
           details: { locale, from: before.slug, to: input.slug, public: current.publicPage },
           ip: actor.ip,
         });
-        // TODO(M2): write the 301 and emit `content.slug_changed`.
+        // TODO(M2 seo): write the 301.
+      }
+      if (!before || fields.length > 0) {
+        // Shown on the posts that credit it, and on its own page while that is public.
+        const hidden = entity.publicPage && !shared.publicPage;
+        await webhook?.emit(hidden ? 'content.unpublished' : 'content.published', {
+          locale,
+          slugChange: locale,
+        });
+        // The main author is the publisher of `GET /site`.
+        if ((await primaryAuthorId(tx)) === id) await emitSiteUpdated(tx);
       }
       return { created: !before };
     });
@@ -474,6 +488,7 @@ export async function deleteAuthorTranslation(
       .from(t)
       .where(and(eq(t.entityId, id), ne(t.id, row.id)));
     if ((others?.n ?? 0) === 0) throw new PostError('last_translation');
+    const webhook = await trackContent(tx, { type: 'author', id });
     await tx.delete(t).where(eq(t.id, row.id));
     await tx
       .update(schema.authors)
@@ -488,6 +503,8 @@ export async function deleteAuthorTranslation(
       details: { locale, slug: row.slug },
       ip: actor.ip,
     });
+    await webhook?.emit('content.deleted', { locale });
+    if ((await primaryAuthorId(tx)) === id) await emitSiteUpdated(tx);
   });
 }
 
@@ -517,6 +534,7 @@ export async function deleteAuthor(db: Database, id: string, actor: Actor): Prom
       })
       .from(schema.authorsTranslations)
       .where(eq(schema.authorsTranslations.entityId, id));
+    const webhook = await trackContent(tx, { type: 'author', id });
     await clearMediaUsages(tx, target(id));
     try {
       await tx.delete(schema.authors).where(eq(schema.authors.id, id));
@@ -533,6 +551,7 @@ export async function deleteAuthor(db: Database, id: string, actor: Actor): Prom
       details: { versions },
       ip: actor.ip,
     });
-    // TODO(M2): mark public author pages as 410 and emit `content.deleted`.
+    await webhook?.emit('content.deleted', { locale: null });
+    // TODO(M2 seo): mark public author pages as 410.
   });
 }

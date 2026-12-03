@@ -11,6 +11,15 @@ import {
 } from '#lib/server/modules/api/frontend.ts';
 import { API_MANAGE } from '#lib/server/modules/api/manifest.ts';
 import {
+  listDeliveries,
+  resendDelivery,
+  rotateWebhookSecret,
+  saveWebhookSettings,
+  sendTestEvent,
+  WebhookError,
+  webhookState,
+} from '#lib/server/modules/api/webhooks.ts';
+import {
   issueDeliveryToken,
   listDeliveryTokens,
   revokeDeliveryToken,
@@ -21,13 +30,18 @@ import { InvalidInputError } from '#lib/server/modules/site/values.ts';
 import { encryptionKey, getDatabase } from '#lib/server/runtime.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// "接入与 API" (chapter 6, docs/adr/0012): the frontend base URL, Delivery Tokens, the preview
-// secret and the API documentation with a console. Admin only (`api.manage`): editors get 403.
-export const load: PageServerLoad = async ({ locals }) => {
+// "接入与 API" (chapter 6, docs/adr/0012, 0022): the frontend base URL, Delivery Tokens, the
+// preview secret, the webhook with its deliveries, and the API documentation with a console.
+// Admin only (`api.manage`): editors get 403.
+export const load: PageServerLoad = async ({ locals, url }) => {
   requirePermission(locals, API_MANAGE);
   const db = getDatabase();
+  const failedOnly = url.searchParams.get('deliveries') === 'failed';
   return {
     frontend: await frontendState(db),
+    webhook: await webhookState(db),
+    deliveries: await listDeliveries(db, { failedOnly }),
+    failedOnly,
     tokens: await listDeliveryTokens(db),
     scopes: [...DELIVERY_SCOPES],
     expiryDays: [...TOKEN_EXPIRY_DAYS],
@@ -51,6 +65,14 @@ async function apiAction<T>(
   try {
     return { saved: name, result: await run(form, { id: user.id, ip: clientIp(event) }) };
   } catch (err) {
+    if (err instanceof WebhookError) {
+      if (err.code === 'not_found') error(404, m.error_not_found());
+      return fail(err.code === 'in_progress' ? 409 : 400, {
+        failed: name,
+        invalid: [],
+        reason: err.code,
+      });
+    }
     if (!(err instanceof InvalidInputError)) throw err;
     if (err.fields.includes('not_found')) error(404, m.error_not_found());
     return fail(400, {
@@ -97,5 +119,27 @@ export const actions: Actions = {
   preview: (event) =>
     apiAction(event, 'preview', async (_form, actor) => ({
       secret: await rotatePreviewSecret(getDatabase(), encryptionKey(), actor),
+    })),
+  webhook: (event) =>
+    apiAction(event, 'webhook', async (form, actor) => {
+      await saveWebhookSettings(
+        getDatabase(),
+        { url: field(form, 'webhookUrl'), allowPrivate: form.get('allowPrivate') === 'on' },
+        actor,
+      );
+      return null;
+    }),
+  webhookSecret: (event) =>
+    apiAction(event, 'webhookSecret', async (_form, actor) => ({
+      // Shown once, in this response only.
+      secret: await rotateWebhookSecret(getDatabase(), encryptionKey(), actor),
+    })),
+  webhookTest: (event) =>
+    apiAction(event, 'webhookTest', async (_form, actor) => ({
+      id: await sendTestEvent(getDatabase(), actor),
+    })),
+  resend: (event) =>
+    apiAction(event, 'resend', async (form, actor) => ({
+      id: await resendDelivery(getDatabase(), field(form, 'id'), actor),
     })),
 };

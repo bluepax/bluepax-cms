@@ -28,7 +28,7 @@ export const pagesModule = defineModule({
   endpoints: [{ method: 'GET', path: '/delivery/v1/pages/{slug}' }],
   // The standard blocks that need no optional module; catalog and regions provide theirs.
   blocks: BLOCK_KEYS.filter((key) => !moduleBlocks.has(key)),
-  // TODO(M2): sent once webhooks exist (chapter 6, "Webhook 事件").
+  // Written on publish, unpublish, delete and the home page switch (docs/adr/0022).
   webhookEvents: [
     'content.published',
     'content.unpublished',

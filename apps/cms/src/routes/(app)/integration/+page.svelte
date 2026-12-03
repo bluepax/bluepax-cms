@@ -22,7 +22,11 @@
   const secret = $derived(
     result?.saved === 'preview' ? (result.result as { secret: string }).secret : null,
   );
+  const webhookSecret = $derived(
+    result?.saved === 'webhookSecret' ? (result.result as { secret: string }).secret : null,
+  );
   const badFrontend = $derived(failedFields(form, 'frontend'));
+  const badWebhook = $derived(failedFields(form, 'webhook'));
   const badIssue = $derived(failedFields(form, 'issue'));
 
   const notice = $derived.by(() => {
@@ -30,10 +34,17 @@
     if (result.failed === 'issue' && result.reason === 'too_many_tokens') {
       return { error: true, text: m.api_token_too_many() };
     }
+    if (result.reason === 'not_configured') {
+      return { error: true, text: m.api_webhook_not_configured() };
+    }
+    if (result.reason === 'in_progress') return { error: true, text: m.api_webhook_in_progress() };
     if (result.failed) return { error: true, text: m.settings_invalid() };
     const texts: Record<string, string> = {
       frontend: m.saved(),
       revoke: m.api_token_revoked(),
+      webhook: m.api_webhook_saved(),
+      webhookTest: m.api_webhook_test_sent(),
+      resend: m.api_webhook_resent(),
     };
     return result.saved && texts[result.saved]
       ? { error: false, text: texts[result.saved]! }
@@ -57,6 +68,19 @@
       event.preventDefault();
     }
   };
+  const confirmWebhookRotate = (event: SubmitEvent) => {
+    if (data.webhook.secretSet && !confirm(m.api_webhook_rotate_confirm())) event.preventDefault();
+  };
+
+  const deliveryStates: Record<string, () => string> = {
+    pending: m.api_delivery_pending,
+    retrying: m.api_delivery_retrying,
+    delivered: m.api_delivery_delivered,
+    failed: m.api_delivery_failed,
+  };
+  const stateVariant = (state: string) =>
+    state === 'delivered' ? 'secondary' : state === 'failed' ? 'destructive' : 'outline';
+  const resendable = (state: string) => state === 'delivered' || state === 'failed';
 
   let copied = $state<string | null>(null);
   async function copy(value: string) {
@@ -284,6 +308,177 @@
           {data.frontend.previewSecretSet ? m.api_preview_rotate() : m.api_preview_create()}
         </Button>
       </form>
+    </Card.Content>
+  </Card.Root>
+
+  <Card.Root>
+    <Card.Header>
+      <Card.Title class="flex items-center gap-2">
+        {m.api_webhook()}
+        {#if data.webhook.configured}
+          <Badge variant="secondary">{m.api_webhook_configured()}</Badge>
+        {:else}
+          <Badge variant="outline">{m.api_webhook_unconfigured()}</Badge>
+        {/if}
+      </Card.Title>
+      <Card.Description>{m.api_webhook_hint()}</Card.Description>
+    </Card.Header>
+    <Card.Content class="grid gap-6">
+      <form method="POST" action="?/webhook" use:enhance={keepValues} class="grid gap-4">
+        <div class="grid gap-2">
+          <Label for="webhookUrl">{m.api_webhook_url()}</Label>
+          <Input
+            id="webhookUrl"
+            name="webhookUrl"
+            type="url"
+            maxlength={2000}
+            placeholder="https://www.example.com/api/bluepax-webhook"
+            value={data.webhook.url}
+            aria-invalid={badWebhook('webhookUrl')}
+            aria-describedby="webhookUrlHint"
+          />
+          <p id="webhookUrlHint" class="text-muted-foreground text-xs">
+            {m.api_webhook_url_hint()}
+          </p>
+        </div>
+        <label class="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="allowPrivate"
+            class="mt-1"
+            checked={data.webhook.allowPrivate}
+          />
+          <span class="grid gap-1">
+            <span class="font-medium">{m.api_webhook_allow_private()}</span>
+            <span class="text-muted-foreground text-xs">{m.api_webhook_allow_private_hint()}</span>
+          </span>
+        </label>
+        <Button type="submit" class="w-fit">{m.save()}</Button>
+      </form>
+
+      <div class="grid gap-4 border-t pt-4">
+        <h3 class="text-sm font-medium">{m.api_webhook_secret()}</h3>
+        <p class="text-muted-foreground text-sm">
+          {data.webhook.secretChangedAt
+            ? m.api_webhook_secret_changed({ date: formatDate(data.webhook.secretChangedAt) })
+            : m.api_webhook_secret_unset()}
+        </p>
+        {#if webhookSecret}
+          <Alert.Root role="status">
+            <Alert.Title>{m.api_webhook_secret_created()}</Alert.Title>
+            <Alert.Description class="grid gap-2">
+              <code
+                class="bg-muted rounded px-2 py-1 font-mono text-xs break-all"
+                data-testid="webhook-secret"
+              >
+                {webhookSecret}
+              </code>
+              <span>{m.api_shown_once()}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="w-fit"
+                onclick={() => copy(webhookSecret)}
+              >
+                {copied === webhookSecret ? m.api_copied() : m.api_copy()}
+              </Button>
+            </Alert.Description>
+          </Alert.Root>
+        {/if}
+        <div class="flex flex-wrap gap-2">
+          <form method="POST" action="?/webhookSecret" use:enhance onsubmit={confirmWebhookRotate}>
+            <Button type="submit" variant={data.webhook.secretSet ? 'outline' : 'default'}>
+              {data.webhook.secretSet
+                ? m.api_webhook_secret_rotate()
+                : m.api_webhook_secret_create()}
+            </Button>
+          </form>
+          <form method="POST" action="?/webhookTest" use:enhance>
+            <Button type="submit" variant="outline" disabled={!data.webhook.configured}>
+              {m.api_webhook_test()}
+            </Button>
+          </form>
+        </div>
+      </div>
+    </Card.Content>
+  </Card.Root>
+
+  <Card.Root>
+    <Card.Header>
+      <Card.Title>{m.api_deliveries()}</Card.Title>
+      <Card.Description>{m.api_deliveries_hint()}</Card.Description>
+    </Card.Header>
+    <Card.Content class="grid gap-4">
+      <nav class="flex gap-4 text-sm" aria-label={m.api_deliveries()}>
+        <a
+          href="?"
+          class={data.failedOnly ? 'text-muted-foreground' : 'font-medium underline'}
+          aria-current={data.failedOnly ? undefined : 'page'}
+        >
+          {m.api_deliveries_all()}
+        </a>
+        <a
+          href="?deliveries=failed"
+          class={data.failedOnly ? 'font-medium underline' : 'text-muted-foreground'}
+          aria-current={data.failedOnly ? 'page' : undefined}
+        >
+          {m.api_deliveries_failed_only()}
+        </a>
+      </nav>
+      {#if data.deliveries.length === 0}
+        <p class="text-muted-foreground text-sm">{m.api_deliveries_none()}</p>
+      {:else}
+        <Table.Root>
+          <Table.Header>
+            <Table.Row>
+              <Table.Head>{m.api_delivery_event()}</Table.Head>
+              <Table.Head>{m.api_delivery_status()}</Table.Head>
+              <Table.Head class="text-right">{m.api_delivery_attempts()}</Table.Head>
+              <Table.Head class="text-right">{m.api_delivery_response()}</Table.Head>
+              <Table.Head>{m.api_delivery_time()}</Table.Head>
+              <Table.Head></Table.Head>
+            </Table.Row>
+          </Table.Header>
+          <Table.Body>
+            {#each data.deliveries as delivery (delivery.id)}
+              <Table.Row>
+                <Table.Cell><code class="font-mono text-xs">{delivery.event}</code></Table.Cell>
+                <Table.Cell>
+                  <Badge variant={stateVariant(delivery.state)}>
+                    {deliveryStates[delivery.state]?.() ?? delivery.state}
+                  </Badge>
+                </Table.Cell>
+                <Table.Cell class="text-right tabular-nums">{delivery.attemptCount}</Table.Cell>
+                <Table.Cell class="text-right tabular-nums">
+                  {delivery.responseStatus ?? '—'}
+                </Table.Cell>
+                <Table.Cell class="text-muted-foreground text-xs">
+                  {formatDate(delivery.createdAt)}
+                </Table.Cell>
+                <Table.Cell>
+                  <div class="flex items-center justify-end gap-2">
+                    <a
+                      class="text-primary text-sm underline underline-offset-4"
+                      href="/integration/webhooks/{delivery.id}"
+                    >
+                      {m.api_delivery_details()}
+                    </a>
+                    {#if resendable(delivery.state)}
+                      <form method="POST" action="?/resend" use:enhance>
+                        <input type="hidden" name="id" value={delivery.id} />
+                        <Button type="submit" variant="outline" size="sm">
+                          {m.api_delivery_resend()}
+                        </Button>
+                      </form>
+                    {/if}
+                  </div>
+                </Table.Cell>
+              </Table.Row>
+            {/each}
+          </Table.Body>
+        </Table.Root>
+      {/if}
     </Card.Content>
   </Card.Root>
 

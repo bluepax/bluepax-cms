@@ -11,6 +11,10 @@ export interface JobData {
   backup: { kind: BackupJobKind };
   /** A scheduled publication (docs/adr/0021); the row in `publish_schedules` says the rest. */
   publish: { scheduleId: string };
+  /** A webhook delivery (docs/adr/0022); the job ID is the delivery's ID as well. */
+  webhook: { deliveryId: string };
+  /** The daily clean-up of logs past their retention (docs/adr/0022). */
+  cleanup: Record<string, never>;
 }
 
 export type QueueName = keyof JobData;
@@ -20,6 +24,15 @@ export const BACKUP_TIMEOUT_SECONDS = 4 * 60 * 60;
 
 /** Retries of a scheduled publication after an unexpected error; the last one records a failure. */
 export const PUBLISH_RETRY_LIMIT = 3;
+
+/**
+ * Retries of a webhook delivery after the first attempt (chapter 13: exponential backoff, at most
+ * 8 times); the last one records the failure.
+ */
+export const WEBHOOK_RETRY_LIMIT = 8;
+
+/** Seconds one webhook attempt may take in all (chapter 13: 10 s), well below the job's expiry. */
+export const WEBHOOK_TIMEOUT_SECONDS = 10;
 
 /**
  * Retry and retention per queue. A failed job is retried with exponential backoff
@@ -53,6 +66,30 @@ export const QUEUES = {
     expireInSeconds: 5 * 60,
     // A job waits from its time on for a worker to come back (catch-up) for up to 30 days.
     retentionSeconds: 30 * 24 * 60 * 60,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  webhook: {
+    name: 'webhook',
+    // One job per delivery, its ID the delivery ID: handing a delivery over twice adds nothing.
+    policy: 'standard',
+    // Network errors, timeouts and non-2xx answers are retried, 410 and configuration problems
+    // are not (docs/adr/0022). Delays grow from about a minute to at most an hour, so the 8
+    // retries span roughly 2 to 4 hours.
+    retryLimit: WEBHOOK_RETRY_LIMIT,
+    retryDelay: 60,
+    retryBackoff: true,
+    retryDelayMax: 60 * 60,
+    expireInSeconds: 60,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  cleanup: {
+    name: 'cleanup',
+    // At most one clean-up waiting or running.
+    policy: 'exclusive',
+    retryLimit: 2,
+    retryDelay: 10 * 60,
+    retryBackoff: true,
+    expireInSeconds: 30 * 60,
     deleteAfterSeconds: 7 * 24 * 60 * 60,
   },
 } as const satisfies Record<QueueName, Queue & { name: QueueName }>;

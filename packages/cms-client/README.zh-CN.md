@@ -68,7 +68,37 @@ if (route.status === 200 && route.type === 'post') {
 - `knownBlock(block)`：按 `@bluepax/cms-blocks` 给区块数据加上类型；本版本不认识的类型返回 null（忽略并记录）。
 - `@bluepax/cms-client/contract`：所有响应的 Zod schema，可用于校验响应。
 
-`verifyWebhook()` 随 Webhook（M2）提供。
+### Webhook
+
+CMS 把事件（`content.published`、`content.unpublished`、`content.deleted`、`content.slug_changed`、`site.updated`、
+`media.replaced`、`webhook.test` 等）以 JSON（`WebhookPayload`：`event`、`occurredAt`、`contentType`、`contentId`、
+`locale`、受影响的前台路径 `paths`、`allPaths`、`pathChange`）POST 到“接入与 API”里设置的 Webhook 地址，并用
+Webhook 密钥签名。`verifyWebhook()` 以常量时间校验签名，拒绝与本机相差超过 5 分钟的时间戳，并识别 24 小时内见过的
+投递 ID（重试或重复投递）：
+
+```ts
+import { verifyWebhook } from '@bluepax/cms-client';
+
+export async function POST({ request }: { request: Request }) {
+  const result = await verifyWebhook(request, { secret: process.env.BLUEPAX_WEBHOOK_SECRET! });
+  if (!result.ok) return new Response(result.reason, { status: result.status }); // 400 / 401
+  if (result.duplicate) return new Response(null, { status: 204 }); // 已处理过
+  try {
+    await refresh(result.payload.allPaths ? 'everything' : result.payload.paths);
+  } catch (error) {
+    await result.release(); // CMS 会重试，重试时重新处理
+    throw error;
+  }
+  return new Response(null, { status: 204 });
+}
+```
+
+- 必须传**原始**请求体：`Request`，或 `{ headers, body }`（收到的原样字符串或字节）。解析后再序列化的请求体验签会失败。
+- 投递 ID 默认存在进程内的 `memoryDeliveryStore()`。前台有多个实例时，请传入共享的 `store`，其
+  `claim(id, expiresAt)` 须是原子的（例如 Redis `SET key 1 NX PXAT`）。
+- 不认识的事件照常通过：v1 只会新增事件与字段。忽略的事件也请返回 2xx；返回 `410` 表示让 CMS 不再重试。
+- 签名：`X-BluePax-Signature: sha256=<hex>`，即以密钥的 UTF-8 字节为 key，对 `{X-BluePax-Timestamp}.{请求体}` 计算的
+  HMAC-SHA256，每次尝试重新签名。
 
 ## 许可
 

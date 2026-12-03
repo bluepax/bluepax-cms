@@ -74,6 +74,7 @@ import {
 } from '../../content/working-copies.ts';
 import { exportInstanceConfig } from '../../instance.ts';
 import { log } from '../../log.ts';
+import { trackContent } from '../../webhooks/outbox.ts';
 import { MediaError } from '../media/errors.ts';
 import {
   clearMediaUsages,
@@ -1048,6 +1049,7 @@ async function publishLocked(
   }
   const unknown = await unknownBlockReferences(tx, content.blocks);
   if (unknown.length > 0) throw new PageError('invalid', { fields: unknown });
+  const webhook = await trackContent(tx, { type: 'page', id: pageId });
 
   const previous = await latestRevision(tx, 'page', pageId, locale);
   if (!previous && row.status === 'published') {
@@ -1112,7 +1114,8 @@ async function publishLocked(
       ip: actor.ip,
     });
   }
-  // TODO(M2 webhooks): emit `content.published` (and `content.slug_changed`).
+  // Its addresses in every language (hreflang), and the move of this one's (docs/adr/0022).
+  await webhook?.emit('content.published', { locale, slugChange: locale });
   return { revisionId, slugChanged };
 }
 
@@ -1148,12 +1151,15 @@ async function applyAction(
     return row.status;
   }
   const to = TRANSITIONS[action].to;
+  const webhook =
+    action === 'unpublish' ? await trackContent(tx, { type: 'page', id: pageId }) : null;
   await tx
     .update(schema.pagesTranslations)
     .set({ ...statusFields(action), updatedBy: actor.id, updatedAt: sql`now()` })
     .where(eq(schema.pagesTranslations.id, row.id));
   await touchPage(tx, pageId);
   await auditStatus(tx, pageId, locale, row.status, to, actor);
+  await webhook?.emit('content.unpublished', { locale });
   if (action === 'unpublish') {
     // Taking a language offline is a decision of its own: it must not come back at the time
     // of a publication scheduled before (docs/adr/0021).
@@ -1298,7 +1304,6 @@ async function auditStatus(
     details: { locale, from, to },
     ip: actor.ip,
   });
-  // TODO(M2 webhooks): emit `content.unpublished` with the affected paths.
 }
 
 /** Changes the status of one language without saving content. */
@@ -1479,6 +1484,15 @@ export async function setHomePage(db: Database, pageId: string, actor: Actor): P
       .for('update');
     if (!page) throw new PageError('not_found');
     if (page.isHome) return;
+    const [home] = await tx
+      .select({ id: schema.pages.id })
+      .from(schema.pages)
+      .where(eq(schema.pages.isHome, true));
+    // Both pages change address: the new home page moves to `/{locale}`, the old one away.
+    const webhooks = [
+      await trackContent(tx, { type: 'page', id: pageId }),
+      home ? await trackContent(tx, { type: 'page', id: home.id }) : null,
+    ];
     const previous = await tx
       .update(schema.pages)
       .set({ isHome: false, updatedAt: sql`now()` })
@@ -1496,6 +1510,7 @@ export async function setHomePage(db: Database, pageId: string, actor: Actor): P
       details: { previous: previous[0]?.id ?? null },
       ip: actor.ip,
     });
+    for (const webhook of webhooks) await webhook?.emit('content.published', { locale: null });
   });
 }
 
@@ -1533,6 +1548,9 @@ export async function deleteTranslation(
         and(eq(schema.pagesTranslations.entityId, pageId), ne(schema.pagesTranslations.id, row.id)),
       );
     if ((others?.n ?? 0) === 0) throw new PageError('last_translation');
+    // Only a live language leaves addresses behind (its own, and hreflang of the others).
+    const webhook =
+      row.status === 'published' ? await trackContent(tx, { type: 'page', id: pageId }) : null;
     await tx.delete(schema.pagesTranslations).where(eq(schema.pagesTranslations.id, row.id));
     await removeHistory(tx, 'page', pageId, locale);
     await clearMediaUsages(tx, target(pageId, locale));
@@ -1545,7 +1563,8 @@ export async function deleteTranslation(
       details: { locale, slug: row.slug, title: row.title, status: row.status },
       ip: actor.ip,
     });
-    // TODO(M2): mark a published address as 410 and emit `content.deleted`.
+    await webhook?.emit('content.deleted', { locale });
+    // TODO(M2 seo): mark a published address as 410.
   });
 }
 
@@ -1573,6 +1592,9 @@ export async function deletePage(db: Database, pageId: string, actor: Actor): Pr
       })
       .from(schema.pagesTranslations)
       .where(eq(schema.pagesTranslations.entityId, pageId));
+    const webhook = versions.some((v) => v.status === 'published')
+      ? await trackContent(tx, { type: 'page', id: pageId })
+      : null;
     await clearMediaUsages(tx, target(pageId));
     await removeHistory(tx, 'page', pageId);
     try {
@@ -1590,6 +1612,7 @@ export async function deletePage(db: Database, pageId: string, actor: Actor): Pr
       details: { versions },
       ip: actor.ip,
     });
-    // TODO(M2): mark published addresses as 410 and emit `content.deleted`.
+    await webhook?.emit('content.deleted', { locale: null });
+    // TODO(M2 seo): mark published addresses as 410.
   });
 }

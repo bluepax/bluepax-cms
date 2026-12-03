@@ -10,6 +10,12 @@ export const E2E = {
   /** The built example frontend (examples/minimal-site/build), started by the test itself. */
   site: 'http://localhost:4174',
   sitePort: 4174,
+  /**
+   * A webhook receiver in the test process that passes deliveries on to the example frontend and
+   * can lose its answer or refuse them (docs/adr/0022). An IP address: the CMS checks it.
+   */
+  receiver: 'http://127.0.0.1:4175',
+  receiverPort: 4175,
   installToken: 'e2e-install-token-not-a-secret',
   /** The instance's backups folder, emptied on every start; tests put backup files there. */
   backupsDir: join(tmpdir(), 'bluepax-e2e-backups'),

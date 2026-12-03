@@ -8,7 +8,7 @@ import type { PageServerLoad } from './$types';
 // Every address goes to `/routes/resolve` (chapter 6, checklist step 2): the frontend follows the
 // route templates the CMS sends instead of keeping its own list of addresses.
 export const load: PageServerLoad = async ({ url, fetch, locals }) => {
-  const client = cms(fetch);
+  const client = cms(fetch, url.pathname);
   const route = await fromCms(client.resolveRoute(url.pathname), locals);
   if (route.status === 301) {
     if (!isLocalPath(route.location)) error(404, 'Not found', { code: 'not_found' });
