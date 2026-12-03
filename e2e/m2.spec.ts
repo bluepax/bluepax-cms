@@ -1,7 +1,9 @@
-// End-to-end tests of the M2 items (chapter 12, docs/adr/0018–0021), against the same
+// End-to-end tests of the M2 items (chapter 12, docs/adr/0018–0022), against the same
 // instance as m1.spec.ts. Playwright runs the files in name order in one worker, so the admin
 // and editor accounts from m1.spec.ts exist here.
+import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
+import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { createPool } from '../packages/db/src/index.ts';
@@ -292,4 +294,252 @@ test('a scheduled page goes live at its time, a cancelled one never, and writers
   await expect(page.getByText(/^Goes live at /)).toHaveCount(0);
   expect(await jobState(job)).toBe('cancelled');
   expect((await delivery('/pages/never-shown?locale=en')).status()).toBe(404);
+});
+
+/** The latest webhook delivery of the instance. */
+async function latestDelivery(): Promise<{
+  id: string;
+  event: string;
+  status: string;
+  attempts: number;
+  error: string | null;
+}> {
+  const pool = instanceDatabase();
+  try {
+    const result = await pool.query(
+      `select id, event, status, attempt_count as attempts, error from webhook_deliveries
+       order by created_at desc, id desc limit 1`,
+    );
+    return result.rows[0];
+  } finally {
+    await pool.end();
+  }
+}
+
+/**
+ * A delivery's next retry brought forward, as if its backoff had passed; once its job waits for
+ * the retry (pg-boss marks it right after the failed attempt).
+ */
+async function retryNow(deliveryId: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const pool = instanceDatabase();
+        try {
+          const result = await pool.query(
+            `update pgboss.job set start_after = now() where id = $1 and state = 'retry'`,
+            [deliveryId],
+          );
+          return result.rowCount;
+        } finally {
+          await pool.end();
+        }
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(1);
+}
+
+interface Relayed {
+  headers: IncomingHttpHeaders;
+  body: string;
+  /** What the example frontend answered. */
+  answer: { status: number; body: string } | null;
+}
+
+test('webhooks reach the frontend signed, once, after retries and when resent', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  page.on('dialog', (dialog) => void dialog.accept());
+
+  // A receiver in front of the example frontend: passes deliveries on, and can lose the answer
+  // (the frontend handled it, the CMS does not know) or refuse with 410.
+  let mode: 'pass' | 'lose-answer' | 'gone' = 'pass';
+  const relayed: Relayed[] = [];
+  const receiver = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', async () => {
+      const entry: Relayed = {
+        headers: req.headers,
+        body: Buffer.concat(chunks).toString(),
+        answer: null,
+      };
+      relayed.push(entry);
+      if (mode === 'gone') {
+        res.writeHead(410).end();
+        return;
+      }
+      const forwarded = await fetch(`${E2E.site}/api/bluepax-webhook`, {
+        method: 'POST',
+        headers: Object.fromEntries(
+          Object.entries(req.headers).filter(
+            ([name]) => name.startsWith('x-bluepax-') || name === 'content-type',
+          ) as [string, string][],
+        ),
+        body: entry.body,
+      });
+      entry.answer = { status: forwarded.status, body: await forwarded.text() };
+      if (mode === 'lose-answer') res.writeHead(503).end('lost');
+      else res.writeHead(entry.answer.status).end(entry.answer.body);
+    });
+  });
+  await new Promise<void>((resolve) => receiver.listen(E2E.receiverPort, '127.0.0.1', resolve));
+
+  // The admin sets up the webhook (local addresses need "Allow private addresses").
+  await logIn(page, E2E.admin);
+  await page.goto('/integration');
+  const settings = page.locator('main form[action="?/webhook"]');
+  await settings.locator('input[name=webhookUrl]').fill(`${E2E.receiver}/hook`);
+  await settings.locator('input[name=allowPrivate]').check();
+  await settings.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Webhook settings saved.')).toBeVisible();
+  await page.locator('main form[action="?/webhookSecret"]').getByRole('button').click();
+  const secret = ((await page.getByTestId('webhook-secret').textContent()) ?? '').trim();
+  expect(secret).toMatch(/^bpxw_/);
+  const issue = page.locator('main form[action="?/issue"]');
+  await issue.locator('input[name=name]').fill('e2e webhooks');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  const token = ((await page.getByTestId('issued-token').textContent()) ?? '').trim();
+
+  let siteLog = '';
+  const site = spawn(process.execPath, ['examples/minimal-site/build/index.js'], {
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: String(E2E.sitePort),
+      ORIGIN: E2E.site,
+      BLUEPAX_CMS_URL: E2E.cms,
+      BLUEPAX_DELIVERY_TOKEN: token,
+      BLUEPAX_WEBHOOK_SECRET: secret,
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  site.stdout.on('data', (chunk: Buffer) => {
+    siteLog += chunk.toString();
+  });
+  const settled = (status: string) =>
+    expect.poll(async () => (await latestDelivery()).status, { timeout: 20_000 }).toBe(status);
+  try {
+    await expect
+      .poll(
+        () =>
+          fetch(`${E2E.site}/en`).then(
+            (r) => r.status,
+            () => 0,
+          ),
+        { timeout: 20_000 },
+      )
+      .toBe(200);
+
+    // A test event: signed, verified by the frontend, listed as delivered.
+    await page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
+    await expect(page.getByText(/^Test event queued/)).toBeVisible();
+    await settled('delivered');
+    const test = await latestDelivery();
+    expect(test.event).toBe('webhook.test');
+    expect(relayed.at(-1)!.headers['x-bluepax-delivery-id']).toBe(test.id);
+    expect(relayed.at(-1)!.answer).toEqual({ status: 200, body: '{"ok":true}' });
+    await expect.poll(() => siteLog).toContain(`[webhook] webhook.test ${test.id}`);
+    await page.reload();
+    const row = page.locator('main tr').filter({ hasText: 'webhook.test' }).first();
+    await expect(row.getByText('Delivered')).toBeVisible();
+
+    // Publishing a page: the frontend drops what it had cached for that page.
+    await page.goto(`${E2E.site}/en`);
+    await page.goto('/pages');
+    await page.getByRole('link', { name: 'Welcome' }).click();
+    const heroTitle = page
+      .getByRole('region', { name: 'Blocks' })
+      .getByLabel('Title', { exact: true });
+    await heroTitle.fill('Announced by a webhook');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Saved as unpublished changes')).toBeVisible();
+    await page.getByRole('button', { name: 'Publish changes' }).click();
+    await expect(page.getByText('Saved and published.')).toBeVisible();
+    await settled('delivered');
+    const published = await latestDelivery();
+    expect(published.event).toBe('content.published');
+    const payload = JSON.parse(relayed.at(-1)!.body);
+    expect(payload).toMatchObject({ event: 'content.published', contentType: 'page' });
+    expect(payload.paths).toContain('/en');
+    const announced = `[webhook] content.published ${published.id}: `;
+    await expect.poll(() => siteLog).toContain(announced);
+    const line = siteLog.split('\n').find((l) => l.includes(announced))!;
+    expect(Number(/, (\d+) cached responses dropped/.exec(line)?.[1])).toBeGreaterThan(0);
+
+    // The answer is lost: the CMS retries with the same delivery ID, signed anew, and the
+    // frontend recognises it as a duplicate.
+    mode = 'lose-answer';
+    await page.goto('/integration');
+    await page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
+    await expect.poll(async () => (await latestDelivery()).attempts, { timeout: 20_000 }).toBe(1);
+    const lost = await latestDelivery();
+    expect(lost).toMatchObject({ status: 'pending', error: 'http_status' });
+    await page.reload();
+    await expect(
+      page.locator('main tr').filter({ hasText: 'webhook.test' }).first().getByText('Retrying'),
+    ).toBeVisible();
+    mode = 'pass';
+    await retryNow(lost.id);
+    await settled('delivered');
+    const [first, retry] = relayed.slice(-2);
+    expect(retry!.headers['x-bluepax-delivery-id']).toBe(lost.id);
+    expect(first!.headers['x-bluepax-delivery-id']).toBe(lost.id);
+    expect(retry!.headers['x-bluepax-signature']).not.toBe(first!.headers['x-bluepax-signature']);
+    expect(retry!.answer).toEqual({ status: 200, body: '{"duplicate":true}' });
+    expect((await latestDelivery()).attempts).toBe(2);
+
+    // Replayed or forged requests: a duplicate, and a 401.
+    const replay = (body: string) =>
+      fetch(`${E2E.site}/api/bluepax-webhook`, {
+        method: 'POST',
+        headers: Object.fromEntries(
+          Object.entries(first!.headers).filter(
+            ([name]) => name.startsWith('x-bluepax-') || name === 'content-type',
+          ) as [string, string][],
+        ),
+        body,
+      });
+    expect(await (await replay(first!.body)).json()).toEqual({ duplicate: true });
+    expect((await replay(first!.body.replace('webhook.test', 'site.updated'))).status).toBe(401);
+
+    // 410: failed at once, no retry; resent from its page as a new delivery.
+    mode = 'gone';
+    await page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
+    await settled('failed');
+    const gone = await latestDelivery();
+    expect(gone).toMatchObject({ attempts: 1, error: 'gone' });
+    mode = 'pass';
+    await page.goto(`/integration/webhooks/${gone.id}`);
+    await expect(
+      page.getByText('410: the receiver no longer accepts deliveries').first(),
+    ).toBeVisible();
+    await page.locator('main form[action="?/resend"]').getByRole('button').click();
+    await expect(page).not.toHaveURL(new RegExp(gone.id));
+    const resent = /\/integration\/webhooks\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+    await expect(page.getByRole('link', { name: gone.id })).toBeVisible();
+    await settled('delivered');
+    expect(relayed.at(-1)!.headers['x-bluepax-delivery-id']).toBe(resent);
+    expect(relayed.at(-1)!.answer).toEqual({ status: 200, body: '{"ok":true}' });
+  } finally {
+    site.kill();
+    receiver.closeAllConnections();
+    await new Promise((resolve) => receiver.close(resolve));
+  }
+});
+
+test('editors cannot see or change the webhook', async ({ page }) => {
+  await logIn(page, E2E.editor);
+  expect((await page.goto('/integration'))?.status()).toBe(403);
+  const delivery = await latestDelivery();
+  expect((await page.goto(`/integration/webhooks/${delivery.id}`))?.status()).toBe(403);
+  for (const action of ['webhook', 'webhookSecret', 'webhookTest', 'resend']) {
+    const response = await page.request.post(`/integration?/${action}`, {
+      headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
+      form: { webhookUrl: 'https://evil.example.com/', id: delivery.id },
+    });
+    expect(response.status(), action).toBe(403);
+  }
 });
