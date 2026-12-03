@@ -21,6 +21,11 @@ minimum on purpose: copy it as a starting point, not as a theme.
   `X-Robots-Tag: noindex, nofollow`.
 - **CMS unavailable**: responses are cached with their ETags; while the CMS cannot be reached, cached
   pages are still served and other requests get 503 with `Retry-After`.
+- **Webhook** at `POST /api/bluepax-webhook` (only when `BLUEPAX_WEBHOOK_SECRET` is set): every
+  request is checked with `verifyWebhook()` (signature, timestamp within 5 minutes, delivery ID not
+  seen in the last 24 hours), then the cached responses of the pages it names are dropped (all of
+  them for `allPaths`), so unpublished or deleted content is not served from the cache while the CMS
+  is down. A repeated delivery gets a 200 and is not handled again; `webhook.test` is only logged.
 
 ## Run it in this repository
 
@@ -29,9 +34,14 @@ minimum on purpose: copy it as a starting point, not as a theme.
    - set **前台基础 URL** (frontend base URL) to `http://localhost:5180`: canonical URLs, hreflang and
      preview links point there;
    - **签发 Token**: issue a Delivery Token with the `delivery:read` scope. It is shown once;
-   - optionally **更换预览密钥** (rotate the preview secret) and copy it, so `/preview` checks links itself.
+   - optionally **更换预览密钥** (rotate the preview secret) and copy it, so `/preview` checks links itself;
+   - optionally, under **Webhook**, set the webhook URL to `http://localhost:5180/api/bluepax-webhook`,
+     turn on **允许内网地址** (allow private addresses: the CMS refuses localhost otherwise), save,
+     then **生成密钥** (create the secret) and copy it. **发送测试事件** (send a test event) checks the
+     setup; the deliveries are listed below it.
 3. `cp examples/minimal-site/.env.example examples/minimal-site/.env` and fill in
-   `BLUEPAX_CMS_URL`, `BLUEPAX_DELIVERY_TOKEN` and, optionally, `BLUEPAX_PREVIEW_SECRET`.
+   `BLUEPAX_CMS_URL`, `BLUEPAX_DELIVERY_TOKEN` and, optionally, `BLUEPAX_PREVIEW_SECRET` and
+   `BLUEPAX_WEBHOOK_SECRET`.
 4. `pnpm --filter @bluepax/minimal-site dev --port 5180` and open `http://localhost:5180`.
 
 ## Use it outside this repository
@@ -48,9 +58,12 @@ ORIGIN=https://www.example.com BLUEPAX_CMS_URL=https://cms.example.com BLUEPAX_D
 ```
 
 `ORIGIN` is this frontend's public URL (adapter-node). Rotate the token in the CMS by issuing a new
-one, switching to it and then revoking the old one.
+one, switching to it and then revoking the old one. In production the webhook URL is public
+(`https://www.example.com/api/bluepax-webhook`) and **允许内网地址** stays off. The cache and the
+delivery IDs live in the process: when the frontend runs several instances, give them a shared
+`ResponseCache` and `WebhookDeliveryStore` (e.g. Redis) instead.
 
 ## Not included yet
 
-Sitemap, robots, RSS and llms.txt (`/seo/*`, M2), the webhook endpoint (`verifyWebhook()`, M2), 404
-reports through the Event API (M2), inquiry forms, catalog, regions and tracking (M4).
+Sitemap, robots, RSS and llms.txt (`/seo/*`, M2), 404 reports through the Event API (M2), inquiry
+forms, catalog, regions and tracking (M4).

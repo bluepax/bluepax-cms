@@ -10,7 +10,7 @@ export const trailingSlash = 'ignore';
 
 export const load: LayoutServerLoad = async ({ url, fetch, locals }) => {
   const first = url.pathname.split('/')[1];
-  const site = await fromCms(siteFor(cms(fetch), first || undefined), locals);
+  const site = await fromCms(siteFor(cms(fetch, url.pathname), first || undefined), locals);
   locals.layoutLanguage = { lang: site.locale, dir: directionOf(site, site.locale) };
   locals.mediaOrigin = new URL(site.mediaOrigin.baseUrl).origin;
   return { site };

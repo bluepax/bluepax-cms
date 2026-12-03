@@ -30,4 +30,9 @@ export const variables = defineEnvVars({
     description: 'Preview secret from "接入与 API"; when set, preview links are checked first',
     schema: optional,
   },
+  BLUEPAX_WEBHOOK_SECRET: {
+    description:
+      'Webhook secret from "接入与 API"; when set, POST /api/bluepax-webhook accepts events',
+    schema: optional,
+  },
 });

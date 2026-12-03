@@ -17,6 +17,10 @@
 - **预览**：`/preview?token=…`（编辑器的“预览”按钮），响应带 `Cache-Control: no-store` 与
   `X-Robots-Tag: noindex, nofollow`。
 - **CMS 不可用时**：响应按 ETag 缓存；CMS 连不上时，已缓存的页面照常显示，其余请求返回 503 并带 `Retry-After`。
+- **Webhook**：`POST /api/bluepax-webhook`（只在设置了 `BLUEPAX_WEBHOOK_SECRET` 时存在）。每个请求先用
+  `verifyWebhook()` 校验（签名、时间戳与本机相差不超过 5 分钟、24 小时内没见过这个投递 ID），再清掉它列出的页面用过的
+  缓存响应（`allPaths` 时全部清空），这样 CMS 不可用时也不会从缓存里显示已下线或已删除的内容。重复投递直接返回 200、
+  不再处理；`webhook.test` 只记日志。
 
 ## 在本仓库中运行
 
@@ -24,9 +28,11 @@
 2. 在 CMS 中打开 **接入与 API**（仅管理员）：
    - 把 **前台基础 URL** 设为 `http://localhost:5180`，canonical、hreflang 与预览链接都会指向这里；
    - **签发 Token**：签发带 `delivery:read` 权限的 Delivery Token，它只显示一次；
-   - 可选：**更换预览密钥** 并复制，`/preview` 就会先自行校验链接。
+   - 可选：**更换预览密钥** 并复制，`/preview` 就会先自行校验链接；
+   - 可选：在 **Webhook** 中把地址设为 `http://localhost:5180/api/bluepax-webhook`，勾选 **允许内网地址**（否则 CMS
+     拒绝投递到 localhost），保存，再 **生成密钥** 并复制。**发送测试事件** 可检查配置，投递记录列在下方。
 3. `cp examples/minimal-site/.env.example examples/minimal-site/.env`，填入 `BLUEPAX_CMS_URL`、
-   `BLUEPAX_DELIVERY_TOKEN`，以及可选的 `BLUEPAX_PREVIEW_SECRET`。
+   `BLUEPAX_DELIVERY_TOKEN`，以及可选的 `BLUEPAX_PREVIEW_SECRET` 与 `BLUEPAX_WEBHOOK_SECRET`。
 4. 运行 `pnpm --filter @bluepax/minimal-site dev --port 5180`，打开 `http://localhost:5180`。
 
 ## 在本仓库之外使用
@@ -42,8 +48,9 @@ ORIGIN=https://www.example.com BLUEPAX_CMS_URL=https://cms.example.com BLUEPAX_D
 ```
 
 `ORIGIN` 是本前台的公开地址（adapter-node 需要）。轮换 Token：在 CMS 中先签发新 Token，前台换用后再吊销旧的。
+生产环境的 Webhook 地址是公网地址（`https://www.example.com/api/bluepax-webhook`），**允许内网地址** 保持关闭。缓存与
+投递 ID 都存在进程内：前台运行多个实例时，请换成共享的 `ResponseCache` 与 `WebhookDeliveryStore`（例如 Redis）。
 
 ## 暂未包含
 
-sitemap、robots、RSS 与 llms.txt（`/seo/*`，M2）、Webhook 接收端点（`verifyWebhook()`，M2）、经 Event API 上报 404
-（M2）、询盘表单、目录、区域与追踪（M4）。
+sitemap、robots、RSS 与 llms.txt（`/seo/*`，M2）、经 Event API 上报 404（M2）、询盘表单、目录、区域与追踪（M4）。
