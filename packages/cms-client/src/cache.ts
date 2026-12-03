@@ -15,11 +15,16 @@ export interface CachedResponse {
 export interface ResponseCache {
   get(key: string): CachedResponse | undefined | Promise<CachedResponse | undefined>;
   set(key: string, value: CachedResponse): void | Promise<void>;
+  /** Drops one response, e.g. when a webhook says its content changed (docs/adr/0022). */
+  delete?(key: string): void | Promise<void>;
 }
 
 /** An in-process cache that keeps the most recently used `maxEntries` responses (default 500). */
 export function memoryCache(options: { maxEntries?: number } = {}): ResponseCache & {
   readonly size: number;
+  /** The cached request URLs, least recently used first. */
+  keys(): string[];
+  delete(key: string): void;
   clear(): void;
 } {
   const max = options.maxEntries ?? 500;
@@ -47,6 +52,12 @@ export function memoryCache(options: { maxEntries?: number } = {}): ResponseCach
     },
     get size() {
       return entries.size;
+    },
+    keys() {
+      return [...entries.keys()];
+    },
+    delete(key) {
+      entries.delete(key);
     },
     clear() {
       entries.clear();

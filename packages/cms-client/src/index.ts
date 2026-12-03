@@ -6,6 +6,7 @@ export * from './errors.ts';
 export * from './cache.ts';
 export * from './endpoints.ts';
 export * from './preview.ts';
+export * from './webhooks.ts';
 export * from './json-ld.ts';
 export * from './routes.ts';
 export * from './blocks.ts';
@@ -33,4 +34,5 @@ export type {
   Term,
   TermList,
   TermRef,
+  WebhookPayload,
 } from './contract.ts';
