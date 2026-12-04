@@ -5,15 +5,28 @@
 A minimal SvelteKit frontend for [BluePax CMS](../../README.md). It only depends on the public SDK
 [`@bluepax/cms-client`](../../packages/cms-client/README.md) and renders the home page, block pages,
 posts, categories, tags, authors, 404 pages and previews from the Delivery API. Styles are kept to a
-minimum on purpose: copy it as a starting point, not as a theme.
+minimum on purpose: copy it as a starting point, not as a theme. It also serves the sitemap,
+robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
 
 - **Server-side only.** Pages render on the server (`csr = false`); the Delivery Token is read from
   `$app/env/private` in `src/lib/server/` and never reaches a browser. Server-side calls need no CORS.
-- **One catch-all route.** Every path goes to `GET /routes/resolve`: a 301 redirects, a 404 renders
-  the 404 page with HTTP 404, a 200 renders the page, post, category, tag or author it names. Addresses
-  always come from the CMS's route templates.
+- **One catch-all route.** Every path goes to `GET /routes/resolve`: a 301 redirects, a 410 or a 404
+  renders the error page with that status, a 200 renders the page, post, category, tag or author it
+  names. Addresses always come from the CMS's route templates. The CMS's redirect table answers
+  there too: its 301s may lead to another site (`redirectTarget` keeps the visitor's query unless
+  the target has its own), deleted content answers 410.
+- **SEO files** (`src/routes/`): `/sitemap.xml` (the index, which robots.txt names) and
+  `/sitemaps/{type}-{page}.xml` from `getSitemapIndex` / `getSitemapSegment` with the SDK's
+  `sitemapIndexXml` / `sitemapXml`; `/robots.txt` and `/llms.txt` as the CMS writes them
+  (`getRobots().text`, `getLlms().text`); an RSS feed per language at `/{locale}/feed.xml`
+  (`getFeed` + `rssXml`), linked from every page of the language. They may be cached for 5 minutes.
+- **404 reports**: hooks.server.ts sends every 404 page to the CMS's 404 log through the Event
+  API (`reportEvents`), in batches of at most 100 every 10 seconds, well under the 120 requests a
+  minute per token. Reports are best effort: they are dropped with a warning when the CMS cannot
+  take them, and a token without `events:write` stops them after one warning.
 - **`<head>` from the `seo` object**: title, description, canonical, robots, Open Graph, hreflang and
   JSON-LD (`jsonLdScript` escapes `<`, `>` and `&`, so the data cannot close the `<script>` element).
+  The layout adds the search engines' site verification tags from `/site` (`verification`).
 - **Blocks**: the standard blocks (`src/lib/components/blocks/`); rich text is the API's safe HTML.
   `{@html}` is only used for the API's `html` fields and for JSON-LD. Unknown block types are skipped
   and logged. Blocks 7, 8 and 10 wait for the catalog and regions endpoints (M4).
@@ -33,7 +46,8 @@ minimum on purpose: copy it as a starting point, not as a theme.
 2. In the CMS, open **接入与 API** (Integration & API, administrators only):
    - set **前台基础 URL** (frontend base URL) to `http://localhost:5180`: canonical URLs, hreflang and
      preview links point there;
-   - **签发 Token**: issue a Delivery Token with the `delivery:read` scope. It is shown once;
+   - **签发 Token**: issue a Delivery Token with the `delivery:read` and `events:write` scopes (the
+     latter for the 404 reports). It is shown once;
    - optionally **更换预览密钥** (rotate the preview secret) and copy it, so `/preview` checks links itself;
    - optionally, under **Webhook**, set the webhook URL to `http://localhost:5180/api/bluepax-webhook`,
      turn on **允许内网地址** (allow private addresses: the CMS refuses localhost otherwise), save,
@@ -61,9 +75,9 @@ ORIGIN=https://www.example.com BLUEPAX_CMS_URL=https://cms.example.com BLUEPAX_D
 one, switching to it and then revoking the old one. In production the webhook URL is public
 (`https://www.example.com/api/bluepax-webhook`) and **允许内网地址** stays off. The cache and the
 delivery IDs live in the process: when the frontend runs several instances, give them a shared
-`ResponseCache` and `WebhookDeliveryStore` (e.g. Redis) instead.
+`ResponseCache` and `WebhookDeliveryStore` (e.g. Redis) instead. The 404 reports also wait in the process for
+up to 10 seconds; those still queued when it stops are lost.
 
 ## Not included yet
 
-Sitemap, robots, RSS and llms.txt (`/seo/*`, M2), 404 reports through the Event API (M2), inquiry
-forms, catalog, regions and tracking (M4).
+Inquiry forms, catalog, regions and tracking (M4); AI crawler reports through the Event API (1.1).

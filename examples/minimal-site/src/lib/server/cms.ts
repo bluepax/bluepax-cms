@@ -2,6 +2,7 @@
 // and `$lib/server` cannot be imported by browser code (SvelteKit refuses to build that).
 import { createCmsClient, memoryCache, type CmsClient } from '@bluepax/cms-client';
 import { BLUEPAX_CMS_URL, BLUEPAX_DELIVERY_TOKEN } from '$app/env/private';
+import { notFoundReporter } from './not-found-reports.ts';
 import { pathTracker } from './webhook-cache.ts';
 
 let client: CmsClient | undefined;
@@ -31,6 +32,23 @@ function create(): CmsClient {
 export function cms(fetch: typeof globalThis.fetch, path?: string): CmsClient {
   client ??= create();
   return client.withFetch(path ? tracker.fetchFor(path, fetch) : fetch);
+}
+
+/**
+ * The 404s this frontend answered, sent to the CMS's 404 log in batches through the Event API
+ * (the token needs the `events:write` scope besides `delivery:read`).
+ */
+const notFound = notFoundReporter((events) => {
+  client ??= create();
+  return client.reportEvents(events);
+});
+
+export function reportNotFound(request: Request, url: URL): void {
+  notFound.report({
+    path: `${url.pathname}${url.search}`,
+    referrer: request.headers.get('referer'),
+    userAgent: request.headers.get('user-agent'),
+  });
 }
 
 /** Drops the cached responses of the paths a webhook names (all of them for `allPaths`). */

@@ -23,7 +23,8 @@ export const variables = defineEnvVars({
     schema: httpUrl,
   },
   BLUEPAX_DELIVERY_TOKEN: {
-    description: 'Delivery Token (scope delivery:read) from the CMS page "接入与 API" (required)',
+    description:
+      'Delivery Token (scopes delivery:read and events:write) from the CMS page "接入与 API" (required)',
     schema: optional,
   },
   BLUEPAX_PREVIEW_SECRET: {
