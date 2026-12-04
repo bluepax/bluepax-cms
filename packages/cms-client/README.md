@@ -70,20 +70,27 @@ if (route.status === 200 && route.type === 'post') {
 }
 ```
 
-| Method                                                         | Endpoint                                                              |
-| -------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `getSite({ locale })`                                          | `GET /site`                                                           |
-| `resolveRoute(path)`                                           | `GET /routes/resolve` (always resolves; see `status` 200 / 301 / 404) |
-| `getPage(slug, { locale })`                                    | `GET /pages/{slug}`                                                   |
-| `listPosts({ locale, page, pageSize, category, tag, author })` | `GET /posts`                                                          |
-| `getPost(slug, { locale })`                                    | `GET /posts/{slug}`                                                   |
-| `listPostCategories({ locale, page, pageSize, slug })`         | `GET /post-categories`                                                |
-| `listTags({ locale, page, pageSize, slug })`                   | `GET /tags`                                                           |
-| `listAuthors({ locale, page, pageSize })`                      | `GET /authors`                                                        |
-| `getAuthor(slug, { locale })`                                  | `GET /authors/{slug}`                                                 |
-| `getBlockSchemas()`                                            | `GET /schema/blocks`                                                  |
-| `getPreview(token)`                                            | `GET /preview/{token}` (never cached)                                 |
-| `getOpenApi()`                                                 | `GET /openapi.json` (no token)                                        |
+| Method                                                         | Endpoint                                                                |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `getSite({ locale })`                                          | `GET /site`                                                             |
+| `resolveRoute(path)`                                           | `GET /routes/resolve` (always resolves; `status` 200 / 301 / 410 / 404) |
+| `getPage(slug, { locale })`                                    | `GET /pages/{slug}`                                                     |
+| `listPosts({ locale, page, pageSize, category, tag, author })` | `GET /posts`                                                            |
+| `getPost(slug, { locale })`                                    | `GET /posts/{slug}`                                                     |
+| `listPostCategories({ locale, page, pageSize, slug })`         | `GET /post-categories`                                                  |
+| `listTags({ locale, page, pageSize, slug })`                   | `GET /tags`                                                             |
+| `listAuthors({ locale, page, pageSize })`                      | `GET /authors`                                                          |
+| `getAuthor(slug, { locale })`                                  | `GET /authors/{slug}`                                                   |
+| `getBlockSchemas()`                                            | `GET /schema/blocks`                                                    |
+| `getPreview(token)`                                            | `GET /preview/{token}` (never cached)                                   |
+| `getSitemapIndex()`                                            | `GET /seo/sitemap`                                                      |
+| `getSitemapSegment(type, { page })`                            | `GET /seo/sitemap/{type}`                                               |
+| `getRobots()`                                                  | `GET /seo/robots`                                                       |
+| `getLlms()`                                                    | `GET /seo/llms`                                                         |
+| `listRedirects({ page, pageSize })`                            | `GET /seo/redirects`                                                    |
+| `getFeed({ locale })`                                          | `GET /feed`                                                             |
+| `reportEvents(events)`, `reportNotFound({ path, … })`          | `POST /events` (Event API, `events:write`; never cached or retried)     |
+| `getOpenApi()`                                                 | `GET /openapi.json` (no token)                                          |
 
 Every method takes `{ signal }` as its last argument. `cms.withFetch(fetch)` returns a client that
 uses another `fetch` (SvelteKit's `event.fetch`, a test double) with the same settings and cache.
@@ -116,6 +123,35 @@ try {
 - `knownBlock(block)`: the block with its data typed by `@bluepax/cms-blocks`, or null for a type
   this version does not know (ignore and log it).
 - `@bluepax/cms-client/contract`: the Zod schemas of every response, e.g. to validate responses.
+
+### SEO files and 404s
+
+The CMS sends the data, the frontend serves the files (`docs/adr/0023`):
+
+```ts
+import { rssXml, sitemapIndexXml, sitemapXml } from '@bluepax/cms-client';
+
+// /sitemap.xml: the index; serve each segment at the URL you give it.
+const index = await cms.getSitemapIndex();
+sitemapIndexXml(index, (s) => `https://www.example.com/sitemaps/${s.type}-${s.page}.xml`);
+// /sitemaps/post-1.xml: one segment (5 000 addresses at most) with hreflang alternates.
+sitemapXml(await cms.getSitemapSegment('post', { page: 1 }));
+// /robots.txt and /llms.txt come finished.
+(await cms.getRobots()).text;
+(await cms.getLlms()).text;
+// /en/feed.xml: the latest 20 posts of a language.
+rssXml(await cms.getFeed({ locale: 'en' }), { selfUrl: 'https://www.example.com/en/feed.xml' });
+```
+
+- `resolveRoute` already applies the CMS's redirect table: a 301 may name another site's
+  `https://` URL, a `410` is deleted content. `listRedirects` is for frontends that apply the
+  table themselves, e.g. at the edge.
+- Report 404 pages with `reportNotFound({ path, referrer, userAgent })`, or several at once with
+  `reportEvents` (100 per call). The token needs the `events:write` scope; each token may make 120
+  Event API requests a minute, so batch the reports (the example frontend sends one batch every 10
+  seconds). The CMS keeps them in its 404 log, totalled per path and day, without IP addresses.
+- `/site` carries the search engines' site verification tags in `verification`
+  (`<meta name content>` for the `<head>`).
 
 ### Webhooks
 

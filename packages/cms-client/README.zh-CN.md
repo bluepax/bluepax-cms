@@ -47,9 +47,11 @@ if (route.status === 200 && route.type === 'post') {
 }
 ```
 
-方法与端点一一对应（见英文说明中的表格）：`getSite`、`resolveRoute`（总是返回结果，看 `status` 200 / 301 / 404）、
+方法与端点一一对应（见英文说明中的表格）：`getSite`、`resolveRoute`（总是返回结果，看 `status` 200 / 301 / 410 / 404）、
 `getPage`、`listPosts`（可按 `category` / `tag` / `author` 过滤）、`getPost`、`listPostCategories`、`listTags`、
-`listAuthors`、`getAuthor`、`getBlockSchemas`、`getPreview`（从不缓存）、`getOpenApi`（不需要 Token）。
+`listAuthors`、`getAuthor`、`getBlockSchemas`、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
+`getRobots`、`getLlms`、`listRedirects`、`getFeed`、`reportEvents` / `reportNotFound`（Event API，需要 `events:write`，
+从不缓存或重试）、`getOpenApi`（不需要 Token）。
 
 每个方法最后一个参数可传 `{ signal }`。`cms.withFetch(fetch)` 返回改用另一个 `fetch`（如 SvelteKit 的
 `event.fetch`）、设置与缓存不变的客户端。
@@ -67,6 +69,21 @@ if (route.status === 200 && route.type === 'post') {
 - `routePath(模板, { locale, slug })`：按 `site.frontend.routes` 中的路由模板生成地址。
 - `knownBlock(block)`：按 `@bluepax/cms-blocks` 给区块数据加上类型；本版本不认识的类型返回 null（忽略并记录）。
 - `@bluepax/cms-client/contract`：所有响应的 Zod schema，可用于校验响应。
+
+### SEO 文件与 404
+
+CMS 提供数据，前台输出文件（`docs/adr/0023`）：
+
+- `/sitemap.xml`：`sitemapIndexXml(await cms.getSitemapIndex(), (s) => 分片的完整网址)`；每个分片
+  `sitemapXml(await cms.getSitemapSegment(type, { page }))`，每片最多 5000 个地址，带 hreflang。
+- `/robots.txt` 与 `/llms.txt`：直接输出 `(await cms.getRobots()).text`、`(await cms.getLlms()).text`。
+- RSS：`rssXml(await cms.getFeed({ locale }), { selfUrl })`，每种语言最新 20 篇文章。
+- `resolveRoute` 已经应用了 CMS 的重定向表：301 可能指向外站的 `https://` 网址，`410` 表示内容已删除。
+  `listRedirects` 供自行应用重定向表的前台使用（例如在边缘节点）。
+- 404 页面用 `reportNotFound({ path, referrer, userAgent })` 上报，或用 `reportEvents` 一次报多个（每次最多 100 个）。
+  Token 需要 `events:write` 权限；每个 Token 每分钟最多 120 次 Event API 请求，请合并上报（示例前台每 10 秒发一批）。
+  CMS 按路径与日期汇总记入 404 日志，不记 IP。
+- `/site` 的 `verification` 是搜索引擎的站点验证标签（在 `<head>` 中输出 `<meta name content>`）。
 
 ### Webhook
 

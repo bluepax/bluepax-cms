@@ -10,14 +10,21 @@ export * from './webhooks.ts';
 export * from './json-ld.ts';
 export * from './routes.ts';
 export * from './blocks.ts';
+export * from './seo-constants.ts';
+export * from './seo.ts';
 export type {
   Author,
   AuthorList,
   AuthorRef,
   BlockSchemas,
   DeliveredBlock,
+  DeliveryEvent,
   ErrorBody,
+  EventsRequest,
+  EventsResult,
+  Feed,
   List,
+  Llms,
   Media,
   MediaVariant,
   NavItem,
@@ -28,9 +35,13 @@ export type {
   PostSummary,
   Preview,
   Publisher,
+  RedirectList,
   Resolution,
+  Robots,
   Seo,
   Site,
+  SitemapIndex,
+  SitemapSegment,
   Term,
   TermList,
   TermRef,
