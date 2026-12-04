@@ -104,6 +104,45 @@ export async function emitSiteUpdated(tx: Executor): Promise<void> {
   await writeDelivery(tx, webhookPayload('site.updated', SITE_FIELDS));
 }
 
+/**
+ * `redirects.updated`: entries of the redirect table changed (docs/adr/0023); `paths` are their
+ * sources. Written once per transaction like `site.updated`: a second change in the same
+ * transaction adds its sources to the first event (past MAX_PATHS it becomes `allPaths`).
+ */
+export async function emitRedirectsUpdated(
+  tx: Executor,
+  sources: readonly string[],
+): Promise<void> {
+  if (!(await webhooksEnabled(tx))) return;
+  const d = schema.webhookDeliveries;
+  const [already] = await tx
+    .select({ id: d.id, payload: d.payload })
+    .from(d)
+    .where(and(eq(d.event, 'redirects.updated'), eq(d.createdAt, sql`now()`)));
+  const fields = (paths: readonly string[], allPaths: boolean): WebhookFields => ({
+    contentType: null,
+    contentId: null,
+    locale: null,
+    paths,
+    allPaths,
+    pathChange: null,
+  });
+  if (!already) {
+    await writeDelivery(tx, webhookPayload('redirects.updated', fields(sources, false)));
+    return;
+  }
+  const before = already.payload as unknown as WebhookPayload;
+  const payload = webhookPayload(
+    'redirects.updated',
+    fields([...before.paths, ...sources], before.allPaths),
+    new Date(before.occurredAt),
+  );
+  await tx
+    .update(d)
+    .set({ payload: payload as unknown as Record<string, unknown> })
+    .where(eq(d.id, already.id));
+}
+
 /** Content events a tracker writes. */
 export type ContentEvent = 'content.published' | 'content.unpublished' | 'content.deleted';
 
@@ -180,7 +219,8 @@ export async function trackContent(tx: Executor, ref: ContentRef): Promise<Conte
 
 /**
  * `media.replaced`: the pages of every record that uses the media item, live or in a working
- * copy; a use by the site settings (logo, icon, publisher) affects every page.
+ * copy; a use by the site settings (logo, icon, publisher) or the SEO defaults (the default
+ * share image) affects every page.
  */
 export async function emitMediaReplaced(tx: Executor, mediaId: string): Promise<void> {
   if (!(await webhooksEnabled(tx))) return;
@@ -189,7 +229,7 @@ export async function emitMediaReplaced(tx: Executor, mediaId: string): Promise<
     .selectDistinct({ module: u.module, targetType: u.targetType, targetId: u.targetId })
     .from(u)
     .where(eq(u.mediaId, mediaId));
-  const all = usages.some((usage) => usage.module === 'site');
+  const all = usages.some((usage) => usage.module === 'site' || usage.module === 'seo');
   const snapshots: PathSnapshot[] = [];
   if (!all) {
     const setup = await currentRouting(tx);

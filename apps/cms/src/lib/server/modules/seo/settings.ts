@@ -1,0 +1,244 @@
+// Settings of the seo module (docs/spec/README.md chapters 3 and 6, docs/adr/0023), entered in
+// the admin only and stored as `seo.*` settings rows like the site data:
+//
+// - `seo.defaults` — the default description per content language and the default share
+//   image, the last fallbacks of the `seo` object (editors);
+// - `seo.robots` — whether search engines may index the site, the AI crawlers that are turned
+//   away and further rules (admins);
+// - `seo.verification` — the site verification meta tags of search engines (admins), sent with
+//   `GET /site`.
+//
+// Each change affects every page of the frontend, so it is announced as `site.updated`.
+import { schema, type Database, type Executor, type Localized } from '@bluepax/db';
+import { eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { audit } from '../../audit.ts';
+import { emitSiteUpdated } from '../../webhooks/outbox.ts';
+import { MediaError } from '../media/errors.ts';
+import {
+  prepareMediaUse,
+  setMediaUsages,
+  type MediaContext,
+  type UsageRef,
+} from '../media/library.ts';
+import { contentLanguages, type Actor } from '../site/settings.ts';
+import { InvalidInputError, localized, mergeLocalized, parseInput } from '../site/values.ts';
+
+/** Permission of the redirects, the 404 log, the defaults and the previews (editors too). */
+export const SEO_EDIT = 'seo.edit';
+/** Permission of robots and the verification tags (admins only, chapter 12). */
+export const SEO_MANAGE = 'seo.manage';
+
+/**
+ * Crawlers of AI companies that robots can turn away one by one: the ones that collect
+ * training data and the ones that fetch pages for answers. Search engines' own crawlers are not
+ * listed; the "indexing" switch covers them.
+ */
+export const AI_CRAWLERS = [
+  'GPTBot',
+  'OAI-SearchBot',
+  'ChatGPT-User',
+  'ClaudeBot',
+  'Claude-SearchBot',
+  'Claude-User',
+  'PerplexityBot',
+  'Perplexity-User',
+  'Google-Extended',
+  'Applebot-Extended',
+  'Meta-ExternalAgent',
+  'Amazonbot',
+  'Bytespider',
+  'CCBot',
+] as const;
+export type AiCrawler = (typeof AI_CRAWLERS)[number];
+
+/** Search engines with a verification tag field of their own, and the meta name each uses. */
+export const VERIFICATION_ENGINES = {
+  google: 'google-site-verification',
+  bing: 'msvalidate.01',
+  baidu: 'baidu-site-verification',
+  yandex: 'yandex-verification',
+} as const;
+export type VerificationEngine = keyof typeof VERIFICATION_ENGINES;
+
+export const DEFAULT_DESCRIPTION_MAX = 300;
+export const ROBOTS_EXTRA_MAX = 5000;
+export const MAX_OTHER_TAGS = 10;
+
+const mediaRef = z.preprocess((v) => (v === '' ? null : v), z.uuid().nullable());
+/** A verification code: what the engine shows as `content`, without quotes or markup. */
+const code = z
+  .string()
+  .trim()
+  .max(200)
+  .regex(/^[^"'<>\s]*$/);
+/** A meta name of another engine, e.g. `p:domain_verify`. */
+const metaName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(/^[A-Za-z0-9._:-]+$/);
+
+const seoData = {
+  'seo.defaults': z.strictObject({
+    description: localized(DEFAULT_DESCRIPTION_MAX),
+    image: mediaRef,
+  }),
+  'seo.robots': z.strictObject({
+    index: z.boolean(),
+    blockedAiCrawlers: z
+      .array(z.enum(AI_CRAWLERS))
+      .max(AI_CRAWLERS.length)
+      .transform((list) => AI_CRAWLERS.filter((c) => list.includes(c))),
+    /** Further lines, appended as written (e.g. `User-agent: …` groups). */
+    extra: z
+      .string()
+      .max(ROBOTS_EXTRA_MAX)
+      .transform((v) => v.replace(/\r\n?/g, '\n').trim()),
+  }),
+  'seo.verification': z.strictObject({
+    google: code,
+    bing: code,
+    baidu: code,
+    yandex: code,
+    others: z.array(z.strictObject({ name: metaName, content: code.min(1) })).max(MAX_OTHER_TAGS),
+  }),
+} as const;
+
+export type SeoDataKey = keyof typeof seoData;
+export type SeoData<K extends SeoDataKey> = z.output<(typeof seoData)[K]>;
+
+export const SEO_DATA_DEFAULTS: { readonly [K in SeoDataKey]: SeoData<K> } = {
+  'seo.defaults': { description: {}, image: null },
+  'seo.robots': { index: true, blockedAiCrawlers: [], extra: '' },
+  'seo.verification': { google: '', bing: '', baidu: '', yandex: '', others: [] },
+};
+
+/** Who may change each key: defaults are content work, the others admin settings. */
+export const SEO_DATA_PERMISSION: Readonly<Record<SeoDataKey, string>> = {
+  'seo.defaults': SEO_EDIT,
+  'seo.robots': SEO_MANAGE,
+  'seo.verification': SEO_MANAGE,
+};
+
+/** Names of the top-level fields that differ, for the audit log (never the values). */
+function changedFields(before: object, after: object): string[] {
+  const a = before as Record<string, unknown>;
+  const b = after as Record<string, unknown>;
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .filter((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]))
+    .sort();
+}
+
+export async function readSeoData<K extends SeoDataKey>(db: Executor, key: K): Promise<SeoData<K>> {
+  const [row] = await db
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(eq(schema.settings.key, key));
+  const defaults = SEO_DATA_DEFAULTS[key];
+  if (row === undefined) return structuredClone(defaults);
+  const parsed = seoData[key].safeParse({ ...defaults, ...(row.value as object) });
+  // A value that no longer fits (e.g. a crawler taken off the list) falls back field by field.
+  return (parsed.success ? parsed.data : structuredClone(defaults)) as SeoData<K>;
+}
+
+async function writeSeoData<K extends SeoDataKey>(
+  tx: Executor,
+  key: K,
+  value: SeoData<K>,
+  actor: Actor,
+  refs?: UsageRef[],
+): Promise<SeoData<K>> {
+  const before = await readSeoData(tx, key);
+  const fields = changedFields(before, value);
+  if (fields.length > 0) {
+    await tx
+      .insert(schema.settings)
+      .values({ key, value })
+      .onConflictDoUpdate({ target: schema.settings.key, set: { value, updatedAt: sql`now()` } });
+    await audit(tx, {
+      action: 'seo.update',
+      actorId: actor.id,
+      targetType: 'settings',
+      targetId: key,
+      details: { [key]: fields },
+      ip: actor.ip,
+    });
+    // Defaults change the `seo` object of every page, robots and verification every page's
+    // head or robots.txt: the frontend refreshes everything.
+    await emitSiteUpdated(tx);
+  }
+  if (refs) {
+    try {
+      await setMediaUsages(tx, { module: 'seo', targetType: 'settings', targetId: key }, refs);
+    } catch (error) {
+      // Deleted between the check and the save.
+      if (error instanceof MediaError) throw new InvalidInputError(refs.map((r) => r.field));
+      throw error;
+    }
+  }
+  return value;
+}
+
+/**
+ * The global defaults. The share image gets the 1200×630 JPG of OG images right away (purpose
+ * `og`, docs/adr/0008); descriptions of languages the form does not send are kept.
+ */
+export async function saveSeoDefaults(
+  media: MediaContext,
+  input: unknown,
+  actor: Actor,
+): Promise<SeoData<'seo.defaults'>> {
+  const parsed = parseInput(seoData['seo.defaults'], input);
+  const refs: UsageRef[] = parsed.image
+    ? [{ mediaId: parsed.image, field: 'image', purpose: 'og', kind: 'image' }]
+    : [];
+  try {
+    await prepareMediaUse(media, refs);
+  } catch (error) {
+    if (!(error instanceof MediaError)) throw error;
+    throw new InvalidInputError(['image'], `invalid image: ${error.code}`, error.code);
+  }
+  return media.db.transaction(async (tx) => {
+    const before = await readSeoData(tx, 'seo.defaults');
+    const { codes } = await contentLanguages(tx);
+    const value = {
+      description: mergeLocalized(before.description, parsed.description, codes) as Localized,
+      image: parsed.image,
+    };
+    return writeSeoData(tx, 'seo.defaults', value, actor, refs);
+  });
+}
+
+export async function saveRobots(
+  db: Database,
+  input: unknown,
+  actor: Actor,
+): Promise<SeoData<'seo.robots'>> {
+  const value = parseInput(seoData['seo.robots'], input);
+  return db.transaction((tx) => writeSeoData(tx, 'seo.robots', value, actor));
+}
+
+export async function saveVerification(
+  db: Database,
+  input: unknown,
+  actor: Actor,
+): Promise<SeoData<'seo.verification'>> {
+  const value = parseInput(seoData['seo.verification'], input);
+  const names = value.others.map((o) => o.name.toLowerCase());
+  const builtIn = Object.values(VERIFICATION_ENGINES) as string[];
+  const clash = names.findIndex((name, i) => builtIn.includes(name) || names.indexOf(name) !== i);
+  if (clash !== -1) throw new InvalidInputError([`others.${clash}.name`], 'duplicate meta name');
+  return db.transaction((tx) => writeSeoData(tx, 'seo.verification', value, actor));
+}
+
+/** The verification tags as `<meta name content>` pairs, for `GET /site`. */
+export function verificationTags(
+  value: SeoData<'seo.verification'>,
+): { name: string; content: string }[] {
+  const tags = (Object.keys(VERIFICATION_ENGINES) as VerificationEngine[]).flatMap((engine) =>
+    value[engine] ? [{ name: VERIFICATION_ENGINES[engine], content: value[engine] }] : [],
+  );
+  return [...tags, ...value.others];
+}

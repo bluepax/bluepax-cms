@@ -4,6 +4,7 @@ import { apiModule } from './modules/api/manifest.ts';
 import { mediaModule } from './modules/media/manifest.ts';
 import { pagesModule } from './modules/pages/manifest.ts';
 import { postsModule } from './modules/posts/manifest.ts';
+import { seoModule } from './modules/seo/manifest.ts';
 import { siteModule } from './modules/site/manifest.ts';
 import { usersModule } from './modules/users/manifest.ts';
 
@@ -11,6 +12,8 @@ export const registry = new ModuleRegistry()
   .register(mediaModule)
   .register(pagesModule)
   .register(postsModule)
+  // Before the settings in the admin menu.
+  .register(seoModule)
   .register(siteModule)
   // After settings in the admin menu.
   .register(apiModule)
