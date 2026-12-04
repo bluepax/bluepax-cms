@@ -348,8 +348,13 @@ describe.skipIf(!baseUrl)('route templates and path resolution', { timeout: 30_0
     await saveRouteTemplates(db, { routes, confirmed: 4 }, actor);
     const { frontend } = await exportInstanceConfig(db);
     expect(frontend.routes).toEqual({ ...DEFAULT_ROUTE_TEMPLATES, ...routes });
-    const [change, update] = await listAudit(db, { limit: 2 });
+    const [auto, change, update] = await listAudit(db, { limit: 3 });
     expect(update).toMatchObject({ action: 'site.update', details: { frontend: ['routes'] } });
+    // The moved addresses got their 301s in the same transaction (docs/adr/0023).
+    expect(auto).toMatchObject({
+      action: 'seo.redirects_auto',
+      details: { reason: 'routes_change', writtenCount: 4 },
+    });
     expect(change).toMatchObject({
       action: 'site.routes_change',
       targetId: 'frontend',
@@ -373,13 +378,20 @@ describe.skipIf(!baseUrl)('route templates and path resolution', { timeout: 30_0
     });
     expect((change!.details as { addresses: unknown[] }).addresses).toHaveLength(4);
 
-    // Resolved with the new templates; the old addresses get their 301 from seo (M2).
+    // Resolved with the new templates; the old addresses lead there with a 301.
     expect(await resolve('/zh-cn/articles/nihao')).toMatchObject({
       status: 200,
       alternates: { en: '/en/articles/hello', 'zh-CN': '/zh-cn/articles/nihao' },
     });
     expect(await resolve('/en/topics/news')).toMatchObject({ status: 200, id: ids.news });
-    expect(await resolve('/en/blog/hello')).toEqual({ status: 404 });
+    expect(await resolve('/en/blog/hello')).toEqual({
+      status: 301,
+      location: '/en/articles/hello',
+    });
+    expect(await resolve('/EN/Blog/Category/News/')).toEqual({
+      status: 301,
+      location: '/en/topics/news',
+    });
     // The new fixed segments are reserved, `blog` still is (tags), `category` no longer.
     expect([...(await reservedSlugs(db))].sort()).toEqual([
       'articles',

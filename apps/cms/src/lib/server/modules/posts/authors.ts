@@ -19,6 +19,7 @@ import { emptySeo } from '../../content/seo.ts';
 import { isUuid, pgError } from '../../content/status.ts';
 import { emitSiteUpdated, trackContent } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
+import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
 import {
   changedFields,
   checkSlug,
@@ -283,6 +284,8 @@ export async function createAuthor(
       });
       const webhook = await trackContent(tx, { type: 'author', id });
       await webhook?.emit('content.published', { locale: input.locale });
+      // Content first: no redirect entry starts at a live address (docs/adr/0023).
+      await claimAddresses(tx, { type: 'author', id }, actor);
       return id;
     });
   } catch (error) {
@@ -442,7 +445,15 @@ export async function saveAuthor(
           details: { locale, from: before.slug, to: input.slug, public: current.publicPage },
           ip: actor.ip,
         });
-        // TODO(M2 seo): write the 301.
+        // The public author page moved: a 301 from the old address (docs/adr/0023).
+        if (entity.publicPage && shared.publicPage) {
+          await recordSlugMove(
+            tx,
+            { type: 'author', id, locale },
+            { from: before.slug, to: input.slug },
+            actor,
+          );
+        }
       }
       if (!before || fields.length > 0) {
         // Shown on the posts that credit it, and on its own page while that is public.
@@ -453,6 +464,7 @@ export async function saveAuthor(
         });
         // The main author is the publisher of `GET /site`.
         if ((await primaryAuthorId(tx)) === id) await emitSiteUpdated(tx);
+        if (shared.publicPage) await claimAddresses(tx, { type: 'author', id }, actor);
       }
       return { created: !before };
     });
@@ -489,6 +501,7 @@ export async function deleteAuthorTranslation(
       .where(and(eq(t.entityId, id), ne(t.id, row.id)));
     if ((others?.n ?? 0) === 0) throw new PostError('last_translation');
     const webhook = await trackContent(tx, { type: 'author', id });
+    const gone = await goneAddresses(tx, { type: 'author', id }, [locale]);
     await tx.delete(t).where(eq(t.id, row.id));
     await tx
       .update(schema.authors)
@@ -505,6 +518,8 @@ export async function deleteAuthorTranslation(
     });
     await webhook?.emit('content.deleted', { locale });
     if ((await primaryAuthorId(tx)) === id) await emitSiteUpdated(tx);
+    // Its public author page answers 410 from now on (docs/adr/0023).
+    await recordGone(tx, gone, actor, { type: 'author', id });
   });
 }
 
@@ -535,6 +550,7 @@ export async function deleteAuthor(db: Database, id: string, actor: Actor): Prom
       .from(schema.authorsTranslations)
       .where(eq(schema.authorsTranslations.entityId, id));
     const webhook = await trackContent(tx, { type: 'author', id });
+    const gone = await goneAddresses(tx, { type: 'author', id });
     await clearMediaUsages(tx, target(id));
     try {
       await tx.delete(schema.authors).where(eq(schema.authors.id, id));
@@ -552,6 +568,7 @@ export async function deleteAuthor(db: Database, id: string, actor: Actor): Prom
       ip: actor.ip,
     });
     await webhook?.emit('content.deleted', { locale: null });
-    // TODO(M2 seo): mark public author pages as 410.
+    // Its public author pages answer 410 from now on (docs/adr/0023).
+    await recordGone(tx, gone, actor, { type: 'author', id });
   });
 }

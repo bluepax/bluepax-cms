@@ -289,9 +289,20 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       { name: 'Guides', slug: 'how-to', description: '', seo: { ogImage: imageId } },
       actor,
     );
-    expect(await lastAudit()).toMatchObject({
+    const [redirected, renamed] = await listAudit(db, { limit: 2 });
+    expect(renamed).toMatchObject({
       action: 'posts.category_slug_change',
       details: { locale: 'en', from: 'guides', to: 'how-to' },
+    });
+    // A saved category is live: the old address got its 301 (docs/adr/0023).
+    expect(redirected).toMatchObject({
+      action: 'seo.redirects_auto',
+      details: {
+        reason: 'slug_change',
+        written: [
+          { from: '/en/blog/category/guides', to: '/en/blog/category/how-to', status: 301 },
+        ],
+      },
     });
     expect((await usagesOf(db, imageId)).find((u) => u.targetId === id)).toMatchObject({
       module: 'posts',
@@ -680,14 +691,19 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       (await listPosts(db, { locale: 'ar', status: 'missing' })).items.map((p) => p.id),
     ).toContain(id);
 
-    // A slug change of the live address is kept in the audit log when it is published, for the
-    // redirects of the seo item.
+    // A slug change of the live address is logged when it is published, and the old address
+    // gets its 301 (docs/adr/0023).
     await savePost(ctx, id, 'en', content({ title: 'Dated again', slug: 'dated-post' }), actor, {
       status: 'publish',
     });
-    expect(await lastAudit()).toMatchObject({
+    const [redirected, moved] = await listAudit(db, { limit: 2 });
+    expect(moved).toMatchObject({
       action: 'posts.slug_change',
       details: { locale: 'en', from: 'dated', to: 'dated-post', published: true },
+    });
+    expect(redirected).toMatchObject({
+      action: 'seo.redirects_auto',
+      details: { reason: 'slug_change', writtenCount: 1 },
     });
   });
 

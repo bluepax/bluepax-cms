@@ -18,6 +18,7 @@ import { emptySeo } from '../../content/seo.ts';
 import { escapeLike, isUuid, pgError } from '../../content/status.ts';
 import { trackContent } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
+import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
 import {
   changedFields,
   checkSlug,
@@ -294,6 +295,8 @@ export async function createTerm(
       // Terms have no status: a saved language version is live.
       const webhook = await trackContent(tx, termRef(kind, id));
       await webhook?.emit('content.published', { locale: input.locale });
+      // Content first: no redirect entry starts at a live address (docs/adr/0023).
+      await claimAddresses(tx, termRef(kind, id), actor);
       return id;
     });
   } catch (error) {
@@ -413,7 +416,6 @@ export async function saveTerm(
         });
       }
       if (before && before.slug !== input.slug) {
-        // Kept so that the redirects of M2 (seo) can be written for addresses that were live.
         await audit(tx, {
           action: audited(kind, 'slug_change'),
           actorId: actor.id,
@@ -422,10 +424,17 @@ export async function saveTerm(
           details: { locale, from: before.slug, to: input.slug },
           ip: actor.ip,
         });
-        // TODO(M2 seo): write the 301.
+        // A saved term is live: its address moved, a 301 from the old one (docs/adr/0023).
+        await recordSlugMove(
+          tx,
+          { ...termRef(kind, id), locale },
+          { from: before.slug, to: input.slug },
+          actor,
+        );
       }
       if (!before || fields.length > 0) {
         await webhook?.emit('content.published', { locale, slugChange: locale });
+        await claimAddresses(tx, termRef(kind, id), actor);
       }
       return { created: !before };
     });
@@ -463,6 +472,7 @@ export async function deleteTermTranslation(
       .where(and(eq(t.entityId, id), ne(t.id, row.id)));
     if ((others?.n ?? 0) === 0) throw new PostError('last_translation');
     const webhook = await trackContent(tx, termRef(kind, id));
+    const gone = await goneAddresses(tx, termRef(kind, id), [locale]);
     await tx.delete(t).where(eq(t.id, row.id));
     await tx
       .update(main)
@@ -478,7 +488,8 @@ export async function deleteTermTranslation(
       ip: actor.ip,
     });
     await webhook?.emit('content.deleted', { locale });
-    // TODO(M2 seo): mark the address as 410.
+    // Its address answers 410 from now on (docs/adr/0023).
+    await recordGone(tx, gone, actor, termRef(kind, id));
   });
 }
 
@@ -518,6 +529,7 @@ export async function deleteTerm(
       if (items.length > 0) throw new PostError('in_use', { items });
     }
     const webhook = await trackContent(tx, termRef(kind, id));
+    const gone = await goneAddresses(tx, termRef(kind, id));
     // A tag goes from the posts' working copies too, like from their live links.
     if (kind === 'tag') await removeFromSharedCopies(tx, 'tagIds', id);
     await clearMediaUsages(tx, target(kind, id));
@@ -537,6 +549,7 @@ export async function deleteTerm(
       ip: actor.ip,
     });
     await webhook?.emit('content.deleted', { locale: null });
-    // TODO(M2 seo): mark the addresses as 410.
+    // Its addresses answer 410 from now on (docs/adr/0023).
+    await recordGone(tx, gone, actor, termRef(kind, id));
   });
 }

@@ -102,6 +102,7 @@ import {
   type Language,
   type MediaUse,
 } from './common.ts';
+import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
 import { PostError } from './errors.ts';
 import { blockUses, navUses } from './references.ts';
 
@@ -1425,7 +1426,6 @@ async function publishLocked(
   }
   const slugChanged = liveSlug !== null && liveSlug !== content.slug;
   if (slugChanged) {
-    // The live address moved: the seo item writes the 301 from this entry.
     await audit(tx, {
       action: 'posts.slug_change',
       actorId: actor.id,
@@ -1434,7 +1434,11 @@ async function publishLocked(
       details: { locale, from: liveSlug, to: content.slug, published: true },
       ip: actor.ip,
     });
+    // The live address moved: a 301 from the old one (docs/adr/0023).
+    await recordSlugMove(tx, part, { from: liveSlug, to: content.slug }, actor);
   }
+  // Content first: no redirect entry starts at a live address.
+  await claimAddresses(tx, { type: 'post', id: postId }, actor);
   // Its addresses in every language, the category, tag, author and post-list pages before and
   // after (shared fields may have changed them), and the move of this one's (docs/adr/0022).
   await webhook?.emit('content.published', { locale, slugChange: locale });
@@ -1871,6 +1875,7 @@ export async function deletePostTranslation(
     // Only a live language leaves addresses behind (its own, and hreflang of the others).
     const webhook =
       row.status === 'published' ? await trackContent(tx, { type: 'post', id: postId }) : null;
+    const gone = await goneAddresses(tx, { type: 'post', id: postId }, [locale]);
     await tx.delete(t).where(eq(t.id, row.id));
     await removeHistory(tx, 'post', postId, locale);
     await clearMediaUsages(tx, target(postId, locale));
@@ -1883,7 +1888,8 @@ export async function deletePostTranslation(
       ip: actor.ip,
     });
     await webhook?.emit('content.deleted', { locale });
-    // TODO(M2 seo): mark a published address as 410.
+    // Its address answers 410 from now on (docs/adr/0023).
+    await recordGone(tx, gone, actor, { type: 'post', id: postId });
   });
 }
 
@@ -1914,6 +1920,7 @@ export async function deletePost(db: Database, postId: string, actor: Actor): Pr
     const webhook = versions.some((v) => v.status === 'published')
       ? await trackContent(tx, { type: 'post', id: postId })
       : null;
+    const gone = await goneAddresses(tx, { type: 'post', id: postId });
     await clearMediaUsages(tx, target(postId));
     await removeHistory(tx, 'post', postId);
     try {
@@ -1932,6 +1939,7 @@ export async function deletePost(db: Database, postId: string, actor: Actor): Pr
       ip: actor.ip,
     });
     await webhook?.emit('content.deleted', { locale: null });
-    // TODO(M2 seo): mark published addresses as 410.
+    // Its addresses answer 410 from now on (docs/adr/0023).
+    await recordGone(tx, gone, actor, { type: 'post', id: postId });
   });
 }
