@@ -1,7 +1,7 @@
-// The operations of the Delivery API v1 (docs/spec/README.md chapter 6, docs/adr/0012). One
-// table drives the router, the OpenAPI document and the admin's API console. Endpoints that are
-// not built yet (Event API, `/feed`, `/search`, `/seo/*`, catalog, regions) are not listed, so
-// they answer 404 like the endpoints of a switched-off module.
+// The operations of the Delivery API v1 (docs/spec/README.md chapter 6, docs/adr/0012, 0023).
+// One table drives the router, the OpenAPI document and the admin's API console. Endpoints that
+// are not built yet (`/search`, catalog, regions) are not listed, so they answer 404 like the
+// endpoints of a switched-off module.
 import { blockJsonSchemas } from '@bluepax/cms-blocks';
 import type { ModuleId } from '@bluepax/core';
 import type { z } from 'zod';
@@ -12,18 +12,31 @@ import {
   authorListSchema,
   authorSchema,
   blockSchemasSchema,
+  eventsRequestSchema,
+  eventsResultSchema,
+  feedSchema,
+  llmsSchema,
   pageSchema,
   postListSchema,
   postSchema,
   previewSchema,
+  redirectListSchema,
   resolutionSchema,
+  robotsSchema,
   siteSchema,
+  sitemapIndexSchema,
+  sitemapSegmentSchema,
   termListSchema,
   type Preview,
+  MAX_EVENTS_PER_REQUEST,
+  SITEMAP_TYPES,
 } from '@bluepax/cms-client/contract';
+import type { DeliveryScope } from '@bluepax/db';
+import { recordNotFound } from '../modules/seo/not-found.ts';
 import { DeliveryError, notFound, type DeliveryContext } from './context.ts';
 import { getPage, pageForPreview } from './pages.ts';
 import { getAuthor, getPost, listAuthors, listPosts, listTerms, postForPreview } from './posts.ts';
+import { feed, llms, redirectList, robots, sitemapIndex, sitemapSegment } from './seo-data.ts';
 import { getSite } from './site.ts';
 
 export interface ParamSpec {
@@ -42,19 +55,32 @@ export interface HandlerResult {
 export interface HandlerArgs {
   query: URLSearchParams;
   path: Record<string, string>;
+  /** The parsed JSON body of a POST. */
+  body?: unknown;
 }
 
 export interface Operation {
   operationId: string;
-  method: 'GET';
+  method: 'GET' | 'POST';
   /** Path under `/api/delivery/v1`, with `{name}` parameters. */
   path: string;
   /** The module that owns the endpoint; while it is off the endpoint answers 404. */
   module: ModuleId;
   summary: string;
   params: readonly ParamSpec[];
+  /** The JSON body a POST takes. */
+  requestBody?: z.ZodType;
   response: z.ZodType;
-  /** Previews must never be cached or indexed (chapter 6, frontend checklist step 5). */
+  /** Status of a successful answer; 200 unless given. */
+  status?: 200 | 202;
+  /** The token scope it needs; `delivery:read` unless given. */
+  scope?: DeliveryScope;
+  /** The rate limit it counts against: every token's 1200 a minute, or the Event API's 120. */
+  limit?: 'delivery' | 'events';
+  /**
+   * Previews must never be cached or indexed (chapter 6, frontend checklist step 5); events are
+   * not content.
+   */
   cache: 'revalidate' | 'no-store';
   handler: (ctx: DeliveryContext, args: HandlerArgs) => Promise<HandlerResult>;
 }
@@ -136,6 +162,27 @@ async function preview(ctx: DeliveryContext, token: string): Promise<HandlerResu
     };
   }
   return { body };
+}
+
+/** `POST /events`: stores the `not_found` events, ignores the types v1 does not know. */
+async function events(ctx: DeliveryContext, body: unknown): Promise<HandlerResult> {
+  const parsed = eventsRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new DeliveryError(422, 'invalid_body', 'The body is not a list of events', {
+      maxEvents: MAX_EVENTS_PER_REQUEST,
+      issues: parsed.error.issues.slice(0, 20).map((issue) => ({
+        path: issue.path.join('.'),
+        message: issue.message,
+      })),
+    });
+  }
+  const list = parsed.data.events;
+  const recorded = await recordNotFound(
+    ctx.db,
+    list.filter((event) => event.type === 'not_found'),
+    ctx.now,
+  );
+  return { body: { accepted: list.length, recorded } };
 }
 
 export const OPERATIONS: readonly Operation[] = [
@@ -289,6 +336,117 @@ export const OPERATIONS: readonly Operation[] = [
     response: previewSchema,
     cache: 'no-store',
     handler: (ctx, { path }) => preview(ctx, path.token!),
+  },
+  {
+    operationId: 'getSitemapIndex',
+    method: 'GET',
+    path: '/seo/sitemap',
+    module: 'seo',
+    summary: 'The sitemap index: non-empty segments by content type',
+    params: [],
+    response: sitemapIndexSchema,
+    cache: 'revalidate',
+    handler: (ctx) => sitemapIndex(ctx),
+  },
+  {
+    operationId: 'getSitemapSegment',
+    method: 'GET',
+    path: '/seo/sitemap/{type}',
+    module: 'seo',
+    summary: 'One segment of the sitemap: indexable language versions of a content type',
+    params: [
+      {
+        name: 'type',
+        in: 'path',
+        required: true,
+        description: 'Content type of the segment',
+        schema: { type: 'string', enum: [...SITEMAP_TYPES] },
+      },
+      {
+        name: 'page',
+        in: 'query',
+        required: false,
+        description: 'Segment of the type',
+        schema: integer(10_000, 1),
+      },
+    ],
+    response: sitemapSegmentSchema,
+    cache: 'revalidate',
+    handler: (ctx, { path, query }) => sitemapSegment(ctx, path.type!, query),
+  },
+  {
+    operationId: 'getRobots',
+    method: 'GET',
+    path: '/seo/robots',
+    module: 'seo',
+    summary: 'robots settings and the finished robots.txt',
+    params: [],
+    response: robotsSchema,
+    cache: 'revalidate',
+    handler: (ctx) => robots(ctx),
+  },
+  {
+    operationId: 'getLlms',
+    method: 'GET',
+    path: '/seo/llms',
+    module: 'seo',
+    summary: 'What llms.txt lists per language, and the finished file',
+    params: [],
+    response: llmsSchema,
+    cache: 'revalidate',
+    handler: (ctx) => llms(ctx),
+  },
+  {
+    operationId: 'listRedirects',
+    method: 'GET',
+    path: '/seo/redirects',
+    module: 'seo',
+    summary: 'The redirect table: 301 and 410 entries by source',
+    params: [
+      {
+        name: 'page',
+        in: 'query',
+        required: false,
+        description: 'Page number',
+        schema: integer(10_000, 1),
+      },
+      {
+        name: 'pageSize',
+        in: 'query',
+        required: false,
+        description: 'Entries per page',
+        schema: integer(5000, 1000),
+      },
+    ],
+    response: redirectListSchema,
+    cache: 'revalidate',
+    handler: (ctx, { query }) => redirectList(ctx, query),
+  },
+  {
+    operationId: 'getFeed',
+    method: 'GET',
+    path: '/feed',
+    module: 'seo',
+    summary: 'The latest 20 posts of a language, for RSS',
+    params: [locale],
+    response: feedSchema,
+    cache: 'revalidate',
+    handler: (ctx, { query }) => feed(ctx, query),
+  },
+  {
+    operationId: 'reportEvents',
+    method: 'POST',
+    path: '/events',
+    module: 'seo',
+    summary: 'Event API: frontend events such as 404s (at most 100 per request)',
+    params: [],
+    requestBody: eventsRequestSchema,
+    response: eventsResultSchema,
+    status: 202,
+    scope: 'events:write',
+    limit: 'events',
+    cache: 'no-store',
+    handler: (ctx, { body }) => events(ctx, body),
   },
 ];
 

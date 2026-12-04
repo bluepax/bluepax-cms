@@ -472,17 +472,7 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
     });
 
     it('answers 404 for endpoints that are not built and 405 for wrong methods', async () => {
-      expect(await errorOf('/events', { method: 'POST' })).toEqual({
-        status: 404,
-        code: 'not_found',
-      });
-      for (const path of [
-        '/feed',
-        '/search?q=x',
-        '/seo/sitemap',
-        '/catalog/products/items',
-        '/regions',
-      ]) {
+      for (const path of ['/search?q=x', '/seo/unknown', '/catalog/products/items', '/regions']) {
         expect(await errorOf(path)).toEqual({ status: 404, code: 'not_found' });
       }
       const wrong = await call('/site', { method: 'DELETE' });
@@ -784,7 +774,7 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
         info: { title: 'BluePax CMS', version: 'v1' },
       });
       for (const op of OPERATIONS) {
-        expect(body.paths[op.path].get.operationId).toBe(op.operationId);
+        expect(body.paths[op.path][op.method.toLowerCase()].operationId).toBe(op.operationId);
       }
       for (const id of [
         'Site',

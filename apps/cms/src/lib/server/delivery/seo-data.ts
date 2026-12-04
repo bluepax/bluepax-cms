@@ -1,0 +1,494 @@
+// The SEO data of the Delivery API (docs/spec/README.md chapter 6, "SEO 数据与事件";
+// docs/adr/0023): `GET /seo/sitemap` and its segments, `/seo/robots`, `/seo/llms`,
+// `/seo/redirects` and `/feed`. Every address comes from the route templates; the frontend turns
+// the data into files (the SDK writes the XML, robots.txt and llms.txt come finished).
+import {
+  FEED_SIZE,
+  LLMS_POSTS,
+  REDIRECTS_PAGE_SIZE,
+  SITEMAP_PAGE_SIZE,
+  SITEMAP_TYPES,
+  type Feed,
+  type Llms,
+  type RedirectList,
+  type Robots,
+  type SitemapIndex,
+  type SitemapSegment,
+  type SitemapType,
+} from '@bluepax/cms-client/contract';
+import { schema, type SeoFields } from '@bluepax/db';
+import { absoluteUrl, routePath, type RouteKind } from '@bluepax/presets';
+import { asc, count, eq, max } from 'drizzle-orm';
+import { entryPath } from '../content/routes.ts';
+import { locationOf } from '../modules/seo/paths.ts';
+import { readSeoData } from '../modules/seo/settings.ts';
+import { DeliveryError, iso, requestLocale, type DeliveryContext } from './context.ts';
+import type { HandlerResult } from './operations.ts';
+import { listPosts } from './posts.ts';
+import { ogImageOf } from './media.ts';
+
+/** One language version that has an address, with what decides whether it is listed. */
+interface Listed {
+  type: SitemapType;
+  id: string;
+  locale: string;
+  route: RouteKind;
+  slug: string;
+  title: string;
+  description: string;
+  seo: SeoFields;
+  /** For posts: when it was first published (newest first in llms.txt). */
+  publishedAt: Date | null;
+  lastModified: Date | null;
+  sortOrder: number;
+}
+
+async function rowsOf(ctx: DeliveryContext, type: SitemapType): Promise<Listed[]> {
+  const db = ctx.db;
+  switch (type) {
+    case 'page': {
+      const t = schema.pagesTranslations;
+      const rows = await db
+        .select({
+          id: t.entityId,
+          locale: t.locale,
+          slug: t.slug,
+          title: t.title,
+          seo: t.seo,
+          updatedAt: t.updatedAt,
+          isHome: schema.pages.isHome,
+        })
+        .from(t)
+        .innerJoin(schema.pages, eq(schema.pages.id, t.entityId))
+        .where(eq(t.status, 'published'));
+      return rows.map((r) => ({
+        type,
+        id: r.id,
+        locale: r.locale,
+        route: r.isHome ? 'home' : 'page',
+        slug: r.slug,
+        title: r.title,
+        description: '',
+        seo: r.seo,
+        publishedAt: null,
+        lastModified: r.updatedAt,
+        sortOrder: 0,
+      }));
+    }
+    case 'post': {
+      const t = schema.postsTranslations;
+      const rows = await db
+        .select({
+          id: t.entityId,
+          locale: t.locale,
+          slug: t.slug,
+          title: t.title,
+          excerpt: t.excerpt,
+          seo: t.seo,
+          publishedAt: t.publishedAt,
+          modifiedAt: t.modifiedAt,
+          updatedAt: t.updatedAt,
+        })
+        .from(t)
+        .where(eq(t.status, 'published'));
+      return rows.map((r) => ({
+        type,
+        id: r.id,
+        locale: r.locale,
+        route: 'post',
+        slug: r.slug,
+        title: r.title,
+        description: r.excerpt,
+        seo: r.seo,
+        publishedAt: r.publishedAt,
+        lastModified: r.modifiedAt ?? r.publishedAt ?? r.updatedAt,
+        sortOrder: 0,
+      }));
+    }
+    case 'postCategory':
+    case 'tag': {
+      const t = type === 'tag' ? schema.tagsTranslations : schema.postCategoriesTranslations;
+      const main = type === 'tag' ? null : schema.postCategories;
+      const rows = main
+        ? await db
+            .select({
+              id: t.entityId,
+              locale: t.locale,
+              slug: t.slug,
+              name: t.name,
+              description: t.description,
+              seo: t.seo,
+              updatedAt: t.updatedAt,
+              sortOrder: main.sortOrder,
+            })
+            .from(t)
+            .innerJoin(main, eq(main.id, t.entityId))
+        : (
+            await db
+              .select({
+                id: t.entityId,
+                locale: t.locale,
+                slug: t.slug,
+                name: t.name,
+                description: t.description,
+                seo: t.seo,
+                updatedAt: t.updatedAt,
+              })
+              .from(t)
+          ).map((r) => ({ ...r, sortOrder: 0 }));
+      return rows.map((r) => ({
+        type,
+        id: r.id,
+        locale: r.locale,
+        route: type,
+        slug: r.slug,
+        title: r.name,
+        description: r.description,
+        seo: r.seo,
+        publishedAt: null,
+        lastModified: r.updatedAt,
+        sortOrder: r.sortOrder,
+      }));
+    }
+    case 'author': {
+      const t = schema.authorsTranslations;
+      const rows = await db
+        .select({
+          id: t.entityId,
+          locale: t.locale,
+          slug: t.slug,
+          name: t.name,
+          bio: t.bio,
+          seo: t.seo,
+          updatedAt: t.updatedAt,
+        })
+        .from(t)
+        .innerJoin(schema.authors, eq(schema.authors.id, t.entityId))
+        .where(eq(schema.authors.publicPage, true));
+      return rows.map((r) => ({
+        type,
+        id: r.id,
+        locale: r.locale,
+        route: 'author',
+        slug: r.slug,
+        title: r.name,
+        description: r.bio,
+        seo: r.seo,
+        publishedAt: null,
+        lastModified: r.updatedAt,
+        sortOrder: 0,
+      }));
+    }
+  }
+}
+
+/** A listed language version with its address. */
+interface Placed extends Listed {
+  path: string;
+  loc: string;
+}
+
+/**
+ * Language versions of a type that search engines may index: published, in a content language,
+ * not `noindex` and without a canonical URL that points elsewhere.
+ */
+async function indexable(ctx: DeliveryContext, type: SitemapType): Promise<Placed[]> {
+  const { baseUrl } = ctx.config.frontend;
+  const languages = new Set(ctx.routing.languages);
+  const rows = await rowsOf(ctx, type);
+  return rows.flatMap((row) => {
+    if (!languages.has(row.locale) || !row.seo.robots.index) return [];
+    const path = entryPath(ctx.routing.templates, {
+      type: row.type,
+      id: row.id,
+      route: row.route,
+      locale: row.locale,
+      slug: row.slug,
+    });
+    const loc = absoluteUrl(baseUrl, path);
+    if (row.seo.canonical && row.seo.canonical !== loc) return [];
+    return [{ ...row, path, loc }];
+  });
+}
+
+const later = (a: Date | null, b: Date | null) => (!a ? b : !b ? a : a > b ? a : b);
+
+/** The sitemap entries of a type, in a stable order, with their alternates. */
+async function sitemapEntries(ctx: DeliveryContext, type: SitemapType) {
+  const listed = await indexable(ctx, type);
+  const byId = new Map<string, Placed[]>();
+  for (const entry of listed) {
+    const list = byId.get(entry.id);
+    if (list) list.push(entry);
+    else byId.set(entry.id, [entry]);
+  }
+  const order = new Map(ctx.routing.languages.map((code, i) => [code, i]));
+  return listed
+    .map((entry) => {
+      const versions = (byId.get(entry.id) ?? []).sort(
+        (a, b) => order.get(a.locale)! - order.get(b.locale)!,
+      );
+      const alternates =
+        versions.length < 2
+          ? []
+          : [
+              ...versions.map((v) => ({ hreflang: v.locale, href: v.loc })),
+              ...versions
+                .filter((v) => v.locale === ctx.routing.primary)
+                .map((v) => ({ hreflang: 'x-default', href: v.loc })),
+            ];
+      return { loc: entry.loc, lastModified: entry.lastModified, alternates };
+    })
+    .sort((a, b) => (a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : 0));
+}
+
+export async function sitemapIndex(ctx: DeliveryContext): Promise<HandlerResult> {
+  const segments: SitemapIndex['segments'] = [];
+  let latest: Date | null = null;
+  for (const type of SITEMAP_TYPES) {
+    const entries = await sitemapEntries(ctx, type);
+    for (let start = 0, page = 1; start < entries.length; start += SITEMAP_PAGE_SIZE, page++) {
+      const part = entries.slice(start, start + SITEMAP_PAGE_SIZE);
+      const modified = part.reduce<Date | null>((m, e) => later(m, e.lastModified), null);
+      latest = later(latest, modified);
+      segments.push({ type, page, count: part.length, lastModified: iso(modified) });
+    }
+  }
+  const body: SitemapIndex = { pageSize: SITEMAP_PAGE_SIZE, segments };
+  return { body, lastModified: latest };
+}
+
+export async function sitemapSegment(
+  ctx: DeliveryContext,
+  type: string,
+  params: URLSearchParams,
+): Promise<HandlerResult> {
+  if (!(SITEMAP_TYPES as readonly string[]).includes(type)) {
+    throw new DeliveryError(404, 'not_found', 'No sitemap segment of this type');
+  }
+  const value = params.get('page');
+  const page = value === null || value === '' ? 1 : /^\d{1,6}$/.test(value) ? Number(value) : 0;
+  if (page < 1) {
+    throw new DeliveryError(400, 'invalid_query', 'page must be an integer from 1', {
+      parameter: 'page',
+    });
+  }
+  const entries = await sitemapEntries(ctx, type as SitemapType);
+  const part = entries.slice((page - 1) * SITEMAP_PAGE_SIZE, page * SITEMAP_PAGE_SIZE);
+  if (part.length === 0 && page > 1) throw new DeliveryError(404, 'not_found', 'No such page');
+  const modified = part.reduce<Date | null>((m, e) => later(m, e.lastModified), null);
+  const body: SitemapSegment = {
+    type: type as SitemapType,
+    page,
+    pageSize: SITEMAP_PAGE_SIZE,
+    total: entries.length,
+    entries: part.map((e) => ({ ...e, lastModified: iso(e.lastModified) })),
+  };
+  return { body, lastModified: modified };
+}
+
+// ---------------------------------------------------------------------------------------------
+// robots.txt
+
+/** `{frontend base URL}/sitemap.xml`, where the frontend serves the index. */
+export function sitemapUrl(ctx: DeliveryContext): string {
+  return absoluteUrl(ctx.config.frontend.baseUrl, '/sitemap.xml');
+}
+
+export function robotsText(
+  robots: { index: boolean; blockedAiCrawlers: readonly string[]; extra: string },
+  sitemap: string | null,
+): string {
+  const groups: string[] = [];
+  if (!robots.index) {
+    groups.push('User-agent: *\nDisallow: /');
+  } else {
+    groups.push('User-agent: *\nAllow: /');
+    for (const agent of robots.blockedAiCrawlers) groups.push(`User-agent: ${agent}\nDisallow: /`);
+  }
+  if (robots.extra) groups.push(robots.extra);
+  if (sitemap) groups.push(`Sitemap: ${sitemap}`);
+  return `${groups.join('\n\n')}\n`;
+}
+
+export async function robots(ctx: DeliveryContext): Promise<HandlerResult> {
+  const value = await readSeoData(ctx.db, 'seo.robots');
+  const sitemap = value.index ? sitemapUrl(ctx) : null;
+  const body: Robots = { ...value, sitemap, text: robotsText(value, sitemap) };
+  return { body };
+}
+
+// ---------------------------------------------------------------------------------------------
+// llms.txt (llmstxt.org)
+
+/** The name of a language in itself, e.g. `简体中文` or `English`. */
+export function languageName(code: string): string {
+  try {
+    return new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** One line of text: no line breaks, no runs of spaces. */
+function oneLine(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function linkLine(link: { title: string; url: string; description: string }): string {
+  const title = oneLine(link.title).replace(/([[\]\\])/g, '\\$1');
+  const url = link.url.replace(/[()\s]/g, (c) => encodeURIComponent(c));
+  return `- [${title}](${url})${link.description ? `: ${oneLine(link.description)}` : ''}`;
+}
+
+export function llmsText(data: Omit<Llms, 'text'>): string {
+  const lines = [`# ${oneLine(data.title)}`, ''];
+  if (data.summary) lines.push(`> ${oneLine(data.summary)}`, '');
+  for (const section of data.sections) {
+    const main = [...(section.home ? [section.home] : []), ...section.pages];
+    // A language with nothing listed yet gets no heading.
+    if (main.length + section.posts.length + section.categories.length === 0) continue;
+    lines.push(`## ${oneLine(section.name)} (${section.locale})`, '');
+    if (main.length > 0) lines.push(...main.map(linkLine), '');
+    if (section.posts.length > 0) lines.push('### Posts', '', ...section.posts.map(linkLine), '');
+    if (section.categories.length > 0) {
+      lines.push('### Categories', '', ...section.categories.map(linkLine), '');
+    }
+  }
+  return `${lines.join('\n').trimEnd()}\n`;
+}
+
+export async function llms(ctx: DeliveryContext): Promise<HandlerResult> {
+  const defaults = await readSeoData(ctx.db, 'seo.defaults');
+  const [pages, posts, categories] = [
+    await indexable(ctx, 'page'),
+    await indexable(ctx, 'post'),
+    await indexable(ctx, 'postCategory'),
+  ];
+  const link = (entry: Placed) => ({
+    title: entry.seo.metaTitle || entry.title,
+    url: entry.loc,
+    description: entry.seo.metaDescription || entry.description,
+  });
+  const byTitle = (a: Placed, b: Placed) => a.title.localeCompare(b.title, a.locale);
+  const sections: Llms['sections'] = ctx.routing.languages.map((locale) => {
+    const home = pages.find((p) => p.locale === locale && p.route === 'home');
+    return {
+      locale,
+      name: languageName(locale),
+      home: home
+        ? {
+            ...link(home),
+            description: home.seo.metaDescription || defaults.description[locale] || '',
+          }
+        : null,
+      pages: pages
+        .filter((p) => p.locale === locale && p.route !== 'home')
+        .sort(byTitle)
+        .map(link),
+      posts: posts
+        .filter((p) => p.locale === locale)
+        .sort(
+          (a, b) =>
+            (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0) ||
+            a.loc.localeCompare(b.loc),
+        )
+        .slice(0, LLMS_POSTS)
+        .map(link),
+      categories: categories
+        .filter((c) => c.locale === locale)
+        .sort((a, b) => a.sortOrder - b.sortOrder || byTitle(a, b))
+        .map(link),
+    };
+  });
+  const data = {
+    title: ctx.config.site.name,
+    summary: defaults.description[ctx.routing.primary] ?? '',
+    sections,
+  };
+  const body: Llms = { ...data, text: llmsText(data) };
+  return { body };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The redirect table
+
+export async function redirectList(
+  ctx: DeliveryContext,
+  params: URLSearchParams,
+): Promise<HandlerResult> {
+  const number = (name: string, fallback: number, limit: number) => {
+    const value = params.get(name);
+    if (value === null || value === '') return fallback;
+    const n = /^\d{1,6}$/.test(value) ? Number(value) : 0;
+    if (n < 1 || n > limit) {
+      throw new DeliveryError(
+        400,
+        'invalid_query',
+        `${name} must be an integer from 1 to ${limit}`,
+        {
+          parameter: name,
+        },
+      );
+    }
+    return n;
+  };
+  const page = number('page', 1, 10_000);
+  const pageSize = number('pageSize', REDIRECTS_PAGE_SIZE.default, REDIRECTS_PAGE_SIZE.max);
+  const r = schema.redirects;
+  const [total] = await ctx.db.select({ n: count(), latest: max(r.updatedAt) }).from(r);
+  const rows = await ctx.db
+    .select({ from: r.fromPath, to: r.toPath, status: r.status })
+    .from(r)
+    .orderBy(asc(r.fromPath))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
+  const body: RedirectList = {
+    items: rows.map((row) => ({
+      from: locationOf(row.from),
+      to: row.to === null ? null : locationOf(row.to),
+      status: row.status,
+    })),
+    page,
+    pageSize,
+    total: total?.n ?? 0,
+  };
+  return { body, lastModified: total?.latest ?? null };
+}
+
+// ---------------------------------------------------------------------------------------------
+// RSS
+
+export async function feed(ctx: DeliveryContext, params: URLSearchParams): Promise<HandlerResult> {
+  const locale = requestLocale(ctx, params.get('locale'));
+  const defaults = await readSeoData(ctx.db, 'seo.defaults');
+  const { body: list } = await listPosts(
+    ctx,
+    new URLSearchParams({ locale, pageSize: String(FEED_SIZE) }),
+  );
+  const { baseUrl } = ctx.config.frontend;
+  const items: Feed['items'] = list.items.map((post) => ({
+    id: post.id,
+    title: post.title,
+    url: absoluteUrl(baseUrl, post.path),
+    summary: post.excerpt,
+    publishedAt: post.publishedAt,
+    modifiedAt: post.modifiedAt,
+    authors: post.authors.map((a) => a.name),
+    categories: post.categories.map((c) => c.name),
+    image: ogImageOf(post.cover, locale),
+  }));
+  const updated = items.reduce<string | null>((latest, item) => {
+    const at = item.modifiedAt ?? item.publishedAt;
+    return at && (!latest || at > latest) ? at : latest;
+  }, null);
+  const body: Feed = {
+    locale,
+    title: ctx.config.site.name,
+    description: defaults.description[locale] ?? '',
+    link: absoluteUrl(baseUrl, routePath(ctx.routing.templates.home, { locale })),
+    updated,
+    items,
+  };
+  return { body, lastModified: updated ? new Date(updated) : null };
+}
