@@ -75,7 +75,7 @@
 - 衍生图改由 pg-boss 任务生成：随 worker 加入。
 - 媒体的 Delivery API 输出与绝对 URL（`GET /site` 中的标志、网站图标与发布者图片，发布者图片按第 2 章“发布者”
   回退）：随 Delivery API。
-- 把图片选作 OG 图：随 seo（全局默认分享图）、pages、posts 的 SEO 面板。
+- 把图片选作 OG 图：随 seo（全局默认分享图）、pages、posts 的 SEO 面板。（全局默认分享图已在 M2 第 5 项实现，见 [ADR 0023](0023-seo.md)。）
 - 部署：adapter-node 默认 `BODY_SIZE_LIMIT` 为 512 KB，镜像需设到不小于最大上传上限（默认 200 MB，另加表单开销），
   并考虑只对上传路由放宽；随 Dockerfile 一项处理。上传在内存中处理，所以上传上限最多 1024 MB。
   （已由 0015 完成：镜像默认 `BODY_SIZE_LIMIT=256M`，上传表单以外的请求限制在 10 MB。）
