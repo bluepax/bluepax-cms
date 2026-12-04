@@ -290,10 +290,20 @@ describe.skipIf(!baseUrl)('webhooks', { timeout: 60_000 }, () => {
     await publishPage(db, id, 'en', admin);
     const after = (await addresses({ type: 'page', id })).en!;
     const list = await deliveries();
-    expect(list.map((d) => d.event).sort()).toEqual(['content.published', 'content.slug_changed']);
+    expect(list.map((d) => d.event).sort()).toEqual([
+      'content.published',
+      'content.slug_changed',
+      'redirects.updated',
+    ]);
     const moved = list.find((d) => d.event === 'content.slug_changed')!;
     expect(moved).toMatchObject({ locale: 'en', pathChange: { from: before, to: after } });
     expect(moved.paths).toEqual([after, before].sort());
+    // The old address got its 301 (docs/adr/0023).
+    expect(list.find((d) => d.event === 'redirects.updated')).toMatchObject({
+      paths: [before],
+      allPaths: false,
+      contentType: null,
+    });
   });
 
   it('announces unpublishing and deleting with the addresses before the change', async () => {
@@ -305,7 +315,8 @@ describe.skipIf(!baseUrl)('webhooks', { timeout: 60_000 }, () => {
     const list = await deliveries();
     expect(list.map((d) => [d.event, d.locale, d.paths])).toEqual([
       ['content.unpublished', 'en', [en]],
-      // Nothing was live any more: deleting it changes nothing on the frontend.
+      // Nothing was live any more, but the address it last had answers 410 now.
+      ['redirects.updated', null, [en]],
     ]);
   });
 
@@ -363,7 +374,11 @@ describe.skipIf(!baseUrl)('webhooks', { timeout: 60_000 }, () => {
     );
     const renamed = (await addresses({ type: 'tag', id: tag })).en!;
     const saved = await deliveries();
-    expect(saved.map((d) => d.event).sort()).toEqual(['content.published', 'content.slug_changed']);
+    expect(saved.map((d) => d.event).sort()).toEqual([
+      'content.published',
+      'content.slug_changed',
+      'redirects.updated',
+    ]);
     expect(saved[0]!.paths).toEqual([own, tagPage, renamed, blog].sort());
     expect(saved.find((d) => d.event === 'content.slug_changed')!.pathChange).toEqual({
       from: tagPage,
@@ -378,6 +393,8 @@ describe.skipIf(!baseUrl)('webhooks', { timeout: 60_000 }, () => {
         locale: null,
         paths: [own, renamed, blog].sort(),
       },
+      // The tag's address, and the redirect to it from its old slug, are gone (410).
+      { event: 'redirects.updated', paths: [tagPage, renamed].sort() },
     ]);
   });
 
@@ -459,6 +476,7 @@ describe.skipIf(!baseUrl)('webhooks', { timeout: 60_000 }, () => {
     expect((await events()).sort()).toEqual([
       'content.published',
       'content.slug_changed',
+      'redirects.updated',
       'site.updated',
     ]);
   });

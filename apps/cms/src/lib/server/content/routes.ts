@@ -2,7 +2,8 @@
 // Every frontend address comes from the route templates of the instance configuration: the
 // addresses of a content item per language, all published addresses (sitemap, 301s when a
 // template changes) and the resolution of a path, which `GET /routes/resolve` of the Delivery
-// API returns. A language that is not published has no address and never falls back.
+// API returns: content first, then the redirect table of `seo` (301 / 410, docs/adr/0023). A
+// language that is not published has no address and never falls back.
 import { isSlug } from '@bluepax/core';
 import { allQueries, schema, type Executor } from '@bluepax/db';
 import {
@@ -16,6 +17,7 @@ import {
 import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { exportInstanceConfig } from '../instance.ts';
+import { locationOf, normalizeSource } from '../modules/seo/paths.ts';
 
 /**
  * Content types with an address; the home page is a page with its own template. Pages and
@@ -154,7 +156,7 @@ async function entriesOf(
 
 const TYPES: readonly RoutableType[] = ['page', 'post', 'postCategory', 'tag', 'author'];
 
-/** Every address of the frontend's content, e.g. for the sitemap (M2). */
+/** Every address of the frontend's content, e.g. for the sitemap. */
 export async function publishedAddresses(
   db: Executor,
   templates: RouteTemplates,
@@ -220,7 +222,7 @@ export interface AddressChange extends ContentRef {
 
 /**
  * Published addresses that a change of the templates moves (chapter 6: they get a 301, and the
- * admin confirms their number first). The 301s themselves are written by `seo` (M2).
+ * admin confirms their number first). The 301s themselves are written by `seo` (docs/adr/0023).
  */
 export async function addressChanges(
   db: Executor,
@@ -262,9 +264,11 @@ export type Resolution =
       /** The address in every language that has one, the requested one included. */
       alternates: Record<string, string>;
     }
+  /** A path or, for an entry of the redirect table, an absolute URL of another site. */
   | { status: 301; location: string }
+  /** Deleted content (the redirect table, docs/adr/0023). */
+  | { status: 410 }
   | { status: 404 };
-// A 410 marker for deleted content comes from the redirect table of `seo` (M2).
 
 const NOT_FOUND: Resolution = { status: 404 };
 
@@ -282,9 +286,10 @@ function canonicalPath(path: string): string {
 
 /**
  * What the frontend answers for a path (chapter 6, `GET /routes/resolve`): the content with its
- * addresses in every language, a 301 or a 404. `/` leads to the primary language's home page,
- * the home page's own slug to the home address, and a path with capitals or a trailing slash to
- * the lowercase address without it, if that is content.
+ * addresses in every language, a 301, a 410 or a 404. `/` leads to the primary language's home
+ * page, the home page's own slug to the home address, and a path with capitals or a trailing
+ * slash to the lowercase address without it, if that is content. A path that is no content is
+ * looked up in the redirect table: content always comes first.
  */
 export async function resolvePath(
   db: Executor,
@@ -295,8 +300,47 @@ export async function resolvePath(
   const canonical = canonicalPath(path);
   if (canonical === '/') return rootTarget(setup);
   const found = await lookup(db, setup, canonical);
-  if (canonical === path || found.status === 404) return found;
-  return found.status === 301 ? found : { status: 301, location: found.path };
+  if (found.status === 404) return redirectAt(db, path);
+  if (canonical === path || found.status !== 200) return found;
+  return { status: 301, location: found.path };
+}
+
+/** The entry of the redirect table at a path, if any. */
+async function redirectAt(db: Executor, path: string): Promise<Resolution> {
+  const source = normalizeSource(path);
+  if (source === null) return NOT_FOUND;
+  const r = schema.redirects;
+  const [entry] = await db
+    .select({ to: r.toPath, status: r.status })
+    .from(r)
+    .where(eq(r.fromPath, source));
+  if (!entry) return NOT_FOUND;
+  if (entry.status === 410 || entry.to === null) return { status: 410 };
+  return { status: 301, location: locationOf(entry.to) };
+}
+
+/**
+ * Whether content answers at a path (200, or the 301 of the home page's own slug or of a
+ * non-canonical spelling): such a path takes no entry of the redirect table.
+ */
+export async function contentAt(db: Executor, setup: RoutingSetup, path: string): Promise<boolean> {
+  if (!path.startsWith('/') || path.length > MAX_PATH_LENGTH) return false;
+  const canonical = canonicalPath(path);
+  if (canonical === '/') return true;
+  return (await lookup(db, setup, canonical)).status !== 404;
+}
+
+/**
+ * Every path content answers at, for checks of many paths at once (`contentAt` of each): the
+ * published addresses, and the page addresses of the home pages, which lead to the home address.
+ */
+export async function contentPaths(db: Executor, setup: RoutingSetup): Promise<Set<string>> {
+  const addresses = await publishedAddresses(db, setup.templates);
+  const paths = new Set(addresses.map((a) => a.path.toLowerCase()));
+  for (const a of addresses) {
+    if (a.route === 'home') paths.add(entryPath(setup.templates, { ...a, route: 'page' }));
+  }
+  return paths;
 }
 
 async function lookup(db: Executor, setup: RoutingSetup, path: string): Promise<Resolution> {

@@ -25,6 +25,17 @@
     {#if site.branding.themeColor}
       <meta name="theme-color" content={site.branding.themeColor} />
     {/if}
+    <!-- The RSS feed of this language (routes/[locale]/feed.xml). -->
+    <link
+      rel="alternate"
+      type="application/rss+xml"
+      title={site.name}
+      href={`/${site.locale.toLowerCase()}/feed.xml`}
+    />
+    <!-- Site verification tags of search engines ("SEO → 站点验证" in the CMS). -->
+    {#each site.verification as tag (tag.name)}
+      <meta name={tag.name} content={tag.content} />
+    {/each}
   {/if}
 </svelte:head>
 

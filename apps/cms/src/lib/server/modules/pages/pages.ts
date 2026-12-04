@@ -94,6 +94,7 @@ import {
   type BlockOffer,
 } from './blocks.ts';
 import { unknownBlockReferences } from '../posts/references.ts';
+import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
 import { PageError } from './errors.ts';
 import { checkSlug } from './slugs.ts';
 
@@ -1104,7 +1105,6 @@ async function publishLocked(
   }
   const slugChanged = liveSlug !== null && liveSlug !== content.slug;
   if (slugChanged) {
-    // The live address moved: the seo item writes the 301 from this entry.
     await audit(tx, {
       action: 'pages.slug_change',
       actorId: actor.id,
@@ -1113,7 +1113,11 @@ async function publishLocked(
       details: { locale, from: liveSlug, to: content.slug, published: true },
       ip: actor.ip,
     });
+    // The live address moved: a 301 from the old one (docs/adr/0023).
+    await recordSlugMove(tx, part, { from: liveSlug, to: content.slug }, actor);
   }
+  // Content first: no redirect entry starts at a live address.
+  await claimAddresses(tx, { type: 'page', id: pageId }, actor);
   // Its addresses in every language (hreflang), and the move of this one's (docs/adr/0022).
   await webhook?.emit('content.published', { locale, slugChange: locale });
   return { revisionId, slugChanged };
@@ -1511,6 +1515,8 @@ export async function setHomePage(db: Database, pageId: string, actor: Actor): P
       ip: actor.ip,
     });
     for (const webhook of webhooks) await webhook?.emit('content.published', { locale: null });
+    await claimAddresses(tx, { type: 'page', id: pageId }, actor);
+    if (home) await claimAddresses(tx, { type: 'page', id: home.id }, actor);
   });
 }
 
@@ -1551,6 +1557,7 @@ export async function deleteTranslation(
     // Only a live language leaves addresses behind (its own, and hreflang of the others).
     const webhook =
       row.status === 'published' ? await trackContent(tx, { type: 'page', id: pageId }) : null;
+    const gone = await goneAddresses(tx, { type: 'page', id: pageId }, [locale]);
     await tx.delete(schema.pagesTranslations).where(eq(schema.pagesTranslations.id, row.id));
     await removeHistory(tx, 'page', pageId, locale);
     await clearMediaUsages(tx, target(pageId, locale));
@@ -1564,7 +1571,8 @@ export async function deleteTranslation(
       ip: actor.ip,
     });
     await webhook?.emit('content.deleted', { locale });
-    // TODO(M2 seo): mark a published address as 410.
+    // Its address answers 410 from now on (docs/adr/0023).
+    await recordGone(tx, gone, actor, { type: 'page', id: pageId });
   });
 }
 
@@ -1595,6 +1603,7 @@ export async function deletePage(db: Database, pageId: string, actor: Actor): Pr
     const webhook = versions.some((v) => v.status === 'published')
       ? await trackContent(tx, { type: 'page', id: pageId })
       : null;
+    const gone = await goneAddresses(tx, { type: 'page', id: pageId });
     await clearMediaUsages(tx, target(pageId));
     await removeHistory(tx, 'page', pageId);
     try {
@@ -1613,6 +1622,7 @@ export async function deletePage(db: Database, pageId: string, actor: Actor): Pr
       ip: actor.ip,
     });
     await webhook?.emit('content.deleted', { locale: null });
-    // TODO(M2 seo): mark published addresses as 410.
+    // Its addresses answer 410 from now on (docs/adr/0023).
+    await recordGone(tx, gone, actor, { type: 'page', id: pageId });
   });
 }

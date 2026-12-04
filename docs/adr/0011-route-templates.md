@@ -46,7 +46,8 @@ ADR 0009、0010 把路由模板的配置、`/routes/resolve`（含首页 slug �
   - M1 不写 301：301 表 `redirects` 属于 M2 的 `seo`，与改 slug 的做法相同（ADR 0009、0010）。保存时写审计
     `site.routes_change`：改动的模板的前后值，以及全部受影响地址（内容类型、ID、语言、旧地址、新地址）；另有各设置
     共用的 `site.update`。M2 的 seo 项据审计中的 `pages.slug_change`、`posts.*slug_change` 与 `site.routes_change`
-    补写 301 并折叠链条。在那之前旧地址解析为 404，确认提示中说明了这一点。
+    补写 301 并折叠链条。在那之前旧地址解析为 404，确认提示中说明了这一点。（已实现：回放一次，此后保存模板时直接写
+    301，见 [ADR 0023](0023-seo.md)。）
 - **地址生成**：`@bluepax/presets/routes`（新子路径，不含 Zod，后台浏览器端也引用）提供 `routePath`、`contentPath`、
   `pagePath`、`absoluteUrl`、`matchRoute` 与 `routeFixedSegments`；服务端 `content/routes.ts` 提供 `contentAddresses`
   （一条内容的各语言地址）、`publishedAddresses`（全部已发布地址，供 sitemap 等）与 `addressChanges`。canonical、
@@ -62,7 +63,7 @@ ADR 0009、0010 把路由模板的配置、`/routes/resolve`（含首页 slug �
   - 含大写字母或末尾斜杠的路径：去掉末尾斜杠并转小写后若是内容，301 到该地址，否则 404。规范要求前台把带斜杠的
     请求 301 到不带斜杠的地址，CMS 给出同样的答案。
   - 未发布的语言（不回退到其他语言）、未知路径、固定段本身（如 `/en/blog`）、保留 slug、不是内容语言的前缀、超过
-    1000 个字符的路径：404。410 标记来自 M2 的 301 表。
+    1000 个字符的路径：404。410 标记来自 M2 的 301 表（已实现，见 [ADR 0023](0023-seo.md)）。
 - **`/routes/resolve` 的 HTTP 端点随“Delivery / Preview API”项上线**：第 6 章要求 `/api/*` 由 Token、限速与 CORS
   白名单保护，这些是下一项的内容，先开一个不鉴权的端点不符合规范。本项交付并测试解析逻辑，下一项加鉴权、响应
   格式（camelCase，字段名到时定稿）与缓存。`GET /site` 下发模板与保留 slug 同样随该项。
@@ -73,9 +74,9 @@ ADR 0009、0010 把路由模板的配置、`/routes/resolve`（含首页 slug �
 
 ## 延后
 
-- 写 301、折叠链条、拒绝环路、删除记 410：M2 的 seo（据上述审计回放）。
+- 写 301、折叠链条、拒绝环路、删除记 410：M2 的 seo（据上述审计回放）。已完成，见 [ADR 0023](0023-seo.md)。
 - `GET /routes/resolve` 端点，`GET /site` 中的路由模板与保留 slug：Delivery / Preview API 项。已完成，见 ADR 0012（解析结果另加 `slug` 字段）。
-- sitemap、RSS、llms.txt 的数据，`seo` 对象中的 canonical 与 hreflang：M2 seo 与 Delivery API 项（用上面的函数）。其中 `seo` 对象已完成，见 ADR 0012。
+- sitemap、RSS、llms.txt 的数据，`seo` 对象中的 canonical 与 hreflang：M2 seo 与 Delivery API 项（用上面的函数）。其中 `seo` 对象已完成，见 ADR 0012；sitemap、RSS、llms.txt 的数据见 [ADR 0023](0023-seo.md)。
 - 目录模板：catalog（M4）。
 - 富文本与按钮链接到内容 ID：仍按 ADR 0009 延后。
 

@@ -53,7 +53,7 @@ pg-boss（[ADR 0019](0019-jobs-and-daily-backups.md)），`content.*` 挂在第 
 | `media.replaced`       | 替换媒体文件                                                                                                                                                                                                                             |
 | `webhook.test`         | 管理员在“接入与 API”点“发送测试事件”                                                                                                                                                                                                     |
 
-只登记、不发送：`media.origin_changed`（M3 分发源切换）、`redirects.updated`（第 5 项 seo）；`inquiry.created`（M4）
+只登记、不发送：`media.origin_changed`（M3 分发源切换）、`redirects.updated`（第 5 项 seo，已开始发送，见 [ADR 0023](0023-seo.md)）；`inquiry.created`（M4）
 发往询盘通知地址、不发前台，不在本项的契约里。模块开关在 M2 还没有后台入口（只在初始化时写入），开关变更的
 `site.updated` 随入口一起做。
 
@@ -156,7 +156,7 @@ pg-boss（[ADR 0019](0019-jobs-and-daily-backups.md)），`content.*` 挂在第 
 不另建“尝试”表：一次投递最多 9 次尝试，存在行内即可，规范第 4 章也只列了这一张表。
 
 新队列 `cleanup` 每天 04:30（UTC）运行一次（pg-boss cron，worker 角色），删除 30 天前创建、已结束的投递记录，并把
-上面说的超时投递判为失败。第 5 项的 404 日志与审计日志保留期清理也放进这个任务。
+上面说的超时投递判为失败。第 5 项的 404 日志与审计日志保留期清理也放进这个任务（已实现，见 [ADR 0023](0023-seo.md)）。
 
 ### 后台界面（“接入与 API”）
 
@@ -192,7 +192,7 @@ pg-boss（[ADR 0019](0019-jobs-and-daily-backups.md)），`content.*` 挂在第 
 
 ## 延后
 
-- `media.origin_changed`：M3（R2 分发源切换）；`redirects.updated`：第 5 项 seo；`inquiry.created` 与询盘通知模板：M4。
+- `media.origin_changed`：M3（R2 分发源切换）；`redirects.updated`：第 5 项 seo（已实现，见 [ADR 0023](0023-seo.md)）；`inquiry.created` 与询盘通知模板：M4。
 - `system/status` 中的 Webhook 成败数：第 7 项（读 `webhook_deliveries`）。
 - 模块开关的 `site.updated`：开关有后台入口时。
 - 更换密钥的过渡期（新旧密钥同时签名）、按事件订阅、多个地址：规范只有一个前台、一个地址，不做。

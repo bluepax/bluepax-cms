@@ -1,4 +1,4 @@
-// The OpenAPI 3.1 document of the Delivery API (docs/spec/README.md chapter 6, docs/adr/0012),
+// The OpenAPI 3.1 document of the Delivery API (docs/spec/README.md chapter 6, docs/adr/0012, 0023),
 // generated from the operations table and the Zod contract: `GET /api/delivery/v1/openapi.json`.
 // Its `webhooks` describe the requests the CMS sends to the frontend (docs/adr/0022). Its title
 // is "BluePax CMS" (chapter 1).
@@ -17,6 +17,8 @@ const WEBHOOKS: Record<string, string> = {
     'A live address moved with its slug; `pathChange` holds the old and the new path',
   'site.updated': 'What `GET /site` returns changed; `allPaths` is true',
   'media.replaced': 'The file of a media item was replaced; the paths of the pages using it',
+  'redirects.updated':
+    'Entries of the redirect table changed (301 or 410); `paths` are their source paths',
   'webhook.test': 'Sent from "接入与 API" to check the setup; `paths` is empty',
 };
 
@@ -31,7 +33,7 @@ const WEBHOOK_HEADERS = [
 ] as const;
 
 const ERRORS: Record<string, string> = {
-  '400': 'Invalid query, e.g. an unknown locale',
+  '400': 'Invalid query, e.g. an unknown locale, or a body that is not JSON',
   '401': 'Missing, unknown, revoked or expired Delivery Token',
   '403': 'Origin not allowed, scope missing, or an invalid or expired preview link',
   '404': 'Unknown endpoint, a switched-off module, or nothing published here',
@@ -72,11 +74,26 @@ export function openApiDocument(): Record<string, unknown> {
         description: p.description,
         schema: p.schema,
       })),
+      ...(op.requestBody && {
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: ref(idOf(op.requestBody)) } },
+        },
+      }),
+      ...(op.scope &&
+        op.scope !== 'delivery:read' && { security: [{ deliveryToken: [op.scope] }] }),
       responses: {
-        '200': {
-          description: 'OK',
+        [String(op.status ?? 200)]: {
+          description: op.status === 202 ? 'Accepted' : 'OK',
           content: { 'application/json': { schema: ref(idOf(op.response)) } },
         },
+        ...(op.requestBody && {
+          '413': { description: 'The body is larger than 256 KB' },
+          '422': {
+            description: 'The body does not fit the schema',
+            content: { 'application/json': { schema: ref('Error') } },
+          },
+        }),
         ...(op.cache === 'revalidate' && {
           '304': { description: 'Not modified (If-None-Match)' },
         }),
@@ -138,7 +155,8 @@ export function openApiDocument(): Record<string, unknown> {
         deliveryToken: {
           type: 'http',
           scheme: 'bearer',
-          description: 'Delivery Token from the "接入与 API" page (scope delivery:read)',
+          description:
+            'Delivery Token from the "接入与 API" page: scope delivery:read, and events:write for the Event API',
         },
       },
       schemas,

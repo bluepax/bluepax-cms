@@ -62,7 +62,7 @@
   用 `isSlug`、同一语言唯一（409 `slug_taken`）、不得是保留 slug（第 2 章）。分类、标签、作者的 slug 同样 `isSlug`
   且同类内同一语言唯一，但不检查保留 slug：它们的地址在固定段 `blog/category`、`blog/tag`、`authors` 之下，不会与
   页面或文章重名（模板可改之后由 ADR 0011 的模板查重保证）。“设置 → 前台”把某 slug 设为保留时，除了页面也检查文章。改 slug 在 M1 不写 301，审计日志记
-  `posts.slug_change`、`posts.category_slug_change` 等。
+  `posts.slug_change`、`posts.category_slug_change` 等。（M2 第 5 项据此回放，此后直接写 301，见 [ADR 0023](0023-seo.md)。）
 - **“文章：预置分类”**（配置文件 `posts.categories`）：每个分类是 `name`（按语言）与 `slug`（按语言，或一个 slug
   用于所有已命名的语言），语言必须是内容语言，同一语言内 slug 唯一。初始化时按顺序建出这些分类；导出写当前的
   分类（只含当前内容语言的名称与 slug），所以从导出初始化的新实例得到同样的分类。简介与 SEO 是内容，不进配置。
@@ -107,7 +107,7 @@
   [ADR 0020](0020-working-copies-revisions-rollback.md)；改 slug 的 `*.slug_change` 自此在发布时记录；定时发布已在
   第 3 项实现，见 [ADR 0021](0021-scheduled-publishing.md)）。
 - 改 slug 写 301、删除记 410、`content.*` Webhook 的发送、全文检索列 `search_vector`：M2（Webhook 已在第 4 项实现，见
-  [ADR 0022](0022-webhooks.md)）。
+  [ADR 0022](0022-webhooks.md)；301 与 410 已在第 5 项实现，见 [ADR 0023](0023-seo.md)）。
 - Delivery 端点 `/posts`、`/posts/{slug}`、`/post-categories`、`/tags`、`/authors`、`/authors/{slug}`、`/feed`，
   `seo` 对象（OG 回退到封面、hreflang、含主作者 publisher 的 JSON-LD）与富文本安全 HTML：Delivery API 项。
 - 路由模板的配置与 `/routes/resolve`：路由模板项（已完成，见 ADR 0011；端点随 Delivery API 项）。

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import FileTextIcon from '@lucide/svelte/icons/file-text';
+  import GlobeIcon from '@lucide/svelte/icons/globe';
   import HouseIcon from '@lucide/svelte/icons/house';
   import ImageIcon from '@lucide/svelte/icons/image';
   import InfoIcon from '@lucide/svelte/icons/info';
@@ -22,6 +23,7 @@
   const icons: Record<string, typeof HouseIcon> = {
     '/pages': FileTextIcon,
     '/posts': NewspaperIcon,
+    '/seo': GlobeIcon,
     '/media': ImageIcon,
     '/settings': SettingsIcon,
     '/integration': PlugIcon,

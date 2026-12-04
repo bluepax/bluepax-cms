@@ -149,6 +149,53 @@ describe('requests', () => {
     ]);
   });
 
+  it('builds the paths of the SEO data', async () => {
+    const { fn, calls } = mockFetch(...Array.from({ length: 6 }, () => json({})));
+    const cms = client(fn);
+    await cms.getSitemapIndex();
+    await cms.getSitemapSegment('postCategory', { page: 2 });
+    await cms.getRobots();
+    await cms.getLlms();
+    await cms.listRedirects({ page: 2, pageSize: 500 });
+    await cms.getFeed({ locale: 'zh-CN' });
+    expect(calls.map((c) => c.url.slice(API.length))).toEqual([
+      '/seo/sitemap',
+      '/seo/sitemap/postCategory?page=2',
+      '/seo/robots',
+      '/seo/llms',
+      '/seo/redirects?page=2&pageSize=500',
+      '/feed?locale=zh-CN',
+    ]);
+  });
+
+  it('posts events as JSON, never from the cache', async () => {
+    const result = { accepted: 1, recorded: 1 };
+    const { fn, calls } = mockFetch(json(result, { status: 202 }), json(result, { status: 202 }));
+    const cms = client(fn, { cache: memoryCache() });
+    await expect(
+      cms.reportNotFound({ path: '/missing', referrer: 'https://search.example/' }),
+    ).resolves.toEqual(result);
+    await cms.reportNotFound({ path: '/missing' });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.url).toBe(`${API}/events`);
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(headersOf(calls[0])).toMatchObject({
+      Authorization: `Bearer ${TOKEN}`,
+      'Content-Type': 'application/json',
+    });
+    expect(headersOf(calls[0])['If-None-Match']).toBeUndefined();
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
+      events: [
+        {
+          type: 'not_found',
+          path: '/missing',
+          referrer: 'https://search.example/',
+          userAgent: null,
+        },
+      ],
+    });
+  });
+
   it('ignores query values the endpoint does not take', async () => {
     const { fn, calls } = mockFetch(json({}));
     await client(fn).listAuthors({ locale: 'en', slug: 'x' } as never);

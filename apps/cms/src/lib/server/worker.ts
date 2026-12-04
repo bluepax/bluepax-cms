@@ -7,7 +7,9 @@
 import type { Database } from '@bluepax/db';
 import { runBackup, type Jobs } from '@bluepax/jobs';
 import { readBackupSettings, retentionPolicy, syncBackupSchedule } from './backups.ts';
+import { exportInstanceConfig } from './instance.ts';
 import { log } from './log.ts';
+import { cleanupLogs } from './modules/seo/not-found.ts';
 import { runScheduledPublication } from './scheduled-publishing.ts';
 import { cleanupWebhookDeliveries } from './webhooks/cleanup.ts';
 import { runWebhookDelivery } from './webhooks/deliver.ts';
@@ -78,9 +80,17 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   relayTimer.unref();
   timers.push(relayTimer);
 
+  // Daily: webhook deliveries (30 days), the 404 log and the audit log (the `logs` section of
+  // the configuration, chapter 13: 90 and 365 days; docs/adr/0023).
   await jobs.work('cleanup', async () => {
-    const result = await cleanupWebhookDeliveries(db);
-    log('info', 'cleaned up', { webhookDeliveries: result });
+    const webhookDeliveries = await cleanupWebhookDeliveries(db);
+    const { logs } = await exportInstanceConfig(db);
+    const removed = await cleanupLogs(db, logs);
+    log('info', 'cleaned up', {
+      webhookDeliveries,
+      notFoundLog: removed.notFound,
+      auditLog: removed.audit,
+    });
   });
   await jobs.schedule(
     'cleanup',

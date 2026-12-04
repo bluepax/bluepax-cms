@@ -69,4 +69,4 @@ M1 的最后一项是最小示例前台，第 12 章的验收要求它只依赖�
 
 - 第 12 章“`examples/minimal-site` 只依赖公开 SDK 即可渲染首页、文章页与 404”可以验收；M1 的功能项全部完成。
 - 以后：sitemap、robots、RSS、llms.txt（`/seo/*`）、Webhook 接收端点（`verifyWebhook()`，已实现，见 [ADR 0022](0022-webhooks.md)）、经 Event API 上报 404
-  （M2）；询盘表单、目录、区域与追踪（M4）随各自端点加入示例。
+  （M2；sitemap、robots、RSS、llms.txt 与 404 上报已实现，见 [ADR 0023](0023-seo.md)）；询盘表单、目录、区域与追踪（M4）随各自端点加入示例。

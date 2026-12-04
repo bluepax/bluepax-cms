@@ -42,6 +42,7 @@ import { migrationSetNames, registry } from './modules.ts';
 import { UPLOADS_PATH } from './modules/media/files.ts';
 import type { Role } from './roles.ts';
 import { deriveKey, parseEncryptionKey } from './security/crypto.ts';
+import { replayRedirectHistory } from './modules/seo/replay.ts';
 import { startWorker, type Worker } from './worker.ts';
 
 let pool: Pool | undefined;
@@ -231,6 +232,9 @@ export async function startup(): Promise<void> {
     encryptionKey();
     await migrate();
     await initializeFromConfigFile();
+    // Moved addresses logged before the redirect table existed become its 301s, once.
+    const replayed = await replayRedirectHistory(getDatabase());
+    if (replayed !== null) log('info', 'redirect history replayed', { written: replayed });
     const dir = backupsDir();
     if (dir) await finishPendingUpgrade(dir);
     // Migrations are done and the lock is released: now the worker may take jobs.

@@ -29,6 +29,13 @@ export const DEFAULT_BACKUPS = { time: '03:00', keepDaily: 7, keepWeekly: 4 } as
 /** Upper bounds for the retention counts: two months of daily and a year of weekly backups. */
 export const BACKUP_KEEP_DAILY_MAX = 60;
 export const BACKUP_KEEP_WEEKLY_MAX = 52;
+/** Chapter 13: the 404 log is kept 90 days and the audit log 365 days. */
+export const DEFAULT_LOG_RETENTION = { notFoundDays: 90, auditDays: 365 } as const;
+/** Bounds of the retention days: at least a week of 404s and 90 days of audit entries. */
+export const LOG_RETENTION_LIMITS = {
+  notFoundDays: { min: 7, max: 3650 },
+  auditDays: { min: 90, max: 3650 },
+} as const;
 /** JSON-LD publisher: Organization (corporate default) or Person (blog default). */
 export const PUBLISHER_TYPES = ['organization', 'person'] as const;
 
@@ -200,6 +207,29 @@ export const backupsConfigSchema = z
 
 export type BackupsConfig = z.output<typeof backupsConfigSchema>;
 
+const retentionDays = (key: keyof typeof LOG_RETENTION_LIMITS) =>
+  z
+    .int()
+    .min(LOG_RETENTION_LIMITS[key].min)
+    .max(LOG_RETENTION_LIMITS[key].max)
+    .default(DEFAULT_LOG_RETENTION[key]);
+
+/**
+ * The `logs` section (chapter 2, "运营：日志保留天数"; chapter 13 defaults): how many days the
+ * 404 log and the audit log are kept; the daily clean-up deletes older entries (docs/adr/0023).
+ * Older configuration files without it get the defaults.
+ */
+export const logsConfigSchema = z
+  .strictObject({
+    /** Days of the 404 log (frontend reports through the Event API). */
+    notFoundDays: retentionDays('notFoundDays'),
+    /** Days of the audit log. */
+    auditDays: retentionDays('auditDays'),
+  })
+  .prefault({});
+
+export type LogsConfig = z.output<typeof logsConfigSchema>;
+
 /** Longest name of a post category, as in the admin. */
 export const CATEGORY_NAME_MAX_LENGTH = 200;
 
@@ -262,6 +292,7 @@ export const instanceConfigSchema = z
     storage: storageConfigSchema,
     posts: postsConfigSchema,
     backups: backupsConfigSchema,
+    logs: logsConfigSchema,
   })
   .transform((config, ctx) => {
     const codes = config.languages.content.map((l) => l.code);

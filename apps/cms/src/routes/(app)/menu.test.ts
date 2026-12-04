@@ -20,6 +20,7 @@ describe('default editor role', () => {
       'posts.edit',
       'posts.publish',
       'posts.taxonomy',
+      'seo.edit',
     ]);
     for (const module of registry.all()) {
       for (const p of module.permissions ?? []) {
@@ -34,6 +35,6 @@ describe('default editor role', () => {
       .flatMap((m) => m.menu ?? [])
       .filter((item) => can(editor, item.permission))
       .map((item) => item.href);
-    expect(menu).toEqual(['/media', '/pages', '/posts']);
+    expect(menu).toEqual(['/media', '/pages', '/posts', '/seo']);
   });
 });

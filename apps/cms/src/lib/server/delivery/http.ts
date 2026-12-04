@@ -1,8 +1,10 @@
-// The Delivery API's HTTP layer (docs/spec/README.md chapter 6, "约定"; docs/adr/0012): server-side
-// calls with a Delivery Token, a rate limit per token (1200 requests a minute), a CORS allow-list,
-// JSON errors `{ error: { code, message, details } }`, `ETag` / `Last-Modified` with 304 on
-// `If-None-Match`. Endpoints that do not exist, or whose module is off, answer 404.
+// The Delivery API's HTTP layer (docs/spec/README.md chapter 6, "约定"; docs/adr/0012, 0023):
+// server-side calls with a Delivery Token and the scope the endpoint needs, a rate limit per token
+// (1200 requests a minute; the Event API 120), a CORS allow-list, JSON errors
+// `{ error: { code, message, details } }`, `ETag` / `Last-Modified` with 304 on `If-None-Match`.
+// Endpoints that do not exist, or whose module is off, answer 404.
 import { createHash } from 'node:crypto';
+import { EVENTS_RATE_LIMIT, MAX_EVENTS_BODY_BYTES } from '@bluepax/cms-client/contract';
 import type { ModuleRegistry } from '@bluepax/core';
 import type { Database } from '@bluepax/db';
 import type { StorageDriver } from '@bluepax/storage';
@@ -21,6 +23,7 @@ export const TOKEN_RATE_LIMIT = 1200;
 export const INVALID_TOKEN_LIMIT = 60;
 
 const tokenLimiter = new SlidingWindowLimiter(TOKEN_RATE_LIMIT, 60_000);
+const eventsLimiter = new SlidingWindowLimiter(EVENTS_RATE_LIMIT, 60_000);
 const invalidLimiter = new SlidingWindowLimiter(INVALID_TOKEN_LIMIT, 60_000);
 
 export interface DeliveryDeps {
@@ -33,7 +36,11 @@ export interface DeliveryDeps {
   previewSecret: () => Promise<string | null>;
   now?: Date;
   /** Defaults to the process-wide limiters; tests pass their own. */
-  limiters?: { token: SlidingWindowLimiter; invalid: SlidingWindowLimiter };
+  limiters?: {
+    token: SlidingWindowLimiter;
+    invalid: SlidingWindowLimiter;
+    events?: SlidingWindowLimiter;
+  };
 }
 
 const ALLOWED_HEADERS = 'Authorization, Content-Type, If-None-Match';
@@ -108,7 +115,7 @@ export async function handleDeliveryRequest(
         status: 204,
         headers: {
           ...cors,
-          'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+          'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
           'Access-Control-Allow-Headers': ALLOWED_HEADERS,
           'Access-Control-Max-Age': '600',
         },
@@ -155,21 +162,25 @@ export async function handleDeliveryRequest(
         },
       );
     }
-    if (!auth.scopes.has('delivery:read')) {
+    const { operation, params } = match;
+    const scope = operation.scope ?? 'delivery:read';
+    if (!auth.scopes.has(scope)) {
       return errorResponse(
         403,
         'insufficient_scope',
-        'The token lacks the delivery:read scope',
-        {
-          scope: 'delivery:read',
-        },
+        `The token lacks the ${scope} scope`,
+        { scope },
         cors,
       );
     }
-    const limit = (deps.limiters?.token ?? tokenLimiter).hit(auth.id, now.getTime());
+    const limiter =
+      operation.limit === 'events'
+        ? (deps.limiters?.events ?? eventsLimiter)
+        : (deps.limiters?.token ?? tokenLimiter);
+    const limit = limiter.hit(auth.id, now.getTime());
     if (!limit.allowed) return rateLimited(limit.retryAfterMs, cors);
     const rate = {
-      'X-RateLimit-Limit': String((deps.limiters?.token ?? tokenLimiter).limit),
+      'X-RateLimit-Limit': String(limiter.limit),
       'X-RateLimit-Remaining': String(limit.remaining),
     };
 
@@ -181,16 +192,20 @@ export async function handleDeliveryRequest(
       now,
       previewSecret: deps.previewSecret,
     });
-    const { operation, params } = match;
     if (!ctx.active.has(operation.module)) {
       return errorResponse(404, 'not_found', 'Unknown endpoint', undefined, { ...cors, ...rate });
     }
-    const result = await operation.handler(ctx, { query: url.searchParams, path: params });
+    const body = operation.method === 'POST' ? await readJson(request) : undefined;
+    const result = await operation.handler(ctx, {
+      query: url.searchParams,
+      path: params,
+      ...(body !== undefined && { body }),
+    });
     const headers: Record<string, string> = { ...cors, ...rate };
     if (operation.cache === 'no-store') {
       headers['Cache-Control'] = 'no-store';
       headers['X-Robots-Tag'] = 'noindex, nofollow';
-      return json(request, result.body, headers, false);
+      return json(request, result.body, headers, false, operation.status ?? 200);
     }
     headers['Cache-Control'] = 'private, no-cache';
     if (result.lastModified) headers['Last-Modified'] = result.lastModified.toUTCString();
@@ -218,12 +233,32 @@ function rateLimited(retryAfterMs: number, cors: Record<string, string>): Respon
   );
 }
 
+/** The JSON body of a POST, at most MAX_EVENTS_BODY_BYTES. */
+async function readJson(request: Request): Promise<unknown> {
+  const declared = Number(request.headers.get('content-length') ?? '0');
+  if (declared > MAX_EVENTS_BODY_BYTES) throw tooLarge();
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.byteLength > MAX_EVENTS_BODY_BYTES) throw tooLarge();
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new DeliveryError(400, 'invalid_json', 'The body is not JSON');
+  }
+}
+
+function tooLarge(): DeliveryError {
+  return new DeliveryError(413, 'payload_too_large', 'The body is too large', {
+    maxBytes: MAX_EVENTS_BODY_BYTES,
+  });
+}
+
 /** A JSON response with an ETag; 304 when the client already has this body. */
 function json(
   request: Request,
   body: unknown,
   headers: Record<string, string>,
   conditional = true,
+  status = 200,
 ): Response {
   const text = JSON.stringify(body);
   const all: Record<string, string> = {
@@ -238,5 +273,5 @@ function json(
       return new Response(null, { status: 304, headers: all });
     }
   }
-  return new Response(request.method === 'HEAD' ? null : text, { status: 200, headers: all });
+  return new Response(request.method === 'HEAD' ? null : text, { status, headers: all });
 }

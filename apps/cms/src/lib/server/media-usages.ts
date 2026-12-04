@@ -26,6 +26,7 @@ const KNOWN: Record<string, { label: string; href: string }> = {
     href: '/settings/branding',
   },
   'site/settings/site.publisher/image': { label: 'media_usage_site_publisher', href: '/settings' },
+  'seo/settings/seo.defaults/image': { label: 'media_usage_seo_default_image', href: '/seo' },
 };
 
 /** Page usages: the OG image of the SEO panel, or an image in a block. */

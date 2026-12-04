@@ -10,9 +10,26 @@ export function safeHref(value: string | null | undefined): string | null {
   return ['https://', 'http://', 'mailto:', 'tel:'].some((p) => lower.startsWith(p)) ? value : null;
 }
 
-/** A path of this frontend that a 301 may point to: no other host, no scheme. */
+/** A path of this frontend: no other host, no scheme. */
 export function isLocalPath(value: string): boolean {
   return value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\');
+}
+
+/**
+ * Where a 301 of `/routes/resolve` leads: a path of this frontend or, for an entry of the CMS's
+ * redirect table, an http(s) URL of another site. The visitor's query (`search`, with its `?`)
+ * is kept unless the target has a query of its own. Null for anything else.
+ */
+export function redirectTarget(location: string, search: string): string | null {
+  const lower = location.toLowerCase();
+  if (!isLocalPath(location) && !lower.startsWith('https://') && !lower.startsWith('http://')) {
+    return null;
+  }
+  if (!search || location.includes('?')) return location;
+  const hash = location.indexOf('#');
+  return hash === -1
+    ? `${location}${search}`
+    : `${location.slice(0, hash)}${search}${location.slice(hash)}`;
 }
 
 /** A link to an instant messaging channel, when the channel has a known web address. */

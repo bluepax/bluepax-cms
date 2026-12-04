@@ -19,5 +19,7 @@ const handle: RequestHandler = (event) =>
   });
 
 export const GET = handle;
+// The Event API (`POST /events`, docs/adr/0023).
+export const POST = handle;
 export const OPTIONS = handle;
 export const fallback = handle;
