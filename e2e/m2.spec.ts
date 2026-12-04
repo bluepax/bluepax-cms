@@ -1,4 +1,4 @@
-// End-to-end tests of the M2 items (chapter 12, docs/adr/0018–0022), against the same
+// End-to-end tests of the M2 items (chapter 12, docs/adr/0018–0023), against the same
 // instance as m1.spec.ts. Playwright runs the files in name order in one worker, so the admin
 // and editor accounts from m1.spec.ts exist here.
 import { spawn } from 'node:child_process';
@@ -541,5 +541,276 @@ test('editors cannot see or change the webhook', async ({ page }) => {
       form: { webhookUrl: 'https://evil.example.com/', id: delivery.id },
     });
     expect(response.status(), action).toBe(403);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// seo (docs/adr/0023)
+
+/** The example frontend with a token, until `stop()`. */
+async function startSite(token: string): Promise<{ stop: () => void; log: () => string }> {
+  let log = '';
+  const site = spawn(process.execPath, ['examples/minimal-site/build/index.js'], {
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: String(E2E.sitePort),
+      ORIGIN: E2E.site,
+      BLUEPAX_CMS_URL: E2E.cms,
+      BLUEPAX_DELIVERY_TOKEN: token,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const collect = (chunk: Buffer) => {
+    log += chunk.toString();
+  };
+  site.stdout.on('data', collect);
+  site.stderr.on('data', collect);
+  await expect
+    .poll(
+      () =>
+        fetch(`${E2E.site}/en`).then(
+          (r) => r.status,
+          () => 0,
+        ),
+      { timeout: 20_000 },
+    )
+    .toBe(200);
+  return { stop: () => site.kill(), log: () => log };
+}
+
+/** Status and Location of a frontend address, without following redirects. */
+async function frontend(path: string): Promise<{ status: number; location: string | null }> {
+  const response = await fetch(`${E2E.site}${path}`, { redirect: 'manual' });
+  return { status: response.status, location: response.headers.get('location') };
+}
+
+let seoToken = '';
+
+test('robots and the verification tags are for admins only, in the UI and the API', async ({
+  page,
+}) => {
+  await logIn(page, E2E.admin);
+  // A token with every scope (delivery:read and events:write) for the frontend.
+  await page.goto('/integration');
+  const issue = page.locator('main form[action="?/issue"]');
+  await issue.locator('input[name=name]').fill('e2e seo');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  seoToken = ((await page.getByTestId('issued-token').textContent()) ?? '').trim();
+  expect(seoToken).toMatch(/^bpxd_/);
+
+  await page.goto('/seo/robots');
+  await page.locator('input[name=blockedAiCrawlers][value=GPTBot]').check();
+  await page.locator('textarea[name=extra]').fill('User-agent: *\nDisallow: /search');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(page.locator('main pre')).toContainText(/User-agent: GPTBot\s+Disallow: \//);
+
+  await page.goto('/seo/verification');
+  await page.locator('input[name=google]').fill('e2e-google-verification');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+
+  // The editor has the SEO area without these two tabs, and the server refuses them.
+  await page.context().clearCookies();
+  await logIn(page, E2E.editor);
+  await page.goto('/seo');
+  const tabs = page.getByRole('navigation', { name: 'SEO' });
+  await expect(tabs.getByRole('link', { name: 'Redirects' })).toBeVisible();
+  await expect(tabs.getByRole('link', { name: 'Robots rules' })).toHaveCount(0);
+  await expect(tabs.getByRole('link', { name: 'Site verification' })).toHaveCount(0);
+  expect((await page.goto('/seo/robots'))?.status()).toBe(403);
+  expect((await page.goto('/seo/verification'))?.status()).toBe(403);
+  for (const [path, action, form] of [
+    ['/seo/robots', 'robots', { index: 'on', extra: 'User-agent: *\nDisallow: /' }],
+    ['/seo/verification', 'verification', { google: 'taken-over' }],
+  ] as const) {
+    const response = await page.request.post(`${path}?/${action}`, {
+      headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
+      form,
+    });
+    expect(response.status(), action).toBe(403);
+  }
+  // Nothing changed.
+  const robots = await page.request.get('/api/delivery/v1/seo/robots', {
+    headers: { authorization: `Bearer ${seoToken}` },
+  });
+  expect(await robots.json()).toMatchObject({ index: true, blockedAiCrawlers: ['GPTBot'] });
+});
+
+test('moved and deleted content answer 301 and 410, and the redirect table imports CSV', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  page.on('dialog', (dialog) => void dialog.accept());
+  expect(seoToken, 'the previous test issues the token').not.toBe('');
+  const site = await startSite(seoToken);
+  try {
+    // The editor publishes a post, then publishes it under another slug.
+    await logIn(page, E2E.editor);
+    await page.goto('/posts/new');
+    await page.locator('input[name=title]').fill('Moving day');
+    await page.locator('input[name=slug]').fill('moving-day');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page).toHaveURL(/\/posts\/[0-9a-f-]{36}/);
+    await page.locator('.ProseMirror').first().click();
+    await page.keyboard.type('A post that moves and is deleted.');
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(page.getByText('Saved and published.')).toBeVisible();
+    expect((await frontend('/en/blog/moving-day')).status).toBe(200);
+
+    await page.locator('input[name=slug]').fill('moved-day');
+    await page.getByRole('button', { name: 'Publish changes' }).click();
+    const editor = page.url();
+    // A 301 from the old address, the visitor's query kept. (The notice of the first
+    // publication is still shown, so wait for the frontend instead.)
+    await expect
+      .poll(() => frontend('/en/blog/moving-day?ref=e2e'))
+      .toEqual({ status: 301, location: '/en/blog/moved-day?ref=e2e' });
+    expect((await frontend('/en/blog/moved-day')).status).toBe(200);
+
+    // The table lists it as automatic; an import with mistakes changes nothing.
+    await page.goto('/seo/redirects');
+    const auto = page.locator('main tr').filter({ hasText: '/en/blog/moving-day' });
+    await expect(auto.getByText('Automatic')).toBeVisible();
+    await expect(auto.getByText('/en/blog/moved-day')).toBeVisible();
+    const importCsv = async (content: string) => {
+      await page.locator('input[name=file]').setInputFiles({
+        name: 'redirects.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(content),
+      });
+      await page.getByRole('button', { name: 'Import', exact: true }).click();
+    };
+    await importCsv(
+      'from,to,status\n/old-hello,/en/blog/hello-world,301\n/en/blog/hello-world,/elsewhere,301\n/loop,/loop,301\n',
+    );
+    await expect(page.getByText('The CSV file cannot be imported.')).toBeVisible();
+    await expect(
+      page.getByText(/Line 3: the source is the address of published content/),
+    ).toBeVisible();
+    await expect(page.getByText(/Line 4: it would make a loop/)).toBeVisible();
+    expect((await frontend('/old-hello')).status).toBe(404);
+
+    // A good file: a chain in the file collapses, a 410 and another site's URL.
+    await importCsv(
+      [
+        'from,to,status',
+        '/Old-Hello/,/older-hello,',
+        '/older-hello,/en/blog/hello-world,301',
+        '/retired,,410',
+        '/partner,https://partner.example.com/welcome,301',
+      ].join('\r\n'),
+    );
+    await expect(page.getByText(/^Imported 4 rows: 4 new/)).toBeVisible();
+    expect(await frontend('/old-hello')).toEqual({
+      status: 301,
+      location: '/en/blog/hello-world',
+    });
+    expect(await frontend('/older-hello')).toEqual({
+      status: 301,
+      location: '/en/blog/hello-world',
+    });
+    expect((await frontend('/retired')).status).toBe(410);
+    expect(await frontend('/partner?ref=e2e')).toEqual({
+      status: 301,
+      location: 'https://partner.example.com/welcome?ref=e2e',
+    });
+
+    // Deleting the post: its address and the redirect to it answer 410.
+    await page.goto(editor);
+    await page.getByRole('button', { name: 'Delete post' }).click();
+    await expect(page.getByText('The post was deleted.')).toBeVisible();
+    expect((await frontend('/en/blog/moved-day')).status).toBe(410);
+    expect((await frontend('/en/blog/moving-day')).status).toBe(410);
+    await page.goto('/seo/redirects?status=410');
+    await expect(page.locator('main tr').filter({ hasText: '/en/blog/moved-day' })).toBeVisible();
+    await expect(page.locator('main tr').filter({ hasText: '/en/blog/moving-day' })).toBeVisible();
+
+    // The CSV export lists the table.
+    const exported = await page.request.get('/seo/redirects/export');
+    expect(exported.headers()['content-type']).toContain('text/csv');
+    const csv = await exported.text();
+    expect(csv).toContain('/older-hello,/en/blog/hello-world,301');
+    expect(csv).toContain('/en/blog/moved-day,,410');
+  } finally {
+    site.stop();
+  }
+});
+
+test('the example frontend serves the SEO files and reports its 404s to the 404 log', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  expect(seoToken, 'the first seo test issues the token').not.toBe('');
+  const site = await startSite(seoToken);
+  try {
+    const text = async (path: string) => {
+      const response = await fetch(`${E2E.site}${path}`);
+      expect(response.status, path).toBe(200);
+      return { type: response.headers.get('content-type') ?? '', body: await response.text() };
+    };
+    const robots = await text('/robots.txt');
+    expect(robots.type).toContain('text/plain');
+    expect(robots.body).toContain('User-agent: GPTBot\nDisallow: /');
+    expect(robots.body).toContain('Disallow: /search');
+    expect(robots.body).toContain(`Sitemap: ${E2E.site}/sitemap.xml`);
+
+    const index = await text('/sitemap.xml');
+    expect(index.type).toContain('application/xml');
+    expect(index.body).toContain(`<loc>${E2E.site}/sitemaps/page-1.xml</loc>`);
+    expect(index.body).toContain(`<loc>${E2E.site}/sitemaps/post-1.xml</loc>`);
+    const posts = await text('/sitemaps/post-1.xml');
+    expect(posts.body).toContain(`<loc>${E2E.site}/en/blog/hello-world</loc>`);
+    expect(posts.body).not.toContain('moved-day');
+
+    const llms = await text('/llms.txt');
+    expect(llms.body).toMatch(/^# E2E Blog\n/);
+    expect(llms.body).toContain(`[Hello world](${E2E.site}/en/blog/hello-world)`);
+
+    const feed = await text('/en/feed.xml');
+    expect(feed.type).toContain('application/rss+xml');
+    expect(feed.body).toContain('<title>Hello world</title>');
+    expect((await frontend('/xx/feed.xml')).status).toBe(404);
+
+    await page.goto(`${E2E.site}/en`);
+    await expect(page.locator('meta[name=google-site-verification]')).toHaveAttribute(
+      'content',
+      'e2e-google-verification',
+    );
+    await expect(page.locator('link[type="application/rss+xml"]')).toHaveAttribute(
+      'href',
+      '/en/feed.xml',
+    );
+
+    // A 404 of the frontend reaches the 404 log (sent in a batch within 10 seconds).
+    const missing = await fetch(`${E2E.site}/en/never-was-here?from=e2e`, {
+      headers: { referer: 'https://links.example.com/page', 'user-agent': 'E2E crawler' },
+    });
+    expect(missing.status).toBe(404);
+    await logIn(page, E2E.editor);
+    await expect
+      .poll(
+        async () => {
+          await page.goto('/seo/not-found?days=1');
+          return page.locator('main tr').filter({ hasText: '/en/never-was-here' }).count();
+        },
+        { timeout: 30_000, intervals: [2000] },
+      )
+      .toBe(1);
+    const row = page.locator('main tr').filter({ hasText: '/en/never-was-here' });
+    await expect(row.getByText('links.example.com')).toBeVisible();
+    await expect(row.getByText('E2E crawler')).toBeVisible();
+
+    // From the log to a redirect: the source is filled in.
+    await row.getByRole('link', { name: 'Add 301' }).click();
+    await expect(page.locator('input[name=from]')).toHaveValue('/en/never-was-here');
+    await page.locator('input[name=to]').fill('/en');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Redirect saved.')).toBeVisible();
+    expect(await frontend('/en/never-was-here')).toEqual({ status: 301, location: '/en' });
+    expect(site.log()).not.toContain('[404] reports');
+  } finally {
+    site.stop();
   }
 });
