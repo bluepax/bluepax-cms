@@ -102,7 +102,7 @@
 - 带签名的预览链接：Preview API 项。
 - 精选文章、最新文章中选文章与分类的界面：posts。
 - 区块 7、8、10 的编辑界面、Hero 选型条、联系 CTA 的表单与默认业务类型：catalog、regions、inquiries（M4）。
-- 翻译表的全文检索列 `search_vector`：M2（搜索）。
+- 翻译表的全文检索列 `search_vector`：M2（搜索；已在第 6 项实现，见 [ADR 0024](0024-site-search.md)）。
 - JSON Schema 的生成与 `@bluepax/cms-blocks` 的发布：cms-blocks 包项。
 - 富文本与按钮内链指向页面 ID（目前只能填前台路径）：随路由模板与 Delivery API。
 

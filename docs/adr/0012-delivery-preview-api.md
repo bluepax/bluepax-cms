@@ -31,7 +31,7 @@
     `events:write` 范围现在就随 Token 签发，端点上线后旧 Token 不用重发。（已在 M2 第 5 项上线，见 [ADR 0023](0023-seo.md)。）
   - Management API `/api/manage/v1/*` 与 Management Token：首批端点（系统状态需要 worker 心跳与备份，源站检查属于 M3）
     都不在 M1；随 M2 的系统状态一起做。
-  - `/search`（M2）、`/seo/*`（M2）、目录与区域（M4）。
+  - `/search`（M2；已在第 6 项上线，见 [ADR 0024](0024-site-search.md)）、`/seo/*`（M2）、目录与区域（M4）。
 - 端点由一张操作表（`delivery/operations.ts`）登记，同一张表驱动路由、OpenAPI 文档与后台调试台；每个端点标明所属
   模块，模块关闭时返回 404。各模块清单的 `endpoints` 也登记了自己的端点。
 

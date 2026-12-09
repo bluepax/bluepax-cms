@@ -40,7 +40,8 @@
   `absoluteUrl`）；`/feed`、`/seo/*`、Event API 与全局默认 OG 文字和分享图（ADR 0008、0012）；robots 与站点验证标签的
   编辑拒绝（M1 验收第 5c 条）；SDK 的 Event API、`/feed`、`/seo/*` 方法（ADR 0013）；示例前台的 sitemap、robots、
   RSS、llms.txt 与 404 上报（ADR 0014）。
-- 第 6 项：翻译表的 `search_vector`（ADR 0009、0010）；SDK 的 `/search` 方法（ADR 0013）。
+- 第 6 项：翻译表的 `search_vector`（ADR 0009、0010）；SDK 的 `/search` 方法（ADR 0013）。已完成，见
+  [ADR 0024](0024-site-search.md)（pg_trgm 随 M4 目录模块）。
 - 第 7 项：Management API 与 Management Token（ADR 0012）。
 
 ### 不在 M2 的相关事项

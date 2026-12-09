@@ -107,7 +107,8 @@
   [ADR 0020](0020-working-copies-revisions-rollback.md)；改 slug 的 `*.slug_change` 自此在发布时记录；定时发布已在
   第 3 项实现，见 [ADR 0021](0021-scheduled-publishing.md)）。
 - 改 slug 写 301、删除记 410、`content.*` Webhook 的发送、全文检索列 `search_vector`：M2（Webhook 已在第 4 项实现，见
-  [ADR 0022](0022-webhooks.md)；301 与 410 已在第 5 项实现，见 [ADR 0023](0023-seo.md)）。
+  [ADR 0022](0022-webhooks.md)；301 与 410 已在第 5 项实现，见 [ADR 0023](0023-seo.md)；`search_vector` 已在第 6 项实现，见
+  [ADR 0024](0024-site-search.md)）。
 - Delivery 端点 `/posts`、`/posts/{slug}`、`/post-categories`、`/tags`、`/authors`、`/authors/{slug}`、`/feed`，
   `seo` 对象（OG 回退到封面、hreflang、含主作者 publisher 的 JSON-LD）与富文本安全 HTML：Delivery API 项。
 - 路由模板的配置与 `/routes/resolve`：路由模板项（已完成，见 ADR 0011；端点随 Delivery API 项）。
