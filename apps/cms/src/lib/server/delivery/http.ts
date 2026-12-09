@@ -3,7 +3,6 @@
 // per token (1200 requests a minute; the Event API 120, the site search 600), a CORS allow-list, JSON errors
 // `{ error: { code, message, details } }`, `ETag` / `Last-Modified` with 304 on `If-None-Match`.
 // Endpoints that do not exist, or whose module is off, answer 404.
-import { createHash } from 'node:crypto';
 import {
   EVENTS_RATE_LIMIT,
   MAX_EVENTS_BODY_BYTES,
@@ -12,6 +11,7 @@ import {
 import type { ModuleRegistry } from '@bluepax/core';
 import type { Database } from '@bluepax/db';
 import type { StorageDriver } from '@bluepax/storage';
+import { bearer, errorResponse, jsonResponse as json, rateLimited } from '../api-http.ts';
 import { exportInstanceConfig } from '../instance.ts';
 import { log } from '../log.ts';
 import { authenticateDeliveryToken } from '../modules/api/tokens.ts';
@@ -51,47 +51,10 @@ export interface DeliveryDeps {
 
 const ALLOWED_HEADERS = 'Authorization, Content-Type, If-None-Match';
 
-function errorResponse(
-  status: number,
-  code: string,
-  message: string,
-  details?: Record<string, unknown>,
-  headers: Record<string, string> = {},
-): Response {
-  return new Response(JSON.stringify({ error: { code, message, ...(details && { details }) } }), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-      ...headers,
-    },
-  });
-}
-
 /** Origins a browser may call from: the frontend's and the CMS's own (chapter 6, "CORS 白名单"). */
 async function allowedOrigins(db: Database, own: string): Promise<Set<string>> {
   const { frontend } = await exportInstanceConfig(db);
   return new Set([new URL(frontend.baseUrl).origin, own]);
-}
-
-function bearer(request: Request): string | null {
-  const header = request.headers.get('authorization');
-  if (!header) return null;
-  const [scheme, value, ...rest] = header.trim().split(/ +/);
-  if (rest.length > 0 || !value || scheme?.toLowerCase() !== 'bearer') return '';
-  return value;
-}
-
-function etagOf(body: string): string {
-  return `"${createHash('sha256').update(body).digest('base64url').slice(0, 27)}"`;
-}
-
-function matchesEtag(header: string | null, etag: string): boolean {
-  if (!header) return false;
-  return header
-    .split(',')
-    .map((v) => v.trim().replace(/^W\//, ''))
-    .some((v) => v === etag || v === '*');
 }
 
 /** Answers one request under `/api/delivery/v1`. */
@@ -227,20 +190,6 @@ export async function handleDeliveryRequest(
   }
 }
 
-function rateLimited(retryAfterMs: number, cors: Record<string, string>): Response {
-  const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
-  return errorResponse(
-    429,
-    'rate_limited',
-    'Too many requests',
-    { retryAfter: seconds },
-    {
-      ...cors,
-      'Retry-After': String(seconds),
-    },
-  );
-}
-
 /** The JSON body of a POST, at most MAX_EVENTS_BODY_BYTES. */
 async function readJson(request: Request): Promise<unknown> {
   const declared = Number(request.headers.get('content-length') ?? '0');
@@ -258,28 +207,4 @@ function tooLarge(): DeliveryError {
   return new DeliveryError(413, 'payload_too_large', 'The body is too large', {
     maxBytes: MAX_EVENTS_BODY_BYTES,
   });
-}
-
-/** A JSON response with an ETag; 304 when the client already has this body. */
-function json(
-  request: Request,
-  body: unknown,
-  headers: Record<string, string>,
-  conditional = true,
-  status = 200,
-): Response {
-  const text = JSON.stringify(body);
-  const all: Record<string, string> = {
-    'Content-Type': 'application/json; charset=utf-8',
-    ...headers,
-  };
-  if (conditional) {
-    const etag = etagOf(text);
-    all.ETag = etag;
-    if (matchesEtag(request.headers.get('if-none-match'), etag)) {
-      delete all['Content-Type'];
-      return new Response(null, { status: 304, headers: all });
-    }
-  }
-  return new Response(request.method === 'HEAD' ? null : text, { status, headers: all });
 }
