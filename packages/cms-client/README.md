@@ -183,8 +183,9 @@ export async function POST({ request }: { request: Request }) {
 - Pass the **raw** body: a `Request`, or `{ headers, body }` with the body as received (string or
   bytes). A parsed and re-serialised body fails the signature.
 - Delivery IDs are kept in an in-process `memoryDeliveryStore()` by default. With several frontend
-  instances, pass a shared `store` whose `claim(id, expiresAt)` is atomic (e.g. Redis
-  `SET key 1 NX PXAT`).
+  instances, pass a shared `store` whose `claim(id, ttlSeconds)` is atomic and counts the time on
+  the store's own clock (e.g. Redis `SET key 1 NX EX <ttlSeconds>`). The `now` option only moves
+  the timestamp check, not the 24 hours a delivery ID is remembered.
 - Unknown events pass: v1 only adds events and fields. Answer 2xx to events you ignore; `410`
   tells the CMS to stop retrying.
 - Signature: `X-BluePax-Signature: sha256=<hex>`, the HMAC-SHA256 of `{X-BluePax-Timestamp}.{body}`

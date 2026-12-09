@@ -1,6 +1,6 @@
 # 0022 Webhook
 
-- 状态：已采纳（2026-12-03）
+- 状态：已采纳（2026-12-03；2026-12-09 修改去重存储接口，见“`@bluepax/cms-client`”一节）
 - 涉及：规范（主本 **rev 191**，本项改动：第 6 章事件表加 `webhook.test` 一行、新增“投递地址”一段）第 4 章（api 模块表
   `webhook_deliveries`）、第 6 章（Webhook 一行、一个实例只对接一个前台、路由模板生成受影响路径、Webhook 事件表与请求头、
   接收端校验、投递地址、前台接入清单第 1、5 步）、第 9 章（pg-boss 后台任务、审计日志、`ENCRYPTION_KEY`）、第 12 章
@@ -173,9 +173,14 @@ pg-boss（[ADR 0019](0019-jobs-and-daily-backups.md)），`content.*` 挂在第 
   返回 `{ ok: true, duplicate: false, payload, deliveryId, release() }`、`{ ok: true, duplicate: true, deliveryId }` 或
   `{ ok: false, reason, status }`（`missing_headers` / `invalid_signature` / `expired` / `invalid_payload`，建议的状态码
   400 / 401 / 400 / 400）。重复投递按规范直接返回 2xx；处理失败时调用 `release()` 再返回 5xx，CMS 重试时就会重新处理。
-- 去重存储接口 `WebhookDeliveryStore { claim(id, expiresAt): boolean | Promise<boolean>; release(id) }`（`claim`
-  须是原子的，例如 Redis `SET NX PX`）；默认用进程内的 `memoryDeliveryStore()`（最多 10 000 个 ID，过期即清），多实例
-  前台应换成共享存储。只有签名与时间戳都通过才认领，伪造请求不能占用 ID。
+- 去重存储接口 `WebhookDeliveryStore { claim(id, ttlSeconds): boolean | Promise<boolean>; release(id) }`（`claim`
+  须是原子的，例如 Redis `SET key 1 NX EX <ttlSeconds>`）；`verifyWebhook` 传 24 小时（`WEBHOOK_DEDUPE_SECONDS`），
+  到期由存储按**自己的时钟**计算，`now` 只用于时间戳检查。默认用进程内的 `memoryDeliveryStore()`（最多 10 000 个 ID，
+  过期即清，时钟可用 `now` 注入），多实例前台应换成共享存储。只有签名与时间戳都通过才认领，伪造请求不能占用 ID。
+  - 原接口是 `claim(id, expiresAt)`，到期时间由 `verifyWebhook` 用 `now` 算出，而 `memoryDeliveryStore()` 用真实时钟
+    判断是否过期：传了 `now` 的调用方（例如测试）只要 `now` 与真实时间相差超过 24 小时，重复投递就认不出来
+    （2026-12-05 起 CI 的两个测试因此失败）。2026-12-09 用户选定改为按时长认领（`fix/webhook-test-clock`）；包当时
+    还没发布过 `verifyWebhook`，无兼容负担。规范只写“24 小时内去重”，不受影响。
 - 载荷与事件的类型在 `contract.ts` 定义（Zod），入口只导出类型，运行时仍不依赖 Zod；`verifyWebhook` 自己做轻量校验。
 - 交叉测试：用 CMS 的签名函数签出的真实请求交给 `verifyWebhook` 校验（与 `verifyPreviewToken` 相同的做法），覆盖篡改、
   过期、重复、换密钥。

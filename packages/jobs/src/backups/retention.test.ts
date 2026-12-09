@@ -65,12 +65,18 @@ describe('listBackups and removeStalePartials', () => {
   });
 
   it('removes only old partial backup files', async () => {
-    const old = join(dir, 'daily-20261101-030000Z.dump.partial');
-    await writeFile(old, 'x');
-    await utimes(old, new Date('2026-11-01T03:00:00Z'), new Date('2026-11-01T03:00:00Z'));
-    await writeFile(join(dir, 'daily-20261129-030000Z.dump.partial'), 'x');
-    await writeFile(join(dir, 'other.partial'), 'x');
-    const removed = await removeStalePartials(dir, new Date(Date.now() - 60_000));
+    // Every file gets an explicit time, so the result does not depend on today's date.
+    const files = {
+      'daily-20261101-030000Z.dump.partial': new Date('2026-11-01T03:00:00Z'),
+      'daily-20261129-030000Z.dump.partial': new Date('2026-11-29T03:00:00Z'),
+      // Old, but not a backup file.
+      'other.partial': new Date('2026-11-01T03:00:00Z'),
+    };
+    for (const [name, at] of Object.entries(files)) {
+      await writeFile(join(dir, name), 'x');
+      await utimes(join(dir, name), at, at);
+    }
+    const removed = await removeStalePartials(dir, new Date('2026-11-29T02:59:00Z'));
     expect(removed).toEqual(['daily-20261101-030000Z.dump.partial']);
     expect((await readdir(dir)).sort()).toEqual([
       'daily-20261129-030000Z.dump.partial',
