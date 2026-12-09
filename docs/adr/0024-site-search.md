@@ -5,7 +5,7 @@
   中日韩双字切分、权重与归一化，pg_trgm 随目录模块；第 6 章端点表与新增“站内搜索”一段；第 13 章限速加站内搜索），
   第 12 章（“搜索对大小写、重音符号、阿拉伯文变体做归一化；草稿不可搜”），`packages/db`（core 迁移集第 0005 个、
   pages 与 posts 迁移集各第 0001 个迁移）、`apps/cms/src/lib/server/search/`、`delivery/search.ts`、`delivery/http.ts`、
-  后台页面 / 文章 / 分类 / 标签 / 作者列表的搜索、`packages/cms-client`、`examples/minimal-site`
+  后台页面 / 文章 / 分类 / 标签列表的搜索、`packages/cms-client`、`examples/minimal-site`
 
 ## 背景
 
@@ -113,8 +113,9 @@ tsvector 的位置最大 16,383，超出的位置都记为 16,383；按中文双
   都找不到（例如只有标题命中，或命中靠词干变化）时取摘要或正文开头，`highlights` 为空。
 - `highlights`：`snippet` 里命中词的 `{ start, end }`，以 UTF-16 码元计（即 JavaScript 字符串下标）。前台自己加高亮，
   接口不返回 HTML。高亮在 CMS 里用 TypeScript 做同样的折叠（逐个码点，记下与原文的对应），中日韩按子串、阿拉伯文
-  按 light10 词干在词内匹配并标出整个词，其余按词首匹配；没有 Snowball 词干，所以 `running` 搜到的 `runs` 不标高亮
-  （结果本身不受影响）。
+  按 light10 词干在词内匹配并标出整个词，其余按词首匹配，其后最多再跟 3 个字母时标出整个词（`run` 标出 `runs`，
+  `cat` 不标 `category`）；没有 Snowball 词干，所以 `running` 搜到的 `runs` 不标高亮（结果本身不受影响）。去掉的组合符
+  （分开写的重音）算在它前面的字里，一个字折成两个（ﬁ → fi）时命中范围合并。
 
 ### Delivery
 
@@ -125,13 +126,14 @@ tsvector 的位置最大 16,383，超出的位置都记为 16,383；按中文双
 
 ### 后台
 
-页面、文章、分类、标签、作者列表的搜索仍是标题（名称）与 slug 的包含匹配，因为编辑要搜到未发布的版本；但两边都经
-`bluepax_search_fold`，所以不分大小写、重音与阿拉伯文变体，`％` 等全角通配符先折叠再转义。不用检索列：它只反映翻译行，
-不含工作副本里的标题。
+页面、文章（含区块里的文章选择器）、分类、标签列表的搜索仍是标题（名称）与 slug 的包含匹配，因为编辑要搜到未发布的
+版本；但两边都经 `bluepax_search_fold`，所以不分大小写、重音与阿拉伯文变体，`％` 等全角通配符先折叠再转义（按字面匹配）。
+不用检索列：它只反映翻译行，不含工作副本里的标题。作者列表没有搜索框，不变。
 
 ### `@bluepax/cms-client`
 
-- `client.search({ q, locale?, type?, page?, pageSize? })`，`DELIVERY_ENDPOINTS` 加一行（与 CMS 的操作表对比的测试照旧）。
+- `client.search({ q, locale?, type?, page?, pageSize? })`，`type` 可传一个或一组；`DELIVERY_ENDPOINTS` 加一行（与 CMS
+  的操作表对比的测试照旧）。搜索结果不进 SDK 的响应缓存：访客的查询很少重复，会把内容挤出有上限的缓存。
 - `SEARCH_TYPES`、`SEARCH_MAX_LENGTH`、`SEARCH_MAX_TERMS`、`SEARCH_RATE_LIMIT`（`@bluepax/cms-client/search`，不依赖 Zod）。
 - `snippetParts(snippet, highlights)` 把片段切成 `{ text, match }` 段，前台按段渲染 `<mark>`，不用拼 HTML。
 
