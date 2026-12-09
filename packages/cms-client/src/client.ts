@@ -1,6 +1,7 @@
 // Typed client of the BluePax CMS Delivery API v1 (docs/spec/README.md chapter 6, docs/adr/0013).
 // Server-side only: the Delivery Token must never reach a browser. Uses the standard `fetch`, or
 // one passed in (SvelteKit's `event.fetch`, a test double, …).
+import { apiRoot, isBrowser } from './api-root.ts';
 import { CmsError, errorFromResponse } from './errors.ts';
 import type { ResponseCache, CachedResponse } from './cache.ts';
 import type {
@@ -125,26 +126,6 @@ type Query = Record<string, string | number | undefined>;
 
 export const DEFAULT_TIMEOUT = 10_000;
 
-function isBrowser(): boolean {
-  return 'window' in globalThis && 'document' in globalThis;
-}
-
-/** `https://cms.example.com/` and `https://cms.example.com` give the same API root. */
-function apiRoot(baseUrl: string): string {
-  let url: URL;
-  try {
-    url = new URL(baseUrl);
-  } catch {
-    throw new TypeError(`baseUrl is not a URL: ${baseUrl}`);
-  }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    throw new TypeError('baseUrl must be an http(s) URL');
-  }
-  let path = url.pathname;
-  while (path.endsWith('/')) path = path.slice(0, -1);
-  return `${url.origin}${path}${DELIVERY_API_PREFIX}`;
-}
-
 function hasNoStore(response: Response): boolean {
   const value = response.headers.get('cache-control');
   return value !== null && value.split(',').some((d) => d.trim().toLowerCase() === 'no-store');
@@ -180,7 +161,7 @@ export class CmsClient {
     if (typeof fetchFn !== 'function') throw new TypeError('no fetch function is available');
     this.#fetch = fetchFn;
     this.#shared = {
-      root: apiRoot(options.baseUrl),
+      root: apiRoot(options.baseUrl, DELIVERY_API_PREFIX),
       token: options.token.trim(),
       timeout,
       cache: options.cache,

@@ -1,0 +1,197 @@
+<script lang="ts">
+  // The system status on "关于" for admins (chapter 3, docs/adr/0025): the same checks as
+  // GET /api/manage/v1/system/status, worked out when the page loads.
+  import { invalidateAll } from '$app/navigation';
+  import type { CheckStatus, SystemCheckName, SystemStatus } from '@bluepax/cms-client/manage';
+  import { Badge } from '#lib/components/ui/badge/index.js';
+  import { Button } from '#lib/components/ui/button/index.js';
+  import * as Card from '#lib/components/ui/card/index.js';
+  import { formatBytes } from '#lib/media.ts';
+  import { m } from '#lib/paraglide/messages.js';
+  import { formatDate } from '#lib/ui.ts';
+
+  let { status }: { status: SystemStatus } = $props();
+
+  let busy = $state(false);
+  async function refresh() {
+    busy = true;
+    try {
+      await invalidateAll();
+    } finally {
+      busy = false;
+    }
+  }
+
+  const statusLabels: Record<CheckStatus, () => string> = {
+    ok: m.status_ok,
+    warn: m.status_warn,
+    fail: m.status_fail,
+  };
+  const variant = (value: CheckStatus) =>
+    value === 'ok' ? 'secondary' : value === 'fail' ? 'destructive' : 'outline';
+  const warnClass = (value: CheckStatus) =>
+    value === 'warn' ? 'border-amber-500 text-amber-700 dark:text-amber-400' : '';
+
+  const names: Record<SystemCheckName, () => string> = {
+    database: m.status_check_database,
+    worker: m.status_check_worker,
+    queues: m.status_check_queues,
+    backups: m.status_check_backups,
+    disk: m.status_check_disk,
+    webhooks: m.status_check_webhooks,
+    modules: m.status_check_modules,
+  };
+
+  const reasons: Record<string, () => string> = {
+    no_worker: m.status_reason_no_worker,
+    heartbeat_late: m.status_reason_heartbeat_late,
+    jobs_waiting: m.status_reason_jobs_waiting,
+    failed_jobs: m.status_reason_failed_jobs,
+    failed_schedules: m.status_reason_failed_schedules,
+    not_configured: m.status_reason_not_configured,
+    never_succeeded: m.status_reason_never_succeeded,
+    backup_late: m.status_reason_backup_late,
+    last_failed: m.status_reason_last_failed,
+    low_space: m.status_reason_low_space,
+    unavailable: m.status_reason_unavailable,
+    failed_deliveries: m.status_reason_failed_deliveries,
+  };
+
+  const uses: Record<string, () => string> = {
+    uploads: m.status_disk_uploads,
+    backups: m.status_disk_backups,
+  };
+
+  /** One line of values per check. */
+  function details(name: SystemCheckName): string[] {
+    const { checks } = status;
+    switch (name) {
+      case 'database':
+        return [m.status_database_detail({ ms: String(checks.database.latencyMs) })];
+      case 'worker': {
+        const { workers, lastHeartbeatAt } = checks.worker;
+        if (workers.length > 0) {
+          return [
+            m.status_worker_detail({
+              count: String(workers.length),
+              date: formatDate(workers[0]!.heartbeatAt),
+            }),
+          ];
+        }
+        return [
+          lastHeartbeatAt
+            ? m.status_worker_last({ date: formatDate(lastHeartbeatAt) })
+            : m.status_worker_never(),
+        ];
+      }
+      case 'queues': {
+        const { queues, failedSchedules } = checks.queues;
+        const lines: string[] = [];
+        for (const queue of queues) {
+          if (queue.due > 0 && !queue.served) {
+            lines.push(m.status_queue_unserved({ queue: queue.name, count: String(queue.due) }));
+          } else if (queue.due > 0) {
+            lines.push(
+              m.status_queue_waiting({
+                queue: queue.name,
+                count: String(queue.due),
+                date: formatDate(queue.oldestDueAt),
+              }),
+            );
+          }
+          if (queue.failed > 0) {
+            lines.push(m.status_queue_failed({ queue: queue.name, count: String(queue.failed) }));
+          }
+        }
+        if (failedSchedules > 0) {
+          lines.push(m.status_queues_schedules({ count: String(failedSchedules) }));
+        }
+        return lines.length > 0 ? lines : [m.status_queues_idle()];
+      }
+      case 'backups': {
+        const { lastSuccess } = checks.backups;
+        return [
+          lastSuccess
+            ? m.status_backups_last({
+                date: formatDate(lastSuccess.finishedAt),
+                size: lastSuccess.bytes === null ? '—' : formatBytes(lastSuccess.bytes),
+              })
+            : m.status_backups_none(),
+        ];
+      }
+      case 'disk':
+        return checks.disk.volumes.map((volume) =>
+          m.status_disk_volume({
+            uses: volume.uses.map((use) => uses[use]?.() ?? use).join(m.list_separator()),
+            free: formatBytes(volume.freeBytes),
+            total: formatBytes(volume.totalBytes),
+          }),
+        );
+      case 'webhooks': {
+        const { configured, last24h } = checks.webhooks;
+        if (!configured && last24h.delivered + last24h.failed + last24h.pending === 0) {
+          return [m.status_webhooks_off()];
+        }
+        return [
+          m.status_webhooks_detail({
+            delivered: String(last24h.delivered),
+            failed: String(last24h.failed),
+            pending: String(last24h.pending),
+          }),
+        ];
+      }
+      case 'modules':
+        return [checks.modules.enabled.join(', ')];
+    }
+  }
+
+  const rows = $derived(
+    (Object.keys(names) as SystemCheckName[]).map((name) => ({
+      name,
+      status: status.checks[name].status,
+      reasons: (status.checks[name].reasons as string[]).map((r) => reasons[r]?.() ?? r),
+      details: details(name),
+    })),
+  );
+</script>
+
+<Card.Root class="max-w-3xl" data-testid="system-status">
+  <Card.Header>
+    <Card.Title class="flex items-center gap-2">
+      {m.about_status()}
+      <Badge variant={variant(status.status)} class={warnClass(status.status)}>
+        {statusLabels[status.status]()}
+      </Badge>
+    </Card.Title>
+    <Card.Description>
+      {m.about_status_hint({ date: formatDate(status.checkedAt) })}
+    </Card.Description>
+  </Card.Header>
+  <Card.Content>
+    <ul class="divide-y text-sm">
+      {#each rows as row (row.name)}
+        <li class="grid gap-x-4 gap-y-1 py-3 sm:grid-cols-[10rem_5rem_1fr]">
+          <span class="font-medium">{names[row.name]()}</span>
+          <span>
+            <Badge variant={variant(row.status)} class={warnClass(row.status)}>
+              {statusLabels[row.status]()}
+            </Badge>
+          </span>
+          <div class="grid gap-1">
+            {#each row.details as line, i (i)}
+              <span class="text-muted-foreground break-words">{line}</span>
+            {/each}
+            {#each row.reasons as reason (reason)}
+              <span>{reason}</span>
+            {/each}
+          </div>
+        </li>
+      {/each}
+    </ul>
+  </Card.Content>
+  <Card.Footer>
+    <Button type="button" variant="outline" size="sm" disabled={busy} onclick={refresh}>
+      {m.about_status_refresh()}
+    </Button>
+  </Card.Footer>
+</Card.Root>

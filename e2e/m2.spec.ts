@@ -1,11 +1,12 @@
-// End-to-end tests of the M2 items (chapter 12, docs/adr/0018–0024), against the same
+// End-to-end tests of the M2 items (chapter 12, docs/adr/0018–0025), against the same
 // instance as m1.spec.ts. Playwright runs the files in name order in one worker, so the admin
 // and editor accounts from m1.spec.ts exist here.
 import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Cookie, type Page } from '@playwright/test';
+import { systemStatusSchema } from '../packages/cms-client/src/manage.ts';
 import { createPool } from '../packages/db/src/index.ts';
 import { E2E } from './config.ts';
 
@@ -14,12 +15,28 @@ test.describe.configure({ mode: 'serial' });
 /** A backup file placed in the instance's backups folder (taking a real one needs pg_dump). */
 const BACKUP = 'manual-20261128-120000Z.dump';
 
+/** Session cookie per account: the login form allows 20 attempts per address in 10 minutes. */
+const sessions = new Map<string, Cookie[]>();
+
+/** Signs in, with the account's earlier session while the server still accepts it. */
 async function logIn(page: Page, account: { email: string; password: string }): Promise<void> {
+  const saved = sessions.get(account.email);
+  if (saved) {
+    await page.context().addCookies(saved);
+    await page.goto('/');
+    if (page.url() === `${E2E.cms}/`) return;
+    await page.context().clearCookies();
+  }
   await page.goto('/login');
   await page.locator('input[name=email]').fill(account.email);
   await page.locator('input[name=password]').fill(account.password);
   await page.getByRole('button', { name: 'Log in' }).click();
   await expect(page).toHaveURL(`${E2E.cms}/`);
+  const cookies = await page.context().cookies(E2E.cms);
+  sessions.set(
+    account.email,
+    cookies.filter((c) => c.name === 'bluepax_session'),
+  );
 }
 
 test.beforeAll(async () => {
@@ -902,4 +919,126 @@ test('visitors search the published content of the example frontend in English a
   } finally {
     site.stop();
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Management API and system status (docs/adr/0025)
+
+test('the admin issues a Management Token that reads the system status, and nothing else', async ({
+  page,
+}) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await logIn(page, E2E.admin);
+  await page.goto('/integration');
+  const issue = page.locator('main form[action="?/issueManagement"]');
+  await issue.locator('input[name=name]').fill('e2e monitoring');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  const token = ((await page.getByTestId('issued-management-token').textContent()) ?? '').trim();
+  expect(token).toMatch(/^bpxm_/);
+  await expect(page.getByTestId('issued-token')).toHaveCount(0);
+
+  const manage = (path: string, init: { token?: string | null; headers?: object } = {}) =>
+    page.request.get(`/api/manage/v1${path}`, {
+      headers: {
+        ...(init.token !== null && { authorization: `Bearer ${init.token ?? token}` }),
+        ...init.headers,
+      },
+    });
+
+  // The status, exactly as the contract describes it; the worker of this instance is running.
+  const response = await manage('/system/status');
+  expect(response.status()).toBe(200);
+  expect(response.headers()['cache-control']).toBe('no-store');
+  const body: unknown = await response.json();
+  const status = systemStatusSchema.parse(body);
+  expect(status).toEqual(body);
+  expect(status.checks.database.status).toBe('ok');
+  expect(status.checks.worker.status).toBe('ok');
+  expect(status.checks.worker.workers[0]!.queues).toEqual(
+    expect.arrayContaining(['backup', 'publish', 'webhook']),
+  );
+  expect(status.checks.modules.enabled).toEqual(expect.arrayContaining(['api', 'seo']));
+
+  // Tokens of one API are unknown to the other.
+  expect((await manage('/system/status', { token: seoToken })).status()).toBe(401);
+  const delivery = await page.request.get('/api/delivery/v1/site', {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(delivery.status()).toBe(401);
+  expect((await manage('/system/status', { token: null })).status()).toBe(401);
+
+  // No CORS: a browser on another site gets 403 and no CORS header.
+  const foreign = await manage('/system/status', {
+    headers: { origin: 'https://evil.example.net' },
+  });
+  expect(foreign.status()).toBe(403);
+  expect((await foreign.json()).error.code).toBe('origin_not_allowed');
+  expect(foreign.headers()['access-control-allow-origin']).toBeUndefined();
+
+  // Chapter 12, item 5: no endpoint changes robots, the verification tags or other settings.
+  for (const path of ['/seo/robots', '/seo/verification', '/site/settings']) {
+    for (const method of ['put', 'post', 'delete'] as const) {
+      const changed = await page.request[method](`/api/manage/v1${path}`, {
+        headers: { authorization: `Bearer ${token}` },
+        data: { index: false, google: 'taken-over' },
+      });
+      expect(changed.status(), `${method} ${path}`).toBe(404);
+      expect((await changed.json()).error.code).toBe('not_found');
+    }
+  }
+  const wrongMethod = await page.request.post('/api/manage/v1/system/status', {
+    headers: { authorization: `Bearer ${token}` },
+    data: {},
+  });
+  expect(wrongMethod.status()).toBe(405);
+  expect(wrongMethod.headers()['allow']).toBe('GET, HEAD');
+  const robots = await page.request.get('/api/delivery/v1/seo/robots', {
+    headers: { authorization: `Bearer ${seoToken}` },
+  });
+  expect(await robots.json()).toMatchObject({ index: true, blockedAiCrawlers: ['GPTBot'] });
+
+  // Its own OpenAPI document, without a token.
+  const openapi = await manage('/openapi.json', { token: null });
+  expect(openapi.status()).toBe(200);
+  expect(Object.keys((await openapi.json()).paths)).toEqual(['/system/status']);
+
+  // The console on "接入与 API" calls it from the CMS's own origin.
+  await page.locator('#console-api').selectOption('management');
+  await page.locator('#console-token').fill(token);
+  await page.getByRole('button', { name: 'Send request' }).click();
+  const answer = page.getByTestId('console-response');
+  await expect(answer).toContainText('HTTP 200');
+  await expect(answer).toContainText('"checks"');
+
+  // "关于" shows the admin the same checks.
+  await page.goto('/about');
+  const card = page.getByTestId('system-status');
+  await expect(card).toBeVisible();
+  await expect(card.getByText('Database', { exact: true })).toBeVisible();
+  await expect(card.getByText('Background worker', { exact: true })).toBeVisible();
+  await expect(card.getByText(/^Answered in [\d.]+ ms$/)).toBeVisible();
+
+  // Revoked, it is refused at once.
+  await page.goto('/integration');
+  await page
+    .getByRole('row')
+    .filter({ hasText: 'e2e monitoring' })
+    .getByRole('button', { name: 'Revoke' })
+    .click();
+  await expect(page.getByText('Token revoked.')).toBeVisible();
+  expect((await manage('/system/status')).status()).toBe(401);
+});
+
+test('editors cannot issue Management Tokens or see the system status', async ({ page }) => {
+  await logIn(page, E2E.editor);
+  for (const action of ['issueManagement', 'revokeManagement']) {
+    const response = await page.request.post(`/integration?/${action}`, {
+      headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
+      form: { name: 'taken over', scopes: 'system:read', id: crypto.randomUUID() },
+    });
+    expect(response.status(), action).toBe(403);
+  }
+  expect((await page.goto('/about'))?.status()).toBe(200);
+  await expect(page.getByRole('heading', { name: 'About' })).toBeVisible();
+  await expect(page.getByTestId('system-status')).toHaveCount(0);
 });

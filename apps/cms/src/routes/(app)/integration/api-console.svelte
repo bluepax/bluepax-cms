@@ -1,7 +1,7 @@
 <script lang="ts">
-  // The online console of the OpenAPI document (chapter 6, docs/adr/0012): calls the real
-  // Delivery API from this page with a token the admin pastes in. The token stays in this page's
-  // memory only; it is never stored or sent anywhere but to this CMS.
+  // The online console of the OpenAPI documents (chapter 6, docs/adr/0012, 0025): calls the real
+  // Delivery or Management API from this page with a token the admin pastes in. The token stays in
+  // this page's memory only; it is never stored or sent anywhere but to this CMS.
   import { Button } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
@@ -15,25 +15,40 @@
     params: { name: string; in: 'query' | 'path'; required: boolean }[];
   }
 
-  let { operations }: { operations: Operation[] } = $props();
+  interface Api {
+    id: 'delivery' | 'management';
+    prefix: string;
+    operations: Operation[];
+  }
 
+  let { apis }: { apis: Api[] } = $props();
+
+  let apiId = $state<Api['id']>('delivery');
   let token = $state('');
   let operationId = $state('getSite');
   let values = $state<Record<string, string>>({});
   let response = $state<{ status: number; headers: string; body: string } | null>(null);
   let busy = $state(false);
 
-  const operation = $derived(operations.find((o) => o.operationId === operationId)!);
+  const api = $derived(apis.find((a) => a.id === apiId) ?? apis[0]!);
+  const operation = $derived(
+    api.operations.find((o) => o.operationId === operationId) ?? api.operations[0]!,
+  );
+
+  function switchApi() {
+    operationId = api.operations[0]!.operationId;
+    response = null;
+  }
 
   const url = $derived.by(() => {
     let path = operation.path;
     const query: string[] = [];
     for (const param of operation.params) {
-      const value = values[`${operationId}.${param.name}`]?.trim() ?? '';
+      const value = values[`${operation.operationId}.${param.name}`]?.trim() ?? '';
       if (param.in === 'path') path = path.replace(`{${param.name}}`, encodeURIComponent(value));
       else if (value) query.push(`${param.name}=${encodeURIComponent(value)}`);
     }
-    return `/api/delivery/v1${path}${query.length > 0 ? `?${query.join('&')}` : ''}`;
+    return `${api.prefix}${path}${query.length > 0 ? `?${query.join('&')}` : ''}`;
   });
 
   async function send() {
@@ -77,12 +92,21 @@
 >
   <h3 class="text-sm font-medium">{m.api_console()}</h3>
   <div class="grid gap-2">
-    <Label for="console-token">{m.api_console_token()}</Label>
+    <Label for="console-api">{m.api_console_api()}</Label>
+    <select id="console-api" class={selectClass} bind:value={apiId} onchange={switchApi}>
+      <option value="delivery">Delivery API</option>
+      <option value="management">Management API</option>
+    </select>
+  </div>
+  <div class="grid gap-2">
+    <Label for="console-token">
+      {apiId === 'delivery' ? m.api_console_token() : m.api_console_management_token()}
+    </Label>
     <Input
       id="console-token"
       type="password"
       autocomplete="off"
-      placeholder="bpxd_…"
+      placeholder={apiId === 'delivery' ? 'bpxd_…' : 'bpxm_…'}
       bind:value={token}
       required
     />
@@ -91,14 +115,14 @@
   <div class="grid gap-2">
     <Label for="console-operation">{m.api_console_endpoint()}</Label>
     <select id="console-operation" class={selectClass} bind:value={operationId}>
-      {#each operations as op (op.operationId)}
+      {#each api.operations as op (op.operationId)}
         <option value={op.operationId}>GET {op.path} — {op.summary}</option>
       {/each}
     </select>
   </div>
   {#if operation.params.length > 0}
     <div class="grid gap-3 sm:grid-cols-2">
-      {#each operation.params as param (`${operationId}.${param.name}`)}
+      {#each operation.params as param (`${operation.operationId}.${param.name}`)}
         <div class="grid gap-1">
           <Label for={`console-${param.name}`}>
             {param.name}{param.required ? ' *' : ''}
@@ -107,7 +131,7 @@
           <Input
             id={`console-${param.name}`}
             required={param.required}
-            bind:value={values[`${operationId}.${param.name}`]}
+            bind:value={values[`${operation.operationId}.${param.name}`]}
           />
         </div>
       {/each}

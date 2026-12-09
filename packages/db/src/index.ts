@@ -12,7 +12,14 @@ export * from './backup.ts';
 export * from './migrate.ts';
 export * from './queries.ts';
 export * as schema from './schema/index.ts';
-export { DELIVERY_SCOPES, type DeliveryScope } from './schema/api.ts';
+export {
+  DELIVERY_SCOPES,
+  MANAGEMENT_SCOPES,
+  TOKEN_KINDS,
+  type DeliveryScope,
+  type ManagementScope,
+  type TokenKind,
+} from './schema/api.ts';
 export type { WebhookAttempt, WebhookDeliveryStatus } from './schema/api.ts';
 export type { DraftStatus, ScheduleStatus } from './schema/core.ts';
 export type { ContentStatus, SeoFields } from './schema/pages.ts';

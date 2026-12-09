@@ -15,7 +15,7 @@ if (!existsSync(join(root, '..', 'cms-blocks', 'dist', 'index.d.ts'))) {
 }
 rmSync(dist, { recursive: true, force: true });
 execFileSync('tsc', ['-p', join(root, 'tsconfig.build.json')], { stdio: 'inherit', cwd: root });
-for (const entry of ['index.js', 'contract.js', 'routes.js', 'search.js']) {
+for (const entry of ['index.js', 'contract.js', 'routes.js', 'search.js', 'manage.js']) {
   await import(pathToFileURL(join(dist, entry)).href);
 }
 console.log('@bluepax/cms-client: built dist/');

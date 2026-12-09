@@ -2,8 +2,8 @@
 
 [English](README.md)
 
-[BluePax CMS](https://github.com/bluepax/bluepax-cms) Delivery API v1 的类型化客户端。类型来自 CMS 生成 OpenAPI
-文档所用的同一组 Zod schema。
+[BluePax CMS](https://github.com/bluepax/bluepax-cms) Delivery API v1 的类型化客户端；Management API v1 的客户端在
+`@bluepax/cms-client/manage`。类型来自 CMS 生成 OpenAPI 文档所用的同一组 Zod schema。
 
 **只在服务端使用。** Delivery Token 绝不能进入浏览器：请在服务端代码中创建客户端（SvelteKit 的
 `+page.server.ts` / `hooks.server.ts`、Node.js 服务、边缘函数）。
@@ -126,6 +126,34 @@ export async function POST({ request }: { request: Request }) {
 - 不认识的事件照常通过：v1 只会新增事件与字段。忽略的事件也请返回 2xx；返回 `410` 表示让 CMS 不再重试。
 - 签名：`X-BluePax-Signature: sha256=<hex>`，即以密钥的 UTF-8 字节为 key，对 `{X-BluePax-Timestamp}.{请求体}` 计算的
   HMAC-SHA256，每次尝试重新签名。
+
+## Management API
+
+`@bluepax/cms-client/manage` 给运维与内部系统使用，不给前台。它用 **Management Token**（`bpxm_…`）调用
+`/api/manage/v1`；这种 Token 只能由管理员在“接入与 API”签发，不绑定账号，能做什么只看权限范围。接口只接受服务端调用
+（其他网站的浏览器请求得到 `403`），每个 Token 每分钟最多 120 次。
+
+```ts
+import { createManagementClient } from '@bluepax/cms-client/manage';
+
+const manage = createManagementClient({
+  baseUrl: 'https://cms.example.com',
+  token: process.env.BLUEPAX_MANAGEMENT_TOKEN!, // 范围 system:read
+});
+
+const status = await manage.getSystemStatus();
+if (status.status !== 'ok') {
+  for (const [name, check] of Object.entries(status.checks)) {
+    if (check.status !== 'ok') console.warn(name, check.status, check.reasons);
+  }
+}
+```
+
+`getSystemStatus()`（`GET /system/status`，范围 `system:read`）返回每一项检查（`database`、`worker`、`queues`、
+`backups`、`disk`、`webhooks`、`modules`）的 `status`（`ok`、`warn`、`fail`）、说明码 `reasons` 与数值；最外层的
+`status` 取各项中最差的一项。某项 `fail` 时仍是 200；只有数据库连不上时调用才失败（`CmsError`，`kind: 'server'`，
+状态 503）。结果不缓存。该入口也导出 Zod schema（`systemStatusSchema` 等）与 `MANAGEMENT_ENDPOINTS`；接口文档是
+`GET /api/manage/v1/openapi.json`。
 
 ## 许可
 

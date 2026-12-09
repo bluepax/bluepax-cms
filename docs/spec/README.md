@@ -99,7 +99,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 
 **角色**：角色是权限点的集合，增加角色不改代码。默认管理员（全部权限）与编辑（上表“编辑”为 ✓ 的模块的内容操作，不含设置与用户管理）。账号只能由管理员创建，不提供邀请或自助注册。
 
-**管理界面**：zh / en 按用户切换；左侧菜单 + 列表 / 表单，桌面优先、平板可用，加载用骨架屏；编辑页按内容语言分页签、右侧固定 SEO 面板，RTL 语言输入框自动 `dir="rtl"`；“关于”页显示版本、build 号、编译时间与提交号。
+**管理界面**：zh / en 按用户切换；左侧菜单 + 列表 / 表单，桌面优先、平板可用，加载用骨架屏；编辑页按内容语言分页签、右侧固定 SEO 面板，RTL 语言输入框自动 `dir="rtl"`；“关于”页显示版本、build 号、编译时间与提交号，管理员另可在此查看系统状态（与第 6 章“健康检查”的检查项相同）。
 
 **通用能力**
 
@@ -185,7 +185,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 | Preview `GET /api/delivery/v1/preview/{token}` | 前台 → CMS；短时签名 Token | 草稿内容 |
 | Inquiry `POST /api/inquiry/v1/inquiries` | 仅启用 `inquiries`；表单 Key + 限速 + 可选 Turnstile | 提交询盘；201 / 422（逐字段错误）/ 429 |
 | Webhook | CMS → 前台；HMAC-SHA256 签名，带时间戳与投递 ID 防重放 | 见下文事件表 |
-| Management `/api/manage/v1/…` | 内部系统 → CMS；Bearer Token，按范围授权 | 读内容、读写询盘、系统状态、源站检查；不供公开前台 |
+| Management `/api/manage/v1/…` | 内部系统 → CMS；Management Token，按范围授权 | 读内容、读写询盘、系统状态、源站检查；不供公开前台 |
 
 **约定**
 
@@ -264,7 +264,9 @@ CMS 用路由模板生成 canonical、hreflang、sitemap、RSS、llms.txt、富�
 
 **投递地址**：只允许 http / https，不跟随重定向；默认拒绝本机与内网地址（防 SSRF），前台与 CMS 在同一内网时，管理员可在“接入与 API”打开“允许内网地址”；链路本地（含云主机元数据地址）、未指定与组播地址始终拒绝。
 
-**健康检查**：`GET /api/health`（无鉴权）返回总体状态、版本与 build 号；`GET /api/manage/v1/system/status`（范围 `system:read`）返回各检查项 `ok` / `warn` / `fail`：数据库、worker 心跳、队列积压与失败任务、备份与异地同步、磁盘、存储同步与最近一次源站检查、邮件与 Webhook 成败数、数据源同步、AI 用量、已启用模块。`POST /api/manage/v1/storage/check` 触发前台源站检查。系统不主动推送告警。
+**Management API**（前缀 `/api/manage/v1`）：只供运维与内部系统在服务端调用，不开放跨域，带其他网站 `Origin` 的请求返回 403。Management Token 只由管理员在“接入与 API”签发与吊销，不绑定账号，按范围授权；与 Delivery Token 一样只存哈希、只在签发时显示一次、可设过期，同时最多 10 个有效。系统状态的范围是 `system:read`，读内容、询盘与源站检查的范围随各自功能加入。Management API 不提供修改站点设置、robots 或站点验证标签的端点。错误体与 `ETag` 的约定同上，接口文档为 `GET /api/manage/v1/openapi.json`。
+
+**健康检查**：`GET /api/health`（无鉴权）返回总体状态、版本与 build 号；`GET /api/manage/v1/system/status`（范围 `system:read`）返回各检查项 `ok` / `warn` / `fail`：数据库、worker 心跳、队列积压与失败任务、备份与异地同步、磁盘、存储同步与最近一次源站检查、邮件与 Webhook 成败数、数据源同步、AI 用量、已启用模块；每项附说明与数值，总体状态取各项中最差的一项，所依赖的功能尚未提供的检查项不列出。管理员在后台“关于”页可看到同样的检查结果。`POST /api/manage/v1/storage/check` 触发前台源站检查。系统不主动推送告警。
 
 **前台接入清单**（技术栈不限）
 
@@ -565,9 +567,9 @@ Fix ... #121
 | 里程碑 | 内容 |
 | --- | --- |
 | M1 骨架 | 仓库与 CI、模块注册、初始化向导与预设、users、site、media（仅本地）、pages、posts、路由模板、Delivery / Preview API、最小示例前台 |
-| M2 发布链路 | seo（301、sitemap 数据、404 日志）、Webhook、工作副本、版本与回滚、定时发布、搜索、备份 |
+| M2 发布链路 | seo（301、sitemap 数据、404 日志）、Webhook、工作副本、版本与回滚、定时发布、搜索、备份、Management API（Token 与系统状态） |
 | M3 存储 | R2 驱动、镜像与回填、分发源切换、前台源站检查 |
-| M4 企业模块 | catalog、inquiries（含字段、归属、邮件、Webhook 模板）、regions、tracking；完成第 12 章全部验收后发 `1.0.0` |
+| M4 企业模块 | catalog、inquiries（含字段、归属、邮件、Webhook 模板）、regions、tracking、Management API 的读内容；完成第 12 章全部验收后发 `1.0.0` |
 | 1.1 看板 | `insights`：SEO / GEO 看板、AI 爬虫统计、引用监测（含监测引擎）；直接发 `1.1.0` |
 | 1.2 AI | `ai`：AI 写作与翻译、AI 供应商与用量上限；直接发 `1.2.0` |
 
@@ -588,7 +590,7 @@ Fix ... #121
 | Webhook | 超时 10 秒，指数退避最多 8 次，投递记录保留 30 天；接收端时间戳容差 5 分钟，投递 ID 去重 24 小时 |
 | 日志保留 | 404 日志 90 天、审计日志 365 天、邮件通知记录 90 天 |
 | 备份 | 每天 03:00（站点时区）备份一次；保留最近 7 天的每日备份，另保留最近 4 周每周日的那份，最多共 11 份 |
-| 限速 | Delivery Token 1200 次 / 分钟；询盘每 IP 5 次 / 10 分钟；登录每 IP 20 次 / 10 分钟；Event API 每 Token 120 次 / 分钟；站内搜索每 Token 600 次 / 分钟 |
+| 限速 | Delivery Token 1200 次 / 分钟；询盘每 IP 5 次 / 10 分钟；登录每 IP 20 次 / 10 分钟；Event API 每 Token 120 次 / 分钟；站内搜索每 Token 600 次 / 分钟；Management API 每 Token 120 次 / 分钟 |
 | AI | 未设月度费用上限时不允许调用；引用监测每周一次 |
 
 **开工清单**

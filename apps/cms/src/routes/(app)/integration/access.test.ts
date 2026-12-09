@@ -1,7 +1,8 @@
 // Chapter 12: editors cannot reach tokens ("Token" in the list of what editors cannot open), in
 // the UI or through the API. The page load and every form action of "接入与 API", webhook
-// deliveries included (docs/adr/0022), are called as an editor and must answer 403 before they
-// touch the database; without a session they redirect to the login page.
+// deliveries (docs/adr/0022) and Management Tokens (docs/adr/0025) included, are called as an
+// editor and must answer 403 before they touch the database; without a session they redirect to
+// the login page.
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { describe, expect, it } from 'vitest';
 import type { AuthUser } from '#lib/server/modules/users/auth.ts';
@@ -57,6 +58,8 @@ describe('integration page access', () => {
       '?/frontend',
       '?/issue',
       '?/revoke',
+      '?/issueManagement',
+      '?/revokeManagement',
       '?/preview',
       '?/webhook',
       '?/webhookSecret',

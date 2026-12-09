@@ -1,0 +1,346 @@
+// The system status (docs/spec/README.md chapter 6, "健康检查"; docs/adr/0025): what
+// `GET /api/manage/v1/system/status` answers and the admins' "关于" page shows. Every check is
+// worked out afresh from small, indexed reads; each has a state, the reasons for it (codes the
+// admin UI translates) and its values. The overall state is the worst check. Checks for features
+// that are not there yet (storage and off-site sync, the origin check, mail, data-source sync,
+// AI usage) are left out until those features ship.
+import { stat, statfs } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import {
+  worseStatus,
+  type BackupsCheck,
+  type CheckStatus,
+  type DatabaseCheck,
+  type DiskCheck,
+  type DiskVolume,
+  type ModulesCheck,
+  type QueuesCheck,
+  type SystemStatus,
+  type WebhooksCheck,
+  type WorkerCheck,
+} from '@bluepax/cms-client/manage';
+import type { ModuleRegistry } from '@bluepax/core';
+import { schema, type Database } from '@bluepax/db';
+import type { Jobs } from '@bluepax/jobs';
+import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
+import { activeModules } from '../instance.ts';
+import { webhookState } from '../modules/api/webhooks.ts';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const GB = 1024 ** 3;
+
+/** The limits of each check (docs/adr/0025). */
+export const STATUS_LIMITS = {
+  /** A worker's heartbeat older than this is late (`warn`); pg-boss beats every 30 s or so. */
+  heartbeatWarnMs: 2 * MINUTE,
+  /** Without a heartbeat for this long a worker counts as gone (`fail`). */
+  heartbeatFailMs: 10 * MINUTE,
+  /** A due job still waiting after this long is `warn`… */
+  queueWarnMs: 5 * MINUTE,
+  /** …and after this long `fail`. */
+  queueFailMs: 30 * MINUTE,
+  /** Failed jobs, scheduled publications and webhook deliveries count for this long. */
+  recentMs: 24 * HOUR,
+  /** The latest successful daily backup is late (`warn`) after this long… */
+  backupWarnMs: 26 * HOUR,
+  /** …and missing (`fail`) after this long. */
+  backupFailMs: 50 * HOUR,
+  /** Free space below either is `warn`. */
+  diskWarnRatio: 0.1,
+  diskWarnBytes: 2 * GB,
+  /** Free space below either is `fail`. */
+  diskFailRatio: 0.05,
+  diskFailBytes: 1 * GB,
+} as const;
+
+export interface DiskSpace {
+  /** Identifies the volume, so two folders on it are listed once. */
+  device: bigint;
+  free: number;
+  total: number;
+}
+
+export interface StatusDeps {
+  db: Database;
+  jobs: Pick<Jobs, 'instances' | 'queueHealth'>;
+  registry: ModuleRegistry;
+  /** The local media folder. */
+  uploadsDir: string;
+  /** The backups folder; undefined when this process has none. */
+  backupsDir: string | undefined;
+  build: { version: string; build: number; commit: string };
+  now?: Date;
+  /** Space of the volume holding a path; tests pass their own. */
+  diskSpace?: (path: string) => Promise<DiskSpace>;
+}
+
+/** Builds a check: the worst state of its findings and their reasons, in order. */
+class Findings<R extends string> {
+  status: CheckStatus = 'ok';
+  readonly reasons: R[] = [];
+
+  add(status: CheckStatus, reason: R): void {
+    this.status = worseStatus(this.status, status);
+    if (!this.reasons.includes(reason)) this.reasons.push(reason);
+  }
+}
+
+async function databaseCheck(db: Database): Promise<DatabaseCheck> {
+  const started = performance.now();
+  await db.execute(sql`select 1`);
+  const latencyMs = Math.round((performance.now() - started) * 10) / 10;
+  return { status: 'ok', reasons: [], latencyMs };
+}
+
+type Instance = Awaited<ReturnType<StatusDeps['jobs']['instances']>>[number];
+
+/** Running worker processes, newest heartbeat first, and every worker row that has not stopped. */
+async function workerProcesses(
+  jobs: StatusDeps['jobs'],
+  now: Date,
+): Promise<{ instances: Instance[]; alive: Instance[] }> {
+  // pg-boss keeps the rows of crashed processes (they never stop) for days: only a recent
+  // heartbeat makes a worker.
+  const instances = (await jobs.instances()).filter((i) => i.worker && !i.stoppedAt);
+  const age = (at: Date) => Math.max(0, now.getTime() - at.getTime());
+  const alive = instances.filter((i) => age(i.heartbeatAt) <= STATUS_LIMITS.heartbeatFailMs);
+  return { instances, alive };
+}
+
+function workerCheck(
+  { instances, alive }: { instances: Instance[]; alive: Instance[] },
+  now: Date,
+): WorkerCheck {
+  const age = (at: Date) => Math.max(0, now.getTime() - at.getTime());
+  const findings = new Findings<WorkerCheck['reasons'][number]>();
+  if (alive.length === 0) findings.add('fail', 'no_worker');
+  else if (age(alive[0]!.heartbeatAt) > STATUS_LIMITS.heartbeatWarnMs) {
+    findings.add('warn', 'heartbeat_late');
+  }
+  return {
+    ...findings,
+    workers: alive.map((i) => ({
+      name: i.name,
+      host: i.host,
+      pid: i.pid,
+      queues: i.queues,
+      startedAt: i.startedAt.toISOString(),
+      heartbeatAt: i.heartbeatAt.toISOString(),
+    })),
+    lastHeartbeatAt: instances[0]?.heartbeatAt.toISOString() ?? null,
+  };
+}
+
+async function queuesCheck(
+  deps: StatusDeps,
+  alive: Instance[],
+  now: Date,
+  since: Date,
+): Promise<QueuesCheck> {
+  const queues = await deps.jobs.queueHealth(now, since);
+  // A queue no running worker takes (`backup` without a backups folder) is not judged by its
+  // waiting jobs: the backups check reports why. With no worker at all every queue counts, as
+  // nothing is taken.
+  const taken = new Set(alive.flatMap((i) => i.queues));
+  const served = (name: string) => alive.length === 0 || taken.has(name);
+  const [failed] = await deps.db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(schema.publishSchedules)
+    .where(
+      and(
+        eq(schema.publishSchedules.status, 'failed'),
+        gte(schema.publishSchedules.failedAt, since),
+      ),
+    );
+  const findings = new Findings<QueuesCheck['reasons'][number]>();
+  const longest = Math.max(
+    0,
+    ...queues
+      .filter((q) => served(q.name))
+      .map((q) => (q.oldestDueAt ? now.getTime() - q.oldestDueAt.getTime() : 0)),
+  );
+  if (longest > STATUS_LIMITS.queueFailMs) findings.add('fail', 'jobs_waiting');
+  else if (longest > STATUS_LIMITS.queueWarnMs) findings.add('warn', 'jobs_waiting');
+  if (queues.some((q) => q.failed > 0)) findings.add('warn', 'failed_jobs');
+  const failedSchedules = failed?.n ?? 0;
+  if (failedSchedules > 0) findings.add('warn', 'failed_schedules');
+  return {
+    ...findings,
+    queues: queues.map((q) => ({
+      name: q.name,
+      due: q.due,
+      oldestDueAt: q.oldestDueAt?.toISOString() ?? null,
+      failed: q.failed,
+      served: taken.has(q.name),
+    })),
+    failedSchedules,
+  };
+}
+
+async function backupsCheck(deps: StatusDeps, now: Date): Promise<BackupsCheck> {
+  const daily = (status: 'succeeded' | 'failed') =>
+    deps.db
+      .select()
+      .from(schema.backupRuns)
+      .where(and(eq(schema.backupRuns.kind, 'daily'), eq(schema.backupRuns.status, status)))
+      .orderBy(desc(schema.backupRuns.startedAt))
+      .limit(1);
+  const [[success], [failure]] = await Promise.all([daily('succeeded'), daily('failed')]);
+  const findings = new Findings<BackupsCheck['reasons'][number]>();
+  const finished = (run: { finishedAt: Date | null; startedAt: Date }) =>
+    run.finishedAt ?? run.startedAt;
+  if (!deps.backupsDir) {
+    // Nothing can be backed up here, so the age of the latest backup says nothing.
+    findings.add('warn', 'not_configured');
+  } else {
+    let since = success ? finished(success) : null;
+    if (!since) {
+      // Never backed up: count from when the instance was set up (its first account), so a
+      // new instance gets a day to make its first backup.
+      findings.add('ok', 'never_succeeded');
+      const [first] = await deps.db
+        .select({ at: schema.users.createdAt })
+        .from(schema.users)
+        .orderBy(asc(schema.users.createdAt))
+        .limit(1);
+      since = first?.at ?? now;
+    }
+    const age = now.getTime() - since.getTime();
+    if (age > STATUS_LIMITS.backupFailMs) findings.add('fail', 'backup_late');
+    else if (age > STATUS_LIMITS.backupWarnMs) findings.add('warn', 'backup_late');
+    if (failure && (!success || failure.startedAt > success.startedAt)) {
+      findings.add('warn', 'last_failed');
+    }
+  }
+  return {
+    ...findings,
+    lastSuccess: success
+      ? { finishedAt: finished(success).toISOString(), file: success.file, bytes: success.bytes }
+      : null,
+    lastFailure: failure
+      ? { finishedAt: finished(failure).toISOString(), error: failure.error }
+      : null,
+  };
+}
+
+/** The nearest existing folder at or above `path`: a folder that is not made yet has no volume. */
+async function existing(path: string): Promise<string> {
+  let current = resolve(path);
+  for (;;) {
+    try {
+      await stat(current);
+      return current;
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return current;
+      current = parent;
+    }
+  }
+}
+
+async function nodeDiskSpace(path: string): Promise<DiskSpace> {
+  const at = await existing(path);
+  const [info, fs] = await Promise.all([stat(at, { bigint: true }), statfs(at, { bigint: true })]);
+  return {
+    device: info.dev,
+    free: Number(fs.bavail * fs.bsize),
+    total: Number(fs.blocks * fs.bsize),
+  };
+}
+
+async function diskCheck(deps: StatusDeps): Promise<DiskCheck> {
+  const space = deps.diskSpace ?? nodeDiskSpace;
+  const folders: [DiskVolume['uses'][number], string][] = [['uploads', deps.uploadsDir]];
+  if (deps.backupsDir) folders.push(['backups', deps.backupsDir]);
+  const findings = new Findings<DiskCheck['reasons'][number]>();
+  const volumes = new Map<bigint, DiskVolume>();
+  for (const [use, path] of folders) {
+    let info: DiskSpace;
+    try {
+      info = await space(path);
+    } catch {
+      findings.add('warn', 'unavailable');
+      continue;
+    }
+    const known = volumes.get(info.device);
+    if (known) {
+      known.uses.push(use);
+      continue;
+    }
+    volumes.set(info.device, { uses: [use], freeBytes: info.free, totalBytes: info.total });
+    const ratio = info.total > 0 ? info.free / info.total : 0;
+    if (ratio < STATUS_LIMITS.diskFailRatio || info.free < STATUS_LIMITS.diskFailBytes) {
+      findings.add('fail', 'low_space');
+    } else if (ratio < STATUS_LIMITS.diskWarnRatio || info.free < STATUS_LIMITS.diskWarnBytes) {
+      findings.add('warn', 'low_space');
+    }
+  }
+  return { ...findings, volumes: [...volumes.values()] };
+}
+
+async function webhooksCheck(db: Database, since: Date): Promise<WebhooksCheck> {
+  const [{ configured }, rows] = await Promise.all([
+    webhookState(db),
+    db
+      .select({
+        status: schema.webhookDeliveries.status,
+        n: sql<number>`count(*)::int`,
+      })
+      .from(schema.webhookDeliveries)
+      .where(gte(schema.webhookDeliveries.createdAt, since))
+      .groupBy(schema.webhookDeliveries.status),
+  ]);
+  const last24h = { delivered: 0, failed: 0, pending: 0 };
+  for (const row of rows) last24h[row.status] = row.n;
+  const findings = new Findings<WebhooksCheck['reasons'][number]>();
+  if (last24h.failed > 0) findings.add('warn', 'failed_deliveries');
+  return { ...findings, configured, last24h };
+}
+
+async function modulesCheck(deps: StatusDeps): Promise<ModulesCheck> {
+  const enabled = [...(await activeModules(deps.db, deps.registry))].sort();
+  return { status: 'ok', reasons: [], enabled };
+}
+
+/**
+ * Runs every check. Throws when the database cannot be reached (the caller answers 503); the
+ * other checks report their own trouble in their state.
+ */
+export async function systemStatus(deps: StatusDeps): Promise<SystemStatus> {
+  const now = deps.now ?? new Date();
+  const since = new Date(now.getTime() - STATUS_LIMITS.recentMs);
+  const database = await databaseCheck(deps.db);
+  const processes = await workerProcesses(deps.jobs, now);
+  const worker = workerCheck(processes, now);
+  const [queues, backups, disk, webhooks, modules] = await Promise.all([
+    queuesCheck(deps, processes.alive, now, since),
+    backupsCheck(deps, now),
+    diskCheck(deps),
+    webhooksCheck(deps.db, since),
+    modulesCheck(deps),
+  ]);
+  const checks = { database, worker, queues, backups, disk, webhooks, modules };
+  const status = Object.values(checks).reduce<CheckStatus>(
+    (worst, check) => worseStatus(worst, check.status),
+    'ok',
+  );
+  return {
+    status,
+    checkedAt: now.toISOString(),
+    version: deps.build.version,
+    build: deps.build.build,
+    commit: deps.build.commit,
+    checks,
+  };
+}
+
+/** For the 503: whether the database answers at all. */
+export async function databaseReachable(db: Database): Promise<boolean> {
+  try {
+    await db.execute(sql`select 1`);
+    return true;
+  } catch {
+    return false;
+  }
+}

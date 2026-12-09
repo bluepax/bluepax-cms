@@ -166,7 +166,10 @@ export function sanitizeSvg(data: Uint8Array): Uint8Array {
     FORBID_TAGS: ['foreignObject', 'script', 'iframe', 'embed', 'object'],
     RETURN_DOM: true,
   });
-  const svg = (clean as unknown as Element).querySelector('svg');
+  // Null when DOMPurify cannot parse the markup (typed so since DOMPurify 3.5.1); the checks above
+  // make that unlikely for a string, but a file it cannot read is still not an image.
+  if (!clean) throw new MediaError('invalid_file');
+  const svg = clean.querySelector('svg');
   if (!svg) throw new MediaError('invalid_file');
   const xml = new window.XMLSerializer().serializeToString(svg);
   return new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>\n${xml}\n`);
