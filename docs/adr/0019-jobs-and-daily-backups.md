@@ -105,5 +105,6 @@ ADR 0015 把 `packages/jobs`、pg-boss 与每日备份留给 M2 的第一个后�
 ## 延后
 
 - 备份加密后同步到独立的私有 R2 桶、恢复时从 R2 取媒体：M3（R2 驱动）。
-- `system/status` 中的 worker 心跳、队列积压与失败任务、备份检查项：M2 第 7 项（Management API）。
+- `system/status` 中的 worker 心跳、队列积压与失败任务、备份检查项：M2 第 7 项（Management API；已实现，见
+  [ADR 0025](0025-management-api-and-system-status.md)）。
 - 衍生图、R2 同步与回填、邮件等其他任务：各自所在的里程碑（0018）。

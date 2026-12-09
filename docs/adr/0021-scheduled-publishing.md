@@ -136,7 +136,8 @@
 ## 延后
 
 - 定时下线、批量定时、仪表盘“即将发布”（仪表盘在 M2 之外）。
-- Management API 的定时接口：第 7 项。
+- Management API 的定时接口：第 7 项没有做——规范第 6 章 Management 对内容只有“读”，需要时先改规范（见
+  [ADR 0025](0025-management-api-and-system-status.md)“延后”）。
 - `content.*` Webhook：第 4 项（挂在 `publishLocked`；已实现，见 [ADR 0022](0022-webhooks.md)）。
 
 ## 影响
