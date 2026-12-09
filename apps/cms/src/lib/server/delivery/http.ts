@@ -1,10 +1,14 @@
-// The Delivery API's HTTP layer (docs/spec/README.md chapter 6, "约定"; docs/adr/0012, 0023):
-// server-side calls with a Delivery Token and the scope the endpoint needs, a rate limit per token
-// (1200 requests a minute; the Event API 120), a CORS allow-list, JSON errors
+// The Delivery API's HTTP layer (docs/spec/README.md chapter 6, "约定"; docs/adr/0012, 0023,
+// 0024): server-side calls with a Delivery Token and the scope the endpoint needs, a rate limit
+// per token (1200 requests a minute; the Event API 120, the site search 600), a CORS allow-list, JSON errors
 // `{ error: { code, message, details } }`, `ETag` / `Last-Modified` with 304 on `If-None-Match`.
 // Endpoints that do not exist, or whose module is off, answer 404.
 import { createHash } from 'node:crypto';
-import { EVENTS_RATE_LIMIT, MAX_EVENTS_BODY_BYTES } from '@bluepax/cms-client/contract';
+import {
+  EVENTS_RATE_LIMIT,
+  MAX_EVENTS_BODY_BYTES,
+  SEARCH_RATE_LIMIT,
+} from '@bluepax/cms-client/contract';
 import type { ModuleRegistry } from '@bluepax/core';
 import type { Database } from '@bluepax/db';
 import type { StorageDriver } from '@bluepax/storage';
@@ -24,6 +28,7 @@ export const INVALID_TOKEN_LIMIT = 60;
 
 const tokenLimiter = new SlidingWindowLimiter(TOKEN_RATE_LIMIT, 60_000);
 const eventsLimiter = new SlidingWindowLimiter(EVENTS_RATE_LIMIT, 60_000);
+const searchLimiter = new SlidingWindowLimiter(SEARCH_RATE_LIMIT, 60_000);
 const invalidLimiter = new SlidingWindowLimiter(INVALID_TOKEN_LIMIT, 60_000);
 
 export interface DeliveryDeps {
@@ -40,6 +45,7 @@ export interface DeliveryDeps {
     token: SlidingWindowLimiter;
     invalid: SlidingWindowLimiter;
     events?: SlidingWindowLimiter;
+    search?: SlidingWindowLimiter;
   };
 }
 
@@ -176,7 +182,9 @@ export async function handleDeliveryRequest(
     const limiter =
       operation.limit === 'events'
         ? (deps.limiters?.events ?? eventsLimiter)
-        : (deps.limiters?.token ?? tokenLimiter);
+        : operation.limit === 'search'
+          ? (deps.limiters?.search ?? searchLimiter)
+          : (deps.limiters?.token ?? tokenLimiter);
     const limit = limiter.hit(auth.id, now.getTime());
     if (!limit.allowed) return rateLimited(limit.retryAfterMs, cors);
     const rate = {

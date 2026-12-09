@@ -47,7 +47,14 @@ import {
   savePost,
   type PostInput,
 } from './posts.ts';
-import { createTerm, deleteTerm, deleteTermTranslation, getTerm, saveTerm } from './terms.ts';
+import {
+  createTerm,
+  deleteTerm,
+  deleteTermTranslation,
+  getTerm,
+  listTerms,
+  saveTerm,
+} from './terms.ts';
 
 /** The code, fields and details of a PostError. */
 async function failure(run: Promise<unknown>) {
@@ -886,5 +893,28 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       ar: 'عربي',
     });
     expect((await getTerm(db, 'category', id)).translations).toHaveLength(1);
+  });
+
+  it('finds posts and terms regardless of case and accents', async () => {
+    const tag = await createTerm(
+      db,
+      'tag',
+      { locale: 'en', name: 'Crème Brûlée', slug: 'creme-brulee' },
+      actor,
+    );
+    expect((await listTerms(db, 'tag', { query: 'CREME brûlee' })).items.map((t) => t.id)).toEqual([
+      tag,
+    ]);
+    const post = await createPost(
+      ctx,
+      { locale: 'en', title: 'Über die Straße', slug: 'uber' },
+      actor,
+    );
+    expect((await listPosts(db, { locale: 'en', query: 'uber die strasse' })).items).toEqual([
+      expect.objectContaining({ id: post }),
+    ]);
+    expect((await pickPosts(db, { locale: 'en', query: 'STRASSE' })).map((p) => p.id)).toEqual([
+      post,
+    ]);
   });
 });

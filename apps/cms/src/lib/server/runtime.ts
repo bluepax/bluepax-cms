@@ -43,6 +43,7 @@ import { UPLOADS_PATH } from './modules/media/files.ts';
 import type { Role } from './roles.ts';
 import { deriveKey, parseEncryptionKey } from './security/crypto.ts';
 import { replayRedirectHistory } from './modules/seo/replay.ts';
+import { fillBodyText } from './search/fill.ts';
 import { startWorker, type Worker } from './worker.ts';
 
 let pool: Pool | undefined;
@@ -235,6 +236,9 @@ export async function startup(): Promise<void> {
     // Moved addresses logged before the redirect table existed become its 301s, once.
     const replayed = await replayRedirectHistory(getDatabase());
     if (replayed !== null) log('info', 'redirect history replayed', { written: replayed });
+    // Bodies saved before search existed get their plain text, once (docs/adr/0024).
+    const filled = await fillBodyText(getDatabase());
+    if (filled > 0) log('info', 'search text filled', { rows: filled });
     const dir = backupsDir();
     if (dir) await finishPendingUpgrade(dir);
     // Migrations are done and the lock is released: now the worker may take jobs.

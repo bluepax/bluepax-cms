@@ -18,20 +18,7 @@ import {
   type SeoFields,
 } from '@bluepax/db';
 import { routeFixedSegments, type RouteTemplates } from '@bluepax/presets';
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  exists,
-  ilike,
-  inArray,
-  ne,
-  notExists,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, inArray, ne, notExists, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import {
@@ -52,7 +39,6 @@ import {
   TRANSITIONS,
   canAct,
   copyState,
-  escapeLike,
   isUuid,
   pgError,
   type StatusAction,
@@ -95,6 +81,8 @@ import {
 } from './blocks.ts';
 import { unknownBlockReferences } from '../posts/references.ts';
 import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
+import { pageBodyText } from '../../search/text.ts';
+import { containsFolded } from '../../search/admin.ts';
 import { PageError } from './errors.ts';
 import { checkSlug } from './slugs.ts';
 
@@ -271,8 +259,7 @@ export async function listPages(
   const query = filter.query?.trim();
   const t = schema.pagesTranslations;
 
-  const matches = (q: string) =>
-    or(ilike(t.title, `%${escapeLike(q)}%`), ilike(t.slug, `%${escapeLike(q)}%`));
+  const matches = (q: string) => containsFolded([t.title, t.slug], q);
 
   if (filter.status === 'missing') {
     const where = and(
@@ -704,6 +691,8 @@ async function writeContent(
       title: content.title,
       slug: content.slug,
       seo: content.seo,
+      // Searched together with the row's own texts (docs/adr/0024).
+      bodyText: pageBodyText(content.blocks),
       updatedBy: actor.id,
       updatedAt: sql`now()`,
       ...(statusChange && statusFields(statusChange)),
@@ -758,6 +747,7 @@ export async function createPage(
         slug: input.slug,
         title,
         seo: emptySeo(),
+        bodyText: '',
         createdBy: actor.id,
         updatedBy: actor.id,
       });

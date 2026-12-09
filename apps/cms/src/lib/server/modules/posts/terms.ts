@@ -11,11 +11,12 @@ import {
   type Localized,
   type SeoFields,
 } from '@bluepax/db';
-import { and, asc, count, desc, eq, exists, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import { emptySeo } from '../../content/seo.ts';
-import { escapeLike, isUuid, pgError } from '../../content/status.ts';
+import { isUuid, pgError } from '../../content/status.ts';
+import { containsFolded } from '../../search/admin.ts';
 import { trackContent } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
 import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
@@ -128,12 +129,7 @@ export async function listTerms(
         db
           .select({ one: sql`1` })
           .from(t)
-          .where(
-            and(
-              eq(t.entityId, main.id),
-              or(ilike(t.name, `%${escapeLike(query)}%`), ilike(t.slug, `%${escapeLike(query)}%`)),
-            ),
-          ),
+          .where(and(eq(t.entityId, main.id), containsFolded([t.name, t.slug], query))),
       )
     : undefined;
   const [total] = await db.select({ n: count() }).from(main).where(where);
