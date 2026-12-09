@@ -65,12 +65,14 @@ export function getDatabase(): Database {
   return database;
 }
 
+/** The folder of the local media storage. */
+export function uploadsDir(): string {
+  return BLUEPAX_UPLOADS_DIR ?? DEFAULT_LOCAL_ROOT;
+}
+
 /** Local media storage (chapter 5); the primary copy of every media file. */
 export function getStorage(): StorageDriver {
-  storage ??= createLocalDriver({
-    root: BLUEPAX_UPLOADS_DIR ?? DEFAULT_LOCAL_ROOT,
-    publicBaseUrl: UPLOADS_PATH,
-  });
+  storage ??= createLocalDriver({ root: uploadsDir(), publicBaseUrl: UPLOADS_PATH });
   return storage;
 }
 
