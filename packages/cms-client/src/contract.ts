@@ -11,6 +11,7 @@ import {
   SITEMAP_PAGE_SIZE,
   SITEMAP_TYPES,
 } from './seo-constants.ts';
+import { SEARCH_TYPES } from './search.ts';
 import { WEBHOOK_CONTENT_TYPES, WEBHOOK_EVENTS } from './webhook-events.ts';
 
 const isoDate = z.iso.datetime({ offset: true }).describe('ISO 8601, UTC');
@@ -196,6 +197,39 @@ function listOf<T extends z.ZodType>(item: T, id: string) {
 export const postListSchema = listOf(postSummarySchema, 'PostList');
 export const termListSchema = listOf(termSchema, 'TermList');
 export const authorListSchema = listOf(authorSchema, 'AuthorList');
+
+// Site search (chapter 6, "站内搜索"; docs/adr/0024).
+
+export const searchHighlightSchema = z
+  .object({ start: z.int(), end: z.int() })
+  .describe(
+    'A matched word in `snippet`: UTF-16 offsets (JavaScript string indexes), end exclusive',
+  )
+  .meta({ id: 'SearchHighlight' });
+
+export const searchResultSchema = z
+  .object({
+    type: z.enum(SEARCH_TYPES),
+    id: z.uuid(),
+    locale: z.string(),
+    slug: z.string(),
+    path,
+    title: z.string().describe('Title, or the name of a category, tag or author'),
+    excerpt: z
+      .string()
+      .describe(
+        'Post: excerpt (else SEO description); page: SEO description or summary; category, tag: description; author: bio or job title',
+      ),
+    snippet: z
+      .string()
+      .describe('About 160 characters around the first match in the text, `…` where cut'),
+    highlights: z.array(searchHighlightSchema).describe('Empty when the match is not in `snippet`'),
+    publishedAt: nullableDate.describe('Pages and posts; null for categories, tags and authors'),
+    cover: mediaSchema.nullable().describe('The cover of a post; null for other types'),
+  })
+  .meta({ id: 'SearchResult' });
+
+export const searchResultsSchema = listOf(searchResultSchema, 'SearchResults');
 
 export interface NavItem {
   id: string;
@@ -536,6 +570,8 @@ export type WebhookPayload = z.infer<typeof webhookPayloadSchema>;
 export type PostList = z.infer<typeof postListSchema>;
 export type TermList = z.infer<typeof termListSchema>;
 export type AuthorList = z.infer<typeof authorListSchema>;
+export type SearchResult = z.infer<typeof searchResultSchema>;
+export type SearchResults = z.infer<typeof searchResultsSchema>;
 export type SitemapIndex = z.infer<typeof sitemapIndexSchema>;
 export type SitemapSegment = z.infer<typeof sitemapSegmentSchema>;
 export type Robots = z.infer<typeof robotsSchema>;
@@ -552,6 +588,7 @@ export interface List<T> {
   total: number;
 }
 export * from './seo-constants.ts';
+export * from './search.ts';
 export {
   WEBHOOK_CONTENT_TYPES,
   WEBHOOK_EVENTS,

@@ -567,6 +567,29 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
     expect((await failure(deleteTranslation(db, id, 'en', actor))).code).toBe('last_translation');
   });
 
+  it('finds titles and slugs regardless of case, accents and Arabic variants', async () => {
+    const cafe = await createPage(
+      ctx,
+      { locale: 'en', title: 'Café Crème 50％', slug: 'cafe-creme' },
+      actor,
+    );
+    const school = await createPage(
+      ctx,
+      { locale: 'ar', title: 'المدرسة', slug: 'madrasa' },
+      actor,
+    );
+    const found = async (locale: string, query: string) =>
+      (await listPages(db, { locale, query })).items.map((item) => item.id);
+    expect(await found('en', 'CAFE creme')).toEqual([cafe]);
+    expect(await found('en', 'crème')).toEqual([cafe]);
+    // Wildcards are literal, the full-width one too (it folds to %).
+    expect(await found('en', '50%')).toEqual([cafe]);
+    expect(await found('en', '％')).toEqual([cafe]);
+    expect(await found('en', '_')).toEqual([]);
+    expect(await found('ar', 'مدرسه')).toEqual([school]);
+    expect(await found('ar', 'أَلمدرسة')).toEqual([school]);
+  });
+
   it('keeps one home page and protects it and linked pages from deletion', async () => {
     const first = await createPage(ctx, { locale: 'en', title: 'Home', slug: 'home' }, actor);
     const second = await createPage(ctx, { locale: 'en', title: 'Start', slug: 'start' }, actor);

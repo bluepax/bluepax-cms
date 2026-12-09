@@ -30,3 +30,4 @@
 | [0021](0021-scheduled-publishing.md)                 | 定时发布                                                           | 已采纳            |
 | [0022](0022-webhooks.md)                             | Webhook：事件、受影响路径、outbox 投递、重试与接收端校验           | 已采纳            |
 | [0023](0023-seo.md)                                  | seo：重定向表、自动 301 / 410、SEO 数据与 404 日志                 | 已采纳            |
+| [0024](0024-site-search.md)                          | 站内搜索：检索列、归一化、`GET /search` 与 SDK                     | 已采纳            |

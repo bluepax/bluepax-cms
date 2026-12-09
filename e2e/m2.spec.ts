@@ -1,4 +1,4 @@
-// End-to-end tests of the M2 items (chapter 12, docs/adr/0018–0023), against the same
+// End-to-end tests of the M2 items (chapter 12, docs/adr/0018–0024), against the same
 // instance as m1.spec.ts. Playwright runs the files in name order in one worker, so the admin
 // and editor accounts from m1.spec.ts exist here.
 import { spawn } from 'node:child_process';
@@ -810,6 +810,95 @@ test('the example frontend serves the SEO files and reports its 404s to the 404 
     await expect(page.getByText('Redirect saved.')).toBeVisible();
     expect(await frontend('/en/never-was-here')).toEqual({ status: 301, location: '/en' });
     expect(site.log()).not.toContain('[404] reports');
+  } finally {
+    site.stop();
+  }
+});
+
+test('visitors search the published content of the example frontend in English and Chinese', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  expect(seoToken, 'the first seo test issues the token').not.toBe('');
+  const site = await startSite(seoToken);
+  try {
+    // The editor publishes an English post, then saves a change without publishing it.
+    await logIn(page, E2E.editor);
+    await page.goto('/posts/new');
+    await page.locator('input[name=title]').fill('Marmalade notes');
+    await page.locator('input[name=slug]').fill('marmalade-notes');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page).toHaveURL(/\/posts\/[0-9a-f-]{36}/);
+    const body = page.locator('.ProseMirror').first();
+    await body.click();
+    await page.keyboard.type('Bitter oranges make the best marmalade.');
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(page.getByText('Saved and published.')).toBeVisible();
+    await body.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Quince jelly is next.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Saved as unpublished changes')).toBeVisible();
+    // The admin list finds it regardless of case and accents.
+    await page.goto('/posts?q=MARMALÄDE');
+    await expect(page.getByRole('link', { name: 'Marmalade notes' })).toBeVisible();
+
+    // And a Chinese post.
+    await page.goto('/posts/new');
+    await page.locator('select[name=locale]').selectOption('zh-CN');
+    await page.locator('input[name=title]').fill('站内搜索指南');
+    await page.locator('input[name=slug]').fill('search-guide');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page).toHaveURL(/\/posts\/[0-9a-f-]{36}/);
+    await page.locator('.ProseMirror').first().click();
+    await page.keyboard.type('用双字切分实现中文全文检索。');
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(page.getByText('Saved and published.')).toBeVisible();
+
+    // A visitor searches from the header of the English home page.
+    await page.goto(`${E2E.site}/en`);
+    const form = page.getByRole('search');
+    await form.getByRole('searchbox').fill('MARMALADE');
+    await form.getByRole('button', { name: 'Search' }).click();
+    await expect(page).toHaveURL(`${E2E.site}/search?locale=en&q=MARMALADE`);
+    await expect(page.getByRole('status')).toHaveText('1 result');
+    const result = page.locator('.results li');
+    await expect(result.getByRole('link', { name: 'Marmalade notes' })).toHaveAttribute(
+      'href',
+      '/en/blog/marmalade-notes',
+    );
+    await expect(result.locator('mark')).toHaveText(['marmalade']);
+    await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex');
+    const headers = (await fetch(`${E2E.site}/search?locale=en&q=marmalade`)).headers;
+    expect(headers.get('cache-control')).toBe('private, no-store');
+    expect(headers.get('x-robots-tag')).toBe('noindex');
+
+    // Saved but unpublished words are not found.
+    await page.goto(`${E2E.site}/search?locale=en&q=quince`);
+    await expect(page.getByRole('status')).toHaveText('0 results');
+    await expect(page.getByText('Nothing found. Try other words.')).toBeVisible();
+
+    // Chinese: two characters of a longer word, highlighted; the language switch keeps the query.
+    await page.goto(`${E2E.site}/search?locale=zh-CN&q=${encodeURIComponent('检索')}`);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+    await expect(page.getByRole('status')).toHaveText('共 1 条结果');
+    await expect(
+      page.locator('.results li').getByRole('link', { name: '站内搜索指南' }),
+    ).toHaveAttribute('href', '/zh-cn/blog/search-guide');
+    await expect(page.locator('.results mark')).toHaveText(['检索']);
+    await page
+      .getByRole('navigation', { name: '语言' })
+      .getByRole('link', { name: 'English' })
+      .click();
+    await expect(page).toHaveURL(`${E2E.site}/search?q=${encodeURIComponent('检索')}&locale=en`);
+    await expect(page.getByRole('status')).toHaveText('0 results');
+
+    // A query the CMS refuses is a notice, not an error page.
+    const response = await page.goto(
+      `${E2E.site}/search?locale=en&q=${encodeURIComponent('a b c d e f g h i j k')}`,
+    );
+    expect(response?.status()).toBe(200);
+    await expect(page.getByRole('alert')).toContainText('at most 200 characters and 10 words');
   } finally {
     site.stop();
   }

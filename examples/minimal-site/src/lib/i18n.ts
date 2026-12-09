@@ -1,5 +1,6 @@
 // The few texts of the frontend itself (content and labels come from the CMS). Chinese for `zh*`
 // languages, English otherwise; a real frontend would use its own i18n library.
+import { SEARCH_MAX_LENGTH, SEARCH_MAX_TERMS, type SearchType } from '@bluepax/cms-client';
 
 const en = {
   skip: 'Skip to content',
@@ -38,6 +39,20 @@ const en = {
   next: 'Next',
   pageOf: (page: number, pages: number) => `Page ${page} of ${pages}`,
   contact: 'Contact',
+  search: 'Search',
+  searchLabel: 'Search this site',
+  searchTitle: (q: string) => `Search: ${q}`,
+  resultCount: (n: number) => (n === 1 ? '1 result' : `${n} results`),
+  noResults: 'Nothing found. Try other words.',
+  queryTooLong: `Too long: a search may have at most ${SEARCH_MAX_LENGTH} characters and ${SEARCH_MAX_TERMS} words.`,
+  queryInvalid: 'Enter the words to search for.',
+  searchTypes: {
+    page: 'Page',
+    post: 'Post',
+    postCategory: 'Category',
+    tag: 'Tag',
+    author: 'Author',
+  } satisfies Record<SearchType, string>,
 };
 
 type Messages = typeof en;
@@ -74,6 +89,14 @@ const zh: Messages = {
   next: '下一页',
   pageOf: (page: number, pages: number) => `第 ${page} / ${pages} 页`,
   contact: '联系',
+  search: '搜索',
+  searchLabel: '搜索本站',
+  searchTitle: (q: string) => `搜索：${q}`,
+  resultCount: (n: number) => `共 ${n} 条结果`,
+  noResults: '没有找到相关内容，换个词试试。',
+  queryTooLong: `搜索词太长：最多 ${SEARCH_MAX_LENGTH} 个字符、${SEARCH_MAX_TERMS} 个词。`,
+  queryInvalid: '请输入要搜索的词。',
+  searchTypes: { page: '页面', post: '文章', postCategory: '分类', tag: '标签', author: '作者' },
 };
 
 export function messages(locale: string | undefined): Messages {

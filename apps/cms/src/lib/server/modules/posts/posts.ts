@@ -24,20 +24,7 @@ import {
   type SeoFields,
 } from '@bluepax/db';
 import { routeFixedSegments, type RouteTemplates } from '@bluepax/presets';
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  exists,
-  ilike,
-  inArray,
-  ne,
-  notExists,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, inArray, ne, notExists, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import {
@@ -58,7 +45,6 @@ import {
   TRANSITIONS,
   canAct,
   copyState,
-  escapeLike,
   isUuid,
   pgError,
   type StatusAction,
@@ -103,6 +89,8 @@ import {
   type MediaUse,
 } from './common.ts';
 import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
+import { postBodyText } from '../../search/text.ts';
+import { containsFolded } from '../../search/admin.ts';
 import { PostError } from './errors.ts';
 import { blockUses, navUses } from './references.ts';
 
@@ -270,8 +258,7 @@ export async function listPosts(
   const page = Math.max(filter.page ?? 1, 1);
   const query = filter.query?.trim();
   const t = schema.postsTranslations;
-  const matches = (q: string) =>
-    or(ilike(t.title, `%${escapeLike(q)}%`), ilike(t.slug, `%${escapeLike(q)}%`));
+  const matches = (q: string) => containsFolded([t.title, t.slug], q);
   const inCategory =
     filter.categoryId && isUuid(filter.categoryId)
       ? exists(
@@ -673,9 +660,7 @@ export async function pickPosts(
       .innerJoin(t, eq(t.entityId, schema.posts.id))
       .where(
         and(
-          query
-            ? or(ilike(t.title, `%${escapeLike(query)}%`), ilike(t.slug, `%${escapeLike(query)}%`))
-            : undefined,
+          query ? containsFolded([t.title, t.slug], query) : undefined,
           options.categoryId && isUuid(options.categoryId)
             ? exists(
                 db
@@ -897,6 +882,8 @@ async function writeContent(
       body: content.body,
       keyTakeaways: content.keyTakeaways,
       seo: content.seo,
+      // Searched together with the row's own texts (docs/adr/0024).
+      bodyText: postBodyText(content.body),
       updatedBy: actor.id,
       updatedAt: sql`now()`,
       ...(publishedAt !== undefined && { publishedAt }),
@@ -938,6 +925,7 @@ export async function createPost(
         slug: input.slug,
         title,
         body: EMPTY_RICH_TEXT,
+        bodyText: '',
         seo: emptySeo(),
         createdBy: actor.id,
         updatedBy: actor.id,
@@ -1016,6 +1004,7 @@ export async function createPostTranslation(
         slug: input.slug,
         title,
         ...copied,
+        bodyText: postBodyText(copied.body),
         seo: emptySeo(),
         createdBy: actor.id,
         updatedBy: actor.id,

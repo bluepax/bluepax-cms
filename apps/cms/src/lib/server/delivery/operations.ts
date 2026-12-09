@@ -1,6 +1,6 @@
-// The operations of the Delivery API v1 (docs/spec/README.md chapter 6, docs/adr/0012, 0023).
-// One table drives the router, the OpenAPI document and the admin's API console. Endpoints that
-// are not built yet (`/search`, catalog, regions) are not listed, so they answer 404 like the
+// The operations of the Delivery API v1 (docs/spec/README.md chapter 6, docs/adr/0012, 0023,
+// 0024). One table drives the router, the OpenAPI document and the admin's API console.
+// Endpoints that are not built yet (catalog, regions) are not listed, so they answer 404 like the
 // endpoints of a switched-off module.
 import { blockJsonSchemas } from '@bluepax/cms-blocks';
 import type { ModuleId } from '@bluepax/core';
@@ -23,12 +23,16 @@ import {
   redirectListSchema,
   resolutionSchema,
   robotsSchema,
+  searchResultsSchema,
   siteSchema,
   sitemapIndexSchema,
   sitemapSegmentSchema,
   termListSchema,
   type Preview,
   MAX_EVENTS_PER_REQUEST,
+  SEARCH_MAX_LENGTH,
+  SEARCH_MAX_TERMS,
+  SEARCH_TYPES,
   SITEMAP_TYPES,
 } from '@bluepax/cms-client/contract';
 import type { DeliveryScope } from '@bluepax/db';
@@ -36,6 +40,7 @@ import { recordNotFound } from '../modules/seo/not-found.ts';
 import { DeliveryError, notFound, type DeliveryContext } from './context.ts';
 import { getPage, pageForPreview } from './pages.ts';
 import { getAuthor, getPost, listAuthors, listPosts, listTerms, postForPreview } from './posts.ts';
+import { search } from './search.ts';
 import { feed, llms, redirectList, robots, sitemapIndex, sitemapSegment } from './seo-data.ts';
 import { getSite } from './site.ts';
 
@@ -75,8 +80,11 @@ export interface Operation {
   status?: 200 | 202;
   /** The token scope it needs; `delivery:read` unless given. */
   scope?: DeliveryScope;
-  /** The rate limit it counts against: every token's 1200 a minute, or the Event API's 120. */
-  limit?: 'delivery' | 'events';
+  /**
+   * The rate limit it counts against: every token's 1200 a minute, the Event API's 120 or the
+   * site search's 600.
+   */
+  limit?: 'delivery' | 'events' | 'search';
   /**
    * Previews must never be cached or indexed (chapter 6, frontend checklist step 5); events are
    * not content.
@@ -432,6 +440,35 @@ export const OPERATIONS: readonly Operation[] = [
     response: feedSchema,
     cache: 'revalidate',
     handler: (ctx, { query }) => feed(ctx, query),
+  },
+  {
+    operationId: 'search',
+    method: 'GET',
+    path: '/search',
+    module: 'api',
+    summary: 'Site search: published content matching every word, best match first',
+    params: [
+      {
+        name: 'q',
+        in: 'query',
+        required: true,
+        description: `Words to find, separated by spaces; all must match (at most ${SEARCH_MAX_LENGTH} characters and ${SEARCH_MAX_TERMS} words)`,
+        schema: { type: 'string', minLength: 1, maxLength: SEARCH_MAX_LENGTH },
+      },
+      locale,
+      {
+        name: 'type',
+        in: 'query',
+        required: false,
+        description: `Only these content types, comma-separated: ${SEARCH_TYPES.join(', ')}`,
+        schema: text,
+      },
+      ...paging,
+    ],
+    response: searchResultsSchema,
+    limit: 'search',
+    cache: 'revalidate',
+    handler: (ctx, { query }) => search(ctx, query),
   },
   {
     operationId: 'reportEvents',

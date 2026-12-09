@@ -472,7 +472,7 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
     });
 
     it('answers 404 for endpoints that are not built and 405 for wrong methods', async () => {
-      for (const path of ['/search?q=x', '/seo/unknown', '/catalog/products/items', '/regions']) {
+      for (const path of ['/seo/unknown', '/catalog/products/items', '/regions']) {
         expect(await errorOf(path)).toEqual({ status: 404, code: 'not_found' });
       }
       const wrong = await call('/site', { method: 'DELETE' });
