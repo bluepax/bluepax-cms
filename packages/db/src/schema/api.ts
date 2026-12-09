@@ -23,6 +23,17 @@ export const DELIVERY_SCOPES = ['delivery:read', 'events:write'] as const;
 export type DeliveryScope = (typeof DELIVERY_SCOPES)[number];
 
 /**
+ * Scopes of a Management Token (chapter 6, docs/adr/0025). Reading content, inquiries and the
+ * origin check add theirs when they ship (M3, M4).
+ */
+export const MANAGEMENT_SCOPES = ['system:read'] as const;
+export type ManagementScope = (typeof MANAGEMENT_SCOPES)[number];
+
+/** Kinds of API token: the frontend's Delivery Tokens and the internal systems' Management Tokens. */
+export const TOKEN_KINDS = ['delivery', 'management'] as const;
+export type TokenKind = (typeof TOKEN_KINDS)[number];
+
+/**
  * The frontend's secrets; at most one row. The preview secret signs preview links and the
  * webhook secret signs webhook deliveries (both encrypted with ENCRYPTION_KEY, since the CMS
  * signs with them; docs/adr/0012, 0022). The form key follows with `inquiries` (M4).
@@ -47,13 +58,16 @@ export const frontends = pgTable(
   (t) => [uniqueIndex('frontends_key_unique').on(t.key)],
 );
 
-/** API tokens. Only Delivery Tokens in M1; Management Tokens follow with the Management API. */
+/**
+ * API tokens: Delivery Tokens for the frontend (docs/adr/0012) and Management Tokens for internal
+ * systems (docs/adr/0025). Both are issued by admins, scoped, and kept as hashes only.
+ */
 export const apiTokens = pgTable(
   'api_tokens',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    /** `delivery`. */
-    kind: text('kind').notNull(),
+    /** `delivery` or `management`. */
+    kind: text('kind').$type<TokenKind>().notNull(),
     /** Label chosen by the admin, e.g. `production`. */
     name: text('name').notNull(),
     /** The first characters of the token, shown in lists to tell tokens apart. */
@@ -72,7 +86,7 @@ export const apiTokens = pgTable(
   (t) => [
     uniqueIndex('api_tokens_hash_unique').on(t.tokenHash),
     index('api_tokens_kind_idx').on(t.kind, t.createdAt.desc()),
-    check('api_tokens_kind_check', sql`${t.kind} in ('delivery')`),
+    check('api_tokens_kind_check', sql`${t.kind} in ('delivery', 'management')`),
   ],
 );
 
