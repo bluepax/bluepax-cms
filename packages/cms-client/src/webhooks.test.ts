@@ -2,9 +2,16 @@
 // own signer is checked against it in apps/cms (webhooks/signing.test.ts).
 import { describe, expect, it } from 'vitest';
 import type { WebhookPayload } from './contract.ts';
-import { memoryDeliveryStore, verifyWebhook, type WebhookDeliveryStore } from './index.ts';
+import {
+  memoryDeliveryStore,
+  verifyWebhook,
+  WEBHOOK_DEDUPE_SECONDS,
+  type WebhookDeliveryStore,
+} from './index.ts';
 
 const SECRET = 'bpxw_webhook-secret-for-tests';
+// The timestamps are checked against this fixed time; the delivery stores keep their own clocks
+// (the real one unless a test gives them another), so no test depends on today's date.
 const now = new Date('2026-12-03T10:00:00Z');
 const seconds = Math.floor(now.getTime() / 1000);
 
@@ -179,6 +186,26 @@ describe('verifyWebhook', () => {
     ).toMatchObject({ duplicate: false });
   });
 
+  it('remembers a delivery ID for 24 hours of the store’s clock, whatever `now` says', async () => {
+    // A store clock years away from `now`: only the store decides when an ID expires.
+    let clock = Date.parse('2031-01-01T00:00:00Z');
+    const memory = memoryDeliveryStore({ now: () => clock });
+    const ttls: number[] = [];
+    const store: WebhookDeliveryStore = {
+      claim: (id, ttlSeconds) => {
+        ttls.push(ttlSeconds);
+        return memory.claim(id, ttlSeconds);
+      },
+      release: (id) => memory.release(id),
+    };
+    expect(await verify(await request(), store)).toMatchObject({ duplicate: false });
+    clock += WEBHOOK_DEDUPE_SECONDS * 1000 - 1;
+    expect(await verify(await request(), store)).toMatchObject({ duplicate: true });
+    clock += 1;
+    expect(await verify(await request(), store)).toMatchObject({ duplicate: false });
+    expect(ttls).toEqual([WEBHOOK_DEDUPE_SECONDS, WEBHOOK_DEDUPE_SECONDS, WEBHOOK_DEDUPE_SECONDS]);
+  });
+
   it('handles a delivery again after release(), e.g. when handling failed', async () => {
     const store = memoryDeliveryStore();
     const first = await verify(await request(), store);
@@ -217,18 +244,22 @@ describe('verifyWebhook', () => {
 });
 
 describe('memoryDeliveryStore', () => {
-  it('forgets IDs once they expire and keeps at most maxEntries', () => {
+  it('forgets IDs once their time is up and keeps at most maxEntries', () => {
     let clock = 0;
     const store = memoryDeliveryStore({ maxEntries: 2, now: () => clock });
-    expect(store.claim('a', new Date(100))).toBe(true);
-    expect(store.claim('a', new Date(100))).toBe(false);
-    clock = 100;
-    expect(store.claim('a', new Date(200))).toBe(true);
-    expect(store.claim('b', new Date(200))).toBe(true);
-    expect(store.claim('c', new Date(200))).toBe(true);
+    expect(store.claim('a', 10)).toBe(true);
+    clock = 9_999;
+    expect(store.claim('a', 10)).toBe(false);
+    clock = 10_000;
+    expect(store.claim('a', 10)).toBe(true);
+    expect(store.claim('b', 10)).toBe(true);
+    expect(store.claim('c', 10)).toBe(true);
     expect(store.size).toBe(2);
     // `a` was the oldest and went first.
-    expect(store.claim('a', new Date(200))).toBe(true);
+    expect(store.claim('a', 10)).toBe(true);
+    clock = 20_000;
+    expect(store.size).toBe(0);
     expect(() => memoryDeliveryStore({ maxEntries: 0 })).toThrow(RangeError);
+    expect(() => store.claim('d', 0)).toThrow(RangeError);
   });
 });

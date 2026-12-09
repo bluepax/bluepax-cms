@@ -112,7 +112,8 @@ export async function POST({ request }: { request: Request }) {
 
 - 必须传**原始**请求体：`Request`，或 `{ headers, body }`（收到的原样字符串或字节）。解析后再序列化的请求体验签会失败。
 - 投递 ID 默认存在进程内的 `memoryDeliveryStore()`。前台有多个实例时，请传入共享的 `store`，其
-  `claim(id, expiresAt)` 须是原子的（例如 Redis `SET key 1 NX PXAT`）。
+  `claim(id, ttlSeconds)` 须是原子的，并按存储自己的时钟计时（例如 Redis `SET key 1 NX EX <ttlSeconds>`）。
+  `now` 选项只影响时间戳检查，不影响投递 ID 记住的 24 小时。
 - 不认识的事件照常通过：v1 只会新增事件与字段。忽略的事件也请返回 2xx；返回 `410` 表示让 CMS 不再重试。
 - 签名：`X-BluePax-Signature: sha256=<hex>`，即以密钥的 UTF-8 字节为 key，对 `{X-BluePax-Timestamp}.{请求体}` 计算的
   HMAC-SHA256，每次尝试重新签名。

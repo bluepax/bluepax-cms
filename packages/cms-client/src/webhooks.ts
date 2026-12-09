@@ -26,19 +26,25 @@ export const WEBHOOK_DEDUPE_SECONDS = 24 * 60 * 60;
 export const WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;
 
 /**
- * Remembers delivery IDs that were handled, so a repeated delivery is recognised. `claim` must be
- * atomic when several processes share the store (e.g. Redis `SET key 1 NX PXAT <expiresAt>`).
+ * Remembers delivery IDs that were handled, so a repeated delivery is recognised. The store counts
+ * the lifetime on its own clock, so it never compares a time taken from one clock with another
+ * (`verifyWebhook`'s `now` only checks the timestamp). `claim` must be atomic when several
+ * processes share the store (e.g. Redis `SET key 1 NX EX <ttlSeconds>`).
  */
 export interface WebhookDeliveryStore {
-  /** Records `id` until `expiresAt`; false when it is already recorded and not expired. */
-  claim(id: string, expiresAt: Date): boolean | Promise<boolean>;
+  /**
+   * Records `id` for the next `ttlSeconds` of the store's own clock; false when it is already
+   * recorded and not expired.
+   */
+  claim(id: string, ttlSeconds: number): boolean | Promise<boolean>;
   /** Forgets `id`, so the CMS's next retry of that delivery is handled again. */
   release(id: string): void | Promise<void>;
 }
 
 /**
- * An in-process store of the most recent `maxEntries` delivery IDs (default 10 000). A frontend
- * that runs several processes or instances needs a shared store instead.
+ * An in-process store of the most recent `maxEntries` delivery IDs (default 10 000). Its clock is
+ * `now` (default `Date.now`, milliseconds). A frontend that runs several processes or instances
+ * needs a shared store instead.
  */
 export function memoryDeliveryStore(
   options: { maxEntries?: number; now?: () => number } = {},
@@ -47,7 +53,9 @@ export function memoryDeliveryStore(
   if (!Number.isInteger(max) || max < 1)
     throw new RangeError('maxEntries must be a positive integer');
   const now = options.now ?? Date.now;
-  // ID → expiry (ms). Entries share one lifetime, so insertion order is expiry order.
+  // ID → expiry (ms). verifyWebhook claims every ID for the same lifetime, so insertion order is
+  // expiry order and pruning stops at the first live entry; an ID claimed for a shorter time
+  // behind a longer one is pruned later but already counts as expired in `claim`.
   const entries = new Map<string, number>();
   const prune = () => {
     const at = now();
@@ -57,12 +65,14 @@ export function memoryDeliveryStore(
     }
   };
   return {
-    claim(id, expiresAt) {
+    claim(id, ttlSeconds) {
+      if (!(ttlSeconds > 0)) throw new RangeError('ttlSeconds must be positive');
       prune();
+      const at = now();
       const current = entries.get(id);
-      if (current !== undefined && current > now()) return false;
+      if (current !== undefined && current > at) return false;
       entries.delete(id);
-      entries.set(id, expiresAt.getTime());
+      entries.set(id, at + ttlSeconds * 1000);
       while (entries.size > max) {
         const oldest = entries.keys().next();
         if (oldest.done) break;
@@ -97,6 +107,10 @@ export interface VerifyWebhookOptions {
   /** Where handled delivery IDs are kept; an in-process store by default. */
   store?: WebhookDeliveryStore;
   toleranceSeconds?: number;
+  /**
+   * The time the timestamp is checked against (default: the current time). The store remembers
+   * delivery IDs on its own clock, so this does not move the 24 hours of deduplication.
+   */
   now?: Date;
 }
 
@@ -252,8 +266,7 @@ export async function verifyWebhook(
   // Only now, with signature and time checked, may the ID be taken: a forged request cannot
   // occupy it.
   const store = options.store ?? (defaultStore ??= memoryDeliveryStore());
-  const expiresAt = new Date(now.getTime() + WEBHOOK_DEDUPE_SECONDS * 1000);
-  const fresh = await store.claim(deliveryId, expiresAt);
+  const fresh = await store.claim(deliveryId, WEBHOOK_DEDUPE_SECONDS);
   const at = new Date(signedAt * 1000);
   if (!fresh) return { ok: true, duplicate: true, deliveryId, timestamp: at };
   return {
