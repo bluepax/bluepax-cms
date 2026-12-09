@@ -156,7 +156,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 | regions / insights / ai | regions、regional\_offices；gsc\_daily、ga4\_daily、crawler\_hits\_daily、geo\_prompts、geo\_runs、geo\_results；ai\_providers、ai\_prompt\_templates、ai\_jobs、brand\_facts |
 
 - 索引：外键 B-tree；列表 (locale, status, published\_at DESC)；目录 (catalog\_type\_id, category\_id, sort\_order)；`catalog_item_specs` 的 (spec\_id, num\_value) 与 (spec\_id, text\_value)；`inquiries.fields` GIN；`redirects.from_path` 唯一。
-- 全文检索：翻译表生成列 `search_vector`（按语言选检索配置）+ GIN；型号模糊匹配用 pg\_trgm；阿拉伯语在生成检索列与处理查询词时做同一套归一化（去音标与延长符，أ / إ / آ → ا，ى → ي，ة → ه），只作用于检索列与查询词，存储和显示的原文不变。
+- 全文检索：页面、文章、文章分类、标签与作者的翻译表各有生成列 `search_vector` + GIN 索引。按语言主代码选 PostgreSQL 自带的检索配置（如 `en` → english、`fr` → french，做词干还原并忽略停用词），没有对应配置的语言用 simple；阿拉伯文在归一化之后按 light10 规则去掉常见的冠词、连词与词尾（与 Lucene / Elasticsearch 的阿拉伯文分析相同），不用自带的 arabic 配置；中文、日文、韩文不依赖分词扩展，连续的文字切成相邻两字的片段（“搜索引擎” → 搜索 / 索引 / 引擎），查询词同样切分并要求片段相邻出现。权重：标题与名称最高，其次是摘要、文章要点、SEO 描述与分类 / 标签 / 作者的介绍，最低是正文（区块文字与富文本，写入翻译行时提取为纯文本列）。生成检索列与处理查询词用同一套归一化：Unicode 兼容折叠（全角字符、阿拉伯文表现形式）、不分大小写、去重音；阿拉伯文另去音标与延长符，أ / إ / آ → ا，ى → ي，ة → ه。归一化只作用于检索列与查询词，存储和显示的原文不变。型号模糊匹配用 pg\_trgm，随目录模块建扩展与索引。
 - 时间一律存 UTC（timestamptz）；结构只经迁移修改，模块迁移在模块目录内，关闭模块不删表；日志类表按保留期定期清理。
 
 ## 5. 媒体与存储
@@ -228,7 +228,7 @@ CMS 用路由模板生成 canonical、hreflang、sitemap、RSS、llms.txt、富�
 | `GET /posts`、`/posts/{slug}`、`/post-categories`、`/tags`、`/authors`、`/authors/{slug}` | 文章、分类、标签、作者 |
 | `GET /catalog/{type}/categories`、`/items`、`/items/{slug}` | 目录；列表可按规格与品牌筛选并返回可用筛选项 |
 | `GET /regions` | 区域与分部 |
-| `GET /search?q=` | 站内搜索 |
+| `GET /search?q=` | 站内搜索，见下文“站内搜索” |
 | `GET /seo/sitemap`、`/seo/robots`、`/seo/llms`、`/seo/redirects`、`/feed` | sitemap（`/seo/sitemap` 为索引，`/seo/sitemap/{type}` 为按内容类型的分片）、robots、llms.txt、301 表、RSS 的数据，见下文“SEO 数据与事件” |
 | `GET /schema/blocks` | 区块 JSON Schema |
 
@@ -239,6 +239,13 @@ CMS 用路由模板生成 canonical、hreflang、sitemap、RSS、llms.txt、富�
 - llms.txt：按 llmstxt.org 格式，以站点名与主语言的默认描述开头，按内容语言分节列出首页、已发布页面、最新 50 篇文章与文章分类（不含 noindex）。robots 与 llms.txt 同时返回拼好的文本；sitemap 与 RSS（各语言最新 20 篇文章）的 XML 由 SDK 生成。
 - 全局默认：各内容语言的默认描述与一张默认分享图，是 `seo` 对象中描述与 OG 的最后一级回退。
 - Event API：一次请求最多 100 个事件，每个 Token 每分钟 120 次请求；v1 记录 `not_found`（路径、来源页、UA），不认识的事件类型忽略。404 日志按路径与日期（UTC）聚合：每天每个路径一行，记次数、首次与最近时间、最近一次的来源页与 UA，不记访客 IP；每天最多记录 10,000 个不同路径，超出的只计数。
+
+**站内搜索**（`GET /search?q=`）
+
+- 范围：一种语言（`locale`，默认主语言）的线上内容——已发布的页面与文章、有该语言译文的文章分类与标签、开启作者页的作者；草稿、待审、已下线的语言版本与工作副本不可搜，设为 noindex 的内容不列入。可用 `type` 只搜其中几类。
+- 查询：最多 200 个字符、10 个词，词之间为“且”；按相关度排序（权重见第 4 章“全文检索”），同分时较新的在前；分页与列表接口相同。
+- 每条结果：类型、ID、语言、标题、前台地址、摘要，命中处前后约 160 字的原文片段与命中词在片段中的位置（前台自行高亮，接口不返回 HTML）；文章另带发布时间与封面。
+- 限速：每个 Token 每分钟 600 次，单独计数，不占内容接口的配额；v1 不记录搜索词。
 
 **Webhook 事件**（载荷含事件名、时间、内容类型与 ID、locale、受影响的路径；头 `X-BluePax-Event`、`X-BluePax-Delivery-Id`（每次投递唯一，重试时不变）、`X-BluePax-Timestamp`（Unix 秒）与 `X-BluePax-Signature`（对 `{timestamp}.{原始请求体}` 计算 HMAC-SHA256，每次重试用新时间戳重新签名）；失败按指数退避重试，最多 8 次，记入 `webhook_deliveries`）
 
@@ -581,7 +588,7 @@ Fix ... #121
 | Webhook | 超时 10 秒，指数退避最多 8 次，投递记录保留 30 天；接收端时间戳容差 5 分钟，投递 ID 去重 24 小时 |
 | 日志保留 | 404 日志 90 天、审计日志 365 天、邮件通知记录 90 天 |
 | 备份 | 每天 03:00（站点时区）备份一次；保留最近 7 天的每日备份，另保留最近 4 周每周日的那份，最多共 11 份 |
-| 限速 | Delivery Token 1200 次 / 分钟；询盘每 IP 5 次 / 10 分钟；登录每 IP 20 次 / 10 分钟；Event API 每 Token 120 次 / 分钟 |
+| 限速 | Delivery Token 1200 次 / 分钟；询盘每 IP 5 次 / 10 分钟；登录每 IP 20 次 / 10 分钟；Event API 每 Token 120 次 / 分钟；站内搜索每 Token 600 次 / 分钟 |
 | AI | 未设月度费用上限时不允许调用；引用监测每周一次 |
 
 **开工清单**
