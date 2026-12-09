@@ -4,7 +4,7 @@
 
 A minimal SvelteKit frontend for [BluePax CMS](../../README.md). It only depends on the public SDK
 [`@bluepax/cms-client`](../../packages/cms-client/README.md) and renders the home page, block pages,
-posts, categories, tags, authors, 404 pages and previews from the Delivery API. Styles are kept to a
+posts, categories, tags, authors, search results, 404 pages and previews from the Delivery API. Styles are kept to a
 minimum on purpose: copy it as a starting point, not as a theme. It also serves the sitemap,
 robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
 
@@ -30,6 +30,11 @@ robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
 - **Blocks**: the standard blocks (`src/lib/components/blocks/`); rich text is the API's safe HTML.
   `{@html}` is only used for the API's `html` fields and for JSON-LD. Unknown block types are skipped
   and logged. Blocks 7, 8 and 10 wait for the catalog and regions endpoints (M4).
+- **Search** at `/search?q=…&locale=…` (`search` + `snippetParts`): a plain GET form in the header
+  of every page searches the shown language, no JavaScript needed. Results show their type, title,
+  and snippet with the matched words in `<mark>`, ten per page. `maxlength` on the form stops most
+  queries the CMS would refuse; its `400 query_too_long` is shown as a notice. The page is
+  `noindex` with `Cache-Control: private, no-store`, and the language switcher keeps the query.
 - **Preview** at `/preview?token=…` (the editors' "预览" button): `Cache-Control: no-store` and
   `X-Robots-Tag: noindex, nofollow`.
 - **CMS unavailable**: responses are cached with their ETags; while the CMS cannot be reached, cached

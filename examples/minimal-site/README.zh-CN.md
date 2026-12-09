@@ -4,7 +4,7 @@
 
 [BluePax CMS](../../README.zh-CN.md) 的最小 SvelteKit 前台。它只依赖公开 SDK
 [`@bluepax/cms-client`](../../packages/cms-client/README.zh-CN.md)，从 Delivery API 渲染首页、区块页、文章、分类、
-标签、作者、404 页与预览。样式刻意保持最少：请把它当作起点，而不是主题。它也输出 sitemap、
+标签、作者、搜索结果、404 页与预览。样式刻意保持最少：请把它当作起点，而不是主题。它也输出 sitemap、
 robots.txt、llms.txt 与 RSS，并把 404 上报给 CMS。
 
 - **只在服务端运行。** 页面在服务端渲染（`csr = false`）；Delivery Token 在 `src/lib/server/` 中从
@@ -24,6 +24,10 @@ robots.txt、llms.txt 与 RSS，并把 404 上报给 CMS。
   标签（`verification`）。
 - **区块**：标准区块见 `src/lib/components/blocks/`；富文本使用接口返回的安全 HTML。`{@html}` 只用于接口的 `html`
   字段与 JSON-LD。不认识的区块类型被跳过并记录日志。区块 7、8、10 要等目录与区域端点（M4）。
+- **站内搜索**：`/search?q=…&locale=…`（`search` + `snippetParts`）。每个页面的页头有一个纯 HTML 的 GET 表单，
+  搜当前语言，不需要脚本。结果显示类型、标题与片段，命中词用 `<mark>` 标出，每页 10 条。表单的 `maxlength` 拦住大部分
+  CMS 会拒绝的查询，CMS 的 `400 query_too_long` 显示为提示。该页 `noindex`、`Cache-Control: private, no-store`，切换
+  语言时保留搜索词。
 - **预览**：`/preview?token=…`（编辑器的“预览”按钮），响应带 `Cache-Control: no-store` 与
   `X-Robots-Tag: noindex, nofollow`。
 - **CMS 不可用时**：响应按 ETag 缓存；CMS 连不上时，已缓存的页面照常显示，其余请求返回 503 并带 `Retry-After`。
