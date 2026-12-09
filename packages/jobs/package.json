@@ -13,7 +13,7 @@
   "dependencies": {
     "@bluepax/db": "workspace:*",
     "drizzle-orm": "^0.45.4",
-    "pg-boss": "12.39.0"
+    "pg-boss": "12.41.0"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
