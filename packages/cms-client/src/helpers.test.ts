@@ -5,6 +5,7 @@ import {
   knownBlock,
   routePath,
   serializeJsonLd,
+  snippetParts,
   verifyPreviewToken,
 } from './index.ts';
 
@@ -106,5 +107,44 @@ describe('helpers', () => {
     const hero = knownBlock(block('hero'));
     expect(hero?.type).toBe('hero');
     expect(knownBlock(block('custom-carousel'))).toBeNull();
+  });
+});
+
+describe('snippetParts', () => {
+  it('cuts a snippet at its highlights', () => {
+    const snippet = '…用搜索引擎找到 Search results';
+    expect(
+      snippetParts(snippet, [
+        { start: 2, end: 4 },
+        { start: 9, end: 15 },
+      ]),
+    ).toEqual([
+      { text: '…用', match: false },
+      { text: '搜索', match: true },
+      { text: '引擎找到 ', match: false },
+      { text: 'Search', match: true },
+      { text: ' results', match: false },
+    ]);
+    expect(snippetParts('plain', [])).toEqual([{ text: 'plain', match: false }]);
+    expect(snippetParts('', [])).toEqual([]);
+  });
+
+  it('copes with highlights out of order, overlapping or out of range', () => {
+    const parts = snippetParts('abcdefgh', [
+      { start: 5, end: 7 },
+      { start: 0, end: 3 },
+      { start: 2, end: 4 },
+      { start: 6, end: 99 },
+      { start: 20, end: 30 },
+      { start: 4, end: 4 },
+    ]);
+    expect(parts).toEqual([
+      { text: 'abc', match: true },
+      { text: 'd', match: true },
+      { text: 'e', match: false },
+      { text: 'fg', match: true },
+      { text: 'h', match: true },
+    ]);
+    expect(parts.map((p) => p.text).join('')).toBe('abcdefgh');
   });
 });

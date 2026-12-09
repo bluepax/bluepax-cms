@@ -89,6 +89,7 @@ if (route.status === 200 && route.type === 'post') {
 | `getLlms()`                                                    | `GET /seo/llms`                                                         |
 | `listRedirects({ page, pageSize })`                            | `GET /seo/redirects`                                                    |
 | `getFeed({ locale })`                                          | `GET /feed`                                                             |
+| `search({ q, locale, type, page, pageSize })`                  | `GET /search` (600 a minute per token; not kept in the cache)           |
 | `reportEvents(events)`, `reportNotFound({ path, … })`          | `POST /events` (Event API, `events:write`; never cached or retried)     |
 | `getOpenApi()`                                                 | `GET /openapi.json` (no token)                                          |
 
@@ -152,6 +153,29 @@ rssXml(await cms.getFeed({ locale: 'en' }), { selfUrl: 'https://www.example.com/
   seconds). The CMS keeps them in its 404 log, totalled per path and day, without IP addresses.
 - `/site` carries the search engines' site verification tags in `verification`
   (`<meta name content>` for the `<head>`).
+
+### Site search
+
+`search({ q, locale, type, page, pageSize })` finds the published pages, posts, categories, tags and
+public authors of a language that match every word of `q` (at most `SEARCH_MAX_LENGTH` 200
+characters and `SEARCH_MAX_TERMS` 10 words; longer queries answer `400 query_too_long`). Case,
+accents and Arabic letter variants do not matter; Chinese, Japanese and Korean match by
+two-character pieces. Each result has `type`, `path`, `title`, `excerpt`, a `snippet` of about 160
+characters and the matched words in it as `highlights` (UTF-16 offsets). Render them with
+`snippetParts`, never as HTML:
+
+```ts
+import { snippetParts } from '@bluepax/cms-client';
+
+const { items, total } = await cms.search({ q: 'release notes', locale: 'en' });
+for (const part of snippetParts(items[0].snippet, items[0].highlights)) {
+  // part.match ? <mark>{part.text}</mark> : part.text
+}
+```
+
+The constants and `snippetParts` are also in `@bluepax/cms-client/search`. Searches have their own
+limit of 600 requests a minute per token. Serve the results page with `noindex` and
+`Cache-Control: private, no-store`.
 
 ### Webhooks
 

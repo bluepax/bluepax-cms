@@ -11,6 +11,7 @@ export * from './json-ld.ts';
 export * from './routes.ts';
 export * from './blocks.ts';
 export * from './seo-constants.ts';
+export * from './search.ts';
 export * from './seo.ts';
 export type {
   Author,
@@ -36,6 +37,8 @@ export type {
   Preview,
   Publisher,
   RedirectList,
+  SearchResult,
+  SearchResults,
   Resolution,
   Robots,
   Seo,

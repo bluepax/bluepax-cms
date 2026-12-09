@@ -24,7 +24,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./contract": "./src/contract.ts",
-    "./routes": "./src/routes.ts"
+    "./routes": "./src/routes.ts",
+    "./search": "./src/search.ts"
   },
   "files": [
     "dist",
@@ -53,6 +54,10 @@
       "./routes": {
         "types": "./dist/routes.d.ts",
         "default": "./dist/routes.js"
+      },
+      "./search": {
+        "types": "./dist/search.d.ts",
+        "default": "./dist/search.js"
       },
       "./package.json": "./package.json"
     }

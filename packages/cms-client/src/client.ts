@@ -17,6 +17,7 @@ import type {
   Preview,
   RedirectList,
   Resolution,
+  SearchResults,
   Robots,
   Site,
   SitemapIndex,
@@ -29,6 +30,7 @@ import {
   OPENAPI_PATH,
   type OperationId,
 } from './endpoints.ts';
+import type { SearchType } from './search.ts';
 import type { SitemapType } from './seo-constants.ts';
 
 /** Any `fetch`-compatible function: the global one, SvelteKit's `event.fetch`, undici's, … */
@@ -100,6 +102,13 @@ export interface RedirectListQuery {
   page?: number | undefined;
   /** 1–5000, default 1000. */
   pageSize?: number | undefined;
+}
+
+export interface SearchQuery extends LocaleQuery, PagingQuery {
+  /** The words to find, all of them (at most 200 characters and 10 words). */
+  q: string;
+  /** Only these content types; all of them when left out. */
+  type?: SearchType | readonly SearchType[] | undefined;
 }
 
 /** A 404 the frontend answered, for `reportNotFound`. */
@@ -293,6 +302,20 @@ export class CmsClient {
   /** `GET /feed`: the latest posts of a language for RSS; render it with `rssXml`. */
   getFeed(query: LocaleQuery = {}, options?: RequestOptions): Promise<Feed> {
     return this.#call('getFeed', {}, { ...query }, options);
+  }
+
+  /**
+   * `GET /search`: published content of a language that matches every word of `q`, best match
+   * first, each with a snippet and the matched words' positions in it (render them with
+   * `snippetParts`). Its own limit of 600 calls a minute per token. Not kept in the response
+   * cache: visitors' queries rarely repeat and would push content out of it.
+   */
+  search(query: SearchQuery, options?: RequestOptions): Promise<SearchResults> {
+    const { type, ...rest } = query;
+    const types = typeof type === 'string' ? type : type?.join(',');
+    return this.#call('search', {}, { ...rest, type: types || undefined }, options, {
+      cache: false,
+    });
   }
 
   /**

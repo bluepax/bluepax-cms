@@ -168,6 +168,19 @@ describe('requests', () => {
     ]);
   });
 
+  it('builds the query of a search', async () => {
+    const { fn, calls } = mockFetch(...Array.from({ length: 3 }, () => json({})));
+    const cms = client(fn);
+    await cms.search({ q: '搜索 engine', locale: 'zh-CN', page: 2, pageSize: 5 });
+    await cms.search({ q: 'a&b', type: ['post', 'tag'] });
+    await cms.search({ q: 'x', type: 'page' });
+    expect(calls.map((c) => c.url.slice(API.length))).toEqual([
+      '/search?q=%E6%90%9C%E7%B4%A2+engine&locale=zh-CN&page=2&pageSize=5',
+      '/search?q=a%26b&type=post%2Ctag',
+      '/search?q=x&type=page',
+    ]);
+  });
+
   it('posts events as JSON, never from the cache', async () => {
     const result = { accepted: 1, recorded: 1 };
     const { fn, calls } = mockFetch(json(result, { status: 202 }), json(result, { status: 202 }));

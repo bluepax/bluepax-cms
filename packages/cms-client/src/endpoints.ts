@@ -26,6 +26,7 @@ export const DELIVERY_ENDPOINTS = {
   getLlms: { path: '/seo/llms', query: [] },
   listRedirects: { path: '/seo/redirects', query: ['page', 'pageSize'] },
   getFeed: { path: '/feed', query: ['locale'] },
+  search: { path: '/search', query: ['q', 'locale', 'type', 'page', 'pageSize'] },
   reportEvents: { path: '/events', query: [], method: 'POST' },
 } as const satisfies Record<
   string,

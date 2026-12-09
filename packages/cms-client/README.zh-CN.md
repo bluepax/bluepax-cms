@@ -50,8 +50,8 @@ if (route.status === 200 && route.type === 'post') {
 方法与端点一一对应（见英文说明中的表格）：`getSite`、`resolveRoute`（总是返回结果，看 `status` 200 / 301 / 410 / 404）、
 `getPage`、`listPosts`（可按 `category` / `tag` / `author` 过滤）、`getPost`、`listPostCategories`、`listTags`、
 `listAuthors`、`getAuthor`、`getBlockSchemas`、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
-`getRobots`、`getLlms`、`listRedirects`、`getFeed`、`reportEvents` / `reportNotFound`（Event API，需要 `events:write`，
-从不缓存或重试）、`getOpenApi`（不需要 Token）。
+`getRobots`、`getLlms`、`listRedirects`、`getFeed`、`search`（站内搜索，不进响应缓存）、`reportEvents` / `reportNotFound`
+（Event API，需要 `events:write`，从不缓存或重试）、`getOpenApi`（不需要 Token）。
 
 每个方法最后一个参数可传 `{ signal }`。`cms.withFetch(fetch)` 返回改用另一个 `fetch`（如 SvelteKit 的
 `event.fetch`）、设置与缓存不变的客户端。
@@ -84,6 +84,15 @@ CMS 提供数据，前台输出文件（`docs/adr/0023`）：
   Token 需要 `events:write` 权限；每个 Token 每分钟最多 120 次 Event API 请求，请合并上报（示例前台每 10 秒发一批）。
   CMS 按路径与日期汇总记入 404 日志，不记 IP。
 - `/site` 的 `verification` 是搜索引擎的站点验证标签（在 `<head>` 中输出 `<meta name content>`）。
+
+### 站内搜索
+
+`search({ q, locale, type, page, pageSize })` 在一种语言里搜已发布的页面、文章、分类、标签与公开的作者，`q` 的每个词
+都要命中（最多 200 个字符、10 个词，即 `SEARCH_MAX_LENGTH`、`SEARCH_MAX_TERMS`；超出答 `400 query_too_long`）。
+不分大小写、重音与阿拉伯文字母变体；中日韩文按相邻两字匹配。每条结果有 `type`、`path`、`title`、`excerpt`、约 160 字的
+`snippet` 和其中命中词的位置 `highlights`（UTF-16 下标）。用 `snippetParts(snippet, highlights)` 切成 `{ text, match }`
+段，按段输出 `<mark>`，不要拼 HTML。常量与 `snippetParts` 也可从 `@bluepax/cms-client/search` 引入。站内搜索单独限速，
+每个 Token 每分钟 600 次。结果页请输出 `noindex` 与 `Cache-Control: private, no-store`。
 
 ### Webhook
 
