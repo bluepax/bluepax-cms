@@ -2,8 +2,9 @@
 
 [简体中文说明（含安装步骤）](https://github.com/bluepax/bluepax-cms/blob/dev/packages/cms-client/README.zh-CN.md)
 
-Typed client of the [BluePax CMS](https://github.com/bluepax/bluepax-cms) Delivery API v1. Its
-types come from the same Zod schemas the CMS generates its OpenAPI document from.
+Typed client of the [BluePax CMS](https://github.com/bluepax/bluepax-cms) Delivery API v1, and of
+the Management API v1 under `@bluepax/cms-client/manage`. Its types come from the same Zod schemas
+the CMS generates its OpenAPI documents from.
 
 **Server-side only.** The Delivery Token must never reach a browser: create the client in server
 code (SvelteKit `+page.server.ts` / `hooks.server.ts`, a Node.js server, an edge function).
@@ -214,6 +215,38 @@ export async function POST({ request }: { request: Request }) {
   tells the CMS to stop retrying.
 - Signature: `X-BluePax-Signature: sha256=<hex>`, the HMAC-SHA256 of `{X-BluePax-Timestamp}.{body}`
   keyed with the secret's UTF-8 bytes, signed anew for every attempt.
+
+## Management API
+
+`@bluepax/cms-client/manage` is for operations and internal systems, not for the frontend. It calls
+`/api/manage/v1` with a **Management Token** (`bpxm_…`), which only an admin can issue on
+"接入与 API". Management Tokens are not tied to an account: what one can do depends on its scopes.
+The API answers server-side calls only (a browser of another origin gets `403`), at most 120
+requests a minute per token.
+
+```ts
+import { createManagementClient } from '@bluepax/cms-client/manage';
+
+const manage = createManagementClient({
+  baseUrl: 'https://cms.example.com',
+  token: process.env.BLUEPAX_MANAGEMENT_TOKEN!, // scope system:read
+});
+
+const status = await manage.getSystemStatus();
+if (status.status !== 'ok') {
+  for (const [name, check] of Object.entries(status.checks)) {
+    if (check.status !== 'ok') console.warn(name, check.status, check.reasons);
+  }
+}
+```
+
+`getSystemStatus()` (`GET /system/status`, scope `system:read`) returns every check (`database`,
+`worker`, `queues`, `backups`, `disk`, `webhooks`, `modules`) with its `status` (`ok`, `warn`,
+`fail`), the `reasons` codes and its values; `status` at the top is the worst of them. A failing
+check is still a 200; only an unreachable database makes the call fail (`CmsError` with
+`kind: 'server'`, status 503). It is never cached. The entry also exports the Zod schemas
+(`systemStatusSchema`, …) and `MANAGEMENT_ENDPOINTS`; the OpenAPI document is
+`GET /api/manage/v1/openapi.json`.
 
 ## License
 
