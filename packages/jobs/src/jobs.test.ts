@@ -91,6 +91,42 @@ describe.skipIf(!baseUrl)('Jobs (pg-boss)', { timeout: 30_000 }, () => {
     await expect(web.work('backup', async () => {})).rejects.toThrow(/worker role/);
   });
 
+  it('tells per queue how many jobs wait past their time and how many failed lately', async () => {
+    const web = jobs({ worker: false, name: 'web' });
+    await web.start();
+    const now = new Date();
+    const due = await web.send('cleanup', {});
+    const later = await web.send('publish', { scheduleId: 'x' });
+    const failed = await web.send('webhook', { deliveryId: 'a' });
+    const failedLongAgo = await web.send('webhook', { deliveryId: 'b' });
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      const set = (id: string | null, assignments: string, values: unknown[]) =>
+        client.query(`update ${JOBS_SCHEMA}.job set ${assignments} where id = $1`, [id, ...values]);
+      await set(due, 'start_after = $2', [new Date(now.getTime() - 10 * 60_000)]);
+      await set(later, 'start_after = $2', [new Date(now.getTime() + 60 * 60_000)]);
+      await set(failed, "state = 'failed', completed_on = $2", [now]);
+      await set(failedLongAgo, "state = 'failed', completed_on = $2", [
+        new Date(now.getTime() - 48 * 3600_000),
+      ]);
+    } finally {
+      await client.end();
+    }
+    const health = await web.queueHealth(now, new Date(now.getTime() - 24 * 3600_000));
+    expect(health).toEqual([
+      { name: 'backup', due: 0, oldestDueAt: null, failed: 0 },
+      {
+        name: 'cleanup',
+        due: 1,
+        oldestDueAt: new Date(now.getTime() - 10 * 60_000),
+        failed: 0,
+      },
+      { name: 'publish', due: 0, oldestDueAt: null, failed: 0 },
+      { name: 'webhook', due: 0, oldestDueAt: null, failed: 1 },
+    ]);
+  });
+
   it('runs a job, retries a failed attempt and keeps one job per singleton key', async () => {
     const worker = jobs();
     await worker.start();

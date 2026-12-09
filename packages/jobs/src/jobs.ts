@@ -71,6 +71,20 @@ export interface QueueInstance {
   stoppedAt: Date | null;
 }
 
+/**
+ * How one queue is doing, for the system status (docs/adr/0025): jobs whose time has come but
+ * that no worker has taken yet, and jobs that failed for good lately.
+ */
+export interface QueueHealth {
+  name: QueueName;
+  /** Jobs in state `created` or `retry` whose start time has passed. */
+  due: number;
+  /** The earliest start time among them; null when none is waiting. */
+  oldestDueAt: Date | null;
+  /** Jobs in state `failed` that finished at or after `failedSince`. */
+  failed: number;
+}
+
 export type JobHandler<N extends QueueName> = (job: Job<JobData[N]>) => Promise<unknown>;
 
 export class Jobs {
@@ -221,6 +235,34 @@ export class Jobs {
       active: queue.activeCount,
       failed: queue.failedCount,
     };
+  }
+
+  /**
+   * Per queue of this system: how many jobs are due at `now` but still waiting, since when, and
+   * how many failed for good since `failedSince`. Read from pg-boss's job table, which is
+   * partitioned by queue name, so each queue is one small scan.
+   */
+  async queueHealth(now: Date, failedSince: Date): Promise<QueueHealth[]> {
+    const names = Object.keys(QUEUES).sort() as QueueName[];
+    const { rows } = await this.#boss.getDb().executeSql(
+      `select q.name,
+              count(j.id) filter (where j.state in ('created', 'retry') and j.start_after <= $1)::int as due,
+              min(j.start_after) filter (where j.state in ('created', 'retry') and j.start_after <= $1) as oldest_due,
+              count(j.id) filter (where j.state = 'failed' and j.completed_on >= $2)::int as failed
+         from unnest($3::text[]) as q(name)
+         left join ${JOBS_SCHEMA}.job j on j.name = q.name
+        group by q.name
+        order by q.name`,
+      [now, failedSince, names],
+    );
+    return (
+      rows as { name: QueueName; due: number; oldest_due: Date | null; failed: number }[]
+    ).map((row) => ({
+      name: row.name,
+      due: row.due,
+      oldestDueAt: row.oldest_due ? new Date(row.oldest_due) : null,
+      failed: row.failed,
+    }));
   }
 
   /** Every process in pg-boss's instance registry, newest heartbeat first. */
