@@ -1,0 +1,3 @@
+ALTER TABLE "pages_translations" ADD COLUMN "body_text" text;--> statement-breakpoint
+ALTER TABLE "pages_translations" ADD COLUMN "search_vector" "tsvector" GENERATED ALWAYS AS (setweight(bluepax_search_vector("locale", coalesce("title", '')), 'A') || setweight(bluepax_search_vector("locale", coalesce("seo"->>'metaDescription', '') || ' ' || coalesce("seo"->>'summary', '') || ' ' || bluepax_search_join("seo"->'keywords')), 'B') || setweight(bluepax_search_vector("locale", coalesce("body_text", '')), 'C')) STORED;--> statement-breakpoint
+CREATE INDEX "pages_translations_search_idx" ON "pages_translations" USING gin ("search_vector");
