@@ -1,13 +1,18 @@
 // Storage abstraction, see docs/spec/README.md chapter 5 ("驱动接口"). Every file read or write
 // goes through a StorageDriver; business code never touches paths or object storage SDKs.
-// Built-in drivers: `local` (this package); `r2` follows in M3. A new driver only implements
-// this interface and registers its factory in `DRIVERS`.
+// Built-in drivers: `local` and `r2` (docs/adr/0027). A new driver only implements this interface
+// and registers its factory in `DRIVERS`.
 import type { Readable } from 'node:stream';
 
 export interface ObjectInfo {
   key: string;
   size: number;
   modifiedAt: Date;
+  /** Drivers that store response headers with the object (R2) return them; local does not. */
+  contentType?: string;
+  cacheControl?: string;
+  /** SHA-256 (hex) recorded with the object at `put`, when the driver stores it (R2). */
+  sha256?: string;
 }
 
 export interface PutOptions {
@@ -15,6 +20,20 @@ export interface PutOptions {
   contentType: string;
   /** `Cache-Control` for drivers that store response headers with the object (R2). */
   cacheControl?: string;
+  /**
+   * Length of a stream body in bytes. Drivers that send the body over HTTP (R2) need it for a
+   * stream; a byte array carries its own length.
+   */
+  size?: number;
+  /** SHA-256 of the body (hex), stored with the object where the driver can (R2). */
+  sha256?: string;
+}
+
+/** The response headers a driver stores with an object (R2); see `StorageDriver.setHeaders`. */
+export interface ObjectHeaders {
+  contentType: string;
+  cacheControl?: string;
+  sha256?: string;
 }
 
 /** Inclusive byte range, as in an HTTP `Range` header. */
@@ -38,10 +57,33 @@ export interface StorageDriver {
   list(prefix?: string): AsyncIterable<ObjectInfo>;
   /** URL the object is served at by this driver. */
   publicUrl(key: string): string;
+  /**
+   * Replaces the response headers stored with an existing object without sending its bytes
+   * again, e.g. a new `Cache-Control` after the media cache lifetime changed (chapter 5).
+   * Only drivers that store headers have it; the local source sets them per request.
+   */
+  setHeaders?(key: string, headers: ObjectHeaders): Promise<void>;
 }
 
 export class StorageKeyError extends Error {
   override name = 'StorageKeyError';
+}
+
+/**
+ * A storage request that failed. `code` is the service's error code (e.g. `AccessDenied`,
+ * `NoSuchBucket`, `SignatureDoesNotMatch`), or `network`, `timeout` or `http_<status>` when the
+ * service gave none; `status` is the HTTP status, null when no response arrived.
+ */
+export class StorageError extends Error {
+  override name = 'StorageError';
+  readonly code: string;
+  readonly status: number | null;
+
+  constructor(message: string, code: string, status: number | null, options?: ErrorOptions) {
+    super(message, options);
+    this.code = code;
+    this.status = status;
+  }
 }
 
 const SEGMENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
