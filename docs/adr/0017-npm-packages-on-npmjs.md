@@ -46,6 +46,12 @@ GHCR 镜像 `ghcr.io/bluepax/bluepax-cms` 不受影响。
 - **dist-tag。** 仍按第 11 章：beta 为 `beta`，正式版为 `latest`。npm 文档没有写明新包只带 `--tag beta` 首发时注册表
   是否同时设 `latest`；首发后用 `npm view @bluepax/cms-client dist-tags` 核对并补记在这里。在 1.0.0 之前，README 一律
   写 `@beta` 或与 CMS 相同的版本号，不依赖 `latest`。
+  - 首发记录（2026-12-10，`1.0.0-beta.54`）：只带 `--tag beta` 发布一个新包时，注册表把 `latest` 也设为同一版本——两个包的
+    dist-tags 都是 `{ latest: 1.0.0-beta.54, beta: 1.0.0-beta.54 }`。此后的 beta 只移动 `beta`，所以在 1.0.0 之前
+    `latest` 一直停在 `1.0.0-beta.54`（除非所有者手动 `npm dist-tag add` 改指），不带版本或标签安装会装到它；README 的
+    `@beta` 写法不受影响。所有者 `npm login` 与两次 `npm publish` 都是在浏览器里确认身份完成的。两个包的版本列表里另有
+    一个 `0.0.0-stage` 存根版本（`stub: true`，说明 “Temporary package placeholder for staged publishing”，由所有者账号在
+    首发前约 2 分钟创建，不带 dist-tag）。
 - **GitHub Packages 上的旧包。** 不再往 GitHub Packages 发布。`@bluepax/cms-client`、`@bluepax/cms-blocks`
   （`1.0.0-beta.34`）在 npmjs 首个版本上线后由所有者在 GitHub 网页上删除，只删这两个 npm 包，GHCR 镜像保留。
   GitHub 不允许把公开包改回私有；删除后 30 天内可以恢复。`docs/acceptance/m1.md` 中当时的记录不改，只加后记。
