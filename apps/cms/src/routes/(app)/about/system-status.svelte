@@ -39,6 +39,7 @@
     backups: m.status_check_backups,
     disk: m.status_check_disk,
     webhooks: m.status_check_webhooks,
+    storageSync: m.status_check_storage_sync,
     modules: m.status_check_modules,
   };
 
@@ -55,6 +56,11 @@
     low_space: m.status_reason_low_space,
     unavailable: m.status_reason_unavailable,
     failed_deliveries: m.status_reason_failed_deliveries,
+    not_enabled: m.status_reason_not_enabled,
+    backfilling: m.status_reason_backfilling,
+    paused: m.status_reason_paused,
+    sync_failed: m.status_reason_sync_failed,
+    sync_stalled: m.status_reason_sync_stalled,
   };
 
   const uses: Record<string, () => string> = {
@@ -139,6 +145,28 @@
             pending: String(last24h.pending),
           }),
         ];
+      }
+      case 'storageSync': {
+        const sync = checks.storageSync;
+        if (sync.mode === 'local') return [];
+        const lines = [
+          m.status_storage_sync_detail({
+            pending: String(sync.pending),
+            failed: String(sync.failed),
+          }),
+        ];
+        if (sync.backfill && !sync.backfill.completedAt) {
+          lines.push(
+            m.status_storage_sync_backfill({
+              synced: String(sync.backfill.synced),
+              total: String(sync.backfill.total),
+            }),
+          );
+        }
+        if (sync.lastSyncedAt) {
+          lines.push(m.status_storage_sync_last({ date: formatDate(sync.lastSyncedAt) }));
+        }
+        return lines;
       }
       case 'modules':
         return [checks.modules.enabled.join(', ')];

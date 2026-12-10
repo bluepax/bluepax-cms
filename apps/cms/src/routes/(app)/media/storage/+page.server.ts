@@ -1,6 +1,13 @@
 import { requirePermission } from '#lib/server/guard.ts';
 import { STORAGE_PERMISSION, mediaAction, mediaContext } from '#lib/server/media-actions.ts';
-import { storageStats } from '#lib/server/modules/media/library.ts';
+import {
+  disableMirror,
+  enableMirror,
+  mirrorFailures,
+  mirrorState,
+  mirrorStats,
+  retryMirrorFailures,
+} from '#lib/server/modules/media/mirror.ts';
 import {
   readR2Settings,
   removeR2Settings,
@@ -16,18 +23,25 @@ import type { Actions, PageServerLoad } from './$types';
 const text = (form: FormData, name: string) => String(form.get(name) ?? '');
 const r2Options = () => ({ key: encryptionKey(), endpoint: r2EndpointOverride() });
 
-export const load: PageServerLoad = async ({ locals }) => {
+/** How many failed items the page lists. */
+const FAILURES_SHOWN = 20;
+
+export const load: PageServerLoad = async ({ locals, depends }) => {
   requirePermission(locals, STORAGE_PERMISSION);
-  const { db, storage } = mediaContext();
-  const [config, stats, r2, timeZone] = await Promise.all([
+  // The page reloads this while the mirror has work waiting (docs/adr/0029).
+  depends('app:storage');
+  const { db } = mediaContext();
+  const [config, mirror, r2, timeZone, failures] = await Promise.all([
     readStorageConfig(db),
-    storageStats(db),
+    mirrorState(db),
     readR2Settings(db, encryptionKey()),
     siteTimeZone(db),
+    mirrorFailures(db, FAILURES_SHOWN),
   ]);
   return {
     config,
-    local: stats.find((s) => s.driver === storage.name) ?? { objects: 0, bytes: 0 },
+    mirror: { ...mirror, stats: await mirrorStats(db, mirror), failures },
+    failuresShown: FAILURES_SHOWN,
     r2,
     timeZone,
     /** BLUEPAX_R2_ENDPOINT is set: R2 requests go to a local S3 emulator. */
@@ -76,4 +90,16 @@ export const actions: Actions = {
     mediaAction(event, STORAGE_PERMISSION, 'r2Remove', (_form, actor) =>
       removeR2Settings(mediaContext().db, actor),
     ),
+  mirrorEnable: (event) =>
+    mediaAction(event, STORAGE_PERMISSION, 'mirrorEnable', (_form, actor) =>
+      enableMirror(mediaContext().db, actor),
+    ),
+  mirrorDisable: (event) =>
+    mediaAction(event, STORAGE_PERMISSION, 'mirrorDisable', (_form, actor) =>
+      disableMirror(mediaContext().db, actor),
+    ),
+  mirrorRetry: (event) =>
+    mediaAction(event, STORAGE_PERMISSION, 'mirrorRetry', async (_form, actor) => {
+      await retryMirrorFailures(mediaContext().db, { actor });
+    }),
 };

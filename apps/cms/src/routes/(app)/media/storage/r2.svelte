@@ -11,18 +11,31 @@
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import type { MirrorState } from '#lib/server/modules/media/mirror.ts';
   import type { R2TestStep, R2View } from '#lib/server/modules/media/r2.ts';
   import { failedFields, formatDateIn, selectClass } from '#lib/ui.ts';
+  import { cn } from '#lib/utils.js';
+  import { r2ErrorText } from './r2-errors.ts';
 
-  // R2 connection of chapter 5 ("接入 R2", docs/adr/0027): save, test, remove.
+  // R2 connection of chapter 5 ("接入 R2", docs/adr/0027): save, test, remove; and switching the
+  // mirror on and off (docs/adr/0029). While it is on, the bucket is fixed and the settings stay.
   let {
     r2,
+    mirror,
     endpoint,
     timeZone,
     form,
-  }: { r2: R2View | null; endpoint: string | null; timeZone: string; form: unknown } = $props();
+  }: {
+    r2: R2View | null;
+    mirror: MirrorState;
+    endpoint: string | null;
+    timeZone: string;
+    form: unknown;
+  } = $props();
 
   const bad = $derived(failedFields(form, 'r2Save'));
+  /** Fields fixed while mirroring is on look fixed, too. */
+  const lockedClass = 'bg-muted text-muted-foreground opacity-100 cursor-not-allowed';
   const test = $derived(r2?.lastTest?.revision === r2?.revision ? r2?.lastTest : null);
   const badge = $derived.by(() => {
     if (!r2) return { text: m.media_r2_not_set(), variant: 'outline' as const };
@@ -56,29 +69,8 @@
     failed: m.media_r2_status_failed,
     skipped: m.media_r2_status_skipped,
   };
-  const errors: Record<string, () => string> = {
-    AccessDenied: m.media_r2_error_AccessDenied,
-    SignatureDoesNotMatch: m.media_r2_error_credentials,
-    InvalidAccessKeyId: m.media_r2_error_credentials,
-    NoSuchBucket: m.media_r2_error_NoSuchBucket,
-    network: m.media_r2_error_network,
-    timeout: m.media_r2_error_timeout,
-    mismatch: m.media_r2_error_mismatch,
-    dns_failed: m.media_r2_error_dns_failed,
-    address_not_allowed: m.media_r2_error_address_not_allowed,
-    tls_failed: m.media_r2_error_tls_failed,
-    connection_failed: m.media_r2_error_connection_failed,
-    http_404: m.media_r2_error_http_404,
-    no_robots_header: m.media_r2_no_robots_header,
-  };
-
   function reason(step: R2TestStep): string | null {
-    if (!step.code) return null;
-    const known = errors[step.code];
-    if (known) return known();
-    const http = /^http_(\d{3})$/.exec(step.code);
-    if (http) return m.media_r2_error_http({ status: http[1]! });
-    return m.media_r2_error_other({ code: step.code });
+    return step.code ? r2ErrorText(step.code) : null;
   }
 </script>
 
@@ -135,6 +127,45 @@
           </ul>
         {/if}
       </section>
+
+      <section class="grid gap-3" aria-labelledby="mirror-title" data-testid="mirror">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 id="mirror-title" class="flex items-center gap-2 text-sm font-medium">
+              {m.media_mirror()}
+              {#if mirror.paused}
+                <Badge variant="destructive" data-testid="mirror-state">
+                  {m.media_mirror_paused()}
+                </Badge>
+              {:else if mirror.enabled}
+                <Badge data-testid="mirror-state">{m.media_mirror_on()}</Badge>
+              {:else}
+                <Badge variant="outline" data-testid="mirror-state">{m.media_mirror_off()}</Badge>
+              {/if}
+            </h3>
+            <p class="text-muted-foreground text-xs">{m.media_mirror_hint()}</p>
+          </div>
+          {#if mirror.enabled}
+            <form method="POST" action="?/mirrorDisable" use:enhance>
+              <Button type="submit" variant="outline">{m.media_mirror_disable()}</Button>
+            </form>
+          {:else}
+            <form method="POST" action="?/mirrorEnable" use:enhance>
+              <Button type="submit" disabled={!r2.tested}>{m.media_mirror_enable()}</Button>
+            </form>
+          {/if}
+        </div>
+        {#if mirror.paused}
+          <Alert.Root variant="destructive">
+            <Alert.Description>{m.media_mirror_paused_hint()}</Alert.Description>
+          </Alert.Root>
+        {:else if !mirror.enabled && !r2.tested}
+          <p class="text-muted-foreground text-xs">{m.media_mirror_needs_test()}</p>
+        {/if}
+        {#if mirror.enabled}
+          <p class="text-muted-foreground text-xs">{m.media_mirror_locked_hint()}</p>
+        {/if}
+      </section>
     {/if}
 
     <form method="POST" action="?/r2Save" use:enhance={submit} class="grid gap-4">
@@ -148,6 +179,8 @@
             autocomplete="off"
             spellcheck="false"
             value={r2?.accountId ?? ''}
+            readonly={mirror.enabled}
+            class={mirror.enabled ? lockedClass : undefined}
             aria-invalid={bad('accountId')}
             aria-describedby="r2-account-hint"
           />
@@ -157,11 +190,16 @@
         </div>
         <div class="grid content-start gap-2">
           <Label for="r2-jurisdiction">{m.media_r2_jurisdiction()}</Label>
+          {#if mirror.enabled}
+            <!-- A disabled select is not sent: the fixed value goes along hidden. -->
+            <input type="hidden" name="jurisdiction" value={r2?.jurisdiction ?? 'default'} />
+          {/if}
           <select
             id="r2-jurisdiction"
-            name="jurisdiction"
-            class={selectClass}
+            name={mirror.enabled ? undefined : 'jurisdiction'}
+            class={cn(selectClass, mirror.enabled && lockedClass)}
             value={r2?.jurisdiction ?? 'default'}
+            disabled={mirror.enabled}
             aria-describedby="r2-jurisdiction-hint"
           >
             <option value="default">{m.media_r2_jurisdiction_default()}</option>
@@ -213,6 +251,8 @@
           autocomplete="off"
           spellcheck="false"
           value={r2?.bucket ?? ''}
+          readonly={mirror.enabled}
+          class={mirror.enabled ? lockedClass : undefined}
           aria-invalid={bad('bucket')}
         />
       </div>
@@ -234,7 +274,7 @@
       </div>
       <div class="flex flex-wrap gap-2">
         <Button type="submit">{m.save()}</Button>
-        {#if r2}
+        {#if r2 && !mirror.enabled}
           <Button type="submit" variant="outline" formaction="?/r2Remove" formnovalidate>
             {m.media_r2_remove()}
           </Button>
