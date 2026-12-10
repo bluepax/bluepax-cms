@@ -163,11 +163,11 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 
 所有文件读写经抽象存储层，业务代码不直接操作路径或调用对象存储 SDK。初始化后默认仅本地；接入 Cloudflare R2 后，上传的文件在本地之外再存一份到 R2，并可选择前台资源从哪一端分发。
 
-- **驱动接口**：`packages/storage` 定义 `StorageDriver`（`put`、`get`、`stat`、`delete`、`exists`、`list`、`publicUrl`）。内置 `local`（`/data/uploads`）与 `r2`（S3 兼容 API：Account ID、Access Key ID、Secret、Bucket、公开域名）。新增驱动只实现接口并登记。
+- **驱动接口**：`packages/storage` 定义 `StorageDriver`（`put`、`get`、`stat`、`delete`、`exists`、`list`、`publicUrl`）。内置 `local`（`/data/uploads`）与 `r2`（S3 兼容 API：Account ID（可选管辖区：欧盟或 FedRAMP）、Access Key ID、Secret、Bucket、公开域名）。新增驱动只实现接口并登记。
 - **对象 key**：原文件 `{yyyy}/{mm}/{hash}.{ext}`，衍生图 `{yyyy}/{mm}/{hash}/{variant}.{ext}`；本地路径与 R2 key 一一对应。
 - **模式**：仅本地（默认），或本地 + R2。本地始终是主副本，R2 只作镜像与分发；关闭 R2 不丢数据，分发源自动回到本地。
 - **写入**：上传先写本地并入库（立即可用），再由 worker 把原文件与全部衍生图上传 R2（失败退避重试）。`media_objects` 记录每个对象在各驱动上的状态（pending / synced / failed）、大小、SHA-256 与同步时间；删除与替换同样同步。R2 对象带 `Content-Type` 与 `Cache-Control`（时长见下文“缓存与收录”）。
-- **接入 R2**：“媒体库 → 存储设置”填写凭证并“测试连接”（写入、读取、删除测试对象，并经公开域名访问）；通过后启用镜像，worker 回填已有文件并显示进度。建议使用只对该 bucket 有读写权限的 API Token，凭证加密入库。
+- **接入 R2**：“媒体库 → 存储设置”填写凭证并“测试连接”（写入、读取、删除测试对象，并经公开域名访问；公开域名的响应不带 `X-Robots-Tag: noindex` 时只给出警告，做法见下文“缓存与收录”）。凭证可以先保存、再测试；当前这套凭证测试通过后才能启用镜像，启用后 worker 回填已有文件并显示进度。建议使用只对该 bucket 有读写权限的 API Token，凭证加密入库。
 - **分发源**：管理员设为本地或 R2；回填完成前不能切到 R2。接口返回的媒体 URL 前缀随之切换，`GET /site` 返回 `mediaOrigin`，切换后发 Webhook 让前台全量刷新；单个对象在 R2 未同步时回退到本地 URL。
 - **存储状态**：当前模式与分发源、各驱动对象数与容量、未同步与失败数；可重试失败项、全量校验（比对 key 与校验和）。
 - **前台源站检查**：输入前台页面 URL（默认取前台的首页与最近发布内容），CMS 拉取 HTML、提取全部媒体地址，按域名归类为本地 / R2 / 其他，并逐个发 HEAD 记录状态码与响应头（本地源响应带 `X-BluePax-Origin: local`）；报告给出来源占比，标出与设置不一致或无法访问的地址，存入 `storage_checks`。也可经 Management API 触发。
