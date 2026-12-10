@@ -1,6 +1,7 @@
-// End-to-end tests of the M3 items (chapter 12, docs/adr/0026–0027), against the same instance
+// End-to-end tests of the M3 items (chapter 12, docs/adr/0026–0028), against the same instance
 // as m1.spec.ts and m2.spec.ts. R2 is the S3 emulator (deploy/dev/compose.yaml, the CI service
-// `s3`): without TEST_S3_ENDPOINT these tests are skipped.
+// `s3`): without TEST_S3_ENDPOINT the R2 tests are skipped.
+import { crc32, deflateSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { createR2Driver } from '../packages/storage/src/index.ts';
 import {
@@ -124,4 +125,61 @@ test('the admin removes the R2 settings', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('R2 settings removed.');
   await expect(page.getByTestId('r2-state')).toHaveText('Not connected');
   await expect(page.getByLabel('Account ID')).toHaveValue('');
+});
+
+/** A PNG of one colour, without an image library. */
+function png(width: number, height: number, rgb: [number, number, number]): Buffer {
+  const row = Buffer.alloc(1 + width * 3);
+  for (let x = 0; x < width; x++) row.set(rgb, 1 + x * 3);
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bits per channel
+  header[9] = 2; // RGB
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+// Derived files come from the worker (docs/adr/0028): the upload is usable at once and the
+// media page shows the AVIF / WebP files once they are made, without a reload.
+test('an uploaded image gets its derived files from the worker', async ({ page }) => {
+  await logIn(page, E2E.admin);
+  await page.goto('/media');
+  await page.getByLabel('Choose files').setInputFiles({
+    name: 'e2e-derived.png',
+    mimeType: 'image/png',
+    buffer: png(1000, 600, [20, 120, 220]),
+  });
+  await page.getByRole('button', { name: 'Upload' }).click();
+  await page.getByRole('link', { name: 'Uploaded' }).click();
+  await expect(page.getByRole('heading', { name: 'e2e-derived.png' })).toBeVisible();
+  // The original is there right away.
+  const original = await page.request.get(
+    (await page.locator('main img').first().getAttribute('src'))!,
+  );
+  expect(original.status()).toBe(200);
+  await page.evaluate(() => {
+    (window as { notReloaded?: boolean }).notReloaded = true;
+  });
+  // The worker hands pending items to the queue every 2 s; the page asks every 3 s.
+  const derived = page.getByRole('link', { name: '1000 px wide' });
+  await expect(derived).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.getByRole('link', { name: '480 px wide' })).toHaveCount(2);
+  await expect(page.getByText('Processing', { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as { notReloaded?: boolean }).notReloaded)).toBe(true);
+  const webp = await page.request.get((await derived.last().getAttribute('href'))!);
+  expect(webp.status()).toBe(200);
+  expect(webp.headers()['content-type']).toBe('image/webp');
 });
