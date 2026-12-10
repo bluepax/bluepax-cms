@@ -5,39 +5,16 @@ import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { join } from 'node:path';
-import { expect, test, type Cookie, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { systemStatusSchema } from '../packages/cms-client/src/manage.ts';
 import { createPool } from '../packages/db/src/index.ts';
 import { E2E } from './config.ts';
+import { logIn } from './login.ts';
 
 test.describe.configure({ mode: 'serial' });
 
 /** A backup file placed in the instance's backups folder (taking a real one needs pg_dump). */
 const BACKUP = 'manual-20261128-120000Z.dump';
-
-/** Session cookie per account: the login form allows 20 attempts per address in 10 minutes. */
-const sessions = new Map<string, Cookie[]>();
-
-/** Signs in, with the account's earlier session while the server still accepts it. */
-async function logIn(page: Page, account: { email: string; password: string }): Promise<void> {
-  const saved = sessions.get(account.email);
-  if (saved) {
-    await page.context().addCookies(saved);
-    await page.goto('/');
-    if (page.url() === `${E2E.cms}/`) return;
-    await page.context().clearCookies();
-  }
-  await page.goto('/login');
-  await page.locator('input[name=email]').fill(account.email);
-  await page.locator('input[name=password]').fill(account.password);
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page).toHaveURL(`${E2E.cms}/`);
-  const cookies = await page.context().cookies(E2E.cms);
-  sessions.set(
-    account.email,
-    cookies.filter((c) => c.name === 'bluepax_session'),
-  );
-}
 
 test.beforeAll(async () => {
   await writeFile(join(E2E.backupsDir, BACKUP), 'PGDMP fake backup for the e2e tests');

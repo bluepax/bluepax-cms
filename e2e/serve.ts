@@ -34,6 +34,8 @@ Object.assign(process.env, {
   HOST: '127.0.0.1',
   PORT: String(E2E.cmsPort),
   ORIGIN: E2E.cms,
+  // R2 goes to the S3 emulator when there is one (deploy/dev/compose.yaml, CI; docs/adr/0027).
+  ...(process.env.TEST_S3_ENDPOINT ? { BLUEPAX_R2_ENDPOINT: process.env.TEST_S3_ENDPOINT } : {}),
 });
 
 // A variable keeps TypeScript from resolving the build output, which does not exist before
