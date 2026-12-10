@@ -363,7 +363,8 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
       actor,
       { offer, version: before.updatedAt.toISOString() },
     );
-    expect(result).toEqual({ slugChanged: false, status: 'draft' });
+    // A draft is not live: it changes directly, without a working copy.
+    expect(result).toEqual({ slugChanged: false, status: 'draft', workingCopy: false });
     const saved = await getTranslation(db, id, 'en');
     expect(saved.title).toBe('Our services');
     expect(saved.seo).toMatchObject({
@@ -443,7 +444,7 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
     expect((await usagesOf(db, imageId)).filter((u) => u.module === 'pages')).toEqual([]);
   });
 
-  it('records slug changes and reports invalid fields together', async () => {
+  it('records slug edits of a version that is not live and reports invalid fields together', async () => {
     const id = await createPage(ctx, { locale: 'en', title: 'Team', slug: 'team' }, actor);
     const result = await saveTranslation(
       ctx,
@@ -454,9 +455,10 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
       { offer },
     );
     expect(result.slugChanged).toBe(true);
+    // No live address moved, so there is no `pages.slug_change` (that is logged when publishing).
     expect(await lastAudit()).toMatchObject({
-      action: 'pages.slug_change',
-      details: { locale: 'en', from: 'team', to: 'people', published: false },
+      action: 'pages.update',
+      details: { locale: 'en', fields: ['slug'], workingCopy: false },
     });
     expect(
       await failure(
@@ -514,8 +516,8 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
     const list = await listPages(db, { locale: 'en', status: 'unpublished' });
     expect(list.items.map((i) => i.id)).toContain(id);
     expect(list.items.find((i) => i.id === id)?.languages).toEqual([
-      { locale: 'ar', status: 'published' },
-      { locale: 'en', status: 'unpublished' },
+      { locale: 'ar', status: 'published', copy: null, schedule: null },
+      { locale: 'en', status: 'unpublished', copy: null, schedule: null },
     ]);
     expect((await listPages(db, { locale: 'ar', query: 'careers' })).items).toHaveLength(1);
   });
@@ -563,6 +565,29 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
       (await usagesOf(db, imageId)).filter((u) => u.module === 'pages').map((u) => u.locale),
     ).toEqual(['en']);
     expect((await failure(deleteTranslation(db, id, 'en', actor))).code).toBe('last_translation');
+  });
+
+  it('finds titles and slugs regardless of case, accents and Arabic variants', async () => {
+    const cafe = await createPage(
+      ctx,
+      { locale: 'en', title: 'Café Crème 50％', slug: 'cafe-creme' },
+      actor,
+    );
+    const school = await createPage(
+      ctx,
+      { locale: 'ar', title: 'المدرسة', slug: 'madrasa' },
+      actor,
+    );
+    const found = async (locale: string, query: string) =>
+      (await listPages(db, { locale, query })).items.map((item) => item.id);
+    expect(await found('en', 'CAFE creme')).toEqual([cafe]);
+    expect(await found('en', 'crème')).toEqual([cafe]);
+    // Wildcards are literal, the full-width one too (it folds to %).
+    expect(await found('en', '50%')).toEqual([cafe]);
+    expect(await found('en', '％')).toEqual([cafe]);
+    expect(await found('en', '_')).toEqual([]);
+    expect(await found('ar', 'مدرسه')).toEqual([school]);
+    expect(await found('ar', 'أَلمدرسة')).toEqual([school]);
   });
 
   it('keeps one home page and protects it and linked pages from deletion', async () => {

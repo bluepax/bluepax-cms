@@ -6,6 +6,7 @@ import { schema, type Database, type Executor, type Localized } from '@bluepax/d
 import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
+import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import { contentLanguages, type Actor } from './settings.ts';
 import {
   InvalidInputError,
@@ -182,6 +183,7 @@ export async function createNavItem(
       details: { menu },
       ip: actor.ip,
     });
+    await emitSiteUpdated(tx);
     return row!.id;
   });
 }
@@ -229,6 +231,7 @@ export async function updateNavItem(
       details: { menu: before.menu },
       ip: actor.ip,
     });
+    await emitSiteUpdated(tx);
   });
 }
 
@@ -246,5 +249,6 @@ export async function deleteNavItem(db: Database, id: string, actor: Actor): Pro
       details: { menu: before.menu, label: before.label },
       ip: actor.ip,
     });
+    await emitSiteUpdated(tx);
   });
 }

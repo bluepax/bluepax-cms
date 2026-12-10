@@ -14,6 +14,7 @@
   let { data, form }: PageProps = $props();
   const site = $derived(data.site);
   const bad = $derived(failedFields(form, 'general'));
+  const badLogs = $derived(failedFields(form, 'logs'));
   const reason = $derived((form as { reason?: string } | null)?.reason);
   // The image field follows the publisher type; fallbacks in spec ch.2 "发布者" (docs/adr/0008).
   let publisherType = $derived(site.publisher.type);
@@ -154,6 +155,60 @@
           {#if bad('publisher.sameAs')}
             <p class="text-destructive text-sm">{m.settings_field_url()}</p>
           {/if}
+        </div>
+        <div><Button type="submit">{m.save()}</Button></div>
+      </Card.Content>
+    </Card.Root>
+  </form>
+
+  <form method="POST" action="?/logs" use:enhance={keepValues}>
+    <Card.Root>
+      <Card.Header>
+        <Card.Title>{m.settings_logs()}</Card.Title>
+        <Card.Description>{m.settings_logs_hint()}</Card.Description>
+      </Card.Header>
+      <Card.Content class="grid gap-4">
+        <div class="grid items-start gap-4 sm:grid-cols-2">
+          <div class="grid gap-2">
+            <Label for="notFoundDays">{m.settings_logs_not_found()}</Label>
+            <Input
+              id="notFoundDays"
+              name="notFoundDays"
+              type="number"
+              min={data.logLimits.notFoundDays.min}
+              max={data.logLimits.notFoundDays.max}
+              value={data.logs.notFoundDays}
+              class="max-w-32"
+              required
+              aria-invalid={badLogs('notFoundDays')}
+            />
+            {@render hint(
+              m.settings_logs_range({
+                min: data.logLimits.notFoundDays.min,
+                max: data.logLimits.notFoundDays.max,
+              }),
+            )}
+          </div>
+          <div class="grid gap-2">
+            <Label for="auditDays">{m.settings_logs_audit()}</Label>
+            <Input
+              id="auditDays"
+              name="auditDays"
+              type="number"
+              min={data.logLimits.auditDays.min}
+              max={data.logLimits.auditDays.max}
+              value={data.logs.auditDays}
+              class="max-w-32"
+              required
+              aria-invalid={badLogs('auditDays')}
+            />
+            {@render hint(
+              m.settings_logs_range({
+                min: data.logLimits.auditDays.min,
+                max: data.logLimits.auditDays.max,
+              }),
+            )}
+          </div>
         </div>
         <div><Button type="submit">{m.save()}</Button></div>
       </Card.Content>

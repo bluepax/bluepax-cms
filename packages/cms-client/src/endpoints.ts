@@ -20,7 +20,18 @@ export const DELIVERY_ENDPOINTS = {
   getAuthor: { path: '/authors/{slug}', query: ['locale'] },
   getBlockSchemas: { path: '/schema/blocks', query: [] },
   getPreview: { path: '/preview/{token}', query: [] },
-} as const satisfies Record<string, { path: string; query: readonly string[] }>;
+  getSitemapIndex: { path: '/seo/sitemap', query: [] },
+  getSitemapSegment: { path: '/seo/sitemap/{type}', query: ['page'] },
+  getRobots: { path: '/seo/robots', query: [] },
+  getLlms: { path: '/seo/llms', query: [] },
+  listRedirects: { path: '/seo/redirects', query: ['page', 'pageSize'] },
+  getFeed: { path: '/feed', query: ['locale'] },
+  search: { path: '/search', query: ['q', 'locale', 'type', 'page', 'pageSize'] },
+  reportEvents: { path: '/events', query: [], method: 'POST' },
+} as const satisfies Record<
+  string,
+  { path: string; query: readonly string[]; method?: 'GET' | 'POST' }
+>;
 
 export type OperationId = keyof typeof DELIVERY_ENDPOINTS;
 

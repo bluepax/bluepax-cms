@@ -4,6 +4,7 @@ import { schema, type AddressLines, type Database } from '@bluepax/db';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
+import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import { contentLanguages, type Actor } from './settings.ts';
 import {
   InvalidInputError,
@@ -125,6 +126,7 @@ export async function createEntity(db: Database, input: EntityInput, actor: Acto
       targetId: row!.id,
       ip: actor.ip,
     });
+    await emitSiteUpdated(tx);
     return row!.id;
   });
 }
@@ -157,6 +159,7 @@ export async function updateEntity(db: Database, id: string, input: EntityInput,
       targetId: id,
       ip: actor.ip,
     });
+    await emitSiteUpdated(tx);
   });
 }
 
@@ -177,6 +180,7 @@ export async function deleteEntity(db: Database, id: string, actor: Actor): Prom
       details: { legalName: removed[0]!.legalName },
       ip: actor.ip,
     });
+    await emitSiteUpdated(tx);
   });
 }
 
@@ -206,6 +210,7 @@ export async function createLocation(
       details: { entityId },
       ip: actor.ip,
     });
+    await emitSiteUpdated(tx);
     return row!.id;
   });
 }
@@ -244,6 +249,7 @@ export async function updateLocation(
       details: { entityId },
       ip: actor.ip,
     });
+    await emitSiteUpdated(tx);
   });
 }
 
@@ -268,5 +274,6 @@ export async function deleteLocation(
       details: { entityId },
       ip: actor.ip,
     });
+    await emitSiteUpdated(tx);
   });
 }

@@ -5,6 +5,14 @@
 // (chapter 12). Pure Zod, no server imports. Importing this module registers the schemas, with
 // their `.meta({ id })`, in Zod's global registry.
 import { z } from 'zod';
+import {
+  MAX_EVENTS_PER_REQUEST,
+  REDIRECTS_PAGE_SIZE,
+  SITEMAP_PAGE_SIZE,
+  SITEMAP_TYPES,
+} from './seo-constants.ts';
+import { SEARCH_TYPES } from './search.ts';
+import { WEBHOOK_CONTENT_TYPES, WEBHOOK_EVENTS } from './webhook-events.ts';
 
 const isoDate = z.iso.datetime({ offset: true }).describe('ISO 8601, UTC');
 const nullableDate = isoDate.nullable();
@@ -190,6 +198,39 @@ export const postListSchema = listOf(postSummarySchema, 'PostList');
 export const termListSchema = listOf(termSchema, 'TermList');
 export const authorListSchema = listOf(authorSchema, 'AuthorList');
 
+// Site search (chapter 6, "站内搜索"; docs/adr/0024).
+
+export const searchHighlightSchema = z
+  .object({ start: z.int(), end: z.int() })
+  .describe(
+    'A matched word in `snippet`: UTF-16 offsets (JavaScript string indexes), end exclusive',
+  )
+  .meta({ id: 'SearchHighlight' });
+
+export const searchResultSchema = z
+  .object({
+    type: z.enum(SEARCH_TYPES),
+    id: z.uuid(),
+    locale: z.string(),
+    slug: z.string(),
+    path,
+    title: z.string().describe('Title, or the name of a category, tag or author'),
+    excerpt: z
+      .string()
+      .describe(
+        'Post: excerpt (else SEO description); page: SEO description or summary; category, tag: description; author: bio or job title',
+      ),
+    snippet: z
+      .string()
+      .describe('About 160 characters around the first match in the text, `…` where cut'),
+    highlights: z.array(searchHighlightSchema).describe('Empty when the match is not in `snippet`'),
+    publishedAt: nullableDate.describe('Pages and posts; null for categories, tags and authors'),
+    cover: mediaSchema.nullable().describe('The cover of a post; null for other types'),
+  })
+  .meta({ id: 'SearchResult' });
+
+export const searchResultsSchema = listOf(searchResultSchema, 'SearchResults');
+
 export interface NavItem {
   id: string;
   label: string;
@@ -288,6 +329,9 @@ export const siteSchema = z
       reservedSlugs: z.array(z.string()),
     }),
     mediaOrigin: z.object({ driver: z.string(), baseUrl: z.url() }),
+    verification: z
+      .array(z.object({ name: z.string(), content: z.string() }))
+      .describe('Site verification tags of search engines: `<meta name content>` for the head'),
   })
   .meta({ id: 'Site' });
 
@@ -303,7 +347,15 @@ export const resolutionSchema = z
       path,
       alternates: z.record(z.string(), path).describe('Address per published language'),
     }),
-    z.object({ status: z.literal(301), location: path }),
+    z.object({
+      status: z.literal(301),
+      location: z
+        .string()
+        .describe('A frontend path, or an absolute URL of another site (from the redirect table)'),
+    }),
+    z
+      .object({ status: z.literal(410) })
+      .describe('Deleted content (the redirect table): answer 410 Gone'),
     z.object({ status: z.literal(404) }),
   ])
   .meta({ id: 'Resolution' });
@@ -318,6 +370,11 @@ export const blockSchemasSchema = z
 const previewMeta = {
   expiresAt: isoDate,
   status: z.enum(['draft', 'in_review', 'published', 'unpublished']),
+  workingCopy: z
+    .boolean()
+    .describe(
+      'Whether the preview shows unpublished changes (a working copy) rather than the version as it is',
+    ),
 };
 
 export const previewSchema = z
@@ -326,6 +383,170 @@ export const previewSchema = z
     z.object({ type: z.literal('post'), ...previewMeta, post: postSchema }),
   ])
   .meta({ id: 'Preview' });
+
+// ---------------------------------------------------------------------------------------------
+// SEO data and events (chapter 6, "SEO 数据与事件"; docs/adr/0023)
+
+const sitemapType = z.enum(SITEMAP_TYPES);
+
+export const sitemapIndexSchema = z
+  .object({
+    pageSize: z.int().describe(`Entries per segment (${SITEMAP_PAGE_SIZE})`),
+    segments: z
+      .array(
+        z.object({
+          type: sitemapType,
+          page: z.int().describe('Page of `GET /seo/sitemap/{type}`, from 1'),
+          count: z.int(),
+          lastModified: nullableDate,
+        }),
+      )
+      .describe('Non-empty segments by type, in index order'),
+  })
+  .meta({ id: 'SitemapIndex' });
+
+export const sitemapSegmentSchema = z
+  .object({
+    type: sitemapType,
+    page: z.int(),
+    pageSize: z.int(),
+    total: z.int().describe('Entries of the type in all its segments'),
+    entries: z.array(
+      z.object({
+        loc: z.url().describe('Absolute frontend URL of one language version'),
+        lastModified: nullableDate,
+        alternates: z
+          .array(z.object({ hreflang: z.string(), href: z.url() }))
+          .describe('Listed language versions of the same content, with `x-default`'),
+      }),
+    ),
+  })
+  .meta({ id: 'SitemapSegment' });
+
+export const robotsSchema = z
+  .object({
+    index: z.boolean().describe('Whether search engines may index the site'),
+    blockedAiCrawlers: z.array(z.string()).describe('User agents turned away'),
+    extra: z.string().describe('Further rules the admin entered'),
+    sitemap: z
+      .url()
+      .nullable()
+      .describe('`{frontend base URL}/sitemap.xml`; null when not indexing'),
+    text: z.string().describe('The whole robots.txt'),
+  })
+  .meta({ id: 'Robots' });
+
+const llmsLink = z.object({ title: z.string(), url: z.url(), description: z.string() });
+
+export const llmsSchema = z
+  .object({
+    title: z.string().describe('The site name'),
+    summary: z.string().describe('Default description of the primary language'),
+    sections: z.array(
+      z.object({
+        locale: z.string(),
+        name: z.string().describe('Name of the language in itself'),
+        home: llmsLink.nullable(),
+        pages: z.array(llmsLink),
+        posts: z.array(llmsLink).describe('The latest 50 posts'),
+        categories: z.array(llmsLink),
+      }),
+    ),
+    text: z.string().describe('The whole llms.txt (llmstxt.org)'),
+  })
+  .meta({ id: 'Llms' });
+
+export const redirectListSchema = z
+  .object({
+    items: z.array(
+      z.object({
+        from: path.describe('Source path: percent-encoded, lowercase, no trailing slash'),
+        to: z.string().nullable().describe('Path or absolute URL of a 301; null for 410'),
+        status: z.union([z.literal(301), z.literal(410)]),
+      }),
+    ),
+    page: z.int(),
+    pageSize: z
+      .int()
+      .describe(`Default ${REDIRECTS_PAGE_SIZE.default}, at most ${REDIRECTS_PAGE_SIZE.max}`),
+    total: z.int(),
+  })
+  .meta({ id: 'RedirectList' });
+
+export const feedSchema = z
+  .object({
+    locale: z.string(),
+    title: z.string().describe('The site name'),
+    description: z.string().describe('Default description of the language'),
+    link: z.url().describe('The home page of the language'),
+    updated: nullableDate,
+    items: z.array(
+      z.object({
+        id: z.uuid(),
+        title: z.string(),
+        url: z.url(),
+        summary: z.string(),
+        publishedAt: nullableDate,
+        modifiedAt: nullableDate,
+        authors: z.array(z.string()),
+        categories: z.array(z.string()),
+        image: ogImageSchema.nullable(),
+      }),
+    ),
+  })
+  .meta({ id: 'Feed' });
+
+export const eventSchema = z
+  .object({
+    type: z.string().describe('`not_found`; other types are ignored'),
+    path: z.string().max(2000).describe('The frontend path (and query) that was answered 404'),
+    referrer: z.string().max(2000).nullish(),
+    userAgent: z.string().max(1000).nullish(),
+  })
+  .meta({ id: 'Event' });
+
+export const eventsRequestSchema = z
+  .object({ events: z.array(eventSchema).min(1).max(MAX_EVENTS_PER_REQUEST) })
+  .meta({ id: 'EventsRequest' });
+
+export const eventsResultSchema = z
+  .object({
+    accepted: z.int().describe('Events in the request'),
+    recorded: z.int().describe('Events stored (known types with a usable path)'),
+  })
+  .meta({ id: 'EventsResult' });
+
+// ---------------------------------------------------------------------------------------------
+// Webhooks (chapter 6, "Webhook 事件"; docs/adr/0022): the JSON body the CMS posts to the
+// frontend. The OpenAPI document lists it under `webhooks`.
+
+export const webhookEventSchema = z
+  .enum(WEBHOOK_EVENTS)
+  .describe('`<object>.<event>`; ignore events you do not know')
+  .meta({ id: 'WebhookEvent' });
+
+export const webhookPayloadSchema = z
+  .object({
+    event: webhookEventSchema,
+    occurredAt: isoDate.describe('When the change happened (a resend keeps it), ISO 8601, UTC'),
+    contentType: z
+      .enum(WEBHOOK_CONTENT_TYPES)
+      .nullable()
+      .describe('Routable content as `/routes/resolve` names it, or `media`; null for site events'),
+    contentId: z.uuid().nullable(),
+    locale: z.string().nullable().describe('The content language concerned; null for all of them'),
+    paths: z
+      .array(path)
+      .describe('Frontend paths whose pages changed, before and after the change; refresh these'),
+    allPaths: z
+      .boolean()
+      .describe('Every page is affected (then `paths` is empty): refresh everything'),
+    pathChange: z
+      .object({ from: path, to: path })
+      .nullable()
+      .describe('`content.slug_changed`: the old and the new address; null for other events'),
+  })
+  .meta({ id: 'WebhookPayload' });
 
 export type ErrorBody = z.infer<typeof errorSchema>;
 export type Media = z.infer<typeof mediaSchema>;
@@ -345,12 +566,32 @@ export type Site = z.infer<typeof siteSchema>;
 export type Resolution = z.infer<typeof resolutionSchema>;
 export type Preview = z.infer<typeof previewSchema>;
 export type BlockSchemas = z.infer<typeof blockSchemasSchema>;
+export type WebhookPayload = z.infer<typeof webhookPayloadSchema>;
 export type PostList = z.infer<typeof postListSchema>;
 export type TermList = z.infer<typeof termListSchema>;
 export type AuthorList = z.infer<typeof authorListSchema>;
+export type SearchResult = z.infer<typeof searchResultSchema>;
+export type SearchResults = z.infer<typeof searchResultsSchema>;
+export type SitemapIndex = z.infer<typeof sitemapIndexSchema>;
+export type SitemapSegment = z.infer<typeof sitemapSegmentSchema>;
+export type Robots = z.infer<typeof robotsSchema>;
+export type Llms = z.infer<typeof llmsSchema>;
+export type RedirectList = z.infer<typeof redirectListSchema>;
+export type Feed = z.infer<typeof feedSchema>;
+export type DeliveryEvent = z.input<typeof eventSchema>;
+export type EventsRequest = z.input<typeof eventsRequestSchema>;
+export type EventsResult = z.infer<typeof eventsResultSchema>;
 export interface List<T> {
   items: T[];
   page: number;
   pageSize: number;
   total: number;
 }
+export * from './seo-constants.ts';
+export * from './search.ts';
+export {
+  WEBHOOK_CONTENT_TYPES,
+  WEBHOOK_EVENTS,
+  type WebhookContentType,
+  type WebhookEvent,
+} from './webhook-events.ts';

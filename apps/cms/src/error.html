@@ -1,0 +1,87 @@
+<!doctype html>
+<!--
+  Last-resort error page: SvelteKit sends it when even +error.svelte cannot render, e.g. when the
+  database is down while a request is checked. No scripts, no messages from the server.
+-->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>%sveltekit.status% · BluePax CMS</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f4f4f5;
+        --card: #ffffff;
+        --fg: #18181b;
+        --muted: #71717a;
+        --border: #e4e4e7;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #09090b;
+          --card: #18181b;
+          --fg: #fafafa;
+          --muted: #a1a1aa;
+          --border: #27272a;
+        }
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        box-sizing: border-box;
+        background: var(--bg);
+        color: var(--fg);
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          'PingFang SC',
+          'Microsoft YaHei',
+          sans-serif;
+        line-height: 1.5;
+      }
+      main {
+        width: 100%;
+        max-width: 32rem;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 24px;
+      }
+      .status {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.875rem;
+        font-weight: 500;
+      }
+      h1 {
+        margin: 8px 0;
+        font-size: 1.5rem;
+      }
+      p {
+        margin: 0 0 8px;
+        color: var(--muted);
+      }
+      a {
+        display: inline-block;
+        margin-top: 8px;
+        color: var(--fg);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="status">错误 · Error %sveltekit.status%</p>
+      <h1>出错了 · <span lang="en">Something went wrong</span></h1>
+      <p>服务器未能完成这个请求，请稍后重试。</p>
+      <p lang="en">The server could not complete this request. Try again in a moment.</p>
+      <a href="/">返回首页 · <span lang="en">Back to home</span></a>
+    </main>
+  </body>
+</html>

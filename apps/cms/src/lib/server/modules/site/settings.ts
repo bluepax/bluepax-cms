@@ -15,12 +15,14 @@ import {
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
-import { addressChanges } from '../../content/routes.ts';
+import { addressChanges, routingSetup } from '../../content/routes.ts';
 import { exportInstanceConfig, updateInstanceConfig, type ConfigSection } from '../../instance.ts';
 import { decrypt, encrypt } from '../../security/crypto.ts';
+import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import { MediaError } from '../media/errors.ts';
 import { pagesUsingSlugs } from '../pages/slugs.ts';
 import { postsUsingSlugs } from '../posts/slugs.ts';
+import { recordMoves } from '../seo/auto.ts';
 import {
   prepareMediaUse,
   setMediaUsages,
@@ -62,6 +64,9 @@ export async function contentLanguages(
   return { codes: languages.content.map((l) => l.code), primary: languages.primary };
 }
 
+/** Configuration sections that `GET /site` (and the addresses) depend on. */
+const SITE_SECTIONS: readonly ConfigSection[] = ['site', 'languages', 'frontend'];
+
 async function saveConfig(
   db: Database,
   section: ConfigSection,
@@ -92,6 +97,8 @@ async function saveConfig(
         ip: actor.ip,
       });
     }
+    // What `GET /site` returns comes from these sections (docs/adr/0022).
+    if (result.changed.some((key) => SITE_SECTIONS.includes(key))) await emitSiteUpdated(tx);
     await extra?.(tx, result);
     return result.after;
   });
@@ -138,6 +145,30 @@ export async function saveGeneral(
     };
   }
   return saveConfig(db, 'site', actor, (c) => ({ ...c, site: { ...c.site, ...input } }), save);
+}
+
+export interface LogRetentionInput {
+  notFoundDays: number;
+  auditDays: number;
+}
+
+/**
+ * How many days the 404 log and the audit log are kept (the `logs` section, chapter 2
+ * "运营"; docs/adr/0023); the daily clean-up deletes older entries.
+ */
+export function saveLogRetention(db: Database, input: LogRetentionInput, actor: Actor) {
+  return saveConfig(db, 'logs', actor, (c) => ({ ...c, logs: { ...c.logs, ...input } }));
+}
+
+export interface BackupSettingsInput {
+  time: string;
+  keepDaily: number;
+  keepWeekly: number;
+}
+
+/** When the daily backup runs and how many backups are kept (the `backups` section, docs/adr/0019). */
+export function saveBackupSettings(db: Database, input: BackupSettingsInput, actor: Actor) {
+  return saveConfig(db, 'backups', actor, (c) => ({ ...c, backups: { ...c.backups, ...input } }));
 }
 
 export interface InstantMessagingInput {
@@ -253,8 +284,8 @@ const SHOWN_CHANGES = 20;
  * routeTemplateIssues), fixed segments that pages or posts use as slugs (`slug_in_use`, since
  * fixed segments are reserved), and changes that move published addresses until the admin
  * confirms their number (`confirm_required`, with the number and the first moves). A change is
- * audited as `site.routes_change` with the templates before and after and every moved address;
- * the seo module (M2) writes the 301s from them.
+ * audited as `site.routes_change` with the templates before and after and every moved address,
+ * and every moved address gets a 301 in the redirect table (docs/adr/0023).
  */
 export function saveRouteTemplates(db: Database, input: RouteTemplatesInput, actor: Actor) {
   return saveConfig(
@@ -318,6 +349,7 @@ export function saveRouteTemplates(db: Database, input: RouteTemplatesInput, act
         },
         ip: actor.ip,
       });
+      await recordMoves(tx, changes, actor, 'routes_change', { setup: routingSetup(after) });
     },
   );
 }
@@ -454,6 +486,7 @@ async function writeSiteData<K extends SiteDataKey>(
       details: { [key]: fields },
       ip: actor.ip,
     });
+    await emitSiteUpdated(tx);
   }
   if (refs) {
     try {

@@ -2,7 +2,7 @@ import type { Media } from '@bluepax/cms-client';
 import { describe, expect, it } from 'vitest';
 import { formatDate, formatDateTime, htmlLang, pageParam } from './format.ts';
 import { languageName, messages } from './i18n.ts';
-import { imHref, isLocalPath, safeHref } from './links.ts';
+import { imHref, isLocalPath, redirectTarget, safeHref } from './links.ts';
 import { altOf, srcsetOf, variantUrl } from './media.ts';
 
 const CMS = 'http://cms.example.test';
@@ -26,10 +26,24 @@ describe('links', () => {
     }
   });
 
-  it('follows 301s to own paths only', () => {
+  it('tells own paths from other hosts', () => {
     expect(isLocalPath('/en')).toBe(true);
     expect(isLocalPath('//evil.test')).toBe(false);
     expect(isLocalPath('https://evil.test')).toBe(false);
+  });
+
+  it('follows 301s to own paths and http(s) URLs, keeping the query', () => {
+    expect(redirectTarget('/en/new', '')).toBe('/en/new');
+    expect(redirectTarget('/en/new', '?utm=x')).toBe('/en/new?utm=x');
+    expect(redirectTarget('/en/new#top', '?utm=x')).toBe('/en/new?utm=x#top');
+    // A target with its own query keeps it alone.
+    expect(redirectTarget('/shop?size=m', '?utm=x')).toBe('/shop?size=m');
+    expect(redirectTarget('https://partner.example.test/a', '?utm=x')).toBe(
+      'https://partner.example.test/a?utm=x',
+    );
+    for (const bad of ['//evil.test', '/\\evil', 'javascript:alert(1)', 'ftp://x.test/', '']) {
+      expect(redirectTarget(bad, ''), bad).toBeNull();
+    }
   });
 
   it('links WhatsApp and Telegram numbers', () => {

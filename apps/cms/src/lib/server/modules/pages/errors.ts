@@ -24,6 +24,14 @@ export const PAGE_ERROR_CODES = [
   'block_unavailable',
   /** A media item does not fit its field; `reason` is the media error code. */
   'media',
+  /** There are no unpublished changes to publish or discard (docs/adr/0020). */
+  'no_changes',
+  /** The version snapshot does not exist (any more). */
+  'revision_not_found',
+  /** A scheduled publication must be at least a minute ahead (docs/adr/0021). */
+  'schedule_past',
+  /** The language has no scheduled publication to cancel. */
+  'not_scheduled',
 ] as const;
 
 export type PageErrorCode = (typeof PAGE_ERROR_CODES)[number];

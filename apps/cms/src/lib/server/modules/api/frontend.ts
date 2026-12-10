@@ -8,11 +8,12 @@ import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import { exportInstanceConfig, updateInstanceConfig } from '../../instance.ts';
 import { decrypt, encrypt, randomToken } from '../../security/crypto.ts';
+import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import { configInputError, InvalidInputError } from '../site/values.ts';
 import { createPreviewToken, previewUrl, type PreviewTarget } from './preview.ts';
 import type { Actor } from './tokens.ts';
 
-const FRONTEND_KEY = 'default';
+export const FRONTEND_KEY = 'default';
 /** Preview secrets start with this, so they are easy to recognise. */
 export const PREVIEW_SECRET_PREFIX = 'bpxp_';
 
@@ -68,6 +69,7 @@ export async function saveFrontendBaseUrl(
         details: { baseUrl: { from, to } },
         ip: actor.ip,
       });
+      await emitSiteUpdated(tx);
     }
     return to;
   });

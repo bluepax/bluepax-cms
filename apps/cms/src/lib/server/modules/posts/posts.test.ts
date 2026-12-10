@@ -47,7 +47,14 @@ import {
   savePost,
   type PostInput,
 } from './posts.ts';
-import { createTerm, deleteTerm, deleteTermTranslation, getTerm, saveTerm } from './terms.ts';
+import {
+  createTerm,
+  deleteTerm,
+  deleteTermTranslation,
+  getTerm,
+  listTerms,
+  saveTerm,
+} from './terms.ts';
 
 /** The code, fields and details of a PostError. */
 async function failure(run: Promise<unknown>) {
@@ -289,9 +296,20 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       { name: 'Guides', slug: 'how-to', description: '', seo: { ogImage: imageId } },
       actor,
     );
-    expect(await lastAudit()).toMatchObject({
+    const [redirected, renamed] = await listAudit(db, { limit: 2 });
+    expect(renamed).toMatchObject({
       action: 'posts.category_slug_change',
       details: { locale: 'en', from: 'guides', to: 'how-to' },
+    });
+    // A saved category is live: the old address got its 301 (docs/adr/0023).
+    expect(redirected).toMatchObject({
+      action: 'seo.redirects_auto',
+      details: {
+        reason: 'slug_change',
+        written: [
+          { from: '/en/blog/category/guides', to: '/en/blog/category/how-to', status: 301 },
+        ],
+      },
     });
     expect((await usagesOf(db, imageId)).find((u) => u.targetId === id)).toMatchObject({
       module: 'posts',
@@ -624,12 +642,14 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       details: { locale: 'en', from: 'in_review', to: 'published' },
     });
 
-    // Saving a live version changes its dateModified, not the publication date.
+    // Saving a live version goes into its working copy: the dates stay until it is published,
+    // which moves dateModified on but keeps the publication date.
     await new Promise((r) => setTimeout(r, 20));
     await savePost(ctx, id, 'en', content({ title: 'Dated again', slug: 'dated' }), actor);
     const edited = await getPostTranslation(db, id, 'en');
-    expect(edited.publishedAt).toEqual(first.publishedAt);
-    expect(edited.modifiedAt!.getTime()).toBeGreaterThan(first.modifiedAt!.getTime());
+    expect(edited.title).toBe('Dated again');
+    expect(edited.workingCopy).not.toBeNull();
+    expect(edited.modifiedAt).toEqual(first.modifiedAt);
     // Clearing the date of a published version keeps it; a future date is refused.
     await savePost(
       ctx,
@@ -638,7 +658,7 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       content({ title: 'Dated again', slug: 'dated', publishedAt: null }),
       actor,
     );
-    expect((await getPostTranslation(db, id, 'en')).publishedAt).toEqual(first.publishedAt);
+    expect((await getPostTranslation(db, id, 'en')).pendingPublishedAt).toBeNull();
     const future = new Date(Date.now() + 86_400_000).toISOString();
     expect(
       (
@@ -647,6 +667,7 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
         )
       ).fields,
     ).toEqual(['publishedAt']);
+    // A past date waits in the working copy and applies when published.
     const past = '2020-03-01T08:00:00.000Z';
     await savePost(
       ctx,
@@ -655,7 +676,15 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       content({ title: 'Dated again', slug: 'dated', publishedAt: past }),
       actor,
     );
-    expect((await getPostTranslation(db, id, 'en')).publishedAt?.toISOString()).toBe(past);
+    const pending = await getPostTranslation(db, id, 'en');
+    expect(pending.publishedAt).toEqual(first.publishedAt);
+    expect(pending.pendingPublishedAt?.toISOString()).toBe(past);
+    await changePostStatus(db, id, 'en', 'publish', actor);
+    const republished = await getPostTranslation(db, id, 'en');
+    expect(republished.publishedAt?.toISOString()).toBe(past);
+    expect(republished.title).toBe('Dated again');
+    expect(republished.workingCopy).toBeNull();
+    expect(republished.modifiedAt!.getTime()).toBeGreaterThan(first.modifiedAt!.getTime());
 
     // Offline and back: the publication date stays.
     await changePostStatus(db, id, 'en', 'unpublish', actor);
@@ -669,11 +698,19 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       (await listPosts(db, { locale: 'ar', status: 'missing' })).items.map((p) => p.id),
     ).toContain(id);
 
-    // A slug change is kept in the audit log for the redirects of M2.
-    await savePost(ctx, id, 'en', content({ title: 'Dated again', slug: 'dated-post' }), actor);
-    expect(await lastAudit()).toMatchObject({
+    // A slug change of the live address is logged when it is published, and the old address
+    // gets its 301 (docs/adr/0023).
+    await savePost(ctx, id, 'en', content({ title: 'Dated again', slug: 'dated-post' }), actor, {
+      status: 'publish',
+    });
+    const [redirected, moved] = await listAudit(db, { limit: 2 });
+    expect(moved).toMatchObject({
       action: 'posts.slug_change',
       details: { locale: 'en', from: 'dated', to: 'dated-post', published: true },
+    });
+    expect(redirected).toMatchObject({
+      action: 'seo.redirects_auto',
+      details: { reason: 'slug_change', writtenCount: 1 },
     });
   });
 
@@ -856,5 +893,28 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       ar: 'عربي',
     });
     expect((await getTerm(db, 'category', id)).translations).toHaveLength(1);
+  });
+
+  it('finds posts and terms regardless of case and accents', async () => {
+    const tag = await createTerm(
+      db,
+      'tag',
+      { locale: 'en', name: 'Crème Brûlée', slug: 'creme-brulee' },
+      actor,
+    );
+    expect((await listTerms(db, 'tag', { query: 'CREME brûlee' })).items.map((t) => t.id)).toEqual([
+      tag,
+    ]);
+    const post = await createPost(
+      ctx,
+      { locale: 'en', title: 'Über die Straße', slug: 'uber' },
+      actor,
+    );
+    expect((await listPosts(db, { locale: 'en', query: 'uber die strasse' })).items).toEqual([
+      expect.objectContaining({ id: post }),
+    ]);
+    expect((await pickPosts(db, { locale: 'en', query: 'STRASSE' })).map((p) => p.id)).toEqual([
+      post,
+    ]);
   });
 });

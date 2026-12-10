@@ -5,18 +5,34 @@ import * as core from './schema/core.ts';
 import * as media from './schema/media.ts';
 import * as pages from './schema/pages.ts';
 import * as posts from './schema/posts.ts';
+import * as seo from './schema/seo.ts';
 import * as site from './schema/site.ts';
 
 export * from './backup.ts';
 export * from './migrate.ts';
 export * from './queries.ts';
 export * as schema from './schema/index.ts';
-export { DELIVERY_SCOPES, type DeliveryScope } from './schema/api.ts';
+export {
+  DELIVERY_SCOPES,
+  MANAGEMENT_SCOPES,
+  TOKEN_KINDS,
+  type DeliveryScope,
+  type ManagementScope,
+  type TokenKind,
+} from './schema/api.ts';
+export type { WebhookAttempt, WebhookDeliveryStatus } from './schema/api.ts';
+export type { DraftStatus, ScheduleStatus } from './schema/core.ts';
 export type { ContentStatus, SeoFields } from './schema/pages.ts';
 export type { PostSource, RichTextJson } from './schema/posts.ts';
+export {
+  REDIRECT_SOURCES,
+  REDIRECT_STATUSES,
+  type RedirectSource,
+  type RedirectStatus,
+} from './schema/seo.ts';
 export type { AddressLines, Localized } from './schema/site.ts';
 
-export const fullSchema = { ...core, ...site, ...media, ...pages, ...posts, ...api };
+export const fullSchema = { ...core, ...site, ...media, ...pages, ...posts, ...seo, ...api };
 export type Database = NodePgDatabase<typeof fullSchema>;
 /** A database or a transaction on it; functions that write take this so callers can group writes. */
 export type Executor = Database | Parameters<Parameters<Database['transaction']>[0]>[0];

@@ -1,28 +1,57 @@
 # @bluepax/cms-client
 
-[简体中文](README.zh-CN.md)
+[简体中文说明（含安装步骤）](https://github.com/bluepax/bluepax-cms/blob/dev/packages/cms-client/README.zh-CN.md)
 
-Typed client of the [BluePax CMS](https://github.com/bluepax/bluepax-cms) Delivery API v1. Its
-types come from the same Zod schemas the CMS generates its OpenAPI document from.
+Typed client of the [BluePax CMS](https://github.com/bluepax/bluepax-cms) Delivery API v1, and of
+the Management API v1 under `@bluepax/cms-client/manage`. Its types come from the same Zod schemas
+the CMS generates its OpenAPI documents from.
 
 **Server-side only.** The Delivery Token must never reach a browser: create the client in server
 code (SvelteKit `+page.server.ts` / `hooks.server.ts`, a Node.js server, an edge function).
 
 ## Install
 
-GitHub Packages needs a token even for public packages: locally a personal access token (classic)
-with `read:packages`, in GitHub Actions the workflow's `GITHUB_TOKEN` (grant the repository read
-access in the package settings first).
-
-```ini
-# .npmrc
-@bluepax:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
-```
+Published on npmjs: [`@bluepax/cms-client`](https://www.npmjs.com/package/@bluepax/cms-client). The
+package is public, so no token, `.npmrc` entry or registry setting is needed.
 
 ```bash
-pnpm add @bluepax/cms-client @bluepax/cms-blocks
+pnpm add @bluepax/cms-client@beta
 ```
+
+Until 1.0.0 there are only betas (dist-tag `beta`); from 1.0.0 on, drop `@beta` (dist-tag `latest`).
+The packages share their version numbers with the CMS: install the version of the CMS you run
+(`GET /api/health` shows it), e.g. `pnpm add @bluepax/cms-client@<CMS version>`. npm and Yarn work the
+same way (`npm install @bluepax/cms-client@beta`). It brings `@bluepax/cms-blocks` of the same
+version along; add that package yourself only if you import it directly, at the same version.
+
+Versions published by the release workflow carry npm provenance: the package page shows the commit
+and the GitHub Actions run that built them, and `npm audit signatures` verifies it.
+
+**Installed it from GitHub Packages before?** `1.0.0-beta.34` was published to GitHub Packages
+(`npm.pkg.github.com`) only, which is no longer used. Remove the `@bluepax:registry=…` and
+`//npm.pkg.github.com/:_authToken=…` lines from your `.npmrc`, drop the token, and install the npmjs
+version that matches your CMS (upgrade a CMS that still runs `1.0.0-beta.34` first).
+
+## 安装（简体中文）
+
+本包发布在 npmjs：[`@bluepax/cms-client`](https://www.npmjs.com/package/@bluepax/cms-client)。包是公开的，
+安装不需要令牌、`.npmrc` 或任何仓库设置。
+
+```bash
+pnpm add @bluepax/cms-client@beta
+```
+
+1.0.0 之前只有 beta 版本（dist-tag `beta`）；1.0.0 起去掉 `@beta`（dist-tag `latest`）。包的版本号与 CMS 一致：
+安装与你运行的 CMS 相同的版本（`GET /api/health` 会返回版本号），如 `pnpm add @bluepax/cms-client@<CMS 版本>`。npm
+与 Yarn 用法相同（`npm install @bluepax/cms-client@beta`）。它会带上同一版本的 `@bluepax/cms-blocks`；
+只有直接引用那个包时才需要自己安装，版本保持一致。
+
+由发布工作流发布的版本带 npm 来源证明（provenance）：包页面会显示构建它的提交与 GitHub Actions 运行，
+`npm audit signatures` 可以校验。
+
+**以前从 GitHub Packages 安装过？** `1.0.0-beta.34` 只发布在 GitHub Packages（`npm.pkg.github.com`），
+那里已不再使用。请从 `.npmrc` 删除 `@bluepax:registry=…` 与 `//npm.pkg.github.com/:_authToken=…` 两行，
+去掉不再需要的令牌，再从 npmjs 安装与你的 CMS 相同的版本（CMS 还在运行 `1.0.0-beta.34` 的话先升级 CMS）。
 
 ## Use
 
@@ -42,20 +71,28 @@ if (route.status === 200 && route.type === 'post') {
 }
 ```
 
-| Method                                                         | Endpoint                                                              |
-| -------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `getSite({ locale })`                                          | `GET /site`                                                           |
-| `resolveRoute(path)`                                           | `GET /routes/resolve` (always resolves; see `status` 200 / 301 / 404) |
-| `getPage(slug, { locale })`                                    | `GET /pages/{slug}`                                                   |
-| `listPosts({ locale, page, pageSize, category, tag, author })` | `GET /posts`                                                          |
-| `getPost(slug, { locale })`                                    | `GET /posts/{slug}`                                                   |
-| `listPostCategories({ locale, page, pageSize, slug })`         | `GET /post-categories`                                                |
-| `listTags({ locale, page, pageSize, slug })`                   | `GET /tags`                                                           |
-| `listAuthors({ locale, page, pageSize })`                      | `GET /authors`                                                        |
-| `getAuthor(slug, { locale })`                                  | `GET /authors/{slug}`                                                 |
-| `getBlockSchemas()`                                            | `GET /schema/blocks`                                                  |
-| `getPreview(token)`                                            | `GET /preview/{token}` (never cached)                                 |
-| `getOpenApi()`                                                 | `GET /openapi.json` (no token)                                        |
+| Method                                                         | Endpoint                                                                |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `getSite({ locale })`                                          | `GET /site`                                                             |
+| `resolveRoute(path)`                                           | `GET /routes/resolve` (always resolves; `status` 200 / 301 / 410 / 404) |
+| `getPage(slug, { locale })`                                    | `GET /pages/{slug}`                                                     |
+| `listPosts({ locale, page, pageSize, category, tag, author })` | `GET /posts`                                                            |
+| `getPost(slug, { locale })`                                    | `GET /posts/{slug}`                                                     |
+| `listPostCategories({ locale, page, pageSize, slug })`         | `GET /post-categories`                                                  |
+| `listTags({ locale, page, pageSize, slug })`                   | `GET /tags`                                                             |
+| `listAuthors({ locale, page, pageSize })`                      | `GET /authors`                                                          |
+| `getAuthor(slug, { locale })`                                  | `GET /authors/{slug}`                                                   |
+| `getBlockSchemas()`                                            | `GET /schema/blocks`                                                    |
+| `getPreview(token)`                                            | `GET /preview/{token}` (never cached)                                   |
+| `getSitemapIndex()`                                            | `GET /seo/sitemap`                                                      |
+| `getSitemapSegment(type, { page })`                            | `GET /seo/sitemap/{type}`                                               |
+| `getRobots()`                                                  | `GET /seo/robots`                                                       |
+| `getLlms()`                                                    | `GET /seo/llms`                                                         |
+| `listRedirects({ page, pageSize })`                            | `GET /seo/redirects`                                                    |
+| `getFeed({ locale })`                                          | `GET /feed`                                                             |
+| `search({ q, locale, type, page, pageSize })`                  | `GET /search` (600 a minute per token; not kept in the cache)           |
+| `reportEvents(events)`, `reportNotFound({ path, … })`          | `POST /events` (Event API, `events:write`; never cached or retried)     |
+| `getOpenApi()`                                                 | `GET /openapi.json` (no token)                                          |
 
 Every method takes `{ signal }` as its last argument. `cms.withFetch(fetch)` returns a client that
 uses another `fetch` (SvelteKit's `event.fetch`, a test double) with the same settings and cache.
@@ -89,7 +126,127 @@ try {
   this version does not know (ignore and log it).
 - `@bluepax/cms-client/contract`: the Zod schemas of every response, e.g. to validate responses.
 
-`verifyWebhook()` follows with the webhooks (M2).
+### SEO files and 404s
+
+The CMS sends the data, the frontend serves the files (`docs/adr/0023`):
+
+```ts
+import { rssXml, sitemapIndexXml, sitemapXml } from '@bluepax/cms-client';
+
+// /sitemap.xml: the index; serve each segment at the URL you give it.
+const index = await cms.getSitemapIndex();
+sitemapIndexXml(index, (s) => `https://www.example.com/sitemaps/${s.type}-${s.page}.xml`);
+// /sitemaps/post-1.xml: one segment (5 000 addresses at most) with hreflang alternates.
+sitemapXml(await cms.getSitemapSegment('post', { page: 1 }));
+// /robots.txt and /llms.txt come finished.
+(await cms.getRobots()).text;
+(await cms.getLlms()).text;
+// /en/feed.xml: the latest 20 posts of a language.
+rssXml(await cms.getFeed({ locale: 'en' }), { selfUrl: 'https://www.example.com/en/feed.xml' });
+```
+
+- `resolveRoute` already applies the CMS's redirect table: a 301 may name another site's
+  `https://` URL, a `410` is deleted content. `listRedirects` is for frontends that apply the
+  table themselves, e.g. at the edge.
+- Report 404 pages with `reportNotFound({ path, referrer, userAgent })`, or several at once with
+  `reportEvents` (100 per call). The token needs the `events:write` scope; each token may make 120
+  Event API requests a minute, so batch the reports (the example frontend sends one batch every 10
+  seconds). The CMS keeps them in its 404 log, totalled per path and day, without IP addresses.
+- `/site` carries the search engines' site verification tags in `verification`
+  (`<meta name content>` for the `<head>`).
+
+### Site search
+
+`search({ q, locale, type, page, pageSize })` finds the published pages, posts, categories, tags and
+public authors of a language that match every word of `q` (at most `SEARCH_MAX_LENGTH` 200
+characters and `SEARCH_MAX_TERMS` 10 words; longer queries answer `400 query_too_long`). Case,
+accents and Arabic letter variants do not matter; Chinese, Japanese and Korean match by
+two-character pieces. Each result has `type`, `path`, `title`, `excerpt`, a `snippet` of about 160
+characters and the matched words in it as `highlights` (UTF-16 offsets). Render them with
+`snippetParts`, never as HTML:
+
+```ts
+import { snippetParts } from '@bluepax/cms-client';
+
+const { items, total } = await cms.search({ q: 'release notes', locale: 'en' });
+for (const part of snippetParts(items[0].snippet, items[0].highlights)) {
+  // part.match ? <mark>{part.text}</mark> : part.text
+}
+```
+
+The constants and `snippetParts` are also in `@bluepax/cms-client/search`. Searches have their own
+limit of 600 requests a minute per token. Serve the results page with `noindex` and
+`Cache-Control: private, no-store`.
+
+### Webhooks
+
+The CMS posts its events (`content.published`, `content.unpublished`, `content.deleted`,
+`content.slug_changed`, `site.updated`, `media.replaced`, `webhook.test`…) to the webhook URL set
+on "接入与 API", as JSON (`WebhookPayload`: `event`, `occurredAt`, `contentType`, `contentId`,
+`locale`, the affected frontend `paths`, `allPaths`, `pathChange`) signed with the webhook secret.
+`verifyWebhook()` checks a request in constant time, refuses timestamps more than 5 minutes away
+and recognises a delivery ID it has seen in the last 24 hours (a retry, or the same delivery
+twice):
+
+```ts
+import { verifyWebhook } from '@bluepax/cms-client';
+
+export async function POST({ request }: { request: Request }) {
+  const result = await verifyWebhook(request, { secret: process.env.BLUEPAX_WEBHOOK_SECRET! });
+  if (!result.ok) return new Response(result.reason, { status: result.status }); // 400 / 401
+  if (result.duplicate) return new Response(null, { status: 204 }); // handled before
+  try {
+    await refresh(result.payload.allPaths ? 'everything' : result.payload.paths);
+  } catch (error) {
+    await result.release(); // the CMS retries, and the retry is handled again
+    throw error;
+  }
+  return new Response(null, { status: 204 });
+}
+```
+
+- Pass the **raw** body: a `Request`, or `{ headers, body }` with the body as received (string or
+  bytes). A parsed and re-serialised body fails the signature.
+- Delivery IDs are kept in an in-process `memoryDeliveryStore()` by default. With several frontend
+  instances, pass a shared `store` whose `claim(id, ttlSeconds)` is atomic and counts the time on
+  the store's own clock (e.g. Redis `SET key 1 NX EX <ttlSeconds>`). The `now` option only moves
+  the timestamp check, not the 24 hours a delivery ID is remembered.
+- Unknown events pass: v1 only adds events and fields. Answer 2xx to events you ignore; `410`
+  tells the CMS to stop retrying.
+- Signature: `X-BluePax-Signature: sha256=<hex>`, the HMAC-SHA256 of `{X-BluePax-Timestamp}.{body}`
+  keyed with the secret's UTF-8 bytes, signed anew for every attempt.
+
+## Management API
+
+`@bluepax/cms-client/manage` is for operations and internal systems, not for the frontend. It calls
+`/api/manage/v1` with a **Management Token** (`bpxm_…`), which only an admin can issue on
+"接入与 API". Management Tokens are not tied to an account: what one can do depends on its scopes.
+The API answers server-side calls only (a browser of another origin gets `403`), at most 120
+requests a minute per token.
+
+```ts
+import { createManagementClient } from '@bluepax/cms-client/manage';
+
+const manage = createManagementClient({
+  baseUrl: 'https://cms.example.com',
+  token: process.env.BLUEPAX_MANAGEMENT_TOKEN!, // scope system:read
+});
+
+const status = await manage.getSystemStatus();
+if (status.status !== 'ok') {
+  for (const [name, check] of Object.entries(status.checks)) {
+    if (check.status !== 'ok') console.warn(name, check.status, check.reasons);
+  }
+}
+```
+
+`getSystemStatus()` (`GET /system/status`, scope `system:read`) returns every check (`database`,
+`worker`, `queues`, `backups`, `disk`, `webhooks`, `modules`) with its `status` (`ok`, `warn`,
+`fail`), the `reasons` codes and its values; `status` at the top is the worst of them. A failing
+check is still a 200; only an unreachable database makes the call fail (`CmsError` with
+`kind: 'server'`, status 503). It is never cached. The entry also exports the Zod schemas
+(`systemStatusSchema`, …) and `MANAGEMENT_ENDPOINTS`; the OpenAPI document is
+`GET /api/manage/v1/openapi.json`.
 
 ## License
 

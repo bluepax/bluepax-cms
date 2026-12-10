@@ -13,6 +13,7 @@ Decisions that interpret or deviate from the specification are recorded in
 apps/cms/            SvelteKit app: admin UI, all APIs and the startup entry
 packages/core/       module manifests and registry, permissions, events (private)
 packages/db/         Drizzle schema and migration sets (private)
+packages/jobs/       background jobs on the pg-boss queue and their handlers, e.g. backups (private)
 packages/presets/    corporate and blog presets, instance config format (private)
 packages/storage/    storage drivers: local (private)
 packages/cms-blocks/ block and rich text schemas, published as @bluepax/cms-blocks
@@ -27,9 +28,9 @@ scripts/             repository tooling: license gate, release scripts, third-pa
 ```
 
 Packages that are not published are marked `"private": true`. Only `@bluepax/cms-client` and
-`@bluepax/cms-blocks` are published, to GitHub Packages. In the workspace their `exports` point at
-the TypeScript sources; `pnpm build` writes `dist/` and `publishConfig.exports` points the packed
-package there (docs/adr/0013). The Delivery API's response schemas live in
+`@bluepax/cms-blocks` are published, to npmjs (docs/adr/0017). In the workspace their `exports`
+point at the TypeScript sources; `pnpm build` writes `dist/` and `publishConfig.exports` points the
+packed package there (docs/adr/0013). The Delivery API's response schemas live in
 `packages/cms-client/src/contract.ts`: the CMS generates its OpenAPI document from them.
 
 ## Development setup
@@ -57,6 +58,10 @@ They also fail on a query sent while another one still runs on the same database
 which pg 9 refuses. A transaction holds one client, so code that may run in one reads in
 parallel with `allQueries` from `@bluepax/db` (side by side on the pool, one after another in
 a transaction) instead of `Promise.all`.
+
+Give every suite that uses the database an explicit timeout (`{ timeout: 30_000 }` on its
+`describe`): on CI runners a disk stall can make a test that normally takes half a second take
+several, beyond Vitest's default of 5 seconds.
 
 End-to-end tests (Playwright, `e2e/`) drive the built CMS on an empty database
 (`<TEST_DATABASE_URL>_e2e`) and the built example frontend through setup, permissions,

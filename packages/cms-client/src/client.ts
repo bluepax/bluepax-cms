@@ -1,18 +1,28 @@
 // Typed client of the BluePax CMS Delivery API v1 (docs/spec/README.md chapter 6, docs/adr/0013).
 // Server-side only: the Delivery Token must never reach a browser. Uses the standard `fetch`, or
 // one passed in (SvelteKit's `event.fetch`, a test double, …).
+import { apiRoot, isBrowser } from './api-root.ts';
 import { CmsError, errorFromResponse } from './errors.ts';
 import type { ResponseCache, CachedResponse } from './cache.ts';
 import type {
   Author,
   AuthorList,
   BlockSchemas,
+  DeliveryEvent,
+  EventsResult,
+  Feed,
+  Llms,
   Page,
   Post,
   PostList,
   Preview,
+  RedirectList,
   Resolution,
+  SearchResults,
+  Robots,
   Site,
+  SitemapIndex,
+  SitemapSegment,
   TermList,
 } from './contract.ts';
 import {
@@ -21,6 +31,8 @@ import {
   OPENAPI_PATH,
   type OperationId,
 } from './endpoints.ts';
+import type { SearchType } from './search.ts';
+import type { SitemapType } from './seo-constants.ts';
 
 /** Any `fetch`-compatible function: the global one, SvelteKit's `event.fetch`, undici's, … */
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -82,29 +94,37 @@ export interface TermListQuery extends LocaleQuery, PagingQuery {
 
 export type AuthorListQuery = LocaleQuery & PagingQuery;
 
+export interface SitemapSegmentQuery {
+  /** Segment of the type, from 1 (see `getSitemapIndex`). */
+  page?: number | undefined;
+}
+
+export interface RedirectListQuery {
+  page?: number | undefined;
+  /** 1–5000, default 1000. */
+  pageSize?: number | undefined;
+}
+
+export interface SearchQuery extends LocaleQuery, PagingQuery {
+  /** The words to find, all of them (at most 200 characters and 10 words). */
+  q: string;
+  /** Only these content types; all of them when left out. */
+  type?: SearchType | readonly SearchType[] | undefined;
+}
+
+/** A 404 the frontend answered, for `reportNotFound`. */
+export interface NotFoundReport {
+  /** The requested path, with its query if any. */
+  path: string;
+  /** The visitor's `Referer`, if any. */
+  referrer?: string | null | undefined;
+  /** The visitor's `User-Agent`, if any. */
+  userAgent?: string | null | undefined;
+}
+
 type Query = Record<string, string | number | undefined>;
 
 export const DEFAULT_TIMEOUT = 10_000;
-
-function isBrowser(): boolean {
-  return 'window' in globalThis && 'document' in globalThis;
-}
-
-/** `https://cms.example.com/` and `https://cms.example.com` give the same API root. */
-function apiRoot(baseUrl: string): string {
-  let url: URL;
-  try {
-    url = new URL(baseUrl);
-  } catch {
-    throw new TypeError(`baseUrl is not a URL: ${baseUrl}`);
-  }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    throw new TypeError('baseUrl must be an http(s) URL');
-  }
-  let path = url.pathname;
-  while (path.endsWith('/')) path = path.slice(0, -1);
-  return `${url.origin}${path}${DELIVERY_API_PREFIX}`;
-}
 
 function hasNoStore(response: Response): boolean {
   const value = response.headers.get('cache-control');
@@ -141,7 +161,7 @@ export class CmsClient {
     if (typeof fetchFn !== 'function') throw new TypeError('no fetch function is available');
     this.#fetch = fetchFn;
     this.#shared = {
-      root: apiRoot(options.baseUrl),
+      root: apiRoot(options.baseUrl, DELIVERY_API_PREFIX),
       token: options.token.trim(),
       timeout,
       cache: options.cache,
@@ -170,7 +190,8 @@ export class CmsClient {
 
   /**
    * `GET /routes/resolve`: what a frontend path is. Always resolves when the API answers; the
-   * outcome is in `status` (200 with the content, 301 with `location`, 404).
+   * outcome is in `status` (200 with the content, 301 with `location`, 410 for deleted content,
+   * 404).
    */
   resolveRoute(path: string, options?: RequestOptions): Promise<Resolution> {
     return this.#call('resolveRoute', {}, { path }, options);
@@ -224,6 +245,87 @@ export class CmsClient {
     return this.#call('getPreview', { token }, {}, options, { cache: false });
   }
 
+  /**
+   * `GET /seo/sitemap`: the sitemap index, the non-empty segments by content type. Serve it as
+   * `/sitemap.xml` with `sitemapIndexXml`, each segment with `sitemapXml`.
+   */
+  getSitemapIndex(options?: RequestOptions): Promise<SitemapIndex> {
+    return this.#call('getSitemapIndex', {}, {}, options);
+  }
+
+  /** `GET /seo/sitemap/{type}`: one segment of the sitemap (5 000 entries at most). */
+  getSitemapSegment(
+    type: SitemapType,
+    query: SitemapSegmentQuery = {},
+    options?: RequestOptions,
+  ): Promise<SitemapSegment> {
+    return this.#call('getSitemapSegment', { type }, { ...query }, options);
+  }
+
+  /** `GET /seo/robots`: the robots settings and the finished robots.txt in `text`. */
+  getRobots(options?: RequestOptions): Promise<Robots> {
+    return this.#call('getRobots', {}, {}, options);
+  }
+
+  /** `GET /seo/llms`: what llms.txt lists, and the finished file in `text`. */
+  getLlms(options?: RequestOptions): Promise<Llms> {
+    return this.#call('getLlms', {}, {}, options);
+  }
+
+  /**
+   * `GET /seo/redirects`: the redirect table, for frontends that apply it themselves (e.g. at
+   * the edge). `resolveRoute` already answers with its entries.
+   */
+  listRedirects(query: RedirectListQuery = {}, options?: RequestOptions): Promise<RedirectList> {
+    return this.#call('listRedirects', {}, { ...query }, options);
+  }
+
+  /** `GET /feed`: the latest posts of a language for RSS; render it with `rssXml`. */
+  getFeed(query: LocaleQuery = {}, options?: RequestOptions): Promise<Feed> {
+    return this.#call('getFeed', {}, { ...query }, options);
+  }
+
+  /**
+   * `GET /search`: published content of a language that matches every word of `q`, best match
+   * first, each with a snippet and the matched words' positions in it (render them with
+   * `snippetParts`). Its own limit of 600 calls a minute per token. Not kept in the response
+   * cache: visitors' queries rarely repeat and would push content out of it.
+   */
+  search(query: SearchQuery, options?: RequestOptions): Promise<SearchResults> {
+    const { type, ...rest } = query;
+    const types = typeof type === 'string' ? type : type?.join(',');
+    return this.#call('search', {}, { ...rest, type: types || undefined }, options, {
+      cache: false,
+    });
+  }
+
+  /**
+   * `POST /events` (Event API): reports frontend events, at most 100 per call. Needs a token
+   * with the `events:write` scope; 120 calls a minute per token. Never cached or retried.
+   */
+  reportEvents(events: DeliveryEvent[], options?: RequestOptions): Promise<EventsResult> {
+    return this.#request(`${this.#shared.root}${DELIVERY_ENDPOINTS.reportEvents.path}`, options, {
+      auth: true,
+      cache: false,
+      body: JSON.stringify({ events }),
+    });
+  }
+
+  /** Reports one 404 for the CMS's 404 log (`reportEvents` with a `not_found` event). */
+  reportNotFound(report: NotFoundReport, options?: RequestOptions): Promise<EventsResult> {
+    return this.reportEvents(
+      [
+        {
+          type: 'not_found',
+          path: report.path,
+          referrer: report.referrer ?? null,
+          userAgent: report.userAgent ?? null,
+        },
+      ],
+      options,
+    );
+  }
+
   /** `GET /openapi.json`: the OpenAPI 3.1 document of the Delivery API (no token needed). */
   getOpenApi(options?: RequestOptions): Promise<Record<string, unknown>> {
     return this.#request(`${this.#shared.root}${OPENAPI_PATH}`, options, {
@@ -260,14 +362,15 @@ export class CmsClient {
   async #request<T>(
     url: string,
     options: RequestOptions | undefined,
-    flags: { auth: boolean; cache: boolean },
+    flags: { auth: boolean; cache: boolean; body?: string },
   ): Promise<T> {
     const { cache, timeout, token } = this.#shared;
-    const useCache = flags.cache && cache !== undefined;
+    const useCache = flags.cache && flags.body === undefined && cache !== undefined;
     const cached = useCache ? await cache.get(url) : undefined;
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (flags.auth) headers.Authorization = `Bearer ${token}`;
     if (cached) headers['If-None-Match'] = cached.etag;
+    if (flags.body !== undefined) headers['Content-Type'] = 'application/json';
 
     const signals: AbortSignal[] = [];
     if (options?.signal) signals.push(options.signal);
@@ -279,8 +382,9 @@ export class CmsClient {
     let text: string;
     try {
       response = await this.#fetch(url, {
-        method: 'GET',
+        method: flags.body === undefined ? 'GET' : 'POST',
         headers,
+        ...(flags.body !== undefined && { body: flags.body }),
         ...(signal && { signal }),
       });
       if (response.status === 304 && cached) return JSON.parse(cached.body) as T;

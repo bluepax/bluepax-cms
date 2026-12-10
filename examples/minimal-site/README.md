@@ -4,23 +4,46 @@
 
 A minimal SvelteKit frontend for [BluePax CMS](../../README.md). It only depends on the public SDK
 [`@bluepax/cms-client`](../../packages/cms-client/README.md) and renders the home page, block pages,
-posts, categories, tags, authors, 404 pages and previews from the Delivery API. Styles are kept to a
-minimum on purpose: copy it as a starting point, not as a theme.
+posts, categories, tags, authors, search results, 404 pages and previews from the Delivery API. Styles are kept to a
+minimum on purpose: copy it as a starting point, not as a theme. It also serves the sitemap,
+robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
 
 - **Server-side only.** Pages render on the server (`csr = false`); the Delivery Token is read from
   `$app/env/private` in `src/lib/server/` and never reaches a browser. Server-side calls need no CORS.
-- **One catch-all route.** Every path goes to `GET /routes/resolve`: a 301 redirects, a 404 renders
-  the 404 page with HTTP 404, a 200 renders the page, post, category, tag or author it names. Addresses
-  always come from the CMS's route templates.
+- **One catch-all route.** Every path goes to `GET /routes/resolve`: a 301 redirects, a 410 or a 404
+  renders the error page with that status, a 200 renders the page, post, category, tag or author it
+  names. Addresses always come from the CMS's route templates. The CMS's redirect table answers
+  there too: its 301s may lead to another site (`redirectTarget` keeps the visitor's query unless
+  the target has its own), deleted content answers 410.
+- **SEO files** (`src/routes/`): `/sitemap.xml` (the index, which robots.txt names) and
+  `/sitemaps/{type}-{page}.xml` from `getSitemapIndex` / `getSitemapSegment` with the SDK's
+  `sitemapIndexXml` / `sitemapXml`; `/robots.txt` and `/llms.txt` as the CMS writes them
+  (`getRobots().text`, `getLlms().text`); an RSS feed per language at `/{locale}/feed.xml`
+  (`getFeed` + `rssXml`), linked from every page of the language. They may be cached for 5 minutes.
+- **404 reports**: hooks.server.ts sends every 404 page to the CMS's 404 log through the Event
+  API (`reportEvents`), in batches of at most 100 every 10 seconds, well under the 120 requests a
+  minute per token. Reports are best effort: they are dropped with a warning when the CMS cannot
+  take them, and a token without `events:write` stops them after one warning.
 - **`<head>` from the `seo` object**: title, description, canonical, robots, Open Graph, hreflang and
   JSON-LD (`jsonLdScript` escapes `<`, `>` and `&`, so the data cannot close the `<script>` element).
+  The layout adds the search engines' site verification tags from `/site` (`verification`).
 - **Blocks**: the standard blocks (`src/lib/components/blocks/`); rich text is the API's safe HTML.
   `{@html}` is only used for the API's `html` fields and for JSON-LD. Unknown block types are skipped
   and logged. Blocks 7, 8 and 10 wait for the catalog and regions endpoints (M4).
+- **Search** at `/search?q=…&locale=…` (`search` + `snippetParts`): a plain GET form in the header
+  of every page searches the shown language, no JavaScript needed. Results show their type, title,
+  and snippet with the matched words in `<mark>`, ten per page. `maxlength` on the form stops most
+  queries the CMS would refuse; its `400 query_too_long` is shown as a notice. The page is
+  `noindex` with `Cache-Control: private, no-store`, and the language switcher keeps the query.
 - **Preview** at `/preview?token=…` (the editors' "预览" button): `Cache-Control: no-store` and
   `X-Robots-Tag: noindex, nofollow`.
 - **CMS unavailable**: responses are cached with their ETags; while the CMS cannot be reached, cached
   pages are still served and other requests get 503 with `Retry-After`.
+- **Webhook** at `POST /api/bluepax-webhook` (only when `BLUEPAX_WEBHOOK_SECRET` is set): every
+  request is checked with `verifyWebhook()` (signature, timestamp within 5 minutes, delivery ID not
+  seen in the last 24 hours), then the cached responses of the pages it names are dropped (all of
+  them for `allPaths`), so unpublished or deleted content is not served from the cache while the CMS
+  is down. A repeated delivery gets a 200 and is not handled again; `webhook.test` is only logged.
 
 ## Run it in this repository
 
@@ -28,28 +51,23 @@ minimum on purpose: copy it as a starting point, not as a theme.
 2. In the CMS, open **接入与 API** (Integration & API, administrators only):
    - set **前台基础 URL** (frontend base URL) to `http://localhost:5180`: canonical URLs, hreflang and
      preview links point there;
-   - **签发 Token**: issue a Delivery Token with the `delivery:read` scope. It is shown once;
-   - optionally **更换预览密钥** (rotate the preview secret) and copy it, so `/preview` checks links itself.
+   - **签发 Token**: issue a Delivery Token with the `delivery:read` and `events:write` scopes (the
+     latter for the 404 reports). It is shown once;
+   - optionally **更换预览密钥** (rotate the preview secret) and copy it, so `/preview` checks links itself;
+   - optionally, under **Webhook**, set the webhook URL to `http://localhost:5180/api/bluepax-webhook`,
+     turn on **允许内网地址** (allow private addresses: the CMS refuses localhost otherwise), save,
+     then **生成密钥** (create the secret) and copy it. **发送测试事件** (send a test event) checks the
+     setup; the deliveries are listed below it.
 3. `cp examples/minimal-site/.env.example examples/minimal-site/.env` and fill in
-   `BLUEPAX_CMS_URL`, `BLUEPAX_DELIVERY_TOKEN` and, optionally, `BLUEPAX_PREVIEW_SECRET`.
+   `BLUEPAX_CMS_URL`, `BLUEPAX_DELIVERY_TOKEN` and, optionally, `BLUEPAX_PREVIEW_SECRET` and
+   `BLUEPAX_WEBHOOK_SECRET`.
 4. `pnpm --filter @bluepax/minimal-site dev --port 5180` and open `http://localhost:5180`.
 
 ## Use it outside this repository
 
 Copy the folder, then replace `"@bluepax/cms-client": "workspace:*"` in `package.json` with the CMS
-version you run (both are released together). The packages are on GitHub Packages, which needs a
-token even for public packages: a personal access token (classic) with `read:packages` locally, the
-workflow's `GITHUB_TOKEN` in GitHub Actions (grant the repository read access in the package settings).
-
-```ini
-# .npmrc
-@bluepax:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
-```
-
-```bash
-NODE_AUTH_TOKEN=<your token> pnpm install
-```
+version you run (both are released together) and run `pnpm install`. The SDK comes from npmjs and
+is public: no token or `.npmrc` entry is needed.
 
 ## Production
 
@@ -59,9 +77,12 @@ ORIGIN=https://www.example.com BLUEPAX_CMS_URL=https://cms.example.com BLUEPAX_D
 ```
 
 `ORIGIN` is this frontend's public URL (adapter-node). Rotate the token in the CMS by issuing a new
-one, switching to it and then revoking the old one.
+one, switching to it and then revoking the old one. In production the webhook URL is public
+(`https://www.example.com/api/bluepax-webhook`) and **允许内网地址** stays off. The cache and the
+delivery IDs live in the process: when the frontend runs several instances, give them a shared
+`ResponseCache` and `WebhookDeliveryStore` (e.g. Redis) instead. The 404 reports also wait in the process for
+up to 10 seconds; those still queued when it stops are lost.
 
 ## Not included yet
 
-Sitemap, robots, RSS and llms.txt (`/seo/*`, M2), the webhook endpoint (`verifyWebhook()`, M2), 404
-reports through the Event API (M2), inquiry forms, catalog, regions and tracking (M4).
+Inquiry forms, catalog, regions and tracking (M4); AI crawler reports through the Event API (1.1).

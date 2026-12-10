@@ -16,7 +16,10 @@
 <Seo seo={content.seo} />
 
 <p class="preview-banner" role="status">
-  <strong>{t.preview}</strong> · {t.status[preview.status]} · {t.previewExpires}
+  <!-- workingCopy: the preview shows changes that are not published yet. -->
+  <strong>{t.preview}</strong> · {t.status[preview.status]}{preview.workingCopy
+    ? ` + ${t.previewChanges}`
+    : ''} · {t.previewExpires}
   {formatDateTime(preview.expiresAt, site.locale, site.timezone)}
 </p>
 

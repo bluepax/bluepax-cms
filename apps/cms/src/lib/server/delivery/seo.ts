@@ -1,11 +1,13 @@
 // The `seo` object of routable content (docs/spec/README.md chapters 3 and 6, docs/adr/0012):
 // title, description, canonical, robots, OG with the fallbacks filled in, hreflang and JSON-LD
-// with the publisher of chapter 2 ("发布者"). The global defaults (default OG text and share
-// image) belong to the `seo` module (M2); until then the fallbacks end at the content itself.
+// with the publisher of chapter 2 ("发布者"). The fallbacks end at the global defaults of the
+// `seo` module (docs/adr/0023): the default description of the language and the default share
+// image.
 import { schema, type SeoFields } from '@bluepax/db';
 import { absoluteUrl, routePath } from '@bluepax/presets';
 import { and, eq } from 'drizzle-orm';
 import { entryPath, type RoutableType } from '../content/routes.ts';
+import { readSeoData } from '../modules/seo/settings.ts';
 import { readSiteData } from '../modules/site/settings.ts';
 import type { Media, OgImage, Publisher, Seo } from '@bluepax/cms-client/contract';
 import type { DeliveryContext } from './context.ts';
@@ -175,16 +177,38 @@ const OG_TYPES: Record<RoutableType, Seo['og']['type']> = {
   author: 'profile',
 };
 
+/** The global defaults of a request, read once. */
+const defaultsOf = new WeakMap<
+  DeliveryContext,
+  Promise<{ description: Record<string, string>; image: Media | null }>
+>();
+
+export function seoDefaults(
+  ctx: DeliveryContext,
+): Promise<{ description: Record<string, string>; image: Media | null }> {
+  let value = defaultsOf.get(ctx);
+  if (!value) {
+    value = (async () => {
+      const stored = await readSeoData(ctx.db, 'seo.defaults');
+      return { description: stored.description, image: await ctx.media.one(stored.image) };
+    })();
+    defaultsOf.set(ctx, value);
+  }
+  return value;
+}
+
 export async function buildSeo(
   ctx: DeliveryContext,
   publishers: PublisherCache,
   input: SeoInput,
 ): Promise<Seo> {
   const { baseUrl } = ctx.config.frontend;
+  const defaults = await seoDefaults(ctx);
   const canonical = input.seo.canonical || absoluteUrl(baseUrl, input.path);
   const title = input.seo.metaTitle || input.title;
-  const description = input.seo.metaDescription || input.description;
-  const image = ogImageOf(input.image, input.locale);
+  const description =
+    input.seo.metaDescription || input.description || defaults.description[input.locale] || '';
+  const image = ogImageOf(input.image ?? defaults.image, input.locale);
   const hreflang = Object.entries(input.alternates).map(([hreflang, path]) => ({
     hreflang,
     href: absoluteUrl(baseUrl, path),

@@ -10,14 +10,17 @@ const messages = m as unknown as Record<
 /** Message for a posts error code (`posts_error_<code>`), with its details filled in. */
 export function postErrorText(
   code: string,
-  details: { reason?: string; title?: string; count?: number } = {},
+  details: { reason?: string; title?: string; count?: number; locales?: string[] } = {},
 ): string {
   if (code === 'media' && details.reason) {
     return messages[`media_error_${details.reason}`]?.({ limit: '', size: '' }) ?? details.reason;
   }
   return (
-    messages[`posts_error_${code}`]?.({ title: details.title ?? '', count: details.count ?? 0 }) ??
-    code
+    messages[`posts_error_${code}`]?.({
+      title: details.title ?? '',
+      count: details.count ?? 0,
+      locales: (details.locales ?? []).join(m.list_separator()),
+    }) ?? code
   );
 }
 
@@ -33,8 +36,10 @@ export interface PostFormResult {
     items?: string[];
     title?: string;
     count?: number;
+    locales?: string[];
   };
   slugChanged?: boolean;
+  workingCopy?: boolean;
   created?: boolean;
 }
 

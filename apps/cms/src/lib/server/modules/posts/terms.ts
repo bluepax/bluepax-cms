@@ -11,12 +11,15 @@ import {
   type Localized,
   type SeoFields,
 } from '@bluepax/db';
-import { and, asc, count, desc, eq, exists, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import { emptySeo } from '../../content/seo.ts';
-import { escapeLike, isUuid, pgError } from '../../content/status.ts';
+import { isUuid, pgError } from '../../content/status.ts';
+import { containsFolded } from '../../search/admin.ts';
+import { trackContent } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
+import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
 import {
   changedFields,
   checkSlug,
@@ -33,7 +36,7 @@ import {
   type Actor,
 } from './common.ts';
 import { PostError } from './errors.ts';
-import { blockUses, navUses } from './references.ts';
+import { blockUses, navUses, postsUsing, removeFromSharedCopies } from './references.ts';
 
 export type TermKind = 'category' | 'tag';
 
@@ -126,12 +129,7 @@ export async function listTerms(
         db
           .select({ one: sql`1` })
           .from(t)
-          .where(
-            and(
-              eq(t.entityId, main.id),
-              or(ilike(t.name, `%${escapeLike(query)}%`), ilike(t.slug, `%${escapeLike(query)}%`)),
-            ),
-          ),
+          .where(and(eq(t.entityId, main.id), containsFolded([t.name, t.slug], query))),
       )
     : undefined;
   const [total] = await db.select({ n: count() }).from(main).where(where);
@@ -244,6 +242,10 @@ export async function getTerm(db: Executor, kind: TermKind, id: string): Promise
 const audited = (kind: TermKind, event: string) => `posts.${kind}_${event}`;
 
 /** Creates a term with its first language version. */
+/** The webhook and routing name of a term kind. */
+const termRef = (kind: TermKind, id: string) =>
+  ({ type: kind === 'category' ? 'postCategory' : 'tag', id }) as const;
+
 export async function createTerm(
   db: Database,
   kind: TermKind,
@@ -286,6 +288,11 @@ export async function createTerm(
         details: { locale: input.locale, slug: input.slug },
         ip: actor.ip,
       });
+      // Terms have no status: a saved language version is live.
+      const webhook = await trackContent(tx, termRef(kind, id));
+      await webhook?.emit('content.published', { locale: input.locale });
+      // Content first: no redirect entry starts at a live address (docs/adr/0023).
+      await claimAddresses(tx, termRef(kind, id), actor);
       return id;
     });
   } catch (error) {
@@ -351,6 +358,7 @@ export async function saveTerm(
       if (options.version && entity.updatedAt.toISOString() !== options.version) {
         throw new PostError('edit_conflict');
       }
+      const webhook = await trackContent(tx, termRef(kind, id));
       const [before] = await tx
         .select()
         .from(t)
@@ -404,7 +412,6 @@ export async function saveTerm(
         });
       }
       if (before && before.slug !== input.slug) {
-        // Kept so that the redirects of M2 (seo) can be written for addresses that were live.
         await audit(tx, {
           action: audited(kind, 'slug_change'),
           actorId: actor.id,
@@ -413,7 +420,17 @@ export async function saveTerm(
           details: { locale, from: before.slug, to: input.slug },
           ip: actor.ip,
         });
-        // TODO(M2): write the 301 and emit `content.slug_changed`.
+        // A saved term is live: its address moved, a 301 from the old one (docs/adr/0023).
+        await recordSlugMove(
+          tx,
+          { ...termRef(kind, id), locale },
+          { from: before.slug, to: input.slug },
+          actor,
+        );
+      }
+      if (!before || fields.length > 0) {
+        await webhook?.emit('content.published', { locale, slugChange: locale });
+        await claimAddresses(tx, termRef(kind, id), actor);
       }
       return { created: !before };
     });
@@ -450,6 +467,8 @@ export async function deleteTermTranslation(
       .from(t)
       .where(and(eq(t.entityId, id), ne(t.id, row.id)));
     if ((others?.n ?? 0) === 0) throw new PostError('last_translation');
+    const webhook = await trackContent(tx, termRef(kind, id));
+    const gone = await goneAddresses(tx, termRef(kind, id), [locale]);
     await tx.delete(t).where(eq(t.id, row.id));
     await tx
       .update(main)
@@ -464,7 +483,9 @@ export async function deleteTermTranslation(
       details: { locale, slug: row.slug, name: row.name },
       ip: actor.ip,
     });
-    // TODO(M2): mark the address as 410 and emit `content.deleted`.
+    await webhook?.emit('content.deleted', { locale });
+    // Its address answers 410 from now on (docs/adr/0023).
+    await recordGone(tx, gone, actor, termRef(kind, id));
   });
 }
 
@@ -493,7 +514,9 @@ export async function deleteTerm(
       .where(eq(t.entityId, id));
     const posts = (await postCounts(tx, kind, [id])).get(id) ?? 0;
     if (kind === 'category') {
-      if (posts > 0) throw new PostError('has_posts', { count: posts });
+      // Posts that have it, live or in the working copy of their shared fields.
+      const using = await postsUsing(tx, 'categoryIds', id);
+      if (using > 0) throw new PostError('has_posts', { count: using });
       const { primary } = await contentSetup(tx);
       const items = [
         ...(await navUses(tx, { postCategoryId: id }, primary)),
@@ -501,6 +524,10 @@ export async function deleteTerm(
       ];
       if (items.length > 0) throw new PostError('in_use', { items });
     }
+    const webhook = await trackContent(tx, termRef(kind, id));
+    const gone = await goneAddresses(tx, termRef(kind, id));
+    // A tag goes from the posts' working copies too, like from their live links.
+    if (kind === 'tag') await removeFromSharedCopies(tx, 'tagIds', id);
     await clearMediaUsages(tx, target(kind, id));
     try {
       await tx.delete(main).where(eq(main.id, id));
@@ -517,6 +544,8 @@ export async function deleteTerm(
       details: { versions, posts },
       ip: actor.ip,
     });
-    // TODO(M2): mark the addresses as 410 and emit `content.deleted`.
+    await webhook?.emit('content.deleted', { locale: null });
+    // Its addresses answer 410 from now on (docs/adr/0023).
+    await recordGone(tx, gone, actor, termRef(kind, id));
   });
 }

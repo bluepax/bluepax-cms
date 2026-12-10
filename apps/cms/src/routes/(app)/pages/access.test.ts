@@ -70,11 +70,20 @@ const handlers = Object.entries(modules).flatMap(([file, mod]) => [
     run,
   })),
 ]);
-/** Actions beyond writing: publishing, taking offline, the home page, deleting. */
+/**
+ * Actions beyond writing: publishing, taking offline, scheduling and cancelling a scheduled
+ * publication (docs/adr/0021), the home page, deleting.
+ */
 const privileged = handlers.filter((h) =>
-  ['publish', 'unpublish', 'home', 'deleteTranslation', 'deletePage'].some((a) =>
-    h.name.endsWith(`?/${a}`),
-  ),
+  [
+    'publish',
+    'unpublish',
+    'schedule',
+    'unschedule',
+    'home',
+    'deleteTranslation',
+    'deletePage',
+  ].some((a) => h.name.endsWith(`?/${a}`)),
 );
 
 describe('pages access', () => {
@@ -82,6 +91,7 @@ describe('pages access', () => {
     expect(Object.keys(modules).sort()).toEqual([
       './+page.server.ts',
       './[id]/+page.server.ts',
+      './[id]/revisions/[revisionId]/+page.server.ts',
       './new/+page.server.ts',
     ]);
     expect(handlers.filter((h) => h.method === 'POST').map((h) => h.name)).toEqual([
@@ -90,13 +100,17 @@ describe('pages access', () => {
       './[id]/+page.server.ts ?/withdraw',
       './[id]/+page.server.ts ?/publish',
       './[id]/+page.server.ts ?/unpublish',
+      './[id]/+page.server.ts ?/discard',
+      './[id]/+page.server.ts ?/rollback',
+      './[id]/+page.server.ts ?/schedule',
+      './[id]/+page.server.ts ?/unschedule',
       './[id]/+page.server.ts ?/home',
       './[id]/+page.server.ts ?/addTranslation',
       './[id]/+page.server.ts ?/deleteTranslation',
       './[id]/+page.server.ts ?/deletePage',
       './new/+page.server.ts ?/create',
     ]);
-    expect(privileged).toHaveLength(5);
+    expect(privileged).toHaveLength(7);
   });
 
   it('gives the default editor role every page permission', () => {

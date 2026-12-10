@@ -11,6 +11,10 @@ export default defineConfig({
   define: {
     __BLUEPAX_BUILD_INFO__: JSON.stringify(info),
   },
+  // The icons are Svelte files. vite-plugin-svelte finds such libraries in the package.json of
+  // the working directory, which is the repository root when Vitest runs all projects, so the
+  // tests that render components would load them untransformed.
+  ssr: { noExternal: ['@lucide/svelte'] },
   plugins: [
     tailwindcss(),
     sveltekit({

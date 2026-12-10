@@ -1,0 +1,252 @@
+// The webhook outbox (docs/spec/README.md chapter 6, "Webhook 事件"; docs/adr/0022). An event is a
+// row of `webhook_deliveries`, written in the transaction of the change it reports, next to its
+// audit entry: it commits or rolls back with the change, so nothing is announced that did not
+// happen, and nothing that happened is lost when the process stops after the commit. The worker
+// hands pending rows to the `webhook` queue (relay.ts). Nothing is written while no webhook URL
+// and secret are set.
+import type { WebhookContentType, WebhookEvent, WebhookPayload } from '@bluepax/cms-client';
+import { schema, type Executor } from '@bluepax/db';
+import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { currentRouting, type ContentRef } from '../content/routes.ts';
+import { pathUnion, snapshotPaths, USAGE_CONTENT, type PathSnapshot } from './paths.ts';
+
+/** More affected paths than this become `allPaths` (refresh everything). */
+export const MAX_PATHS = 500;
+
+export interface WebhookFields {
+  contentType: WebhookContentType | null;
+  contentId: string | null;
+  locale: string | null;
+  paths: readonly string[];
+  allPaths: boolean;
+  pathChange: { from: string; to: string } | null;
+}
+
+const SITE_FIELDS: WebhookFields = {
+  contentType: null,
+  contentId: null,
+  locale: null,
+  paths: [],
+  allPaths: true,
+  pathChange: null,
+};
+
+/** Whether deliveries are written: a webhook URL and a secret are set. */
+export async function webhooksEnabled(db: Executor): Promise<boolean> {
+  const [row] = await db
+    .select({ id: schema.frontends.id })
+    .from(schema.frontends)
+    .where(and(isNotNull(schema.frontends.webhookUrl), isNotNull(schema.frontends.webhookSecret)));
+  return row !== undefined;
+}
+
+/** The body of an event, as sent. Too many paths become `allPaths`. */
+export function webhookPayload(
+  event: WebhookEvent,
+  fields: WebhookFields,
+  occurredAt: Date = new Date(),
+): WebhookPayload {
+  const paths = [...new Set(fields.paths)].sort();
+  const all = fields.allPaths || paths.length > MAX_PATHS;
+  return {
+    event,
+    occurredAt: occurredAt.toISOString(),
+    contentType: fields.contentType,
+    contentId: fields.contentId,
+    locale: fields.locale,
+    paths: all ? [] : paths,
+    allPaths: all,
+    pathChange: fields.pathChange,
+  };
+}
+
+/** Writes a delivery whatever the configuration; callers check it (or are admins who did). */
+export async function writeDelivery(
+  tx: Executor,
+  payload: WebhookPayload,
+  options: { createdBy?: string | null; resendOf?: string | null } = {},
+): Promise<string> {
+  const [row] = await tx
+    .insert(schema.webhookDeliveries)
+    .values({
+      event: payload.event,
+      payload: payload as unknown as Record<string, unknown>,
+      createdBy: options.createdBy ?? null,
+      resendOf: options.resendOf ?? null,
+    })
+    .returning({ id: schema.webhookDeliveries.id });
+  return row!.id;
+}
+
+/** Writes an event when webhooks are on; returns the delivery ID, or null. */
+export async function emitWebhook(
+  tx: Executor,
+  event: WebhookEvent,
+  fields: WebhookFields,
+): Promise<string | null> {
+  if (!(await webhooksEnabled(tx))) return null;
+  return writeDelivery(tx, webhookPayload(event, fields));
+}
+
+/**
+ * `site.updated`: what `GET /site` returns changed (settings, menus, footer, publisher…), so
+ * every page may look different. Written once per transaction: `now()` is the transaction's
+ * start, which every row it inserts carries as `created_at`.
+ */
+export async function emitSiteUpdated(tx: Executor): Promise<void> {
+  if (!(await webhooksEnabled(tx))) return;
+  const d = schema.webhookDeliveries;
+  const [already] = await tx
+    .select({ id: d.id })
+    .from(d)
+    .where(and(eq(d.event, 'site.updated'), eq(d.createdAt, sql`now()`)));
+  if (already) return;
+  await writeDelivery(tx, webhookPayload('site.updated', SITE_FIELDS));
+}
+
+/**
+ * `redirects.updated`: entries of the redirect table changed (docs/adr/0023); `paths` are their
+ * sources. Written once per transaction like `site.updated`: a second change in the same
+ * transaction adds its sources to the first event (past MAX_PATHS it becomes `allPaths`).
+ */
+export async function emitRedirectsUpdated(
+  tx: Executor,
+  sources: readonly string[],
+): Promise<void> {
+  if (!(await webhooksEnabled(tx))) return;
+  const d = schema.webhookDeliveries;
+  const [already] = await tx
+    .select({ id: d.id, payload: d.payload })
+    .from(d)
+    .where(and(eq(d.event, 'redirects.updated'), eq(d.createdAt, sql`now()`)));
+  const fields = (paths: readonly string[], allPaths: boolean): WebhookFields => ({
+    contentType: null,
+    contentId: null,
+    locale: null,
+    paths,
+    allPaths,
+    pathChange: null,
+  });
+  if (!already) {
+    await writeDelivery(tx, webhookPayload('redirects.updated', fields(sources, false)));
+    return;
+  }
+  const before = already.payload as unknown as WebhookPayload;
+  const payload = webhookPayload(
+    'redirects.updated',
+    fields([...before.paths, ...sources], before.allPaths),
+    new Date(before.occurredAt),
+  );
+  await tx
+    .update(d)
+    .set({ payload: payload as unknown as Record<string, unknown> })
+    .where(eq(d.id, already.id));
+}
+
+/** Content events a tracker writes. */
+export type ContentEvent = 'content.published' | 'content.unpublished' | 'content.deleted';
+
+/** Records a content item's addresses before a change and writes its events after it. */
+export interface ContentTracker {
+  /**
+   * Writes `event` with the paths before and after the change. With `slugChange`, a moved
+   * address of that language adds `content.slug_changed`; when the item's addresses changed
+   * and a menu links to it, `site.updated` follows (the menus of `GET /site` changed).
+   */
+  emit(event: ContentEvent, options: { locale: string | null; slugChange?: string }): Promise<void>;
+}
+
+/** Menu items link to pages, posts and post categories (`nav_items`). */
+async function linkedFromMenu(tx: Executor, ref: ContentRef): Promise<boolean> {
+  const n = schema.navItems;
+  const column =
+    ref.type === 'page'
+      ? n.pageId
+      : ref.type === 'post'
+        ? n.postId
+        : ref.type === 'postCategory'
+          ? n.postCategoryId
+          : undefined;
+  if (!column) return false;
+  const [row] = await tx.select({ id: n.id }).from(n).where(eq(column, ref.id)).limit(1);
+  return row !== undefined;
+}
+
+const sameAddresses = (a: Record<string, string>, b: Record<string, string>) =>
+  Object.keys(a).length === Object.keys(b).length &&
+  Object.entries(a).every(([locale, path]) => b[locale] === path);
+
+/**
+ * Starts tracking a content item for its webhook events; call it after locking the item and
+ * before changing it. Null while webhooks are off, so nothing is computed then.
+ */
+export async function trackContent(tx: Executor, ref: ContentRef): Promise<ContentTracker | null> {
+  if (!(await webhooksEnabled(tx))) return null;
+  const setup = await currentRouting(tx);
+  const before = await snapshotPaths(tx, setup, ref);
+  return {
+    async emit(event, options) {
+      const after = await snapshotPaths(tx, setup, ref);
+      const fields: WebhookFields = {
+        contentType: ref.type,
+        contentId: ref.id,
+        locale: options.locale,
+        paths: pathUnion(before, after),
+        allPaths: false,
+        pathChange: null,
+      };
+      await writeDelivery(tx, webhookPayload(event, fields));
+      if (options.slugChange !== undefined) {
+        const from = before.own[options.slugChange];
+        const to = after.own[options.slugChange];
+        if (from && to && from !== to) {
+          await writeDelivery(
+            tx,
+            webhookPayload('content.slug_changed', {
+              ...fields,
+              locale: options.slugChange,
+              pathChange: { from, to },
+            }),
+          );
+        }
+      }
+      if (!sameAddresses(before.own, after.own) && (await linkedFromMenu(tx, ref))) {
+        await emitSiteUpdated(tx);
+      }
+    },
+  };
+}
+
+/**
+ * `media.replaced`: the pages of every record that uses the media item, live or in a working
+ * copy; a use by the site settings (logo, icon, publisher) or the SEO defaults (the default
+ * share image) affects every page.
+ */
+export async function emitMediaReplaced(tx: Executor, mediaId: string): Promise<void> {
+  if (!(await webhooksEnabled(tx))) return;
+  const u = schema.mediaUsages;
+  const usages = await tx
+    .selectDistinct({ module: u.module, targetType: u.targetType, targetId: u.targetId })
+    .from(u)
+    .where(eq(u.mediaId, mediaId));
+  const all = usages.some((usage) => usage.module === 'site' || usage.module === 'seo');
+  const snapshots: PathSnapshot[] = [];
+  if (!all) {
+    const setup = await currentRouting(tx);
+    for (const usage of usages) {
+      const type = USAGE_CONTENT[`${usage.module}/${usage.targetType}`];
+      if (type) snapshots.push(await snapshotPaths(tx, setup, { type, id: usage.targetId }));
+    }
+  }
+  await writeDelivery(
+    tx,
+    webhookPayload('media.replaced', {
+      contentType: 'media',
+      contentId: mediaId,
+      locale: null,
+      paths: all ? [] : pathUnion(...snapshots),
+      allPaths: all,
+      pathChange: null,
+    }),
+  );
+}

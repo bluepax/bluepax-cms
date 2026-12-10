@@ -1,7 +1,7 @@
 {
   "name": "@bluepax/cms-client",
   "version": "0.0.0-development",
-  "description": "Typed client of the BluePax CMS Delivery API",
+  "description": "Typed client of the BluePax CMS Delivery API and Management API",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -16,6 +16,7 @@
     "cms",
     "headless-cms",
     "delivery-api",
+    "management-api",
     "sdk"
   ],
   "engines": {
@@ -24,7 +25,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./contract": "./src/contract.ts",
-    "./routes": "./src/routes.ts"
+    "./routes": "./src/routes.ts",
+    "./search": "./src/search.ts",
+    "./manage": "./src/manage.ts"
   },
   "files": [
     "dist",
@@ -39,7 +42,8 @@
     "zod": "^4.6.7"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com",
+    "registry": "https://registry.npmjs.org",
+    "access": "public",
     "exports": {
       ".": {
         "types": "./dist/index.d.ts",
@@ -52,6 +56,14 @@
       "./routes": {
         "types": "./dist/routes.d.ts",
         "default": "./dist/routes.js"
+      },
+      "./search": {
+        "types": "./dist/search.d.ts",
+        "default": "./dist/search.js"
+      },
+      "./manage": {
+        "types": "./dist/manage.d.ts",
+        "default": "./dist/manage.js"
       },
       "./package.json": "./package.json"
     }

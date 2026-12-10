@@ -26,12 +26,12 @@
   `/authors`、`/authors/{slug}`、`/schema/blocks`、`/preview/{token}`，以及无需 Token 的 `/openapi.json`。
 - **不上线，访问返回 404**（与关闭的可选模块相同）：
   - `/feed`：与 sitemap、robots、llms.txt、301 表同在第 6 章 `/seo/*` 一行，“RSS 的数据”随 M2 `seo` 一起做；在此之前
-    前台可用 `/posts` 生成 RSS。
+    前台可用 `/posts` 生成 RSS。（已在 M2 第 5 项上线，见 [ADR 0023](0023-seo.md)。）
   - Event API `POST /events`：它记录的 404 日志属于 M2 `seo`，AI 爬虫统计属于 1.1 `insights`，M1 没有存放之处。
-    `events:write` 范围现在就随 Token 签发，端点上线后旧 Token 不用重发。
+    `events:write` 范围现在就随 Token 签发，端点上线后旧 Token 不用重发。（已在 M2 第 5 项上线，见 [ADR 0023](0023-seo.md)。）
   - Management API `/api/manage/v1/*` 与 Management Token：首批端点（系统状态需要 worker 心跳与备份，源站检查属于 M3）
     都不在 M1；随 M2 的系统状态一起做。
-  - `/search`（M2）、`/seo/*`（M2）、目录与区域（M4）。
+  - `/search`（M2；已在第 6 项上线，见 [ADR 0024](0024-site-search.md)）、`/seo/*`（M2）、目录与区域（M4）。
 - 端点由一张操作表（`delivery/operations.ts`）登记，同一张表驱动路由、OpenAPI 文档与后台调试台；每个端点标明所属
   模块，模块关闭时返回 404。各模块清单的 `endpoints` 也登记了自己的端点。
 
@@ -102,7 +102,7 @@
 - **文章**：摘要含封面（内嵌媒体对象）、分类（第一个为主分类）、标签、作者；详情另有正文 JSON 与 `bodyHtml`、
   Key takeaways、正文媒体 `media` 与 `seo`。列表按发布时间倒序，可按分类、标签、作者的 slug 过滤（未知 slug 得空列表）。
 - **`/routes/resolve`**：查询本身成功时总是 200，结果在 `status` 字段：`{ status: 200, type, route, id, locale, slug,
-path, alternates }`、`{ status: 301, location }` 或 `{ status: 404 }`（M2 增加 `{ status: 410 }`）。HTTP 层不返回
+path, alternates }`、`{ status: 301, location }` 或 `{ status: 404 }`（M2 增加 `{ status: 410 }`，见 [ADR 0023](0023-seo.md)）。HTTP 层不返回
   301（客户端会自动跟随），也不用 HTTP 404 表示“这个前台地址没有内容”，前台按 `status` 原样回应访客。`slug` 是本项
   新增的字段，前台用它调用 `/pages/{slug}` 等端点。缺少 `path` 参数时 400。
 - **`/schema/blocks`**：`{ richText, blocks }`，由 Zod 4 自带的 `z.toJSONSchema` 从 `@bluepax/cms-blocks` 的 schema 生成
@@ -117,7 +117,7 @@ path, alternates }`、`{ status: 301, location }` 或 `{ status: 404 }`（M2 增
   canonical；siteName；locale 如 `zh_CN`；image）、`hreflang`（只列已发布语言，`x-default` 指向主语言版本，主语言未发布
   时不出现）、`keywords`、`summary`、`jsonLd`。
 - **OG 图回退**（第 3 章）：页面为 OG 图 → 区块中第一张图片；文章为 OG 图 → 封面 → 正文第一张图片；作者为 OG 图 → 头像；
-  分类与标签只用 OG 图。全局默认 OG 文字与默认分享图属于 M2 的 `seo` 模块，在此之前回退到内容本身为止。按第 5 章，返回的
+  分类与标签只用 OG 图。全局默认 OG 文字与默认分享图属于 M2 的 `seo` 模块，在此之前回退到内容本身为止（已实现：各语言的默认描述与默认分享图为最后一级回退，见 [ADR 0023](0023-seo.md)）。按第 5 章，返回的
   一律是衍生的 1200×630 JPG：为此文章封面的媒体引用改用用途 `og`，页面没有 OG 图时第一张图片的引用也改用用途 `og`，
   保存时即生成这张图；还没有这张图的旧数据（以及正文中的图片）先返回原图，再次保存后补齐。
 - **JSON-LD**：页面 `WebPage`（`isPartOf` 为该语言首页的 `WebSite`、`primaryImageOfPage`、发布与修改时间），文章
@@ -145,7 +145,8 @@ path, alternates }`、`{ status: 301, location }` 或 `{ status: 404 }`（M2 增
 ### 预览
 
 - **“草稿内容”在 M1 的含义**：页面与文章还没有工作副本（M2），预览返回某个语言版本的当前内容，不论状态（草稿、待审核、
-  已发布、已下线）；响应带 `status`。M2 有了工作副本后改为预览工作副本，接口形状不变。
+  已发布、已下线）；响应带 `status`。M2 有了工作副本后改为预览工作副本，接口形状不变。（已在 M2 第 2 项实现，见
+  [ADR 0020](0020-working-copies-revisions-rollback.md)：预览显示工作副本，响应只增加了 `workingCopy`。）
 - **链接**：编辑器（页面与文章）的“预览”按钮向 `POST /preview-link` 请求链接，能编辑该内容的人（`pages.edit` /
   `posts.edit`）都可以；链接为 `{前台基础 URL}/preview?token=<token>`，1 小时有效（第 13 章），预览的是已保存的内容。
   `/preview` 不会与内容地址冲突：路由模板要求 `{locale}` 是第一段。
@@ -161,6 +162,6 @@ path, alternates }`、`{ status: 301, location }` 或 `{ status: 404 }`（M2 增
 
 - 前台可以按第 6 章接入清单完成第 1–4 步与预览路由；`examples/minimal-site` 可以开始做。
 - 部署文档与 Dockerfile 项需要写明 `ORIGIN`（CMS 的公开地址）。（已由 0015 完成：生产构建缺少 `ORIGIN` 时拒绝启动，compose 将其列为必填。）
-- 以后：`/feed`、`/seo/*` 与 404 上报（M2 `seo`，Event API）；Webhook 地址与密钥（M2）；Management API 与 Token（M2
-  起）；表单 Key 与 Inquiry API（M4）；全局默认 OG 与分享图（M2 `seo`）；限速值进入实例配置；预览改为工作副本（M2）；
+- 以后：`/feed`、`/seo/*` 与 404 上报（M2 `seo`，Event API；已实现，见 [ADR 0023](0023-seo.md)）；Webhook 地址与密钥（M2，已实现，见 [ADR 0022](0022-webhooks.md)）；Management API 与 Token（M2
+  起；首批为系统状态，已实现，见 [ADR 0025](0025-management-api-and-system-status.md)）；表单 Key 与 Inquiry API（M4）；全局默认 OG 与分享图（M2 `seo`，已实现）；限速值进入实例配置；预览改为工作副本（M2）；
   `@bluepax/cms-client`（含预览 token 与 Webhook 校验函数）与 `@bluepax/cms-blocks` 的发布（单独一项）。

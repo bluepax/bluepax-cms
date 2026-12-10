@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -124,4 +125,129 @@ export const auditLog = pgTable(
     ip: text('ip'),
   },
   (t) => [index('audit_log_at_idx').on(t.at.desc()), index('audit_log_actor_idx').on(t.actorId)],
+);
+
+/**
+ * One attempt at a full database backup (chapter 9, "备份与可观测"): the daily backup, one an
+ * admin started, or the backup taken before migrations. The files themselves live in the
+ * backups folder; this table keeps the results, failures included, for the admin and the
+ * system status (docs/adr/0019).
+ */
+export const backupRuns = pgTable(
+  'backup_runs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** `daily`, `manual` or `pre-migrate`. */
+    kind: text('kind').notNull(),
+    /** `running`, `succeeded` or `failed`. */
+    status: text('status').notNull(),
+    /** File name in the backups folder, once known. */
+    file: text('file'),
+    bytes: bigint('bytes', { mode: 'number' }),
+    error: text('error'),
+    /** pg-boss job and its retry count; null for the backup before migrations. */
+    jobId: text('job_id'),
+    attempt: integer('attempt').notNull().default(0),
+    /** Older daily backups this run removed under the retention rules. */
+    removed: jsonb('removed').$type<string[]>().notNull().default([]),
+    startedAt: timestamptz('started_at').notNull().defaultNow(),
+    finishedAt: timestamptz('finished_at'),
+  },
+  (t) => [index('backup_runs_started_idx').on(t.startedAt.desc())],
+);
+
+/** Review state of a working copy: being edited, or submitted for review. */
+export const DRAFT_STATUSES = ['draft', 'in_review'] as const;
+export type DraftStatus = (typeof DRAFT_STATUSES)[number];
+
+/**
+ * Working copies (chapter 3, "工作副本与版本"; docs/adr/0020): unpublished changes of content
+ * whose live version must not change before it is published. One row per part of an item: a
+ * language (`locale`), or the fields shared by all languages (`locale` empty). Shared by every
+ * module with publishable content, so there is no foreign key; modules delete their rows when
+ * they delete a language version or an item.
+ */
+export const drafts = pgTable(
+  'drafts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Kind of content, e.g. `page` or `post`. */
+    entityType: text('entity_type').notNull(),
+    entityId: uuid('entity_id').notNull(),
+    /** Content language of the part; empty for the shared fields. */
+    locale: text('locale').notNull(),
+    /** The edited content of the part, in the module's own shape (e.g. PageContent). */
+    content: jsonb('content').notNull(),
+    status: text('status').$type<DraftStatus>().notNull().default('draft'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('drafts_entity_locale_unique').on(t.entityType, t.entityId, t.locale),
+    check('drafts_status_check', sql`${t.status} in ('draft', 'in_review')`),
+  ],
+);
+
+/**
+ * Version snapshots (chapter 3; docs/adr/0020): what went live at each publication of a
+ * language — its own fields and the shared ones. The latest 50 per item and language are kept
+ * (chapter 13, "版本历史").
+ */
+export const revisions = pgTable(
+  'revisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    entityType: text('entity_type').notNull(),
+    entityId: uuid('entity_id').notNull(),
+    locale: text('locale').notNull(),
+    /** `{ content, shared }` in the module's own shape. */
+    snapshot: jsonb('snapshot').notNull(),
+    publishedBy: uuid('published_by').references(() => users.id, { onDelete: 'set null' }),
+    publishedAt: timestamptz('published_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('revisions_entity_idx').on(t.entityType, t.entityId, t.locale, t.publishedAt.desc()),
+  ],
+);
+
+/** State of a scheduled publication: waiting for its time, or refused when it came. */
+export const SCHEDULE_STATUSES = ['scheduled', 'failed'] as const;
+export type ScheduleStatus = (typeof SCHEDULE_STATUSES)[number];
+
+/**
+ * Scheduled publications (chapter 3, "定时发布"; docs/adr/0021): at most one per item and
+ * language. A pg-boss job on the `publish` queue wakes up at `publish_at`; the row says which
+ * job is current, so a job left over from a reschedule or a cancellation does nothing. The row
+ * goes away once the publication ran; a refused one stays `failed` with the reason until it is
+ * rescheduled or cancelled. Like `drafts`, shared by every module with publishable content and
+ * without a foreign key to the content tables.
+ */
+export const publishSchedules = pgTable(
+  'publish_schedules',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Kind of content, e.g. `page` or `post`. */
+    entityType: text('entity_type').notNull(),
+    entityId: uuid('entity_id').notNull(),
+    locale: text('locale').notNull(),
+    publishAt: timestamptz('publish_at').notNull(),
+    status: text('status').$type<ScheduleStatus>().notNull().default('scheduled'),
+    /** The pg-boss job that publishes; jobs with another ID are stale. */
+    jobId: uuid('job_id').notNull(),
+    /** Posts: the other published languages the shared changes were confirmed for. */
+    confirmShared: jsonb('confirm_shared').$type<string[]>().notNull().default([]),
+    /** Who scheduled (or last rescheduled) it; the publication runs in their name. */
+    scheduledBy: uuid('scheduled_by').references(() => users.id, { onDelete: 'set null' }),
+    /** Why the publication was refused: an error code of the module, `not_allowed` or `error`. */
+    error: text('error'),
+    errorDetails: jsonb('error_details').$type<Record<string, unknown>>(),
+    failedAt: timestamptz('failed_at'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('publish_schedules_entity_locale_unique').on(t.entityType, t.entityId, t.locale),
+    index('publish_schedules_publish_at_idx').on(t.publishAt),
+    check('publish_schedules_status_check', sql`${t.status} in ('scheduled', 'failed')`),
+  ],
 );

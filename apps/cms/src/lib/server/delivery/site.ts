@@ -8,6 +8,7 @@ import { asc, max } from 'drizzle-orm';
 import { addressesOf, type RoutableType } from '../content/routes.ts';
 import { UPLOADS_PATH } from '../modules/media/files.ts';
 import { listNav, type NavNode } from '../modules/site/navigation.ts';
+import { readSeoData, verificationTags } from '../modules/seo/settings.ts';
 import { readSiteData } from '../modules/site/settings.ts';
 import type { NavItem, Site } from '@bluepax/cms-client/contract';
 import { requestLocale, type DeliveryContext } from './context.ts';
@@ -135,6 +136,8 @@ export async function getSite(ctx: DeliveryContext, params: URLSearchParams) {
       reservedSlugs: config.frontend.reservedSlugs,
     },
     mediaOrigin: { driver: ctx.storage.name, baseUrl: absoluteMediaUrl(ctx.origin, UPLOADS_PATH) },
+    // The site verification tags of the seo module (admins set them, docs/adr/0023).
+    verification: verificationTags(await readSeoData(ctx.db, 'seo.verification')),
   };
   const [settings] = await ctx.db
     .select({ latest: max(schema.settings.updatedAt) })

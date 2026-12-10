@@ -50,7 +50,7 @@
     固定段为 `authors`、`blog`、`category`、`tag`。规范说“模板中的固定段自动加入保留 slug”，所以 `category`、`tag`
     也不能作页面 slug。（ADR 0011 起模板在配置 `frontend.routes` 中，固定段按当前模板计算。）
   - 改 slug 在 M1 不写 301；审计日志记 `pages.slug_change`（语言、旧 slug、新 slug、当时是否已发布），M2 的 seo 项
-    可以据此为已上线的地址补 301。
+    可以据此为已上线的地址补 301。（已实现：表建立后回放一次，此后发布时直接写 301，见 [ADR 0023](0023-seo.md)。）
 - **区块定义只有一份**：13 种区块的 Zod schema 放在新包 `packages/cms-blocks`（`@bluepax/cms-blocks`，暂为 private），
   CMS 保存时用它校验，以后的“cms-client / cms-blocks 包”项用 `z.toJSONSchema` 从同一份 schema 生成并发布 JSON
   Schema。区块 key（`BLOCK_KEYS`）移到该包，`presets` 只按 key 引用；包的 `./links` 子路径只含链接检查，浏览器端
@@ -90,8 +90,11 @@
 
 ## 延后
 
-- 工作副本、版本快照与回滚、定时发布：M2。
-- 改 slug 自动写 301、永久删除记 410、`content.*` Webhook 的发送：M2（seo、Webhook）。
+- 工作副本、版本快照与回滚、定时发布：M2（工作副本、版本快照与回滚已在 M2 第 2 项实现，见
+  [ADR 0020](0020-working-copies-revisions-rollback.md)；改 slug 的 `*.slug_change` 自此在发布时记录；定时发布已在
+  第 3 项实现，见 [ADR 0021](0021-scheduled-publishing.md)）。
+- 改 slug 自动写 301、永久删除记 410、`content.*` Webhook 的发送：M2（seo、Webhook）（Webhook 已在第 4 项实现，见
+  [ADR 0022](0022-webhooks.md)；301 与 410 已在第 5 项实现，见 [ADR 0023](0023-seo.md)）。
 - Delivery `GET /pages/{slug}`、富文本的安全 HTML、`seo` 对象（回退、hreflang、含 publisher 的 JSON-LD）、媒体绝对
   URL：Delivery API 项。
 - 路由模板的配置、`/routes/resolve`（含首页 slug 地址的处理）与按模板计算的固定段：路由模板项（已完成，见 ADR
@@ -99,7 +102,7 @@
 - 带签名的预览链接：Preview API 项。
 - 精选文章、最新文章中选文章与分类的界面：posts。
 - 区块 7、8、10 的编辑界面、Hero 选型条、联系 CTA 的表单与默认业务类型：catalog、regions、inquiries（M4）。
-- 翻译表的全文检索列 `search_vector`：M2（搜索）。
+- 翻译表的全文检索列 `search_vector`：M2（搜索；已在第 6 项实现，见 [ADR 0024](0024-site-search.md)）。
 - JSON Schema 的生成与 `@bluepax/cms-blocks` 的发布：cms-blocks 包项。
 - 富文本与按钮内链指向页面 ID（目前只能填前台路径）：随路由模板与 Delivery API。
 

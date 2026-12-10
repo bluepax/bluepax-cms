@@ -1,6 +1,6 @@
 import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 import { htmlLang } from '#lib/format.ts';
-import { cmsOrigin } from '#lib/server/cms.ts';
+import { cmsOrigin, reportNotFound } from '#lib/server/cms.ts';
 
 /**
  * Pages render on the server only (no client JavaScript, see +layout.server.ts), so the policy
@@ -43,8 +43,22 @@ export const handle: Handle = async ({ event, resolve }) => {
     headers['Cache-Control'] = 'no-store';
     headers['X-Robots-Tag'] = 'noindex, nofollow';
   }
+  // Search results are per visitor and no page for search engines (docs/adr/0024).
+  if (event.route.id === '/search') {
+    headers['Cache-Control'] = 'private, no-store';
+    headers['X-Robots-Tag'] = 'noindex';
+  }
   // While the CMS is unreachable and nothing is cached: 503 with Retry-After (step 7).
   if (response.status === 503) headers['Retry-After'] = String(event.locals.retryAfter ?? 30);
+  // 404s go to the CMS's 404 log (step 6); previews and the webhook are not visitors' pages.
+  if (
+    response.status === 404 &&
+    event.request.method === 'GET' &&
+    event.route.id !== '/preview' &&
+    !event.url.pathname.startsWith('/api/')
+  ) {
+    reportNotFound(event.request, event.url);
+  }
   try {
     for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
   } catch {

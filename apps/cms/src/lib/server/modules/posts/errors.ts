@@ -26,6 +26,19 @@ export const POST_ERROR_CODES = [
   'account_taken',
   /** A media item does not fit its field; `reason` is the media error code. */
   'media',
+  /** There are no unpublished changes to publish or discard (docs/adr/0020). */
+  'no_changes',
+  /** The version snapshot does not exist (any more). */
+  'revision_not_found',
+  /**
+   * Publishing would put the shared fields' changes live in other published languages too;
+   * `locales` names them, and the publication must confirm them (409).
+   */
+  'shared_confirm',
+  /** A scheduled publication must be at least a minute ahead (docs/adr/0021). */
+  'schedule_past',
+  /** The language has no scheduled publication to cancel. */
+  'not_scheduled',
 ] as const;
 
 export type PostErrorCode = (typeof POST_ERROR_CODES)[number];
@@ -41,12 +54,14 @@ export interface PostErrorDetails {
   title?: string;
   /** `has_posts`: number of posts. */
   count?: number;
+  /** `shared_confirm`: the other published languages the shared changes reach. */
+  locales?: string[];
 }
 
 /** HTTP status of each code: conflicts are 409 (chapter 6), a missing record 404, others 400. */
 export function postErrorStatus(code: PostErrorCode): 400 | 404 | 409 {
   if (code === 'not_found') return 404;
-  if (code === 'slug_taken' || code === 'edit_conflict') return 409;
+  if (code === 'slug_taken' || code === 'edit_conflict' || code === 'shared_confirm') return 409;
   return 400;
 }
 

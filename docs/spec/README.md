@@ -64,7 +64,7 @@ BluePax CMS 是开源（MIT）的通用 Headless CMS，面向企业官网与博�
 | 目录 | 目录类型、品类种子、规格字典、品牌字典（见第 4 章） |
 | 询盘 | 业务类型、表单字段、归属规则（见第 8 章） |
 | 文章 | 预置分类 |
-| 运营 | 追踪、看板（默认国家、品牌词）、AI（默认起稿语言）、日志保留天数 |
+| 运营 | 追踪、看板（默认国家、品牌词）、AI（默认起稿语言）、日志保留天数、备份（时间与保留份数） |
 
 **种子分层**：企业与博客两套预设及其通用种子随代码发布（`packages/presets`）；各站点的配置文件放在各自的私有部署仓库；公司资料、目录项、文章、媒体、法律文本不进种子，上线后在后台录入。开发环境可用单独命令加载虚构测试数据，该命令不随生产部署执行。
 
@@ -83,11 +83,11 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 | 模块 ID | 类型 | 功能 | 编辑 |
 | --- | --- | --- | --- |
 | `dashboard` | 核心 | 待审草稿、近期发布及各模块提供的卡片；默认布局随站点类型 | ✓ |
-| `site` | 核心 | 站点类型、名称、语言、发布者（含标志或头像、主作者）、法律主体与地点（可空）、联系方式、即时通讯（渠道、号码、各语言预填文案）、社媒、导航、页脚、标志、网站图标（由正方形 PNG 自动生成 favicon / Apple Touch / PWA 图标）与 theme-color、时区、SMTP 发件设置 | ✗ |
+| `site` | 核心 | 站点类型、名称、语言、发布者（含标志或头像、主作者）、法律主体与地点（可空）、联系方式、即时通讯（渠道、号码、各语言预填文案）、社媒、导航、页脚、标志、网站图标（由正方形 PNG 自动生成 favicon / Apple Touch / PWA 图标）与 theme-color、时区、SMTP 发件设置、数据库备份 | ✗ |
 | `pages` | 核心 | 区块页编排、版本、预览、发布 | ✓ |
 | `posts` | 核心 | 文章、分类、标签、作者资料、定时发布 | ✓ |
 | `media` | 核心 | 上传、文件夹、多语言 alt、衍生图、引用关系；存储设置仅管理员 | ✓ |
-| `seo` | 核心 | 全局默认（含默认 OG）、逐条字段、301（含 CSV 导入）、404 日志、robots、sitemap 状态、llms.txt 预览、站点验证标签、内容体检；robots 与站点验证标签仅管理员 | ✓ |
+| `seo` | 核心 | 全局默认（各内容语言的默认描述、默认分享图）、逐条字段、301（含 CSV 导入）、404 日志、robots、sitemap 状态、llms.txt 预览、站点验证标签；robots 与站点验证标签仅管理员；内容体检见第 7 章 insights 看板 | ✓ |
 | `api` | 核心 | 前台（基础 URL）及其密钥、Management Token、OpenAPI 文档 | ✗ |
 | `users` | 核心 | 账号、角色、权限点、两步验证、操作日志 | ✗ |
 | `catalog` | 可选 | 目录类型、品类、目录项、规格字典、品牌字典；类型与字典定义仅管理员 | ✓ |
@@ -99,7 +99,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 
 **角色**：角色是权限点的集合，增加角色不改代码。默认管理员（全部权限）与编辑（上表“编辑”为 ✓ 的模块的内容操作，不含设置与用户管理）。账号只能由管理员创建，不提供邀请或自助注册。
 
-**管理界面**：zh / en 按用户切换；左侧菜单 + 列表 / 表单，桌面优先、平板可用，加载用骨架屏；编辑页按内容语言分页签、右侧固定 SEO 面板，RTL 语言输入框自动 `dir="rtl"`；“关于”页显示版本、build 号、编译时间与提交号。
+**管理界面**：zh / en 按用户切换；左侧菜单 + 列表 / 表单，桌面优先、平板可用，加载用骨架屏；编辑页按内容语言分页签、右侧固定 SEO 面板，RTL 语言输入框自动 `dir="rtl"`；“关于”页显示版本、build 号、编译时间与提交号，管理员另可在此查看系统状态（与第 6 章“健康检查”的检查项相同）。
 
 **通用能力**
 
@@ -107,7 +107,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 - 工作副本与版本：线上数据只由“发布”写入。编辑已发布内容时，改动存入该内容的工作副本（`drafts`，含共享字段与各语言字段），发布前线上不变；定时发布同样从工作副本发布。发布某一语言时，共享字段（规格、图库、品类等）一并生效，影响其他已发布语言时先提示。每次发布生成一个版本快照（共享字段 + 该语言字段）存入 `revisions`，每条内容每种语言保留最近 50 个；回滚是把所选快照载入工作副本，再按正常流程审核发布，不直接改线上。
 - SEO 面板（页面、文章、目录项、品类、作者，按语言）：slug、meta title / description、canonical、robots、OG、目标关键词、一句话结论、搜索结果与 schema 预览。OG 留空时回退：OG 文字 → meta → 全局默认；OG 图 → 封面或首图 → 全局默认分享图。
 - 富文本只允许语义元素（H2–H4、段落、列表、表格、引用、图片、链接、目录项卡），存 JSON，不允许内联样式和自定义 HTML。
-- slug 修改自动写入 301；301 表保存与导入时拒绝循环、合并多级跳转为一次直达。
+- slug 修改自动写入 301；301 表保存与导入时拒绝循环、合并多级跳转为一次直达。地址重新被已发布内容占用时，以它为起点的条目自动删除；指向被移走地址的条目自动改指新地址。CSV 导入为 UTF-8、表头 `from,to,status`：status 为 301 或 410（留空为 301，410 不填 to），from 为前台路径，to 为前台路径或外站 http(s) 地址；整批校验，有一行出错即逐行列出错误、整批不导入，from 已存在时覆盖。
 - 账号：Argon2id、密码至少 12 位、可选 TOTP、登录限速与锁定、会话存库；配置 SMTP 后可邮件重置密码，否则由管理员重置。
 
 ## 4. 内容模型、区块与数据库
@@ -156,7 +156,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 | regions / insights / ai | regions、regional\_offices；gsc\_daily、ga4\_daily、crawler\_hits\_daily、geo\_prompts、geo\_runs、geo\_results；ai\_providers、ai\_prompt\_templates、ai\_jobs、brand\_facts |
 
 - 索引：外键 B-tree；列表 (locale, status, published\_at DESC)；目录 (catalog\_type\_id, category\_id, sort\_order)；`catalog_item_specs` 的 (spec\_id, num\_value) 与 (spec\_id, text\_value)；`inquiries.fields` GIN；`redirects.from_path` 唯一。
-- 全文检索：翻译表生成列 `search_vector`（按语言选检索配置）+ GIN；型号模糊匹配用 pg\_trgm；阿拉伯语在生成检索列与处理查询词时做同一套归一化（去音标与延长符，أ / إ / آ → ا，ى → ي，ة → ه），只作用于检索列与查询词，存储和显示的原文不变。
+- 全文检索：页面、文章、文章分类、标签与作者的翻译表各有生成列 `search_vector` + GIN 索引。按语言主代码选 PostgreSQL 自带的检索配置（如 `en` → english、`fr` → french，做词干还原并忽略停用词），没有对应配置的语言用 simple；阿拉伯文在归一化之后按 light10 规则去掉常见的冠词、连词与词尾（与 Lucene / Elasticsearch 的阿拉伯文分析相同），不用自带的 arabic 配置；中文、日文、韩文不依赖分词扩展，连续的文字切成相邻两字的片段（“搜索引擎” → 搜索 / 索引 / 引擎），查询词同样切分并要求片段相邻出现。权重：标题与名称最高，其次是摘要、文章要点、SEO 描述与分类 / 标签 / 作者的介绍，最低是正文（区块文字与富文本，写入翻译行时提取为纯文本列）。生成检索列与处理查询词用同一套归一化：Unicode 兼容折叠（全角字符、阿拉伯文表现形式）、不分大小写、去重音；阿拉伯文另去音标与延长符，أ / إ / آ → ا，ى → ي，ة → ه。归一化只作用于检索列与查询词，存储和显示的原文不变。型号模糊匹配用 pg\_trgm，随目录模块建扩展与索引。
 - 时间一律存 UTC（timestamptz）；结构只经迁移修改，模块迁移在模块目录内，关闭模块不删表；日志类表按保留期定期清理。
 
 ## 5. 媒体与存储
@@ -176,7 +176,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 
 ## 6. 接口契约与前台接入
 
-接口以 OpenAPI 3.1 描述（附在线调试界面），当前为 v1。SDK `@bluepax/cms-client` 与区块 Schema 包 `@bluepax/cms-blocks` 随每个版本发布到 GitHub Packages 的 npm 仓库（`https://npm.pkg.github.com`，版本号与 CMS 一致），包为公开（Public）。GitHub Packages 安装公开包同样需要鉴权：前台在 `.npmrc` 中写入 `@bluepax:registry=https://npm.pkg.github.com` 与 `//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}`，本地开发用带 `read:packages` 权限的经典个人令牌（classic PAT），前台仓库的 Actions 用其自带的 `GITHUB_TOKEN`（需先在包设置中授予该仓库读取权限），然后用 `pnpm add @bluepax/cms-client` 安装；本地联调用 `pnpm link`，仓库内的最小示例前台直接引用 workspace 包。其他技术栈按 OpenAPI 生成客户端。
+接口以 OpenAPI 3.1 描述（附在线调试界面），当前为 v1。SDK `@bluepax/cms-client` 与区块 Schema 包 `@bluepax/cms-blocks` 随每个版本发布到 npmjs（`https://registry.npmjs.org`，版本号与 CMS 一致），包为公开，安装不需要任何令牌或 `.npmrc` 配置：前台安装与所连 CMS 相同的版本，如 `pnpm add @bluepax/cms-client@X.Y.Z`（beta 期间也可用 `@beta`）；本地联调用 `pnpm link`，仓库内的最小示例前台直接引用 workspace 包。其他技术栈按 OpenAPI 生成客户端。
 
 | 接口 | 方向 · 鉴权 | 内容 |
 | --- | --- | --- |
@@ -185,7 +185,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 | Preview `GET /api/delivery/v1/preview/{token}` | 前台 → CMS；短时签名 Token | 草稿内容 |
 | Inquiry `POST /api/inquiry/v1/inquiries` | 仅启用 `inquiries`；表单 Key + 限速 + 可选 Turnstile | 提交询盘；201 / 422（逐字段错误）/ 429 |
 | Webhook | CMS → 前台；HMAC-SHA256 签名，带时间戳与投递 ID 防重放 | 见下文事件表 |
-| Management `/api/manage/v1/…` | 内部系统 → CMS；Bearer Token，按范围授权 | 读内容、读写询盘、系统状态、源站检查；不供公开前台 |
+| Management `/api/manage/v1/…` | 内部系统 → CMS；Management Token，按范围授权 | 读内容、读写询盘、系统状态、源站检查；不供公开前台 |
 
 **约定**
 
@@ -215,22 +215,37 @@ CMS 用路由模板生成 canonical、hreflang、sitemap、RSS、llms.txt、富�
 - 占位符只有 `{locale}`、`{slug}`、`{type}`、`{category}`，其余为固定段；每种内容语言都带前缀，地址一律小写、不带末尾斜杠，带斜杠的请求由前台 301 到不带斜杠的地址。
 - 保存模板时校验任意两类内容不会生成相同地址；模板中的固定段（如 `blog`、`authors`）自动加入保留 slug。
 - slug、品类、目录类型 key 或模板本身修改后，CMS 为所有受影响的已发布地址写入 301；改模板前先显示受影响的地址数并要求确认。
-- 可路由内容永久删除后，其地址在 301 表中记为 410，管理员可改为 301 指向新地址。
+- 可路由内容或其某个语言版本永久删除后，删除时已发布的语言、以及曾发布而删除时已下线的语言（取最后一次的线上地址）在 301 表中记为 410，指向这些地址的条目也一并记为 410；管理员可改为 301 指向新地址。
 - 某语言未发布时，该语言的地址返回 404，不回退到其他语言；`seo.hreflang` 只列已发布语言，`x-default` 指向主语言版本。
 
 **Delivery 端点**（前缀 `/api/delivery/v1`；可选模块关闭时其端点返回 404）
 
 | 端点 | 内容 |
 | --- | --- |
-| `GET /site` | 站点类型、发布者（按第 2 章“发布者”取值）、语言、主体与地点、联系方式、社媒、导航、页脚、品牌参数、已启用模块、前台基础 URL 与路由模板、保留 slug、目录类型、业务类型、询盘表单 JSON Schema、即时通讯、追踪设置、`mediaOrigin` |
+| `GET /site` | 站点类型、发布者（按第 2 章“发布者”取值）、语言、主体与地点、联系方式、社媒、导航、页脚、品牌参数、已启用模块、前台基础 URL 与路由模板、保留 slug、目录类型、业务类型、询盘表单 JSON Schema、即时通讯、追踪设置、站点验证标签、`mediaOrigin` |
 | `GET /routes/resolve?path=` | 内容类型与 ID、各语言对应地址、301 目标或 410 标记 |
 | `GET /pages/{slug}` | 区块页 |
 | `GET /posts`、`/posts/{slug}`、`/post-categories`、`/tags`、`/authors`、`/authors/{slug}` | 文章、分类、标签、作者 |
 | `GET /catalog/{type}/categories`、`/items`、`/items/{slug}` | 目录；列表可按规格与品牌筛选并返回可用筛选项 |
 | `GET /regions` | 区域与分部 |
-| `GET /search?q=` | 站内搜索 |
-| `GET /seo/sitemap`、`/seo/robots`、`/seo/llms`、`/seo/redirects`、`/feed` | sitemap、robots、llms.txt、301 表、RSS 的数据 |
+| `GET /search?q=` | 站内搜索，见下文“站内搜索” |
+| `GET /seo/sitemap`、`/seo/robots`、`/seo/llms`、`/seo/redirects`、`/feed` | sitemap（`/seo/sitemap` 为索引，`/seo/sitemap/{type}` 为按内容类型的分片）、robots、llms.txt、301 表、RSS 的数据，见下文“SEO 数据与事件” |
 | `GET /schema/blocks` | 区块 JSON Schema |
+
+**SEO 数据与事件**
+
+- sitemap：每条为一个语言版本的地址，带最近修改时间与各语言的 hreflang（含 `x-default`），设为 noindex 或 canonical 指向别处的内容不列入；按内容类型分片，每片最多 5,000 条；前台把索引放在 `{前台基础 URL}/sitemap.xml`。
+- robots：“允许搜索引擎收录”总开关、逐个允许或禁止的常见 AI 爬虫与附加规则（仅管理员），`Sitemap:` 行指向上述地址。
+- llms.txt：按 llmstxt.org 格式，以站点名与主语言的默认描述开头，按内容语言分节列出首页、已发布页面、最新 50 篇文章与文章分类（不含 noindex）。robots 与 llms.txt 同时返回拼好的文本；sitemap 与 RSS（各语言最新 20 篇文章）的 XML 由 SDK 生成。
+- 全局默认：各内容语言的默认描述与一张默认分享图，是 `seo` 对象中描述与 OG 的最后一级回退。
+- Event API：一次请求最多 100 个事件，每个 Token 每分钟 120 次请求；v1 记录 `not_found`（路径、来源页、UA），不认识的事件类型忽略。404 日志按路径与日期（UTC）聚合：每天每个路径一行，记次数、首次与最近时间、最近一次的来源页与 UA，不记访客 IP；每天最多记录 10,000 个不同路径，超出的只计数。
+
+**站内搜索**（`GET /search?q=`）
+
+- 范围：一种语言（`locale`，默认主语言）的线上内容——已发布的页面与文章、有该语言译文的文章分类与标签、开启作者页的作者；草稿、待审、已下线的语言版本与工作副本不可搜，设为 noindex 的内容不列入。可用 `type` 只搜其中几类。
+- 查询：最多 200 个字符、10 个词，词之间为“且”；按相关度排序（权重见第 4 章“全文检索”），同分时较新的在前；分页与列表接口相同。
+- 每条结果：类型、ID、语言、标题、前台地址、摘要，命中处前后约 160 字的原文片段与命中词在片段中的位置（前台自行高亮，接口不返回 HTML）；文章另带发布时间与封面。
+- 限速：每个 Token 每分钟 600 次，单独计数，不占内容接口的配额；v1 不记录搜索词。
 
 **Webhook 事件**（载荷含事件名、时间、内容类型与 ID、locale、受影响的路径；头 `X-BluePax-Event`、`X-BluePax-Delivery-Id`（每次投递唯一，重试时不变）、`X-BluePax-Timestamp`（Unix 秒）与 `X-BluePax-Signature`（对 `{timestamp}.{原始请求体}` 计算 HMAC-SHA256，每次重试用新时间戳重新签名）；失败按指数退避重试，最多 8 次，记入 `webhook_deliveries`）
 
@@ -243,10 +258,15 @@ CMS 用路由模板生成 canonical、hreflang、sitemap、RSS、llms.txt、富�
 | `media.replaced` | 媒体文件被替换（含受影响路径，旧地址已失效）；默认发送 |
 | `redirects.updated` | 301 表变更 |
 | `inquiry.created` | 新询盘（仅启用 `inquiries`，发往询盘通知地址，不发前台） |
+| `webhook.test` | 管理员在“接入与 API”手动发送的测试事件（受影响路径为空，接收端验签后忽略即可） |
 
 **接收端校验**：签名用常量时间比较；`X-BluePax-Timestamp` 与本机时间相差超过 5 分钟拒收；`X-BluePax-Delivery-Id` 在 24 小时内去重，重复投递直接返回 2xx、不再处理。`@bluepax/cms-client` 提供 `verifyWebhook()` 完成这三步。
 
-**健康检查**：`GET /api/health`（无鉴权）返回总体状态、版本与 build 号；`GET /api/manage/v1/system/status`（范围 `system:read`）返回各检查项 `ok` / `warn` / `fail`：数据库、worker 心跳、队列积压与失败任务、备份与异地同步、磁盘、存储同步与最近一次源站检查、邮件与 Webhook 成败数、数据源同步、AI 用量、已启用模块。`POST /api/manage/v1/storage/check` 触发前台源站检查。系统不主动推送告警。
+**投递地址**：只允许 http / https，不跟随重定向；默认拒绝本机与内网地址（防 SSRF），前台与 CMS 在同一内网时，管理员可在“接入与 API”打开“允许内网地址”；链路本地（含云主机元数据地址）、未指定与组播地址始终拒绝。
+
+**Management API**（前缀 `/api/manage/v1`）：只供运维与内部系统在服务端调用，不开放跨域，带其他网站 `Origin` 的请求返回 403。Management Token 只由管理员在“接入与 API”签发与吊销，不绑定账号，按范围授权；与 Delivery Token 一样只存哈希、只在签发时显示一次、可设过期，同时最多 10 个有效。系统状态的范围是 `system:read`，读内容、询盘与源站检查的范围随各自功能加入。Management API 不提供修改站点设置、robots 或站点验证标签的端点。错误体与 `ETag` 的约定同上，接口文档为 `GET /api/manage/v1/openapi.json`。
+
+**健康检查**：`GET /api/health`（无鉴权）返回总体状态、版本与 build 号；`GET /api/manage/v1/system/status`（范围 `system:read`）返回各检查项 `ok` / `warn` / `fail`：数据库、worker 心跳、队列积压与失败任务、备份与异地同步、磁盘、存储同步与最近一次源站检查、邮件与 Webhook 成败数、数据源同步、AI 用量、已启用模块；每项附说明与数值，总体状态取各项中最差的一项，所依赖的功能尚未提供的检查项不列出。管理员在后台“关于”页可看到同样的检查结果。`POST /api/manage/v1/storage/check` 触发前台源站检查。系统不主动推送告警。
 
 **前台接入清单**（技术栈不限）
 
@@ -376,7 +396,7 @@ CMS 提供前台输出 SEO 与 GEO 所需的全部数据（`seo` 对象与 `/seo
 | 仓库 | `git@github.com:bluepax/bluepax-cms.git`（https://github.com/bluepax/bluepax-cms） |
 | 许可 | MIT，`Copyright (c) 2026 BluePax` |
 | 镜像 | `ghcr.io/bluepax/bluepax-cms` |
-| npm | `@bluepax/cms-client`、`@bluepax/cms-blocks` 发布到 GitHub Packages（`publishConfig.registry: https://npm.pkg.github.com`；`repository` 指向本仓库，首次发布即自动关联；可见性 Public）；其余 workspace 包一律 `"private": true` |
+| npm | `@bluepax/cms-client`、`@bluepax/cms-blocks` 发布到 npmjs（`publishConfig.registry: https://registry.npmjs.org`、`access: public`；`repository` 指向本仓库，npm 来源证明据此核对构建来源）；其余 workspace 包一律 `"private": true` |
 | 文档语言 | 代码、注释、提交与 Issue 用英文；README 提供英文与简体中文 |
 
 **目录**
@@ -407,7 +427,7 @@ bluepax-cms/
 - `CONTRIBUTING.md`：开发环境、分支与提交规范（第 11 节）、DCO 签名（`git commit -s`）。
 - `CODE_OF_CONDUCT.md`（Contributor Covenant 2.1）、`SECURITY.md`（私下报告渠道：GitHub Security Advisories）。
 - `CHANGELOG.md`（git-cliff 生成，`cliff.toml`）。
-- `.github/`：Issue 模板（bug / feature）、PR 模板、`CODEOWNERS`、`dependabot.yml`、`workflows/ci.yml`（lint、类型检查、单元与契约测试、E2E、许可证检查）、`release.yml`（标签触发：完整构建与检查、推送镜像、发布 npm 包到 GitHub Packages、创建带版本说明的 GitHub Release，见第 11 章）、`codeql.yml`。
+- `.github/`：Issue 模板（bug / feature）、PR 模板、`CODEOWNERS`、`dependabot.yml`、`workflows/ci.yml`（lint、类型检查、单元与契约测试、E2E、许可证检查）、`release.yml`（标签触发：完整构建与检查、推送镜像、发布 npm 包到 npmjs、创建带版本说明的 GitHub Release，见第 11 章）、`codeql.yml`。
 - 工程配置：`.editorconfig`、`.gitignore`、`.nvmrc`、`pnpm-workspace.yaml`、ESLint / Prettier、commitlint、`.dockerignore`。
 
 **约定**
@@ -471,11 +491,11 @@ Fix ... #121
 ```
 
 3. 打附注标签 `git tag -a vX.Y.Z -m "<codename>; <description>"`（说明用英文）并推送。
-4. 标签触发 `release.yml`：先完整构建整个项目并跑完 CI 全部检查，再构建并推送镜像到 GHCR、发布 `@bluepax/cms-client` 与 `@bluepax/cms-blocks` 到 GitHub Packages（正式版 dist-tag `latest`，beta 为 `beta`）、最后创建 GitHub Release（正文见下；beta 标为 Pre-release，正式版标为 Latest）。各包 `package.json` 在仓库中保持版本 `0.0.0-development`，由 `release.yml` 按标签写入版本号后再构建与发布。npm 包、镜像与 Release 都只用 Actions 自带的 `GITHUB_TOKEN`（npm 包需 `packages: write`），仓库中不保存任何个人 Token；GitHub Packages 不支持 npm provenance，改为对发布的 npm tarball 生成 GitHub 构建来源证明（artifact attestation，需 `id-token: write` 与 `attestations: write`）。
+4. 标签触发 `release.yml`：先完整构建整个项目并跑完 CI 全部检查，再构建并推送镜像到 GHCR、发布 `@bluepax/cms-client` 与 `@bluepax/cms-blocks` 到 npmjs（正式版 dist-tag `latest`，beta 为 `beta`）、最后创建 GitHub Release（正文见下；beta 标为 Pre-release，正式版标为 Latest）。各包 `package.json` 在仓库中保持版本 `0.0.0-development`，由 `release.yml` 按标签写入版本号后再构建与发布。仓库中不保存任何令牌：镜像与 Release 用 Actions 自带的 `GITHUB_TOKEN`（镜像需 `packages: write`）；npm 包用 npm 受信任发布（trusted publishing，经 GitHub Actions OIDC 认证，需 `id-token: write`，配置见第 13 章开工清单），并附 npm 来源证明（provenance），npm 包页面显示该版本由本仓库哪次构建发布。
    - Release 正文由 workflow 自动生成，依次为：
      1. 版本：`vX.Y.Z`、代号、build 号、提交 SHA。
      2. 镜像：`ghcr.io/bluepax/bluepax-cms:X.Y.Z` 及本次一并更新的标签（`X.Y`、`X`、`latest`；beta 为 `beta`），附镜像 digest。
-     3. npm：`@bluepax/cms-client@X.Y.Z` 与 `@bluepax/cms-blocks@X.Y.Z` 及 dist-tag，附 GitHub Packages 页面链接；两个包每次都随 CMS 同步发版。
+     3. npm：`@bluepax/cms-client@X.Y.Z` 与 `@bluepax/cms-blocks@X.Y.Z` 及 dist-tag，附 npmjs 页面链接；两个包每次都随 CMS 同步发版。
      4. 变更列表：git-cliff 生成与上一个标签之间的变更，按提交范围分为“CMS 与镜像”“npm：cms-client”“npm：cms-blocks”三组，破坏性变更置顶；某个包本次无变更时写“无变更，仅同步版本号”。
    - 失败处理：任一步失败都不创建 Release；修复后对同一标签重跑 workflow，已发布的 npm 版本自动跳过，镜像重新推送并覆盖同名标签。
 
@@ -547,9 +567,9 @@ Fix ... #121
 | 里程碑 | 内容 |
 | --- | --- |
 | M1 骨架 | 仓库与 CI、模块注册、初始化向导与预设、users、site、media（仅本地）、pages、posts、路由模板、Delivery / Preview API、最小示例前台 |
-| M2 发布链路 | seo（301、sitemap 数据、404 日志）、Webhook、工作副本、版本与回滚、定时发布、搜索、备份 |
+| M2 发布链路 | seo（301、sitemap 数据、404 日志）、Webhook、工作副本、版本与回滚、定时发布、搜索、备份、Management API（Token 与系统状态） |
 | M3 存储 | R2 驱动、镜像与回填、分发源切换、前台源站检查 |
-| M4 企业模块 | catalog、inquiries（含字段、归属、邮件、Webhook 模板）、regions、tracking；完成第 12 章全部验收后发 `1.0.0` |
+| M4 企业模块 | catalog、inquiries（含字段、归属、邮件、Webhook 模板）、regions、tracking、Management API 的读内容；完成第 12 章全部验收后发 `1.0.0` |
 | 1.1 看板 | `insights`：SEO / GEO 看板、AI 爬虫统计、引用监测（含监测引擎）；直接发 `1.1.0` |
 | 1.2 AI | `ai`：AI 写作与翻译、AI 供应商与用量上限；直接发 `1.2.0` |
 
@@ -570,13 +590,13 @@ Fix ... #121
 | Webhook | 超时 10 秒，指数退避最多 8 次，投递记录保留 30 天；接收端时间戳容差 5 分钟，投递 ID 去重 24 小时 |
 | 日志保留 | 404 日志 90 天、审计日志 365 天、邮件通知记录 90 天 |
 | 备份 | 每天 03:00（站点时区）备份一次；保留最近 7 天的每日备份，另保留最近 4 周每周日的那份，最多共 11 份 |
-| 限速 | Delivery Token 1200 次 / 分钟；询盘每 IP 5 次 / 10 分钟；登录每 IP 20 次 / 10 分钟 |
+| 限速 | Delivery Token 1200 次 / 分钟；询盘每 IP 5 次 / 10 分钟；登录每 IP 20 次 / 10 分钟；Event API 每 Token 120 次 / 分钟；站内搜索每 Token 600 次 / 分钟；Management API 每 Token 120 次 / 分钟 |
 | AI | 未设月度费用上限时不允许调用；引用监测每周一次 |
 
 **开工清单**
 
 - [ ] 第一次提交 `init: init the project and add basic files`，从该提交创建 `main`，仓库默认分支设为 `dev`。
 - [ ] 按第 11 章配置 main / dev 分支保护（dev 用规则集，并把所有者账号加入绕过名单）；仓库合并方式只保留 Create a merge commit，关闭 squash 与 rebase，不开启“要求线性历史”。
-- [ ] 首次发布后在组织 `bluepax` 的 Packages 中把 `@bluepax/cms-client`、`@bluepax/cms-blocks` 设为 Public（GitHub Packages 新包默认 Private），并确认已关联本仓库；需要在 Actions 中安装这两个包的前台仓库，在包设置里授予其读取权限。
+- [ ] 首次发布 npm 包：受信任发布要求包已存在，所以 `@bluepax/cms-client`、`@bluepax/cms-blocks` 的第一个版本由所有者在本机发布到 npmjs 组织 `bluepax`（`--access public`，dist-tag 按第 11 章）；之后在下一次发版推送标签前 2 天内为两个包配置受信任发布（仓库 `bluepax/bluepax-cms`、workflow `release.yml`、允许直接发布，可用 `npm trust github`；新配置 2 天内没有成功发布即作废，需删除重建），该次发布成功后把两个包的发布权限设为“要求双重验证并禁止令牌”。
 - [ ] 首次发布后把 GHCR 镜像 `ghcr.io/bluepax/bluepax-cms` 设为 Public 并关联仓库。
 - [ ] 按第 11 章规则选定 1.x 的代号，用于 `1.0.0-beta.N` 与之后的全部 1.x 版本。

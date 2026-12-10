@@ -1,5 +1,6 @@
 <script lang="ts">
   import { contentPath, type RouteTemplates } from '@bluepax/presets/routes';
+  import { onMount } from 'svelte';
   import { enhance } from '$app/forms';
   import { beforeNavigate } from '$app/navigation';
   import type { SubmitFunction } from '$app/forms';
@@ -9,18 +10,23 @@
   import RichTextEditor from '#lib/components/rich-text-editor.svelte';
   import SeoPanel, { type SchemaBase, type SeoState } from '#lib/components/seo-panel.svelte';
   import PreviewLink from '#lib/components/preview-link.svelte';
+  import ScheduleControl from '#lib/components/schedule-control.svelte';
+  import ScheduleNotice from '#lib/components/schedule-notice.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { failedIn, statusClass, statusText, type Status } from '#lib/pages.ts';
-  import { labelIn } from '#lib/posts.ts';
+  import { labelIn, postErrorText } from '#lib/posts.ts';
+  import { scheduleBadge, scheduleClass, type ScheduleDetails } from '#lib/schedules.ts';
   import { formatDate, textareaClass } from '#lib/ui.ts';
 
   // The editor of one post language: title, excerpt, body, key takeaways, the fields shared by
   // all languages (cover, categories, tags, authors) and the SEO panel, in one form. The status
-  // buttons save the form too, so nothing typed is lost (in M1 edits change the content
-  // directly; working copies follow in M2). The shared fields are only sent after they were
-  // changed, so saving one language never overwrites another editor's shared changes.
+  // buttons save the form too, so nothing typed is lost. A published language keeps its live
+  // version: saving stores the edits in its working copy, and shared fields edited while any
+  // language is live go into theirs; both go live when a language is published
+  // (docs/adr/0020). The shared fields are only sent after they were changed, so saving one
+  // language never overwrites another editor's shared changes.
   interface Translation {
     locale: string;
     title: string;
@@ -31,11 +37,15 @@
     status: Status;
     source: string;
     publishedAt: Date | null;
+    pendingPublishedAt: Date | null;
     modifiedAt: Date | null;
     unpublishedAt: Date | null;
     updatedAt: Date;
     updatedBy: string | null;
     seo: SeoState;
+    workingCopy: { status: 'draft' | 'in_review'; updatedAt: Date } | null;
+    liveUpdatedAt: Date;
+    schedule: ScheduleDetails | null;
   }
   interface Shared {
     id: string;
@@ -44,6 +54,7 @@
     tagIds: string[];
     authorIds: string[];
     updatedAt: Date;
+    sharedCopy: { status: 'draft' | 'in_review'; updatedAt: Date } | null;
   }
   type Options = { id: string; names: Record<string, string> }[];
 
@@ -60,6 +71,9 @@
     site,
     can,
     canDeleteTranslation,
+    otherPublished,
+    timeZone,
+    now,
     form,
   }: {
     post: Shared;
@@ -74,6 +88,12 @@
     site: { name: string; publisher: { type: string; name: string } };
     can: { publish: boolean; delete: boolean; taxonomy: boolean; authors: boolean };
     canDeleteTranslation: boolean;
+    /** Other languages that are live: changes of the shared fields reach them too. */
+    otherPublished: string[];
+    /** The site's time zone, for scheduled publications. */
+    timeZone: string;
+    /** When the page was loaded (ISO 8601). */
+    now: string;
     form: unknown;
   } = $props();
 
@@ -104,7 +124,9 @@
   let authorIds = $state([...post.authorIds]);
   /** The publication date in the browser's time zone, for the datetime-local input. */
   // svelte-ignore state_referenced_locally
-  let publishedLocal = $state(localInput(translation.publishedAt));
+  let publishedLocal = $state(
+    localInput(translation.pendingPublishedAt ?? translation.publishedAt),
+  );
   let dirty = $state(false);
   let sharedDirty = $state(false);
   /** The date is only sent once changed: the input has no seconds, the stored date has. */
@@ -113,6 +135,35 @@
 
   const invalid = $derived(failedIn(form));
   const status = $derived(translation.status);
+  // Unpublished changes this editor shows: the language's working copy and the shared one,
+  // in review only when both are (status.ts copyState).
+  const parts = $derived(
+    [translation.workingCopy, post.sharedCopy].filter((p) => p !== null).map((p) => p.status),
+  );
+  const copy = $derived(
+    parts.length === 0 ? null : parts.every((p) => p === 'in_review') ? 'in_review' : 'draft',
+  );
+  // Every button saves the form first, so edits not saved yet count.
+  const canSubmit = $derived(
+    copy
+      ? copy === 'draft'
+      : status === 'draft' || status === 'unpublished' || (status === 'published' && dirty),
+  );
+  const canWithdraw = $derived(copy ? copy === 'in_review' : status === 'in_review');
+  const canPublish = $derived(status !== 'published' || copy !== null || dirty);
+  /** Languages the server asked to confirm after a publication without confirmation. */
+  const asked = $derived(
+    (form as { details?: { locales?: string[] } } | null)?.details?.locales ?? [],
+  );
+  /** Languages to confirm when the shared changes would go live there too (chapter 3). */
+  const sharedReach = $derived.by(() => {
+    const pending = post.sharedCopy !== null || sharedDirty || asked.length > 0;
+    return pending ? [...new Set([...otherPublished, ...asked])] : [];
+  });
+  // The confirmation is only sent once someone saw the question: in the browser's dialog, or
+  // in the message after the server refused a publication without it (without JavaScript).
+  let hydrated = $state(false);
+  onMount(() => (hydrated = true));
   const markDirty = () => (dirty = true);
   const markShared = () => {
     dirty = true;
@@ -200,6 +251,9 @@
   {#if can.publish && dateDirty}
     <input type="hidden" name="publishedAt" value={publishedIso} />
   {/if}
+  {#if sharedReach.length > 0 && (hydrated || asked.length > 0)}
+    <input type="hidden" name="confirmShared" value={sharedReach.join(',')} />
+  {/if}
 
   <div class="grid content-start gap-6">
     <div class="bg-card flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
@@ -233,6 +287,20 @@
             name: translation.updatedBy ?? '—',
           })}
         </span>
+        {#if copy}
+          <span
+            class="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+          >
+            {copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
+          </span>
+        {/if}
+        {#if translation.schedule}
+          <span
+            class="rounded px-2 py-0.5 text-xs font-medium {scheduleClass(translation.schedule)}"
+          >
+            {scheduleBadge(translation.schedule, timeZone)}
+          </span>
+        {/if}
         {#if dirty}<span class="text-xs text-amber-700 dark:text-amber-400">
             {m.pages_unsaved_badge()}
           </span>{/if}
@@ -240,7 +308,7 @@
       <div class="flex flex-wrap gap-2">
         <Button type="submit" size="sm" variant="outline" disabled={submitting}>{m.save()}</Button>
         <PreviewLink type="post" id={post.id} {locale} />
-        {#if status === 'draft' || status === 'unpublished'}
+        {#if canSubmit}
           <Button
             type="submit"
             size="sm"
@@ -251,7 +319,7 @@
             {m.pages_submit()}
           </Button>
         {/if}
-        {#if status === 'in_review'}
+        {#if canWithdraw}
           <Button
             type="submit"
             size="sm"
@@ -262,9 +330,44 @@
             {m.pages_withdraw()}
           </Button>
         {/if}
-        {#if can.publish && status !== 'published'}
-          <Button type="submit" size="sm" formaction={act('publish')} disabled={submitting}>
-            {m.pages_publish()}
+        {#if can.publish && canPublish}
+          <Button
+            type="submit"
+            size="sm"
+            formaction={act('publish')}
+            data-confirm={sharedReach.length > 0
+              ? m.posts_shared_confirm({ locales: sharedReach.join(m.list_separator()) })
+              : undefined}
+            disabled={submitting}
+          >
+            {status === 'published' ? m.pages_publish_changes() : m.pages_publish()}
+          </Button>
+        {/if}
+        {#if can.publish && (canPublish || translation.schedule)}
+          <ScheduleControl
+            schedule={translation.schedule}
+            {timeZone}
+            {now}
+            canSchedule={canPublish}
+            {act}
+            {submitting}
+            invalid={invalid('scheduleAt')}
+            confirm={sharedReach.length > 0
+              ? m.posts_schedule_shared_confirm({ locales: sharedReach.join(m.list_separator()) })
+              : undefined}
+          />
+        {/if}
+        {#if copy}
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            formaction={act('discard')}
+            formnovalidate
+            data-confirm={post.sharedCopy ? m.posts_discard_confirm() : m.pages_discard_confirm()}
+            disabled={submitting}
+          >
+            {m.pages_discard()}
           </Button>
         {/if}
         {#if can.publish && status === 'published'}
@@ -281,8 +384,21 @@
         {/if}
       </div>
     </div>
-    {#if status === 'published'}
+    {#if copy && status === 'published'}
+      <p class="text-muted-foreground -mt-4 text-xs">
+        {m.pages_copy_hint({ time: formatDate(translation.liveUpdatedAt) })}
+      </p>
+    {:else if copy}
+      <p class="text-muted-foreground -mt-4 text-xs">{m.pages_copy_offline_hint()}</p>
+    {:else if status === 'published'}
       <p class="text-muted-foreground -mt-4 text-xs">{m.posts_live_hint()}</p>
+    {/if}
+    {#if translation.schedule}
+      <ScheduleNotice
+        schedule={translation.schedule}
+        {timeZone}
+        errorText={(code, details) => postErrorText(code, details)}
+      />
     {/if}
 
     <label class="grid gap-1">
@@ -343,6 +459,9 @@
       <div>
         <h2 id="shared-title" class="text-base font-semibold">{m.posts_shared()}</h2>
         <p class="text-muted-foreground text-xs">{m.posts_shared_hint()}</p>
+        {#if post.sharedCopy}
+          <p class="mt-1 text-xs text-amber-700 dark:text-amber-400">{m.posts_shared_pending()}</p>
+        {/if}
       </div>
       <MediaPicker
         id="post-cover"
@@ -415,7 +534,10 @@
           oninput={() => (dateDirty = true)}
           aria-invalid={invalid('publishedAt')}
         />
-        <span class="text-muted-foreground text-xs">{m.posts_published_date_hint()}</span>
+        <span class="text-muted-foreground text-xs">
+          {m.posts_published_date_hint()}
+          {#if translation.pendingPublishedAt}{m.posts_published_date_pending()}{/if}
+        </span>
       </label>
     {/if}
 

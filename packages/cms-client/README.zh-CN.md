@@ -2,26 +2,32 @@
 
 [English](README.md)
 
-[BluePax CMS](https://github.com/bluepax/bluepax-cms) Delivery API v1 的类型化客户端。类型来自 CMS 生成 OpenAPI
-文档所用的同一组 Zod schema。
+[BluePax CMS](https://github.com/bluepax/bluepax-cms) Delivery API v1 的类型化客户端；Management API v1 的客户端在
+`@bluepax/cms-client/manage`。类型来自 CMS 生成 OpenAPI 文档所用的同一组 Zod schema。
 
 **只在服务端使用。** Delivery Token 绝不能进入浏览器：请在服务端代码中创建客户端（SvelteKit 的
 `+page.server.ts` / `hooks.server.ts`、Node.js 服务、边缘函数）。
 
 ## 安装
 
-GitHub Packages 安装公开包也需要令牌：本地用带 `read:packages` 权限的经典个人令牌（classic PAT），GitHub Actions
-中用该仓库自带的 `GITHUB_TOKEN`（需先在包设置中授予该仓库读取权限）。
-
-```ini
-# .npmrc
-@bluepax:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
-```
+本包发布在 npmjs：[`@bluepax/cms-client`](https://www.npmjs.com/package/@bluepax/cms-client)。包是公开的，
+安装不需要令牌、`.npmrc` 或任何仓库设置。
 
 ```bash
-pnpm add @bluepax/cms-client @bluepax/cms-blocks
+pnpm add @bluepax/cms-client@beta
 ```
+
+1.0.0 之前只有 beta 版本（dist-tag `beta`）；1.0.0 起去掉 `@beta`（dist-tag `latest`）。包的版本号与 CMS 一致：
+安装与你运行的 CMS 相同的版本（`GET /api/health` 会返回版本号），如 `pnpm add @bluepax/cms-client@<CMS 版本>`。npm
+与 Yarn 用法相同（`npm install @bluepax/cms-client@beta`）。它会带上同一版本的 `@bluepax/cms-blocks`；
+只有直接引用那个包时才需要自己安装，版本保持一致。
+
+由发布工作流发布的版本带 npm 来源证明（provenance）：包页面会显示构建它的提交与 GitHub Actions 运行，
+`npm audit signatures` 可以校验。
+
+**以前从 GitHub Packages 安装过？** `1.0.0-beta.34` 只发布在 GitHub Packages（`npm.pkg.github.com`），
+那里已不再使用。请从 `.npmrc` 删除 `@bluepax:registry=…` 与 `//npm.pkg.github.com/:_authToken=…` 两行，
+去掉不再需要的令牌，再从 npmjs 安装与你的 CMS 相同的版本（CMS 还在运行 `1.0.0-beta.34` 的话先升级 CMS）。
 
 ## 用法
 
@@ -41,9 +47,11 @@ if (route.status === 200 && route.type === 'post') {
 }
 ```
 
-方法与端点一一对应（见英文说明中的表格）：`getSite`、`resolveRoute`（总是返回结果，看 `status` 200 / 301 / 404）、
+方法与端点一一对应（见英文说明中的表格）：`getSite`、`resolveRoute`（总是返回结果，看 `status` 200 / 301 / 410 / 404）、
 `getPage`、`listPosts`（可按 `category` / `tag` / `author` 过滤）、`getPost`、`listPostCategories`、`listTags`、
-`listAuthors`、`getAuthor`、`getBlockSchemas`、`getPreview`（从不缓存）、`getOpenApi`（不需要 Token）。
+`listAuthors`、`getAuthor`、`getBlockSchemas`、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
+`getRobots`、`getLlms`、`listRedirects`、`getFeed`、`search`（站内搜索，不进响应缓存）、`reportEvents` / `reportNotFound`
+（Event API，需要 `events:write`，从不缓存或重试）、`getOpenApi`（不需要 Token）。
 
 每个方法最后一个参数可传 `{ signal }`。`cms.withFetch(fetch)` 返回改用另一个 `fetch`（如 SvelteKit 的
 `event.fetch`）、设置与缓存不变的客户端。
@@ -62,7 +70,90 @@ if (route.status === 200 && route.type === 'post') {
 - `knownBlock(block)`：按 `@bluepax/cms-blocks` 给区块数据加上类型；本版本不认识的类型返回 null（忽略并记录）。
 - `@bluepax/cms-client/contract`：所有响应的 Zod schema，可用于校验响应。
 
-`verifyWebhook()` 随 Webhook（M2）提供。
+### SEO 文件与 404
+
+CMS 提供数据，前台输出文件（`docs/adr/0023`）：
+
+- `/sitemap.xml`：`sitemapIndexXml(await cms.getSitemapIndex(), (s) => 分片的完整网址)`；每个分片
+  `sitemapXml(await cms.getSitemapSegment(type, { page }))`，每片最多 5000 个地址，带 hreflang。
+- `/robots.txt` 与 `/llms.txt`：直接输出 `(await cms.getRobots()).text`、`(await cms.getLlms()).text`。
+- RSS：`rssXml(await cms.getFeed({ locale }), { selfUrl })`，每种语言最新 20 篇文章。
+- `resolveRoute` 已经应用了 CMS 的重定向表：301 可能指向外站的 `https://` 网址，`410` 表示内容已删除。
+  `listRedirects` 供自行应用重定向表的前台使用（例如在边缘节点）。
+- 404 页面用 `reportNotFound({ path, referrer, userAgent })` 上报，或用 `reportEvents` 一次报多个（每次最多 100 个）。
+  Token 需要 `events:write` 权限；每个 Token 每分钟最多 120 次 Event API 请求，请合并上报（示例前台每 10 秒发一批）。
+  CMS 按路径与日期汇总记入 404 日志，不记 IP。
+- `/site` 的 `verification` 是搜索引擎的站点验证标签（在 `<head>` 中输出 `<meta name content>`）。
+
+### 站内搜索
+
+`search({ q, locale, type, page, pageSize })` 在一种语言里搜已发布的页面、文章、分类、标签与公开的作者，`q` 的每个词
+都要命中（最多 200 个字符、10 个词，即 `SEARCH_MAX_LENGTH`、`SEARCH_MAX_TERMS`；超出答 `400 query_too_long`）。
+不分大小写、重音与阿拉伯文字母变体；中日韩文按相邻两字匹配。每条结果有 `type`、`path`、`title`、`excerpt`、约 160 字的
+`snippet` 和其中命中词的位置 `highlights`（UTF-16 下标）。用 `snippetParts(snippet, highlights)` 切成 `{ text, match }`
+段，按段输出 `<mark>`，不要拼 HTML。常量与 `snippetParts` 也可从 `@bluepax/cms-client/search` 引入。站内搜索单独限速，
+每个 Token 每分钟 600 次。结果页请输出 `noindex` 与 `Cache-Control: private, no-store`。
+
+### Webhook
+
+CMS 把事件（`content.published`、`content.unpublished`、`content.deleted`、`content.slug_changed`、`site.updated`、
+`media.replaced`、`webhook.test` 等）以 JSON（`WebhookPayload`：`event`、`occurredAt`、`contentType`、`contentId`、
+`locale`、受影响的前台路径 `paths`、`allPaths`、`pathChange`）POST 到“接入与 API”里设置的 Webhook 地址，并用
+Webhook 密钥签名。`verifyWebhook()` 以常量时间校验签名，拒绝与本机相差超过 5 分钟的时间戳，并识别 24 小时内见过的
+投递 ID（重试或重复投递）：
+
+```ts
+import { verifyWebhook } from '@bluepax/cms-client';
+
+export async function POST({ request }: { request: Request }) {
+  const result = await verifyWebhook(request, { secret: process.env.BLUEPAX_WEBHOOK_SECRET! });
+  if (!result.ok) return new Response(result.reason, { status: result.status }); // 400 / 401
+  if (result.duplicate) return new Response(null, { status: 204 }); // 已处理过
+  try {
+    await refresh(result.payload.allPaths ? 'everything' : result.payload.paths);
+  } catch (error) {
+    await result.release(); // CMS 会重试，重试时重新处理
+    throw error;
+  }
+  return new Response(null, { status: 204 });
+}
+```
+
+- 必须传**原始**请求体：`Request`，或 `{ headers, body }`（收到的原样字符串或字节）。解析后再序列化的请求体验签会失败。
+- 投递 ID 默认存在进程内的 `memoryDeliveryStore()`。前台有多个实例时，请传入共享的 `store`，其
+  `claim(id, ttlSeconds)` 须是原子的，并按存储自己的时钟计时（例如 Redis `SET key 1 NX EX <ttlSeconds>`）。
+  `now` 选项只影响时间戳检查，不影响投递 ID 记住的 24 小时。
+- 不认识的事件照常通过：v1 只会新增事件与字段。忽略的事件也请返回 2xx；返回 `410` 表示让 CMS 不再重试。
+- 签名：`X-BluePax-Signature: sha256=<hex>`，即以密钥的 UTF-8 字节为 key，对 `{X-BluePax-Timestamp}.{请求体}` 计算的
+  HMAC-SHA256，每次尝试重新签名。
+
+## Management API
+
+`@bluepax/cms-client/manage` 给运维与内部系统使用，不给前台。它用 **Management Token**（`bpxm_…`）调用
+`/api/manage/v1`；这种 Token 只能由管理员在“接入与 API”签发，不绑定账号，能做什么只看权限范围。接口只接受服务端调用
+（其他网站的浏览器请求得到 `403`），每个 Token 每分钟最多 120 次。
+
+```ts
+import { createManagementClient } from '@bluepax/cms-client/manage';
+
+const manage = createManagementClient({
+  baseUrl: 'https://cms.example.com',
+  token: process.env.BLUEPAX_MANAGEMENT_TOKEN!, // 范围 system:read
+});
+
+const status = await manage.getSystemStatus();
+if (status.status !== 'ok') {
+  for (const [name, check] of Object.entries(status.checks)) {
+    if (check.status !== 'ok') console.warn(name, check.status, check.reasons);
+  }
+}
+```
+
+`getSystemStatus()`（`GET /system/status`，范围 `system:read`）返回每一项检查（`database`、`worker`、`queues`、
+`backups`、`disk`、`webhooks`、`modules`）的 `status`（`ok`、`warn`、`fail`）、说明码 `reasons` 与数值；最外层的
+`status` 取各项中最差的一项。某项 `fail` 时仍是 200；只有数据库连不上时调用才失败（`CmsError`，`kind: 'server'`，
+状态 503）。结果不缓存。该入口也导出 Zod schema（`systemStatusSchema` 等）与 `MANAGEMENT_ENDPOINTS`；接口文档是
+`GET /api/manage/v1/openapi.json`。
 
 ## 许可
 

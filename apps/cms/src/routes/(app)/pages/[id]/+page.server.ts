@@ -12,10 +12,14 @@ import {
   createTranslation,
   deletePage,
   deleteTranslation,
+  discardWorkingCopy,
   getPage,
   getTranslation,
+  pageRevisions,
+  rollbackTranslation,
   saveTranslation,
   setHomePage,
+  unschedulePage,
   type StatusAction,
 } from '#lib/server/modules/pages/pages.ts';
 import { pickPosts } from '#lib/server/modules/posts/posts.ts';
@@ -28,7 +32,8 @@ import {
   currentSetup,
   pageAction,
 } from '#lib/server/pages-actions.ts';
-import { getDatabase } from '#lib/server/runtime.ts';
+import { getDatabase, getJobs } from '#lib/server/runtime.ts';
+import { parseZonedInput } from '#lib/time.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
@@ -62,11 +67,12 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
         block.type === 'featured-posts' ? block.data.postIds : [],
       )
     : [];
-  const [views, { site }, postCategories, posts] = await Promise.all([
+  const [views, { site }, postCategories, posts, revisions] = await Promise.all([
     getMediaViews(db, storage, mediaIds),
     exportInstanceConfig(db),
     termOptions(db, 'category'),
     postIds.length > 0 ? pickPosts(db, { locale, ids: [...new Set(postIds)] }) : [],
+    translation ? pageRevisions(db, page.id, locale) : [],
   ]);
   return {
     page,
@@ -99,6 +105,12 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     site: { name: site.name, publisher: site.publisher },
     postCategories,
     posts: Object.fromEntries(posts.map((p) => [p.id, p])),
+    revisions,
+    /** Set after a rollback, which redirects back here. */
+    rolledBack: url.searchParams.has('rolledBack'),
+    /** Scheduled publications are entered and shown in the site's time zone (docs/adr/0021). */
+    timeZone: setup.timeZone,
+    now: new Date().toISOString(),
     can: { publish: can(user, PAGES_PUBLISH), delete: can(user, PAGES_DELETE) },
   };
 };
@@ -124,6 +136,46 @@ export const actions: Actions = {
   publish: save('publish', [PAGES_PUBLISH], 'publish'),
   // Taking a page offline keeps the form's edits too, so nothing typed is lost.
   unpublish: save('unpublish', [PAGES_PUBLISH], 'unpublish'),
+  // The live version stays; the working copy goes (docs/adr/0020).
+  discard: (event) =>
+    pageAction(event, [], 'discard', (form, actor) =>
+      discardWorkingCopy(getDatabase(), event.params.id, field(form, 'locale'), actor, {
+        version: field(form, 'version'),
+      }),
+    ),
+  // Loads a snapshot into the working copy, from the history here or the snapshot's own page.
+  rollback: (event) =>
+    pageAction(event, [], 'rollback', async (form, actor) => {
+      const locale = field(form, 'locale');
+      await rollbackTranslation(
+        mediaContext(),
+        event.params.id,
+        locale,
+        field(form, 'revisionId'),
+        actor,
+        { version: field(form, 'version'), offer: (await currentSetup()).offer },
+      );
+      redirect(303, `/pages/${event.params.id}?locale=${encodeURIComponent(locale)}&rolledBack`);
+    }),
+  // Saves the form, then schedules the language's publication (docs/adr/0021).
+  schedule: (event) =>
+    pageAction(event, [PAGES_PUBLISH], 'schedule', async (form, actor) => {
+      const setup = await currentSetup();
+      const at = parseZonedInput(field(form, 'scheduleAt'), setup.timeZone);
+      if (!at) throw new PageError('invalid', { fields: ['scheduleAt'] });
+      return saveTranslation(
+        mediaContext(),
+        event.params.id,
+        field(form, 'locale'),
+        contentInput(form),
+        actor,
+        { offer: setup.offer, version: field(form, 'version'), schedule: { at, queue: getJobs() } },
+      );
+    }),
+  unschedule: (event) =>
+    pageAction(event, [PAGES_PUBLISH], 'unschedule', (form, actor) =>
+      unschedulePage(getDatabase(), getJobs(), event.params.id, field(form, 'locale'), actor),
+    ),
   home: (event) =>
     pageAction(event, [PAGES_PUBLISH], 'home', (_form, actor) =>
       setHomePage(getDatabase(), event.params.id, actor),

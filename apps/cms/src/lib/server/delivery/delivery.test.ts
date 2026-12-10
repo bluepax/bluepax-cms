@@ -20,7 +20,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { listAudit } from '../audit.ts';
 import { emptySeo } from '../content/seo.ts';
-import { initializeInstance } from '../instance.ts';
+import type { PublishQueue } from '../content/schedules.ts';
+import { activeModules, initializeInstance } from '../instance.ts';
 import { migrationSetNames, registry } from '../modules.ts';
 import {
   previewSecret,
@@ -35,6 +36,9 @@ import {
   revokeDeliveryToken,
 } from '../modules/api/tokens.ts';
 import { uploadMedia, type MediaContext } from '../modules/media/library.ts';
+import { createPage, getTranslation, pagesSetup, saveTranslation } from '../modules/pages/pages.ts';
+import { createPost, savePost } from '../modules/posts/posts.ts';
+import { runScheduledPublication } from '../scheduled-publishing.ts';
 import { createNavItem } from '../modules/site/navigation.ts';
 import { saveBranding, saveGeneral } from '../modules/site/settings.ts';
 import { InvalidInputError } from '../modules/site/values.ts';
@@ -468,17 +472,7 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
     });
 
     it('answers 404 for endpoints that are not built and 405 for wrong methods', async () => {
-      expect(await errorOf('/events', { method: 'POST' })).toEqual({
-        status: 404,
-        code: 'not_found',
-      });
-      for (const path of [
-        '/feed',
-        '/search?q=x',
-        '/seo/sitemap',
-        '/catalog/products/items',
-        '/regions',
-      ]) {
+      for (const path of ['/seo/unknown', '/catalog/products/items', '/regions']) {
         expect(await errorOf(path)).toEqual({ status: 404, code: 'not_found' });
       }
       const wrong = await call('/site', { method: 'DELETE' });
@@ -780,7 +774,7 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
         info: { title: 'BluePax CMS', version: 'v1' },
       });
       for (const op of OPERATIONS) {
-        expect(body.paths[op.path].get.operationId).toBe(op.operationId);
+        expect(body.paths[op.path][op.method.toLowerCase()].operationId).toBe(op.operationId);
       }
       for (const id of [
         'Site',
@@ -792,10 +786,119 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
         'Error',
         'NavItem',
         'Preview',
+        'WebhookPayload',
       ]) {
         expect(body.components.schemas[id], id).toBeTruthy();
       }
+      // What the CMS posts to the frontend (docs/adr/0022).
+      expect(body.webhooks['content.published'].post.requestBody.content).toEqual({
+        'application/json': { schema: { $ref: '#/components/schemas/WebhookPayload' } },
+      });
+      expect(Object.keys(body.webhooks)).toEqual(
+        expect.arrayContaining(['content.slug_changed', 'site.updated', 'webhook.test']),
+      );
       expect(JSON.stringify(openApiDocument())).not.toContain('__schema');
+    });
+  });
+
+  // Chapter 12: an unpublished language is a 404; scheduled publications change nothing online
+  // before their time (docs/adr/0021).
+  describe('scheduled publishing', () => {
+    it('serves nothing that is scheduled before its time', async () => {
+      const media: MediaContext = { db, storage };
+      const offer = (await pagesSetup(db, registry, await activeModules(db, registry))).offer;
+      const sent: { id: string; scheduleId: string }[] = [];
+      const queue: PublishQueue = {
+        async send(_name, data, options) {
+          sent.push({ id: options.id, scheduleId: data.scheduleId });
+          return options.id;
+        },
+        async cancel() {},
+      };
+      const at = new Date(Date.now() + 60 * 60_000);
+
+      // A page and a post that were never online, scheduled.
+      const page = await createPage(
+        media,
+        { locale: 'en', title: 'Coming soon', slug: 'coming-soon' },
+        actor,
+      );
+      await saveTranslation(
+        media,
+        page,
+        'en',
+        { title: 'Coming soon', slug: 'coming-soon', seo: {}, blocks: [] },
+        actor,
+        { offer, schedule: { at, queue } },
+      );
+      const post = await createPost(media, { locale: 'en', title: 'Next', slug: 'next' }, actor);
+      await savePost(
+        media,
+        post,
+        'en',
+        {
+          title: 'Next',
+          slug: 'next',
+          excerpt: '',
+          body: { type: 'doc', content: [] },
+          keyTakeaways: [],
+          seo: {},
+        },
+        actor,
+        { schedule: { at, queue } },
+      );
+      // A page published through the editor, whose changes are scheduled too.
+      const live = await createPage(media, { locale: 'en', title: 'Team', slug: 'team' }, actor);
+      await saveTranslation(
+        media,
+        live,
+        'en',
+        {
+          title: 'Team',
+          slug: 'team',
+          seo: {},
+          blocks: [{ type: 'hero', data: { title: 'Team', background: ids.cover } }],
+        },
+        actor,
+        { offer, status: 'publish' },
+      );
+      const before = await call('/pages/team');
+      expect(before.status).toBe(200);
+      const team = await getTranslation(db, live, 'en');
+      await saveTranslation(
+        media,
+        live,
+        'en',
+        { title: 'Our team', slug: 'team', seo: team.seo, blocks: team.blocks },
+        actor,
+        { offer, schedule: { at, queue } },
+      );
+
+      expect(await errorOf('/pages/coming-soon')).toEqual({ status: 404, code: 'not_found' });
+      expect(await errorOf('/posts/next')).toEqual({ status: 404, code: 'not_found' });
+      expect((await get('/posts', postListSchema)).items.map((p) => p.slug)).not.toContain('next');
+      expect(await get('/routes/resolve?path=/en/coming-soon', resolutionSchema)).toEqual({
+        status: 404,
+      });
+      const after = await call('/pages/team');
+      expect(after.body).toEqual(before.body);
+      expect(after.response.headers.get('etag')).toBe(before.response.headers.get('etag'));
+
+      // At the time (the worker runs the jobs), all three go live.
+      for (const job of sent) {
+        expect(
+          await runScheduledPublication(db, {
+            id: job.id,
+            data: { scheduleId: job.scheduleId },
+            retryCount: 0,
+          }),
+        ).toBe('published');
+      }
+      expect((await get('/pages/coming-soon', pageSchema)).path).toBe('/en/coming-soon');
+      expect((await get('/posts/next', postSchema)).title).toBe('Next');
+      expect((await get('/pages/team', pageSchema)).title).toBe('Our team');
+      const changed = await call('/pages/team');
+      expect(changed.response.headers.get('etag')).not.toBe(before.response.headers.get('etag'));
     });
   });
 });

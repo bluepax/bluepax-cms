@@ -1,0 +1,1044 @@
+// End-to-end tests of the M2 items (chapter 12, docs/adr/0018–0025), against the same
+// instance as m1.spec.ts. Playwright runs the files in name order in one worker, so the admin
+// and editor accounts from m1.spec.ts exist here.
+import { spawn } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
+import { createServer, type IncomingHttpHeaders } from 'node:http';
+import { join } from 'node:path';
+import { expect, test, type Cookie, type Page } from '@playwright/test';
+import { systemStatusSchema } from '../packages/cms-client/src/manage.ts';
+import { createPool } from '../packages/db/src/index.ts';
+import { E2E } from './config.ts';
+
+test.describe.configure({ mode: 'serial' });
+
+/** A backup file placed in the instance's backups folder (taking a real one needs pg_dump). */
+const BACKUP = 'manual-20261128-120000Z.dump';
+
+/** Session cookie per account: the login form allows 20 attempts per address in 10 minutes. */
+const sessions = new Map<string, Cookie[]>();
+
+/** Signs in, with the account's earlier session while the server still accepts it. */
+async function logIn(page: Page, account: { email: string; password: string }): Promise<void> {
+  const saved = sessions.get(account.email);
+  if (saved) {
+    await page.context().addCookies(saved);
+    await page.goto('/');
+    if (page.url() === `${E2E.cms}/`) return;
+    await page.context().clearCookies();
+  }
+  await page.goto('/login');
+  await page.locator('input[name=email]').fill(account.email);
+  await page.locator('input[name=password]').fill(account.password);
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page).toHaveURL(`${E2E.cms}/`);
+  const cookies = await page.context().cookies(E2E.cms);
+  sessions.set(
+    account.email,
+    cookies.filter((c) => c.name === 'bluepax_session'),
+  );
+}
+
+test.beforeAll(async () => {
+  await writeFile(join(E2E.backupsDir, BACKUP), 'PGDMP fake backup for the e2e tests');
+});
+
+test('the editor cannot see, start, download or delete backups, in the UI or the API', async ({
+  page,
+}) => {
+  await logIn(page, E2E.editor);
+  expect((await page.goto('/settings/backups'))?.status()).toBe(403);
+  expect((await page.request.get(`/settings/backups/${BACKUP}`)).status()).toBe(403);
+  for (const action of ['?/run', '?/settings', '?/delete']) {
+    const response = await page.request.post(`/settings/backups${action}`, {
+      headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
+      form: { name: BACKUP, time: '04:00', keepDaily: '7', keepWeekly: '4' },
+    });
+    expect(response.status(), action).toBe(403);
+  }
+  // Nothing was removed.
+  expect(await readFile(join(E2E.backupsDir, BACKUP), 'utf8')).toContain('PGDMP');
+});
+
+test('the admin changes the schedule, downloads and deletes a backup', async ({ page }) => {
+  await logIn(page, E2E.admin);
+  await page.goto('/settings');
+  await page.getByRole('link', { name: 'Backups', exact: true }).click();
+  await expect(page).toHaveURL(`${E2E.cms}/settings/backups`);
+  await expect(page.getByText('Every day at 03:00 (UTC)')).toBeVisible();
+
+  await page.locator('input[name=time]').fill('04:30');
+  await page.locator('input[name=keepDaily]').fill('10');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved; the backup schedule is updated.')).toBeVisible();
+  await expect(page.getByText('Every day at 04:30 (UTC)')).toBeVisible();
+  await expect(page.getByText('The latest 10 daily backups are kept')).toBeVisible();
+  // The settings are part of the exported instance configuration.
+  const config = await (await page.request.get('/settings/config/download')).text();
+  expect(config).toContain('backups:\n  time: 04:30\n  keepDaily: 10\n  keepWeekly: 4\n');
+
+  const row = page.getByRole('row').filter({ hasText: BACKUP });
+  await expect(row).toBeVisible();
+  const download = page.waitForEvent('download');
+  await row.getByRole('link', { name: 'Download' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe(BACKUP);
+  expect(await readFile(await file.path(), 'utf8')).toBe('PGDMP fake backup for the e2e tests');
+
+  page.once('dialog', (dialog) => void dialog.accept());
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('Backup deleted.')).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: BACKUP })).toHaveCount(0);
+  expect((await page.request.get(`/settings/backups/${BACKUP}`)).status()).toBe(404);
+});
+
+test('a published page changes only when published, and a rollback only fills the working copy', async ({
+  page,
+}) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  // A Delivery Token to read what the frontend gets.
+  await logIn(page, E2E.admin);
+  await page.goto('/integration');
+  const issue = page.locator('form[action="?/issue"]');
+  await issue.locator('input[name=name]').fill('e2e working copies');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  const token = ((await page.getByTestId('issued-token').textContent()) ?? '').trim();
+  expect(token).toMatch(/^bpxd_/);
+  const liveHero = async () => {
+    const response = await page.request.get('/api/delivery/v1/pages/home?locale=en', {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(response.status()).toBe(200);
+    return ((await response.json()) as { blocks: { data: { title: string } }[] }).blocks[0]!.data
+      .title;
+  };
+  expect(await liveHero()).toBe('Notes from an end-to-end test');
+
+  // The editor changes the published home page (from m1.spec.ts) and saves.
+  await page.context().clearCookies();
+  await logIn(page, E2E.editor);
+  await page.goto('/pages');
+  await page.getByRole('link', { name: 'Welcome' }).click();
+  const heroTitle = page
+    .getByRole('region', { name: 'Blocks' })
+    .getByLabel('Title', { exact: true });
+  await heroTitle.fill('Edited after publishing');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Saved as unpublished changes')).toBeVisible();
+  // Shown in the status bar and on the language tab.
+  const changes = page.getByText('Unpublished changes', { exact: true });
+  await expect(changes).toHaveCount(2);
+  // Chapter 12: saved, but the frontend still gets the published version.
+  expect(await liveHero()).toBe('Notes from an end-to-end test');
+
+  // Published: now it is live, and the history has a snapshot more.
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByText('Saved and published.')).toBeVisible();
+  expect(await liveHero()).toBe('Edited after publishing');
+  const history = page.getByRole('region', { name: 'Version history' });
+  const load = history.getByRole('button', { name: 'Load into working copy' });
+  await expect(load).toHaveCount(2);
+
+  // Rolling back to the first version only fills the working copy.
+  await load.nth(1).click();
+  await expect(page.getByText('The version was loaded into the working copy')).toBeVisible();
+  await expect(heroTitle).toHaveValue('Notes from an end-to-end test');
+  await expect(changes).toHaveCount(2);
+  expect(await liveHero()).toBe('Edited after publishing');
+
+  // Published again: the first version is live, and the history keeps all three.
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByText('Saved and published.')).toBeVisible();
+  expect(await liveHero()).toBe('Notes from an end-to-end test');
+  await expect(load).toHaveCount(3);
+});
+
+/** The instance's database (e2e/serve.ts), to bring a scheduled time forward. */
+function instanceDatabase() {
+  const url = new URL(process.env.TEST_DATABASE_URL!);
+  url.pathname = `${url.pathname}_e2e`;
+  return createPool(url.toString(), 1);
+}
+
+/** A scheduled publication's time moved to now, as if the clock had reached it. */
+async function bringForward(pageId: string): Promise<void> {
+  const pool = instanceDatabase();
+  try {
+    await pool.query(
+      `update pgboss.job set start_after = now() where id = (select job_id from publish_schedules where entity_id = $1)`,
+      [pageId],
+    );
+    await pool.query(`update publish_schedules set publish_at = now() where entity_id = $1`, [
+      pageId,
+    ]);
+  } finally {
+    await pool.end();
+  }
+}
+
+/** State of a pg-boss job. */
+async function jobState(jobId: string): Promise<string | undefined> {
+  const pool = instanceDatabase();
+  try {
+    const result = await pool.query<{ state: string }>(
+      'select state from pgboss.job where id = $1',
+      [jobId],
+    );
+    return result.rows[0]?.state;
+  } finally {
+    await pool.end();
+  }
+}
+
+/** The job a page's scheduled publication currently waits on. */
+async function scheduleJob(pageId: string): Promise<string> {
+  const pool = instanceDatabase();
+  try {
+    const result = await pool.query<{ job_id: string }>(
+      'select job_id from publish_schedules where entity_id = $1',
+      [pageId],
+    );
+    return result.rows[0]!.job_id;
+  } finally {
+    await pool.end();
+  }
+}
+
+test('a scheduled page goes live at its time, a cancelled one never, and writers cannot schedule', async ({
+  page,
+}) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  // The admin issues a Delivery Token and creates a role that writes pages but may not publish.
+  await logIn(page, E2E.admin);
+  await page.goto('/integration');
+  const issue = page.locator('form[action="?/issue"]');
+  await issue.locator('input[name=name]').fill('e2e scheduling');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  const token = ((await page.getByTestId('issued-token').textContent()) ?? '').trim();
+  const delivery = (path: string) =>
+    page.request.get(`/api/delivery/v1${path}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+  await page.goto('/users/roles');
+  const role = page.locator('form[action="?/create"]');
+  await role.locator('input[name=key]').fill('writer');
+  await role.locator('input[name=name]').fill('Writer');
+  await role.locator('input[name=permission][value="pages.edit"]').check();
+  await role.getByRole('button', { name: 'Create role' }).click();
+  await expect(page.getByText('Role created.')).toBeVisible();
+  const writer = { email: 'writer@e2e.example.com', password: 'e2e writer password' };
+  await page.goto('/users/new');
+  await page.locator('input[name=email]').fill(writer.email);
+  await page.locator('input[name=displayName]').fill('E2E Writer');
+  await page.locator('input[name=password]').fill(writer.password);
+  await page.locator('select[name=roleId]').selectOption({ label: 'Writer' });
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByText('User created.')).toBeVisible();
+
+  // The editor writes a new page and schedules it two hours ahead (the site's zone is UTC).
+  await page.context().clearCookies();
+  await logIn(page, E2E.editor);
+  await page.goto('/pages/new');
+  await page.locator('input[name=title]').fill('Launch notes');
+  await page.locator('input[name=slug]').fill('launch-notes');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page).toHaveURL(/\/pages\/[0-9a-f-]{36}/);
+  const editorUrl = page.url();
+  const pageId = /\/pages\/([0-9a-f-]{36})/.exec(editorUrl)![1]!;
+  const at = new Date(Date.now() + 2 * 60 * 60_000).toISOString().slice(0, 16);
+  await page.getByText('Schedule…').click();
+  await page.locator('input[name=scheduleAt]').fill(at);
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await expect(page.getByText(/^Saved and scheduled for /)).toBeVisible();
+  await expect(
+    page.getByText(/^Goes live at .* \(UTC\), scheduled by E2E Editor\.$/),
+  ).toBeVisible();
+  // Nothing is online before the time, and the list says it is scheduled.
+  expect((await delivery('/pages/launch-notes?locale=en')).status()).toBe(404);
+  await page.goto('/pages?status=scheduled');
+  await expect(page.getByRole('link', { name: 'Launch notes' })).toBeVisible();
+  await expect(page.getByText(/^Scheduled /).first()).toBeVisible();
+
+  // A writer may edit it but neither sees the schedule controls nor gets past the API.
+  await page.context().clearCookies();
+  await logIn(page, writer);
+  await page.goto(editorUrl);
+  await expect(page.getByText(/^Goes live at /)).toBeVisible();
+  await expect(page.getByText('Schedule…')).toHaveCount(0);
+  await expect(page.getByText('Reschedule…')).toHaveCount(0);
+  for (const action of ['schedule', 'unschedule']) {
+    const response = await page.request.post(`/pages/${pageId}?/${action}`, {
+      headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
+      form: {
+        locale: 'en',
+        title: 'Launch notes',
+        slug: 'launch-notes',
+        blocks: '[]',
+        scheduleAt: at,
+      },
+    });
+    expect(response.status(), action).toBe(403);
+  }
+
+  // The time comes (brought forward): the worker publishes it.
+  await bringForward(pageId);
+  await expect
+    .poll(async () => (await delivery('/pages/launch-notes?locale=en')).status(), {
+      timeout: 20_000,
+    })
+    .toBe(200);
+
+  // Another page is scheduled, then the schedule is cancelled: it never goes live.
+  await page.context().clearCookies();
+  await logIn(page, E2E.editor);
+  await page.goto(editorUrl);
+  await expect(page.locator('main').getByText('Published', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/^Goes live at /)).toHaveCount(0);
+  await page.goto('/pages/new');
+  await page.locator('input[name=title]').fill('Never shown');
+  await page.locator('input[name=slug]').fill('never-shown');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page).toHaveURL(/\/pages\/[0-9a-f-]{36}/);
+  const otherId = /\/pages\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+  await page.getByText('Schedule…').click();
+  await page.locator('input[name=scheduleAt]').fill(at);
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await expect(page.getByText(/^Saved and scheduled for /)).toBeVisible();
+  const job = await scheduleJob(otherId);
+  await page.getByText('Reschedule…').click();
+  await page.getByRole('button', { name: 'Cancel schedule' }).click();
+  await expect(page.getByText('The scheduled publication was cancelled.')).toBeVisible();
+  await expect(page.getByText(/^Goes live at /)).toHaveCount(0);
+  expect(await jobState(job)).toBe('cancelled');
+  expect((await delivery('/pages/never-shown?locale=en')).status()).toBe(404);
+});
+
+/** The latest webhook delivery of the instance. */
+async function latestDelivery(): Promise<{
+  id: string;
+  event: string;
+  status: string;
+  attempts: number;
+  error: string | null;
+}> {
+  const pool = instanceDatabase();
+  try {
+    const result = await pool.query(
+      `select id, event, status, attempt_count as attempts, error from webhook_deliveries
+       order by created_at desc, id desc limit 1`,
+    );
+    return result.rows[0];
+  } finally {
+    await pool.end();
+  }
+}
+
+/**
+ * A delivery's next retry brought forward, as if its backoff had passed; once its job waits for
+ * the retry (pg-boss marks it right after the failed attempt).
+ */
+async function retryNow(deliveryId: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const pool = instanceDatabase();
+        try {
+          const result = await pool.query(
+            `update pgboss.job set start_after = now() where id = $1 and state = 'retry'`,
+            [deliveryId],
+          );
+          return result.rowCount;
+        } finally {
+          await pool.end();
+        }
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(1);
+}
+
+interface Relayed {
+  headers: IncomingHttpHeaders;
+  body: string;
+  /** What the example frontend answered. */
+  answer: { status: number; body: string } | null;
+}
+
+test('webhooks reach the frontend signed, once, after retries and when resent', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  page.on('dialog', (dialog) => void dialog.accept());
+
+  // A receiver in front of the example frontend: passes deliveries on, and can lose the answer
+  // (the frontend handled it, the CMS does not know) or refuse with 410.
+  let mode: 'pass' | 'lose-answer' | 'gone' = 'pass';
+  const relayed: Relayed[] = [];
+  const receiver = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', async () => {
+      const entry: Relayed = {
+        headers: req.headers,
+        body: Buffer.concat(chunks).toString(),
+        answer: null,
+      };
+      relayed.push(entry);
+      if (mode === 'gone') {
+        res.writeHead(410).end();
+        return;
+      }
+      const forwarded = await fetch(`${E2E.site}/api/bluepax-webhook`, {
+        method: 'POST',
+        headers: Object.fromEntries(
+          Object.entries(req.headers).filter(
+            ([name]) => name.startsWith('x-bluepax-') || name === 'content-type',
+          ) as [string, string][],
+        ),
+        body: entry.body,
+      });
+      entry.answer = { status: forwarded.status, body: await forwarded.text() };
+      if (mode === 'lose-answer') res.writeHead(503).end('lost');
+      else res.writeHead(entry.answer.status).end(entry.answer.body);
+    });
+  });
+  await new Promise<void>((resolve) => receiver.listen(E2E.receiverPort, '127.0.0.1', resolve));
+
+  // The admin sets up the webhook (local addresses need "Allow private addresses").
+  await logIn(page, E2E.admin);
+  await page.goto('/integration');
+  const settings = page.locator('main form[action="?/webhook"]');
+  await settings.locator('input[name=webhookUrl]').fill(`${E2E.receiver}/hook`);
+  await settings.locator('input[name=allowPrivate]').check();
+  await settings.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Webhook settings saved.')).toBeVisible();
+  await page.locator('main form[action="?/webhookSecret"]').getByRole('button').click();
+  const secret = ((await page.getByTestId('webhook-secret').textContent()) ?? '').trim();
+  expect(secret).toMatch(/^bpxw_/);
+  const issue = page.locator('main form[action="?/issue"]');
+  await issue.locator('input[name=name]').fill('e2e webhooks');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  const token = ((await page.getByTestId('issued-token').textContent()) ?? '').trim();
+
+  let siteLog = '';
+  const site = spawn(process.execPath, ['examples/minimal-site/build/index.js'], {
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: String(E2E.sitePort),
+      ORIGIN: E2E.site,
+      BLUEPAX_CMS_URL: E2E.cms,
+      BLUEPAX_DELIVERY_TOKEN: token,
+      BLUEPAX_WEBHOOK_SECRET: secret,
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  site.stdout.on('data', (chunk: Buffer) => {
+    siteLog += chunk.toString();
+  });
+  const settled = (status: string) =>
+    expect.poll(async () => (await latestDelivery()).status, { timeout: 20_000 }).toBe(status);
+  try {
+    await expect
+      .poll(
+        () =>
+          fetch(`${E2E.site}/en`).then(
+            (r) => r.status,
+            () => 0,
+          ),
+        { timeout: 20_000 },
+      )
+      .toBe(200);
+
+    // A test event: signed, verified by the frontend, listed as delivered.
+    await page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
+    await expect(page.getByText(/^Test event queued/)).toBeVisible();
+    await settled('delivered');
+    const test = await latestDelivery();
+    expect(test.event).toBe('webhook.test');
+    expect(relayed.at(-1)!.headers['x-bluepax-delivery-id']).toBe(test.id);
+    expect(relayed.at(-1)!.answer).toEqual({ status: 200, body: '{"ok":true}' });
+    await expect.poll(() => siteLog).toContain(`[webhook] webhook.test ${test.id}`);
+    await page.reload();
+    const row = page.locator('main tr').filter({ hasText: 'webhook.test' }).first();
+    await expect(row.getByText('Delivered')).toBeVisible();
+
+    // Publishing a page: the frontend drops what it had cached for that page.
+    await page.goto(`${E2E.site}/en`);
+    await page.goto('/pages');
+    await page.getByRole('link', { name: 'Welcome' }).click();
+    const heroTitle = page
+      .getByRole('region', { name: 'Blocks' })
+      .getByLabel('Title', { exact: true });
+    await heroTitle.fill('Announced by a webhook');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Saved as unpublished changes')).toBeVisible();
+    await page.getByRole('button', { name: 'Publish changes' }).click();
+    await expect(page.getByText('Saved and published.')).toBeVisible();
+    await settled('delivered');
+    const published = await latestDelivery();
+    expect(published.event).toBe('content.published');
+    const payload = JSON.parse(relayed.at(-1)!.body);
+    expect(payload).toMatchObject({ event: 'content.published', contentType: 'page' });
+    expect(payload.paths).toContain('/en');
+    const announced = `[webhook] content.published ${published.id}: `;
+    await expect.poll(() => siteLog).toContain(announced);
+    const line = siteLog.split('\n').find((l) => l.includes(announced))!;
+    expect(Number(/, (\d+) cached responses dropped/.exec(line)?.[1])).toBeGreaterThan(0);
+
+    // The answer is lost: the CMS retries with the same delivery ID, signed anew, and the
+    // frontend recognises it as a duplicate.
+    mode = 'lose-answer';
+    await page.goto('/integration');
+    await page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
+    await expect.poll(async () => (await latestDelivery()).attempts, { timeout: 20_000 }).toBe(1);
+    const lost = await latestDelivery();
+    expect(lost).toMatchObject({ status: 'pending', error: 'http_status' });
+    await page.reload();
+    await expect(
+      page.locator('main tr').filter({ hasText: 'webhook.test' }).first().getByText('Retrying'),
+    ).toBeVisible();
+    mode = 'pass';
+    await retryNow(lost.id);
+    await settled('delivered');
+    const [first, retry] = relayed.slice(-2);
+    expect(retry!.headers['x-bluepax-delivery-id']).toBe(lost.id);
+    expect(first!.headers['x-bluepax-delivery-id']).toBe(lost.id);
+    expect(retry!.headers['x-bluepax-signature']).not.toBe(first!.headers['x-bluepax-signature']);
+    expect(retry!.answer).toEqual({ status: 200, body: '{"duplicate":true}' });
+    expect((await latestDelivery()).attempts).toBe(2);
+
+    // Replayed or forged requests: a duplicate, and a 401.
+    const replay = (body: string) =>
+      fetch(`${E2E.site}/api/bluepax-webhook`, {
+        method: 'POST',
+        headers: Object.fromEntries(
+          Object.entries(first!.headers).filter(
+            ([name]) => name.startsWith('x-bluepax-') || name === 'content-type',
+          ) as [string, string][],
+        ),
+        body,
+      });
+    expect(await (await replay(first!.body)).json()).toEqual({ duplicate: true });
+    expect((await replay(first!.body.replace('webhook.test', 'site.updated'))).status).toBe(401);
+
+    // 410: failed at once, no retry; resent from its page as a new delivery.
+    mode = 'gone';
+    await page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
+    await settled('failed');
+    const gone = await latestDelivery();
+    expect(gone).toMatchObject({ attempts: 1, error: 'gone' });
+    mode = 'pass';
+    await page.goto(`/integration/webhooks/${gone.id}`);
+    await expect(
+      page.getByText('410: the receiver no longer accepts deliveries').first(),
+    ).toBeVisible();
+    await page.locator('main form[action="?/resend"]').getByRole('button').click();
+    await expect(page).not.toHaveURL(new RegExp(gone.id));
+    const resent = /\/integration\/webhooks\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+    await expect(page.getByRole('link', { name: gone.id })).toBeVisible();
+    await settled('delivered');
+    expect(relayed.at(-1)!.headers['x-bluepax-delivery-id']).toBe(resent);
+    expect(relayed.at(-1)!.answer).toEqual({ status: 200, body: '{"ok":true}' });
+  } finally {
+    site.kill();
+    receiver.closeAllConnections();
+    await new Promise((resolve) => receiver.close(resolve));
+  }
+});
+
+test('editors cannot see or change the webhook', async ({ page }) => {
+  await logIn(page, E2E.editor);
+  expect((await page.goto('/integration'))?.status()).toBe(403);
+  const delivery = await latestDelivery();
+  expect((await page.goto(`/integration/webhooks/${delivery.id}`))?.status()).toBe(403);
+  for (const action of ['webhook', 'webhookSecret', 'webhookTest', 'resend']) {
+    const response = await page.request.post(`/integration?/${action}`, {
+      headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
+      form: { webhookUrl: 'https://evil.example.com/', id: delivery.id },
+    });
+    expect(response.status(), action).toBe(403);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// seo (docs/adr/0023)
+
+/** The example frontend with a token, until `stop()`. */
+async function startSite(token: string): Promise<{ stop: () => void; log: () => string }> {
+  let log = '';
+  const site = spawn(process.execPath, ['examples/minimal-site/build/index.js'], {
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: String(E2E.sitePort),
+      ORIGIN: E2E.site,
+      BLUEPAX_CMS_URL: E2E.cms,
+      BLUEPAX_DELIVERY_TOKEN: token,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const collect = (chunk: Buffer) => {
+    log += chunk.toString();
+  };
+  site.stdout.on('data', collect);
+  site.stderr.on('data', collect);
+  await expect
+    .poll(
+      () =>
+        fetch(`${E2E.site}/en`).then(
+          (r) => r.status,
+          () => 0,
+        ),
+      { timeout: 20_000 },
+    )
+    .toBe(200);
+  return { stop: () => site.kill(), log: () => log };
+}
+
+/** Status and Location of a frontend address, without following redirects. */
+async function frontend(path: string): Promise<{ status: number; location: string | null }> {
+  const response = await fetch(`${E2E.site}${path}`, { redirect: 'manual' });
+  return { status: response.status, location: response.headers.get('location') };
+}
+
+let seoToken = '';
+
+test('robots and the verification tags are for admins only, in the UI and the API', async ({
+  page,
+}) => {
+  await logIn(page, E2E.admin);
+  // A token with every scope (delivery:read and events:write) for the frontend.
+  await page.goto('/integration');
+  const issue = page.locator('main form[action="?/issue"]');
+  await issue.locator('input[name=name]').fill('e2e seo');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  seoToken = ((await page.getByTestId('issued-token').textContent()) ?? '').trim();
+  expect(seoToken).toMatch(/^bpxd_/);
+
+  await page.goto('/seo/robots');
+  await page.locator('input[name=blockedAiCrawlers][value=GPTBot]').check();
+  await page.locator('textarea[name=extra]').fill('User-agent: *\nDisallow: /search');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(page.locator('main pre')).toContainText(/User-agent: GPTBot\s+Disallow: \//);
+
+  await page.goto('/seo/verification');
+  await page.locator('input[name=google]').fill('e2e-google-verification');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+
+  // The editor has the SEO area without these two tabs, and the server refuses them.
+  await page.context().clearCookies();
+  await logIn(page, E2E.editor);
+  await page.goto('/seo');
+  const tabs = page.getByRole('navigation', { name: 'SEO' });
+  await expect(tabs.getByRole('link', { name: 'Redirects' })).toBeVisible();
+  await expect(tabs.getByRole('link', { name: 'Robots rules' })).toHaveCount(0);
+  await expect(tabs.getByRole('link', { name: 'Site verification' })).toHaveCount(0);
+  expect((await page.goto('/seo/robots'))?.status()).toBe(403);
+  expect((await page.goto('/seo/verification'))?.status()).toBe(403);
+  for (const [path, action, form] of [
+    ['/seo/robots', 'robots', { index: 'on', extra: 'User-agent: *\nDisallow: /' }],
+    ['/seo/verification', 'verification', { google: 'taken-over' }],
+  ] as const) {
+    const response = await page.request.post(`${path}?/${action}`, {
+      headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
+      form,
+    });
+    expect(response.status(), action).toBe(403);
+  }
+  // Nothing changed.
+  const robots = await page.request.get('/api/delivery/v1/seo/robots', {
+    headers: { authorization: `Bearer ${seoToken}` },
+  });
+  expect(await robots.json()).toMatchObject({ index: true, blockedAiCrawlers: ['GPTBot'] });
+});
+
+test('moved and deleted content answer 301 and 410, and the redirect table imports CSV', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  page.on('dialog', (dialog) => void dialog.accept());
+  expect(seoToken, 'the previous test issues the token').not.toBe('');
+  const site = await startSite(seoToken);
+  try {
+    // The editor publishes a post, then publishes it under another slug.
+    await logIn(page, E2E.editor);
+    await page.goto('/posts/new');
+    await page.locator('input[name=title]').fill('Moving day');
+    await page.locator('input[name=slug]').fill('moving-day');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page).toHaveURL(/\/posts\/[0-9a-f-]{36}/);
+    await page.locator('.ProseMirror').first().click();
+    await page.keyboard.type('A post that moves and is deleted.');
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(page.getByText('Saved and published.')).toBeVisible();
+    expect((await frontend('/en/blog/moving-day')).status).toBe(200);
+
+    await page.locator('input[name=slug]').fill('moved-day');
+    await page.getByRole('button', { name: 'Publish changes' }).click();
+    const editor = page.url();
+    // A 301 from the old address, the visitor's query kept. (The notice of the first
+    // publication is still shown, so wait for the frontend instead.)
+    await expect
+      .poll(() => frontend('/en/blog/moving-day?ref=e2e'))
+      .toEqual({ status: 301, location: '/en/blog/moved-day?ref=e2e' });
+    expect((await frontend('/en/blog/moved-day')).status).toBe(200);
+
+    // The table lists it as automatic; an import with mistakes changes nothing.
+    await page.goto('/seo/redirects');
+    const auto = page.locator('main tr').filter({ hasText: '/en/blog/moving-day' });
+    await expect(auto.getByText('Automatic')).toBeVisible();
+    await expect(auto.getByText('/en/blog/moved-day')).toBeVisible();
+    const importCsv = async (content: string) => {
+      await page.locator('input[name=file]').setInputFiles({
+        name: 'redirects.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(content),
+      });
+      await page.getByRole('button', { name: 'Import', exact: true }).click();
+    };
+    await importCsv(
+      'from,to,status\n/old-hello,/en/blog/hello-world,301\n/en/blog/hello-world,/elsewhere,301\n/loop,/loop,301\n',
+    );
+    await expect(page.getByText('The CSV file cannot be imported.')).toBeVisible();
+    await expect(
+      page.getByText(/Line 3: the source is the address of published content/),
+    ).toBeVisible();
+    await expect(page.getByText(/Line 4: it would make a loop/)).toBeVisible();
+    expect((await frontend('/old-hello')).status).toBe(404);
+
+    // A good file: a chain in the file collapses, a 410 and another site's URL.
+    await importCsv(
+      [
+        'from,to,status',
+        '/Old-Hello/,/older-hello,',
+        '/older-hello,/en/blog/hello-world,301',
+        '/retired,,410',
+        '/partner,https://partner.example.com/welcome,301',
+      ].join('\r\n'),
+    );
+    await expect(page.getByText(/^Imported 4 rows: 4 new/)).toBeVisible();
+    expect(await frontend('/old-hello')).toEqual({
+      status: 301,
+      location: '/en/blog/hello-world',
+    });
+    expect(await frontend('/older-hello')).toEqual({
+      status: 301,
+      location: '/en/blog/hello-world',
+    });
+    expect((await frontend('/retired')).status).toBe(410);
+    expect(await frontend('/partner?ref=e2e')).toEqual({
+      status: 301,
+      location: 'https://partner.example.com/welcome?ref=e2e',
+    });
+
+    // Deleting the post: its address and the redirect to it answer 410.
+    await page.goto(editor);
+    await page.getByRole('button', { name: 'Delete post' }).click();
+    await expect(page.getByText('The post was deleted.')).toBeVisible();
+    expect((await frontend('/en/blog/moved-day')).status).toBe(410);
+    expect((await frontend('/en/blog/moving-day')).status).toBe(410);
+    await page.goto('/seo/redirects?status=410');
+    await expect(page.locator('main tr').filter({ hasText: '/en/blog/moved-day' })).toBeVisible();
+    await expect(page.locator('main tr').filter({ hasText: '/en/blog/moving-day' })).toBeVisible();
+
+    // The CSV export lists the table.
+    const exported = await page.request.get('/seo/redirects/export');
+    expect(exported.headers()['content-type']).toContain('text/csv');
+    const csv = await exported.text();
+    expect(csv).toContain('/older-hello,/en/blog/hello-world,301');
+    expect(csv).toContain('/en/blog/moved-day,,410');
+  } finally {
+    site.stop();
+  }
+});
+
+test('the example frontend serves the SEO files and reports its 404s to the 404 log', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  expect(seoToken, 'the first seo test issues the token').not.toBe('');
+  const site = await startSite(seoToken);
+  try {
+    const text = async (path: string) => {
+      const response = await fetch(`${E2E.site}${path}`);
+      expect(response.status, path).toBe(200);
+      return { type: response.headers.get('content-type') ?? '', body: await response.text() };
+    };
+    const robots = await text('/robots.txt');
+    expect(robots.type).toContain('text/plain');
+    expect(robots.body).toContain('User-agent: GPTBot\nDisallow: /');
+    expect(robots.body).toContain('Disallow: /search');
+    expect(robots.body).toContain(`Sitemap: ${E2E.site}/sitemap.xml`);
+
+    const index = await text('/sitemap.xml');
+    expect(index.type).toContain('application/xml');
+    expect(index.body).toContain(`<loc>${E2E.site}/sitemaps/page-1.xml</loc>`);
+    expect(index.body).toContain(`<loc>${E2E.site}/sitemaps/post-1.xml</loc>`);
+    const posts = await text('/sitemaps/post-1.xml');
+    expect(posts.body).toContain(`<loc>${E2E.site}/en/blog/hello-world</loc>`);
+    expect(posts.body).not.toContain('moved-day');
+
+    const llms = await text('/llms.txt');
+    expect(llms.body).toMatch(/^# E2E Blog\n/);
+    expect(llms.body).toContain(`[Hello world](${E2E.site}/en/blog/hello-world)`);
+
+    const feed = await text('/en/feed.xml');
+    expect(feed.type).toContain('application/rss+xml');
+    expect(feed.body).toContain('<title>Hello world</title>');
+    expect((await frontend('/xx/feed.xml')).status).toBe(404);
+
+    await page.goto(`${E2E.site}/en`);
+    await expect(page.locator('meta[name=google-site-verification]')).toHaveAttribute(
+      'content',
+      'e2e-google-verification',
+    );
+    await expect(page.locator('link[type="application/rss+xml"]')).toHaveAttribute(
+      'href',
+      '/en/feed.xml',
+    );
+
+    // A 404 of the frontend reaches the 404 log (sent in a batch within 10 seconds).
+    const missing = await fetch(`${E2E.site}/en/never-was-here?from=e2e`, {
+      headers: { referer: 'https://links.example.com/page', 'user-agent': 'E2E crawler' },
+    });
+    expect(missing.status).toBe(404);
+    await logIn(page, E2E.editor);
+    await expect
+      .poll(
+        async () => {
+          await page.goto('/seo/not-found?days=1');
+          return page.locator('main tr').filter({ hasText: '/en/never-was-here' }).count();
+        },
+        { timeout: 30_000, intervals: [2000] },
+      )
+      .toBe(1);
+    const row = page.locator('main tr').filter({ hasText: '/en/never-was-here' });
+    await expect(row.getByText('links.example.com')).toBeVisible();
+    await expect(row.getByText('E2E crawler')).toBeVisible();
+
+    // From the log to a redirect: the source is filled in.
+    await row.getByRole('link', { name: 'Add 301' }).click();
+    await expect(page.locator('input[name=from]')).toHaveValue('/en/never-was-here');
+    await page.locator('input[name=to]').fill('/en');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Redirect saved.')).toBeVisible();
+    expect(await frontend('/en/never-was-here')).toEqual({ status: 301, location: '/en' });
+    expect(site.log()).not.toContain('[404] reports');
+  } finally {
+    site.stop();
+  }
+});
+
+test('visitors search the published content of the example frontend in English and Chinese', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  expect(seoToken, 'the first seo test issues the token').not.toBe('');
+  const site = await startSite(seoToken);
+  try {
+    // The editor publishes an English post, then saves a change without publishing it.
+    await logIn(page, E2E.editor);
+    await page.goto('/posts/new');
+    await page.locator('input[name=title]').fill('Marmalade notes');
+    await page.locator('input[name=slug]').fill('marmalade-notes');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page).toHaveURL(/\/posts\/[0-9a-f-]{36}/);
+    const body = page.locator('.ProseMirror').first();
+    await body.click();
+    await page.keyboard.type('Bitter oranges make the best marmalade.');
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(page.getByText('Saved and published.')).toBeVisible();
+    await body.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Quince jelly is next.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Saved as unpublished changes')).toBeVisible();
+    // The admin list finds it regardless of case and accents.
+    await page.goto('/posts?q=MARMALÄDE');
+    await expect(page.getByRole('link', { name: 'Marmalade notes' })).toBeVisible();
+
+    // And a Chinese post.
+    await page.goto('/posts/new');
+    await page.locator('select[name=locale]').selectOption('zh-CN');
+    await page.locator('input[name=title]').fill('站内搜索指南');
+    await page.locator('input[name=slug]').fill('search-guide');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page).toHaveURL(/\/posts\/[0-9a-f-]{36}/);
+    await page.locator('.ProseMirror').first().click();
+    await page.keyboard.type('用双字切分实现中文全文检索。');
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(page.getByText('Saved and published.')).toBeVisible();
+
+    // A visitor searches from the header of the English home page.
+    await page.goto(`${E2E.site}/en`);
+    const form = page.getByRole('search');
+    await form.getByRole('searchbox').fill('MARMALADE');
+    await form.getByRole('button', { name: 'Search' }).click();
+    await expect(page).toHaveURL(`${E2E.site}/search?locale=en&q=MARMALADE`);
+    await expect(page.getByRole('status')).toHaveText('1 result');
+    const result = page.locator('.results li');
+    await expect(result.getByRole('link', { name: 'Marmalade notes' })).toHaveAttribute(
+      'href',
+      '/en/blog/marmalade-notes',
+    );
+    await expect(result.locator('mark')).toHaveText(['marmalade']);
+    await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex');
+    const headers = (await fetch(`${E2E.site}/search?locale=en&q=marmalade`)).headers;
+    expect(headers.get('cache-control')).toBe('private, no-store');
+    expect(headers.get('x-robots-tag')).toBe('noindex');
+
+    // Saved but unpublished words are not found.
+    await page.goto(`${E2E.site}/search?locale=en&q=quince`);
+    await expect(page.getByRole('status')).toHaveText('0 results');
+    await expect(page.getByText('Nothing found. Try other words.')).toBeVisible();
+
+    // Chinese: two characters of a longer word, highlighted; the language switch keeps the query.
+    await page.goto(`${E2E.site}/search?locale=zh-CN&q=${encodeURIComponent('检索')}`);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+    await expect(page.getByRole('status')).toHaveText('共 1 条结果');
+    await expect(
+      page.locator('.results li').getByRole('link', { name: '站内搜索指南' }),
+    ).toHaveAttribute('href', '/zh-cn/blog/search-guide');
+    await expect(page.locator('.results mark')).toHaveText(['检索']);
+    await page
+      .getByRole('navigation', { name: '语言' })
+      .getByRole('link', { name: 'English' })
+      .click();
+    await expect(page).toHaveURL(`${E2E.site}/search?q=${encodeURIComponent('检索')}&locale=en`);
+    await expect(page.getByRole('status')).toHaveText('0 results');
+
+    // A query the CMS refuses is a notice, not an error page.
+    const response = await page.goto(
+      `${E2E.site}/search?locale=en&q=${encodeURIComponent('a b c d e f g h i j k')}`,
+    );
+    expect(response?.status()).toBe(200);
+    await expect(page.getByRole('alert')).toContainText('at most 200 characters and 10 words');
+  } finally {
+    site.stop();
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Management API and system status (docs/adr/0025)
+
+test('the admin issues a Management Token that reads the system status, and nothing else', async ({
+  page,
+}) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await logIn(page, E2E.admin);
+  await page.goto('/integration');
+  const issue = page.locator('main form[action="?/issueManagement"]');
+  await issue.locator('input[name=name]').fill('e2e monitoring');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  const token = ((await page.getByTestId('issued-management-token').textContent()) ?? '').trim();
+  expect(token).toMatch(/^bpxm_/);
+  await expect(page.getByTestId('issued-token')).toHaveCount(0);
+
+  const manage = (path: string, init: { token?: string | null; headers?: object } = {}) =>
+    page.request.get(`/api/manage/v1${path}`, {
+      headers: {
+        ...(init.token !== null && { authorization: `Bearer ${init.token ?? token}` }),
+        ...init.headers,
+      },
+    });
+
+  // The status, exactly as the contract describes it; the worker of this instance is running.
+  const response = await manage('/system/status');
+  expect(response.status()).toBe(200);
+  expect(response.headers()['cache-control']).toBe('no-store');
+  const body: unknown = await response.json();
+  const status = systemStatusSchema.parse(body);
+  expect(status).toEqual(body);
+  expect(status.checks.database.status).toBe('ok');
+  expect(status.checks.worker.status).toBe('ok');
+  expect(status.checks.worker.workers[0]!.queues).toEqual(
+    expect.arrayContaining(['backup', 'publish', 'webhook']),
+  );
+  expect(status.checks.modules.enabled).toEqual(expect.arrayContaining(['api', 'seo']));
+
+  // Tokens of one API are unknown to the other.
+  expect((await manage('/system/status', { token: seoToken })).status()).toBe(401);
+  const delivery = await page.request.get('/api/delivery/v1/site', {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(delivery.status()).toBe(401);
+  expect((await manage('/system/status', { token: null })).status()).toBe(401);
+
+  // No CORS: a browser on another site gets 403 and no CORS header.
+  const foreign = await manage('/system/status', {
+    headers: { origin: 'https://evil.example.net' },
+  });
+  expect(foreign.status()).toBe(403);
+  expect((await foreign.json()).error.code).toBe('origin_not_allowed');
+  expect(foreign.headers()['access-control-allow-origin']).toBeUndefined();
+
+  // Chapter 12, item 5: no endpoint changes robots, the verification tags or other settings.
+  for (const path of ['/seo/robots', '/seo/verification', '/site/settings']) {
+    for (const method of ['put', 'post', 'delete'] as const) {
+      const changed = await page.request[method](`/api/manage/v1${path}`, {
+        headers: { authorization: `Bearer ${token}` },
+        data: { index: false, google: 'taken-over' },
+      });
+      expect(changed.status(), `${method} ${path}`).toBe(404);
+      expect((await changed.json()).error.code).toBe('not_found');
+    }
+  }
+  const wrongMethod = await page.request.post('/api/manage/v1/system/status', {
+    headers: { authorization: `Bearer ${token}` },
+    data: {},
+  });
+  expect(wrongMethod.status()).toBe(405);
+  expect(wrongMethod.headers()['allow']).toBe('GET, HEAD');
+  const robots = await page.request.get('/api/delivery/v1/seo/robots', {
+    headers: { authorization: `Bearer ${seoToken}` },
+  });
+  expect(await robots.json()).toMatchObject({ index: true, blockedAiCrawlers: ['GPTBot'] });
+
+  // Its own OpenAPI document, without a token.
+  const openapi = await manage('/openapi.json', { token: null });
+  expect(openapi.status()).toBe(200);
+  expect(Object.keys((await openapi.json()).paths)).toEqual(['/system/status']);
+
+  // The console on "接入与 API" calls it from the CMS's own origin.
+  await page.locator('#console-api').selectOption('management');
+  await page.locator('#console-token').fill(token);
+  await page.getByRole('button', { name: 'Send request' }).click();
+  const answer = page.getByTestId('console-response');
+  await expect(answer).toContainText('HTTP 200');
+  await expect(answer).toContainText('"checks"');
+
+  // "关于" shows the admin the same checks.
+  await page.goto('/about');
+  const card = page.getByTestId('system-status');
+  await expect(card).toBeVisible();
+  await expect(card.getByText('Database', { exact: true })).toBeVisible();
+  await expect(card.getByText('Background worker', { exact: true })).toBeVisible();
+  await expect(card.getByText(/^Answered in [\d.]+ ms$/)).toBeVisible();
+
+  // Revoked, it is refused at once.
+  await page.goto('/integration');
+  await page
+    .getByRole('row')
+    .filter({ hasText: 'e2e monitoring' })
+    .getByRole('button', { name: 'Revoke' })
+    .click();
+  await expect(page.getByText('Token revoked.')).toBeVisible();
+  expect((await manage('/system/status')).status()).toBe(401);
+});
+
+test('editors cannot issue Management Tokens or see the system status', async ({ page }) => {
+  await logIn(page, E2E.editor);
+  for (const action of ['issueManagement', 'revokeManagement']) {
+    const response = await page.request.post(`/integration?/${action}`, {
+      headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
+      form: { name: 'taken over', scopes: 'system:read', id: crypto.randomUUID() },
+    });
+    expect(response.status(), action).toBe(403);
+  }
+  expect((await page.goto('/about'))?.status()).toBe(200);
+  await expect(page.getByRole('heading', { name: 'About' })).toBeVisible();
+  await expect(page.getByTestId('system-status')).toHaveCount(0);
+});
