@@ -5,6 +5,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  check,
   index,
   integer,
   jsonb,
@@ -67,6 +68,22 @@ export const media = pgTable(
     uploadedBy: uuid('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
     /** Last time the file was replaced; the media ID stays the same. */
     replacedAt: timestamptz('replaced_at'),
+    /**
+     * Derived files (docs/adr/0028): `ready` when every file the item needs exists (or it needs
+     * none), `pending` while the worker has yet to make them, `failed` when it gave up.
+     */
+    derivedStatus: text('derived_status').notNull().default('ready'),
+    /** Why the last processing failed: `invalid_file`, `missing_original` or `error`. */
+    derivedError: text('derived_error'),
+    /**
+     * Goes up with every request to process the item; a job only records its outcome while the
+     * version it started from is still current.
+     */
+    derivedVersion: integer('derived_version').notNull().default(0),
+    /** When the request was handed to the job queue; null while it still has to be. */
+    derivedQueuedAt: timestamptz('derived_queued_at'),
+    /** When `derived_status` last changed. */
+    derivedUpdatedAt: timestamptz('derived_updated_at').notNull().defaultNow(),
     ...timestamps,
   },
   (t) => [
@@ -74,6 +91,11 @@ export const media = pgTable(
     uniqueIndex('media_key_unique').on(t.key),
     index('media_folder_idx').on(t.folderId, t.createdAt.desc()),
     index('media_created_idx').on(t.createdAt.desc()),
+    // The worker's hand-over looks for these.
+    index('media_derived_unqueued_idx')
+      .on(t.derivedUpdatedAt)
+      .where(sql`${t.derivedStatus} = 'pending' and ${t.derivedQueuedAt} is null`),
+    check('media_derived_status_check', sql`${t.derivedStatus} in ('pending', 'ready', 'failed')`),
   ],
 );
 
