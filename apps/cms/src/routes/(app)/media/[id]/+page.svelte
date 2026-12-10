@@ -1,7 +1,9 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import { invalidateAll } from '$app/navigation';
   import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
   import FileIcon from '@lucide/svelte/icons/file-text';
+  import LoaderIcon from '@lucide/svelte/icons/loader-circle';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -9,7 +11,7 @@
   import { Label } from '#lib/components/ui/label/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
-  import { formatBytes, mediaErrorText } from '#lib/media.ts';
+  import { formatBytes, mediaErrorText, processingErrorText, watchProcessing } from '#lib/media.ts';
   import { failedFields, formatDate, keepValues, selectClass } from '#lib/ui.ts';
   import LocalizedField from '../../settings/localized-field.svelte';
   import type { PageProps } from './$types';
@@ -33,6 +35,13 @@
   const variantLabel = (variant: string) =>
     variant.startsWith('w') ? m.media_variant_width({ width: variant.slice(1) }) : variant;
   const absolute = (url: string) => new URL(url, data.origin).href;
+  const processing = $derived(media.processing);
+
+  // Derived files are made by the worker (docs/adr/0028): reload once they are done.
+  $effect(() => {
+    if (processing.status !== 'pending') return;
+    return watchProcessing([media.id], () => void invalidateAll());
+  });
 </script>
 
 <svelte:head>
@@ -200,37 +209,81 @@
       </Card.Root>
     </form>
 
-    {#if media.variants.length > 0}
+    {#if media.kind === 'image'}
       <Card.Root>
         <Card.Header>
-          <Card.Title>{m.media_variants()}</Card.Title>
+          <Card.Title class="flex items-center gap-2">
+            {m.media_variants()}
+            {#if processing.status === 'pending'}
+              <span
+                class="text-muted-foreground inline-flex items-center gap-1 text-sm font-normal"
+              >
+                <LoaderIcon class="size-4 animate-spin" aria-hidden="true" />
+                {m.media_processing()}
+              </span>
+            {:else if processing.status === 'failed'}
+              <span class="text-destructive text-sm font-normal">
+                {m.media_processing_failed()}
+              </span>
+            {/if}
+          </Card.Title>
           <Card.Description>{m.media_variants_hint()}</Card.Description>
         </Card.Header>
-        <Card.Content>
-          <Table.Root>
-            <Table.Header>
-              <Table.Row>
-                <Table.Head>{m.media_variant()}</Table.Head>
-                <Table.Head>{m.media_type()}</Table.Head>
-                <Table.Head>{m.media_dimensions()}</Table.Head>
-                <Table.Head class="text-right">{m.media_size()}</Table.Head>
-              </Table.Row>
-            </Table.Header>
-            <Table.Body>
-              {#each media.variants as variant (variant.url)}
+        <Card.Content class="grid gap-4">
+          {#if processing.status === 'pending'}
+            <p class="text-muted-foreground text-sm" role="status">
+              {data.stalled
+                ? m.media_processing_stalled({ minutes: data.stalledMinutes })
+                : m.media_processing_pending()}
+              {m.media_processing_since({ time: formatDate(processing.since) })}
+            </p>
+          {:else if processing.status === 'failed'}
+            <Alert.Root variant="destructive" role="alert">
+              <Alert.Description>
+                {m.media_processing_failed_hint({
+                  reason: processingErrorText(processing.error),
+                })}
+              </Alert.Description>
+            </Alert.Root>
+          {:else if media.variants.length === 0}
+            <p class="text-muted-foreground text-sm">{m.media_processing_none()}</p>
+          {/if}
+          {#if processing.status === 'failed' || data.stalled}
+            <form method="POST" action="?/reprocess" use:enhance class="flex items-center gap-3">
+              <Button type="submit" variant="outline">{m.media_reprocess()}</Button>
+              {#if errorFor('reprocess')}
+                <span class="text-destructive text-sm" role="alert">{errorFor('reprocess')}</span>
+              {/if}
+            </form>
+          {:else if result?.saved === 'reprocess' && processing.status === 'pending'}
+            <p class="text-sm" role="status">{m.media_reprocess_done()}</p>
+          {/if}
+          {#if media.variants.length > 0}
+            <Table.Root>
+              <Table.Header>
                 <Table.Row>
-                  <Table.Cell>
-                    <a href={variant.url} target="_blank" rel="noopener" class="hover:underline">
-                      {variantLabel(variant.variant)}
-                    </a>
-                  </Table.Cell>
-                  <Table.Cell><code class="text-xs">{variant.contentType}</code></Table.Cell>
-                  <Table.Cell>{variant.width} × {variant.height}</Table.Cell>
-                  <Table.Cell class="text-right">{formatBytes(variant.size)}</Table.Cell>
+                  <Table.Head>{m.media_variant()}</Table.Head>
+                  <Table.Head>{m.media_type()}</Table.Head>
+                  <Table.Head>{m.media_dimensions()}</Table.Head>
+                  <Table.Head class="text-right">{m.media_size()}</Table.Head>
                 </Table.Row>
-              {/each}
-            </Table.Body>
-          </Table.Root>
+              </Table.Header>
+              <Table.Body>
+                {#each media.variants as variant (variant.url)}
+                  <Table.Row>
+                    <Table.Cell>
+                      <a href={variant.url} target="_blank" rel="noopener" class="hover:underline">
+                        {variantLabel(variant.variant)}
+                      </a>
+                    </Table.Cell>
+                    <Table.Cell><code class="text-xs">{variant.contentType}</code></Table.Cell>
+                    <Table.Cell>{variant.width} × {variant.height}</Table.Cell>
+                    <Table.Cell class="text-right">{formatBytes(variant.size)}</Table.Cell>
+                  </Table.Row>
+                {/each}
+              </Table.Body>
+            </Table.Root>
+          {/if}
         </Card.Content>
       </Card.Root>
     {/if}
