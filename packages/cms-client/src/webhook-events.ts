@@ -14,6 +14,7 @@ export const WEBHOOK_EVENTS = [
   'site.updated',
   'media.origin_changed',
   'media.replaced',
+  'media.processed',
   'redirects.updated',
   'webhook.test',
 ] as const;

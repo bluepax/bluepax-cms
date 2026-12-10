@@ -50,6 +50,18 @@ export const variables = defineEnvVars({
       '/data/backups, the backups volume. Without it `vite dev` takes no backups at all',
     schema: (value) => value || undefined,
   },
+  BLUEPAX_IMAGE_CONCURRENCY: {
+    description:
+      'Image jobs (derived files of media) a worker process runs side by side, 1–16 (default 2, ' +
+      "chapter 9). Above 4, raise UV_THREADPOOL_SIZE too: sharp works in libuv's thread pool",
+    schema: z
+      .string()
+      .regex(/^\d+$/, 'must be a whole number')
+      .transform(Number)
+      .pipe(z.int().min(1).max(16))
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+  },
   BLUEPAX_R2_ENDPOINT: {
     description:
       'Development and tests only: S3 endpoint used for R2 instead of ' +

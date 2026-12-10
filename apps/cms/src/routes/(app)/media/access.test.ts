@@ -64,9 +64,10 @@ describe('media access', () => {
       './+page.server.ts',
       './[id]/+page.server.ts',
       './picker/+server.ts',
+      './processing/+server.ts',
       './storage/+page.server.ts',
     ]);
-    expect(handlers.filter((h) => h.method === 'POST').length).toBe(11);
+    expect(handlers.filter((h) => h.method === 'POST').length).toBe(12);
     expect(storage.map((h) => h.name)).toEqual([
       './storage/+page.server.ts load',
       './storage/+page.server.ts ?/save',

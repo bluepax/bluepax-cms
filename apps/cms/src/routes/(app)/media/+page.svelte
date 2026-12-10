@@ -6,6 +6,7 @@
   import FolderIcon from '@lucide/svelte/icons/folder';
   import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
   import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
+  import LoaderIcon from '@lucide/svelte/icons/loader-circle';
   import UploadIcon from '@lucide/svelte/icons/upload';
   import VideoIcon from '@lucide/svelte/icons/video';
   import * as Alert from '#lib/components/ui/alert/index.js';
@@ -13,7 +14,7 @@
   import * as Card from '#lib/components/ui/card/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { m } from '#lib/paraglide/messages.js';
-  import { formatBytes, mediaErrorText } from '#lib/media.ts';
+  import { formatBytes, mediaErrorText, watchProcessing } from '#lib/media.ts';
   import { keepValues } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
@@ -33,6 +34,11 @@
   const folderHref = (id: string | null) => (id ? `/media?folder=${id}` : '/media');
   const current = $derived(data.path.at(-1) ?? null);
   const lastPage = $derived(Math.max(Math.ceil(data.list.total / data.list.pageSize), 1));
+  // Uploaded images get their derived files from the worker (docs/adr/0028): reload when done.
+  const pending = $derived(
+    data.list.items.filter((i) => i.processing.status === 'pending').map((i) => i.id),
+  );
+  $effect(() => watchProcessing(pending, () => void invalidateAll()));
   const pageHref = (n: number) =>
     `/media?${new URLSearchParams({ ...Object.fromEntries(page.url.searchParams), page: String(n) })}`;
 
@@ -302,7 +308,21 @@
     {#each data.list.items as item (item.id)}
       <li>
         <a href="/media/{item.id}" class="group block overflow-hidden rounded-md border">
-          <div class="bg-muted flex aspect-square items-center justify-center">
+          <div class="bg-muted relative flex aspect-square items-center justify-center">
+            {#if item.processing.status === 'pending'}
+              <span
+                class="bg-background/90 absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs"
+              >
+                <LoaderIcon class="size-3 animate-spin" aria-hidden="true" />
+                {m.media_processing()}
+              </span>
+            {:else if item.processing.status === 'failed'}
+              <span
+                class="bg-destructive absolute top-1.5 left-1.5 rounded px-1.5 py-0.5 text-xs text-white"
+              >
+                {m.media_processing_failed()}
+              </span>
+            {/if}
             {#if item.thumbUrl}
               <!-- The name below labels the link, so the preview is decorative. -->
               <img

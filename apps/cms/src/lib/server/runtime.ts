@@ -13,7 +13,7 @@ import {
   type Database,
   type Pool,
 } from '@bluepax/db';
-import { Jobs, recordStartupBackup } from '@bluepax/jobs';
+import { DEFAULT_IMAGE_CONCURRENCY, Jobs, recordStartupBackup } from '@bluepax/jobs';
 import { parseConfigYaml } from '@bluepax/presets';
 import { dev } from '$app/env';
 import { createLocalDriver, DEFAULT_LOCAL_ROOT, type StorageDriver } from '@bluepax/storage';
@@ -21,6 +21,7 @@ import {
   APP_SECRET,
   BLUEPAX_BACKUPS_DIR,
   BLUEPAX_CONFIG_FILE,
+  BLUEPAX_IMAGE_CONCURRENCY,
   BLUEPAX_MIGRATIONS_DIR,
   BLUEPAX_R2_ENDPOINT,
   BLUEPAX_ROLES,
@@ -257,6 +258,8 @@ export async function startup(): Promise<void> {
       worker = await startWorker({
         jobs: getJobs(),
         db: getDatabase(),
+        storage: getStorage(),
+        imageConcurrency: BLUEPAX_IMAGE_CONCURRENCY ?? DEFAULT_IMAGE_CONCURRENCY,
         backupsDir: dir,
         databaseUrl: DATABASE_URL ?? '',
         encryptionKey: encryptionKey(),

@@ -181,9 +181,10 @@ limit of 600 requests a minute per token. Serve the results page with `noindex` 
 ### Webhooks
 
 The CMS posts its events (`content.published`, `content.unpublished`, `content.deleted`,
-`content.slug_changed`, `site.updated`, `media.replaced`, `webhook.test`…) to the webhook URL set
-on "接入与 API", as JSON (`WebhookPayload`: `event`, `occurredAt`, `contentType`, `contentId`,
-`locale`, the affected frontend `paths`, `allPaths`, `pathChange`) signed with the webhook secret.
+`content.slug_changed`, `site.updated`, `media.replaced`, `media.processed`, `webhook.test`…) to the
+webhook URL set on "接入与 API", as JSON (`WebhookPayload`: `event`, `occurredAt`, `contentType`,
+`contentId`, `locale`, the affected frontend `paths`, `allPaths`, `pathChange`) signed with the
+webhook secret.
 `verifyWebhook()` checks a request in constant time, refuses timestamps more than 5 minutes away
 and recognises a delivery ID it has seen in the last 24 hours (a retry, or the same delivery
 twice):

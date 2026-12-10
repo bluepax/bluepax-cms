@@ -97,9 +97,9 @@ CMS 提供数据，前台输出文件（`docs/adr/0023`）：
 ### Webhook
 
 CMS 把事件（`content.published`、`content.unpublished`、`content.deleted`、`content.slug_changed`、`site.updated`、
-`media.replaced`、`webhook.test` 等）以 JSON（`WebhookPayload`：`event`、`occurredAt`、`contentType`、`contentId`、
-`locale`、受影响的前台路径 `paths`、`allPaths`、`pathChange`）POST 到“接入与 API”里设置的 Webhook 地址，并用
-Webhook 密钥签名。`verifyWebhook()` 以常量时间校验签名，拒绝与本机相差超过 5 分钟的时间戳，并识别 24 小时内见过的
+`media.replaced`、`media.processed`、`webhook.test` 等）以 JSON（`WebhookPayload`：`event`、`occurredAt`、
+`contentType`、`contentId`、`locale`、受影响的前台路径 `paths`、`allPaths`、`pathChange`）POST 到“接入与 API”里
+设置的 Webhook 地址，并用 Webhook 密钥签名。`verifyWebhook()` 以常量时间校验签名，拒绝与本机相差超过 5 分钟的时间戳，并识别 24 小时内见过的
 投递 ID（重试或重复投递）：
 
 ```ts

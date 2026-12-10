@@ -19,8 +19,10 @@ import {
   getMediaDetail,
   listAllFolders,
   replaceMedia,
+  reprocessMedia,
   updateMedia,
 } from '#lib/server/modules/media/library.ts';
+import { STALE_PENDING_MS } from '#lib/server/modules/media/processing.ts';
 import { readStorageConfig } from '#lib/server/modules/media/storage.ts';
 import { localizedText, text } from '#lib/server/modules/site/forms.ts';
 import { contentLanguages } from '#lib/server/modules/site/settings.ts';
@@ -37,8 +39,13 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     throw err;
   }
   const [folders, config] = await Promise.all([listAllFolders(db), exportInstanceConfig(db)]);
+  const { processing } = detail.view;
   return {
     media: detail,
+    // Pending for long: probably no worker takes the jobs; the page offers to try again.
+    stalled:
+      processing.status === 'pending' && Date.now() - processing.since.getTime() > STALE_PENDING_MS,
+    stalledMinutes: STALE_PENDING_MS / 60_000,
     usages: await describeUsages(db, detail.usages),
     path: folderPath(folders, detail.folderId),
     folders: folderOptions(folders),
@@ -77,6 +84,10 @@ export const actions: Actions = {
       const { uploadLimitsMb } = await readStorageConfig(ctx.db);
       await replaceMedia(ctx, event.params.id, file, uploadLimitsMb, actor);
       redirect(303, `/media/${event.params.id}?replaced`);
+    }),
+  reprocess: (event) =>
+    mediaAction(event, MEDIA_PERMISSION, 'reprocess', async (_form, actor) => {
+      await reprocessMedia(mediaContext().db, event.params.id, actor);
     }),
   delete: (event) =>
     mediaAction(event, MEDIA_PERMISSION, 'delete', async (_form, actor) => {

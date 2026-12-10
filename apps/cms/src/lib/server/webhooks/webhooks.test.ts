@@ -41,7 +41,13 @@ import {
   WebhookError,
   webhookState,
 } from '../modules/api/webhooks.ts';
-import { replaceMedia, uploadMedia, type MediaContext } from '../modules/media/library.ts';
+import {
+  replaceMedia,
+  reprocessMedia,
+  uploadMedia,
+  type MediaContext,
+} from '../modules/media/library.ts';
+import { processMedia } from '../modules/media/processing.ts';
 import type { BlockOffer } from '../modules/pages/blocks.ts';
 import {
   changeStatus,
@@ -513,15 +519,31 @@ describe.skipIf(!baseUrl)('webhooks', { timeout: 60_000 }, () => {
       );
       await db.delete(schema.webhookDeliveries);
       await replaceMedia(ctx, mediaId, { name: 'b.png', data: await png(200) }, limits, admin);
-      expect(await deliveries()).toMatchObject([
-        {
-          event: 'media.replaced',
-          contentType: 'media',
-          contentId: mediaId,
-          allPaths: false,
-          paths: [(await addresses({ type: 'page', id })).en],
-        },
-      ]);
+      const announced = {
+        contentType: 'media',
+        contentId: mediaId,
+        allPaths: false,
+        paths: [(await addresses({ type: 'page', id })).en],
+      };
+      expect(await deliveries()).toMatchObject([{ event: 'media.replaced', ...announced }]);
+
+      // Once the worker made the new file's variants, the same pages hear of it (docs/adr/0028).
+      await db.delete(schema.webhookDeliveries);
+      expect(await processMedia(ctx, mediaId, { final: true })).toBe('done');
+      expect(await deliveries()).toMatchObject([{ event: 'media.processed', ...announced }]);
+      // Nothing new made, nothing sent; an item used nowhere sends nothing either.
+      await db.delete(schema.webhookDeliveries);
+      await reprocessMedia(db, mediaId, admin);
+      expect(await processMedia(ctx, mediaId, { final: true })).toBe('done');
+      const { id: unused } = await uploadMedia(
+        ctx,
+        { name: 'c.png', data: await png(90) },
+        null,
+        limits,
+        admin,
+      );
+      expect(await processMedia(ctx, unused, { final: true })).toBe('done');
+      expect(await deliveries()).toEqual([]);
     },
   );
 

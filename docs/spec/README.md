@@ -171,7 +171,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 - **分发源**：管理员设为本地或 R2；回填完成前不能切到 R2。接口返回的媒体 URL 前缀随之切换，`GET /site` 返回 `mediaOrigin`，切换后发 Webhook 让前台全量刷新；单个对象在 R2 未同步时回退到本地 URL。
 - **存储状态**：当前模式与分发源、各驱动对象数与容量、未同步与失败数；可重试失败项、全量校验（比对 key 与校验和）。
 - **前台源站检查**：输入前台页面 URL（默认取前台的首页与最近发布内容），CMS 拉取 HTML、提取全部媒体地址，按域名归类为本地 / R2 / 其他，并逐个发 HEAD 记录状态码与响应头（本地源响应带 `X-BluePax-Origin: local`）；报告给出来源占比，标出与设置不一致或无法访问的地址，存入 `storage_checks`。也可经 Management API 触发。
-- **媒体处理**：图片生成约 480 / 960 / 1600 宽的 AVIF / WebP 衍生图；被选作 OG 图的图片另生成 1200×630 JPG（约 300 KB 以内），接口 `seo` 中的 OG 图一律返回这张；视频与 PDF 原样保存。校验 MIME 与大小，禁止可执行文件；被引用的媒体禁止删除并列出引用位置。替换文件保留同一媒体 ID：新文件按新 hash 生成新 key 与衍生图，旧对象（原文件与衍生图，本地与 R2）立即删除，并发 `media.replaced` Webhook（受影响路径按 `media_usages` 计算），前台据此刷新引用它的页面。
+- **媒体处理**：图片生成约 480 / 960 / 1600 宽的 AVIF / WebP 衍生图；被选作 OG 图的图片另生成 1200×630 JPG（约 300 KB 以内），接口 `seo` 中的 OG 图一律返回这张（生成完成前暂用原文件）；视频与 PDF 原样保存。衍生图（含站点图标）由 worker 在后台生成：上传与替换只写原文件并入库，原文件立即可用；生成完成前后台显示“处理中”，失败时显示原因并可重试；接口只返回已生成的衍生图，正在被使用的媒体生成完成后发 `media.processed` Webhook。校验 MIME 与大小，禁止可执行文件；被引用的媒体禁止删除并列出引用位置。替换文件保留同一媒体 ID：新文件按新 hash 生成新 key 与衍生图，旧对象（原文件与衍生图，本地与 R2）立即删除，并发 `media.replaced` Webhook（受影响路径按 `media_usages` 计算），前台据此刷新引用它的页面。
 - **缓存与收录**：管理员在“存储设置”按天设置媒体缓存时长（默认 365 天），本地源与 R2 对象都返回 `Cache-Control: public, max-age=<天数 × 86400>, immutable`；修改后本地源立即生效，R2 上已有对象由 worker 重写元数据。媒体不进搜索引擎：本地源响应带 `X-Robots-Tag: noindex`，R2 公开域名在 Cloudflare 用响应头规则加同一个头（部署文档给出示例）。
 
 ## 6. 接口契约与前台接入
@@ -256,6 +256,7 @@ CMS 用路由模板生成 canonical、hreflang、sitemap、RSS、llms.txt、富�
 | `site.updated` | 站点设置、导航、页脚、模块开关变更 |
 | `media.origin_changed` | 媒体分发源切换 |
 | `media.replaced` | 媒体文件被替换（含受影响路径，旧地址已失效）；默认发送 |
+| `media.processed` | 正在被使用的媒体的衍生图（含 OG 图与站点图标）生成完成（含受影响路径，前台刷新后可用上衍生图）；默认发送 |
 | `redirects.updated` | 301 表变更 |
 | `inquiry.created` | 新询盘（仅启用 `inquiries`，发往询盘通知地址，不发前台） |
 | `webhook.test` | 管理员在“接入与 API”手动发送的测试事件（受影响路径为空，接收端验签后忽略即可） |
@@ -350,7 +351,7 @@ CMS 提供前台输出 SEO 与 GEO 所需的全部数据（`seo` 对象与 `/seo
 | `cms` | SvelteKit（adapter-node）：管理界面 + 全部 API + 后台任务（pg-boss 队列：图片变体、R2 同步与回填、邮件、Webhook、AI、指标拉取、定时发布、备份）；端口默认绑定 `127.0.0.1:3001` |
 | `postgres` | PostgreSQL 16+，仅内网 |
 
-**接口与后台任务**：代码层隔离、部署层合一。任务处理位于 `packages/jobs`，只经队列调用，不依赖请求上下文；启动入口按环境变量 `BLUEPAX_ROLES`（默认 `web,worker`）决定本进程启动哪些角色。部署时一个镜像、一个容器、同一生命周期；sharp 图片处理在 libuv 线程池中执行，不阻塞接口，任务并发可配置（图片处理默认 2）。负载变大时可用同一镜像另起一个 `BLUEPAX_ROLES=worker` 的容器，不改代码。
+**接口与后台任务**：代码层隔离、部署层合一。任务处理位于 `packages/jobs`，只经队列调用，不依赖请求上下文；启动入口按环境变量 `BLUEPAX_ROLES`（默认 `web,worker`）决定本进程启动哪些角色。部署时一个镜像、一个容器、同一生命周期；sharp 图片处理在 libuv 线程池中执行，不阻塞接口，任务并发可配置（图片处理默认 2，由环境变量 `BLUEPAX_IMAGE_CONCURRENCY` 按 worker 进程设置）。负载变大时可用同一镜像另起一个 `BLUEPAX_ROLES=worker` 的容器，不改代码。
 
 - 卷：`pgdata`、`uploads`（本地存储根目录）、`backups`。镜像 `ghcr.io/bluepax/bluepax-cms`，提供 `docker-compose.yml` 与 `.env.example`。
 - 启动顺序：先取得 PostgreSQL advisory lock，再检查待执行的迁移；有则先做一次数据库全量备份、再执行迁移；释放锁后启动接口与后台任务。任一步失败则容器退出、不对外服务。迁移只向前，降级通过恢复升级前的备份完成。未初始化时任何请求都跳转初始化向导。

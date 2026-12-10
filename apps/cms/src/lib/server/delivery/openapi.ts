@@ -17,6 +17,9 @@ const WEBHOOKS: Record<string, string> = {
     'A live address moved with its slug; `pathChange` holds the old and the new path',
   'site.updated': 'What `GET /site` returns changed; `allPaths` is true',
   'media.replaced': 'The file of a media item was replaced; the paths of the pages using it',
+  'media.processed':
+    'New derived files (variants, OG image, site icons) of a media item in use are ready; the ' +
+    'paths of the pages using it',
   'redirects.updated':
     'Entries of the redirect table changed (301 or 410); `paths` are their source paths',
   'webhook.test': 'Sent from "接入与 API" to check the setup; `paths` is empty',
