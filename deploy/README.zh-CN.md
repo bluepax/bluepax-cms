@@ -144,6 +144,29 @@ docker compose up -d
 
 正式依赖之前先演练一次（规范第 9 章：发版前做恢复演练）。
 
+## Cloudflare R2
+
+媒体文件始终存放在 `uploads` 卷里，这份是主副本。Cloudflare R2 在 Cloudflare 上再放一份：媒体经 R2 的公开域名
+分发，以后还用来存放备份的异地副本。本版本只提供 R2 的接入与连接测试（媒体库 → 存储设置，仅管理员）；镜像、
+切换分发源与异地备份在后续版本提供。
+
+1. 在 Cloudflare 控制台为媒体建一个 R2 bucket，例如 `example-media`。只有确实需要时才选欧盟或 FedRAMP 管辖区，
+   CMS 里要填同一个管辖区。
+2. 给 bucket 绑定自定义域名（bucket 设置里的“自定义域”），例如 `media.example.com`。`r2.dev` 子域名有限速，
+   只适合开发。
+3. 不让搜索引擎收录 R2 上的文件：在这个域名所在的 Cloudflare 区域里，为该域名加一条响应头转换规则，设置
+   `X-Robots-Tag: noindex`。没有这条规则时，连接测试会通过但给出警告。
+4. 创建一个 R2 API Token，权限为“对象读和写”，只允许访问这个 bucket。记下 Access Key ID 与 Secret Access Key
+   （Secret 只显示一次）。
+5. 在 CMS 的“媒体库 → 存储设置 → Cloudflare R2”填写 Account ID（在 R2 概览页）、管辖区、Access Key ID、Secret、
+   Bucket 和公开域名（`https://media.example.com`），保存后点“测试连接”。测试会在 `_bluepax/connection-test/`
+   下写入一个小文件，读回，经公开域名访问，再删除，并逐步显示结果。
+
+Access Key ID 与 Secret 用 `ENCRYPTION_KEY` 加密保存（这个密钥要和备份一起保管），不属于实例配置，也不会被导出。
+设置每次改动后都要重新测试；镜像提供后，只有当前这套设置测试没有失败时才能启用。CMS 需要能经 HTTPS 访问
+`<account id>.r2.cloudflarestorage.com`（其他管辖区为 `<account id>.eu.…` 或 `<account id>.fedramp.…`）和公开域名，
+公开域名必须解析到公网地址。
+
 ## 角色与单独的 worker
 
 `BLUEPAX_ROLES` 决定进程运行什么：`web,worker`（默认）在一个容器里提供全部功能。负载变大时，用同一镜像另起一个

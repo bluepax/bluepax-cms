@@ -164,6 +164,35 @@ Restore on a new server, from a file downloaded in Settings → Backups:
 
 Try this once before you rely on it (chapter 9: a restore drill before each release).
 
+## Cloudflare R2
+
+Media files always live in the `uploads` volume; that copy stays the primary one. Cloudflare R2
+adds a copy on Cloudflare: media delivered from R2's public domain and, later, the off-site copy
+of the backups. This version connects and tests R2 (Media → Storage settings, admins only);
+mirroring, switching the delivery origin and off-site backups follow in later versions.
+
+1. In the Cloudflare dashboard, create an R2 bucket for the media, e.g. `example-media`. Pick the
+   EU or FedRAMP jurisdiction only if you need it; the CMS asks which one.
+2. Connect a custom domain to the bucket (the bucket's settings, "Custom Domains"), e.g.
+   `media.example.com`. The `r2.dev` subdomain is rate-limited and meant for development only.
+3. Keep the files on R2 out of search engines: in the Cloudflare zone of that domain, add a
+   response header transform rule for the domain that sets `X-Robots-Tag: noindex`. Without it
+   the connection test passes with a warning.
+4. Create an R2 API token with the permission "Object Read & Write", limited to this bucket.
+   Note its Access Key ID and Secret Access Key (the Secret is shown only once).
+5. In the CMS, Media → Storage settings → Cloudflare R2: enter the Account ID (on the R2 overview
+   page), the jurisdiction, the Access Key ID, the Secret, the bucket and the public domain
+   (`https://media.example.com`), save, then click "Test connection". The test writes a small
+   file below `_bluepax/connection-test/`, reads it back, fetches it from the public domain and
+   deletes it, and shows the result of every step.
+
+The Access Key ID and the Secret are stored encrypted with `ENCRYPTION_KEY` (keep that key with
+your backups) and are not part of the instance configuration or its export. Every change of the
+settings needs a new test; mirroring, once available, can only be turned on after a test of the
+current settings that did not fail. The CMS needs outbound HTTPS to
+`<account id>.r2.cloudflarestorage.com` (`<account id>.eu.…` or `<account id>.fedramp.…` for
+the other jurisdictions) and to the public domain, which must resolve to public addresses.
+
 ## Roles and a separate worker
 
 `BLUEPAX_ROLES` decides what a process runs: `web,worker` (default) serves everything from one

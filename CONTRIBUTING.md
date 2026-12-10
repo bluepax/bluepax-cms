@@ -21,7 +21,7 @@ packages/cms-client/ typed Delivery API SDK and the API contract, published as @
 examples/config/     fictional instance config files
 examples/minimal-site/ minimal SvelteKit frontend that only uses @bluepax/cms-client (private)
 deploy/              image (Dockerfile), docker compose quick start, gateway examples (deploy/README.md)
-deploy/dev/          development database (docker compose)
+deploy/dev/          development database and S3 emulator for R2 (docker compose)
 docs/spec/           the specification
 docs/adr/            architecture decision records
 scripts/             repository tooling: license gate, release scripts, third-party notices
@@ -40,8 +40,9 @@ and Docker.
 
 ```bash
 pnpm install                                     # also installs the git hooks
-docker compose -f deploy/dev/compose.yaml up -d  # PostgreSQL for development and tests
+docker compose -f deploy/dev/compose.yaml up -d  # PostgreSQL and the S3 emulator (R2)
 cp .env.example .env
+pnpm --filter @bluepax/storage dev:bucket        # public bucket `bluepax-dev` on the emulator
 pnpm --filter @bluepax/cms seed:dev              # fictional instance + admin from .env.example
 pnpm --filter @bluepax/cms dev                   # runs pending migrations on first request
 pnpm check                                       # lint, typecheck and unit tests
@@ -54,8 +55,22 @@ wipe that database, so never point it at real data:
 TEST_DATABASE_URL=postgres://bluepax:bluepax@127.0.0.1:5432/bluepax_test pnpm test
 ```
 
-They also fail on a query sent while another one still runs on the same database client,
-which pg 9 refuses. A transaction holds one client, so code that may run in one reads in
+Cloudflare R2 is replaced by an S3 emulator in development, tests and CI (Versity Gateway in
+`deploy/dev/compose.yaml`, docs/adr/0027). Tests that need it run when `TEST_S3_ENDPOINT` is
+set; each creates and removes its own bucket:
+
+```bash
+TEST_DATABASE_URL=postgres://bluepax:bluepax@127.0.0.1:5432/bluepax_test \
+TEST_S3_ENDPOINT=http://127.0.0.1:7070 pnpm test
+```
+
+The dev server sends R2 requests to the emulator when `.env` has `BLUEPAX_R2_ENDPOINT` (see
+`.env.example`); enter the bucket printed by `dev:bucket` in Media → Storage settings. Never set
+`BLUEPAX_R2_ENDPOINT` in production: it also allows http and private addresses for the public
+domain. No real Cloudflare account is needed for development.
+
+Integration tests also fail on a query sent while another one still runs on the same database
+client, which pg 9 refuses. A transaction holds one client, so code that may run in one reads in
 parallel with `allQueries` from `@bluepax/db` (side by side on the pool, one after another in
 a transaction) instead of `Promise.all`.
 
@@ -70,7 +85,8 @@ publishing, the Delivery API and the frontend:
 ```bash
 pnpm exec playwright install chromium   # once
 pnpm build
-TEST_DATABASE_URL=postgres://bluepax:bluepax@127.0.0.1:5432/bluepax_test pnpm e2e
+TEST_DATABASE_URL=postgres://bluepax:bluepax@127.0.0.1:5432/bluepax_test \
+TEST_S3_ENDPOINT=http://127.0.0.1:7070 pnpm e2e   # without the emulator the R2 tests are skipped
 ```
 
 New migrations are generated per migration set (`core` or a module ID) from
