@@ -2,6 +2,120 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.0.0-beta.54 - 2026-12-10
+
+### Features
+
+- **db:** Record backup runs, hook into the migration lock and stop pg_dump on demand
+- **presets:** Add the backups section to the instance configuration
+- **jobs:** Add the pg-boss job queue and the backup job
+- **cms:** Start the worker role and take daily backups
+- **site:** Add settings → backups with schedule, files, results and downloads
+- **db:** Add the drafts and revisions tables
+- **pages:** Keep live pages unchanged until their working copy is published
+- **posts:** Publish posts and their shared fields from working copies
+- **api:** Preview the working copies of pages and posts
+- **minimal-site:** Say when a preview shows unpublished changes
+- **cms:** Show working copies, version history and rollback in the editors
+- **db:** Add the publish_schedules table
+- **jobs:** Add the publish queue for scheduled publications
+- **pages:** Schedule the publication of a language
+- **posts:** Schedule posts and confirm shared changes when scheduling
+- **cms:** Publish scheduled content from the worker
+- **cms:** Schedule, reschedule and cancel publications in the editors
+- **db:** Add the webhook settings and the webhook_deliveries table
+- **jobs:** Add the webhook and cleanup queues
+- **cms-client:** Verify webhooks and describe their events
+- **cms:** Write webhook deliveries in an outbox and send them from the worker
+- **api:** Store the webhook settings, list and resend deliveries
+- **pages:** Announce published, unpublished, moved and deleted pages
+- **posts:** Announce posts, categories, tags and authors
+- **media:** Announce replaced media files
+- **site:** Announce changes of the site settings, navigation and entities
+- **api:** Describe webhooks in the OpenAPI document
+- **cms:** Configure webhooks and inspect deliveries on the integration page
+- **minimal-site:** Receive webhooks and drop cached responses
+- **db:** Add the redirects and not_found_log tables
+- **presets:** Keep the 404 log and the audit log for configurable days
+- **cms-client:** Add the SEO data, the Event API and the XML writers
+- **seo:** Keep a redirect table, a 404 log and the SEO settings
+- **seo:** Write 301 and 410 entries when content moves or is deleted
+- **api:** Serve the SEO data and the Event API
+- **cms:** Manage redirects, the 404 log and the SEO settings
+- **minimal-site:** Serve the SEO files, follow redirects and report 404s
+- **db:** Give the translation tables search vectors
+- **cms-client:** Add site search and snippetParts
+- **api:** Serve site search
+- **minimal-site:** Add a search page and a header search box
+- **db:** Allow management tokens
+- **jobs:** Report waiting and failed jobs per queue
+- **cms-client:** Add the management api client and contract
+- **api:** Serve the management api and the system status
+- **api:** Issue management tokens and show the system status to admins
+
+### Bug fixes
+
+- **release:** Let the release commit on main pass commitlint and git-cliff
+- **db:** Wait for pg_dump to exit before removing the partial dump
+- **cms:** Give the admin its own error pages for 403, 404 and 500
+- **cms-client:** Remember delivery IDs for a duration on the store's clock
+- **media:** Refuse an svg when dompurify returns no dom
+
+### Refactoring
+
+- **api:** Share the token and response helpers between the apis
+
+### Documentation
+
+- Record the v1.0.0-beta.34 release in the m1 acceptance
+- Explain installing the npm packages from github packages
+- Mark the branch rules and package visibility done in the m1 acceptance
+- Move the npm packages from github packages to npmjs in the spec
+- Point the readmes and the example at the npm packages on npmjs
+- Plan m2 and record the job queue and backup decisions
+- **deploy:** Describe daily backups, restoring them and a separate worker
+- Start the m2 acceptance record with the backup checks
+- Mark the admin error page follow-up of the m1 acceptance as fixed
+- **deploy:** Say that a restored instance briefly lists the old worker
+- Decide working copies, version snapshots and rollback
+- Record the acceptance of working copies, revisions and rollback
+- Decide how pages and posts are published on schedule
+- Record the acceptance of scheduled publishing
+- Decide how webhooks are sent, retried and verified
+- Point the earlier decisions at the webhook ADR
+- Record the acceptance of webhooks
+- Settle the seo module in the specification
+- Decide the redirect table, the SEO data and the 404 log
+- Point the earlier decisions at the seo ADR
+- Record the acceptance of seo
+- Let the webhook delivery store count its 24 hours itself
+- Specify site search and record its decisions
+- Point the earlier decisions at the search ADR
+- Record the acceptance of search
+- Specify the management api and record its decisions
+- Record the acceptance of the management api
+
+### Other
+
+- **release:** Publish the npm packages to npmjs with trusted publishing
+- **cms-client:** Publish to npmjs and explain installing from there
+- **cms-blocks:** Publish to npmjs and explain installing from there
+- Check backups end to end
+- Give every database suite an explicit timeout
+- **deps:** Bump the minor-and-patch group across 1 directory with 6 updates
+- Check the admin error pages end to end
+- Check working copies, publishing and rollback end to end
+- Check scheduled publishing end to end
+- **cms:** Check webhook events, deliveries, retries and cleanup
+- Check webhooks end to end
+- **deps:** Update cross-spawn to 7.1.2
+- Check redirects, SEO files and 404 reports end to end
+- **jobs:** Give every partial backup file its own time
+- **deps:** Bump the minor-and-patch group across 1 directory with 28 updates
+- Check site search end to end
+- **deps:** Update minimatch to 11.0.12
+- Check the management api end to end
+
 ## 1.0.0-beta.34 - 2026-11-27
 
 ### Features
