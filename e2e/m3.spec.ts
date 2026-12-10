@@ -1,4 +1,4 @@
-// End-to-end tests of the M3 items (chapter 12, docs/adr/0026–0028), against the same instance
+// End-to-end tests of the M3 items (chapter 12, docs/adr/0026–0029), against the same instance
 // as m1.spec.ts and m2.spec.ts. R2 is the S3 emulator (deploy/dev/compose.yaml, the CI service
 // `s3`): without TEST_S3_ENDPOINT the R2 tests are skipped.
 import { crc32, deflateSync } from 'node:zlib';
@@ -94,7 +94,14 @@ test('editors cannot see or change the R2 settings', async ({ page }) => {
   test.skip(!s3, 'needs the S3 emulator (TEST_S3_ENDPOINT)');
   await logIn(page, E2E.editor);
   expect((await page.goto('/media/storage'))?.status()).toBe(403);
-  for (const action of ['r2Save', 'r2Test', 'r2Remove']) {
+  for (const action of [
+    'r2Save',
+    'r2Test',
+    'r2Remove',
+    'mirrorEnable',
+    'mirrorDisable',
+    'mirrorRetry',
+  ]) {
     const response = await page.request.post(`/media/storage?/${action}`, {
       headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
       form: {
@@ -115,6 +122,161 @@ test('editors cannot see or change the R2 settings', async ({ page }) => {
   await page.goto('/media/storage');
   await expect(page.getByTestId('r2-state')).toHaveText('Test passed with a warning');
   await expect(page.getByLabel('Bucket', { exact: true })).toHaveValue(bucket.name);
+});
+
+/** A public request to the bucket, as through R2's public domain. */
+const fromBucket = (key: string) => fetch(`${bucket.publicBaseUrl}/${key}`);
+const cacheControl = (days: number) => `public, max-age=${days * 86_400}, immutable`;
+
+// Mirroring (docs/adr/0029): the existing files are copied, a new SVG reaches the bucket with its
+// headers and as a download, changed keys pause the sync until they pass a test, a new cache
+// lifetime is rewritten on R2, a deletion follows, and switching off keeps the files.
+test('the admin mirrors the media to R2', async ({ page }) => {
+  test.skip(!s3, 'needs the S3 emulator (TEST_S3_ENDPOINT)');
+  test.setTimeout(180_000);
+  const json = { origin: E2E.cms, 'x-sveltekit-action': 'true' };
+  await logIn(page, E2E.admin);
+  await page.goto('/media/storage');
+  const state = page.getByTestId('mirror-state');
+  const mode = page.getByTestId('storage-mode');
+  const notice = page.getByRole('status');
+  await expect(state).toHaveText('Off');
+  await expect(mode).toHaveText('Local only');
+  const days = Number(await page.getByLabel('Cache lifetime (days)').inputValue());
+
+  await page.getByRole('button', { name: 'Enable mirroring' }).click();
+  await expect(notice).toHaveText('Mirroring is on; files are copied to R2 in the background.');
+  await expect(state).toHaveText('On');
+  await expect(mode).toHaveText('Local + R2 mirror');
+  // The bucket is fixed while mirroring, and the settings stay.
+  await expect(page.getByLabel('Bucket', { exact: true })).toHaveAttribute('readonly', '');
+  await expect(page.getByRole('button', { name: 'Remove R2 settings' })).toHaveCount(0);
+  const refused = await page.request.post('/media/storage?/r2Remove', { headers: json, form: {} });
+  expect(await refused.json()).toMatchObject({ type: 'failure', status: 400 });
+
+  // The files uploaded by the earlier tests are copied; the page follows without a reload.
+  await expect(page.getByTestId('storage-backfill')).toContainText('Backfill completed', {
+    timeout: 90_000,
+  });
+  // Then every local object is on R2 (derived files of earlier uploads may still come in).
+  const cell = (row: string) => page.getByTestId(row).getByRole('cell').nth(1).textContent();
+  await expect
+    .poll(
+      async () => {
+        await page.reload();
+        const [r2, local, pending] = await Promise.all([
+          cell('storage-r2'),
+          cell('storage-local'),
+          page.getByTestId('storage-pending').textContent(),
+        ]);
+        return r2 === local && pending === '0';
+      },
+      { timeout: 60_000, intervals: [2_000] },
+    )
+    .toBe(true);
+  await expect(page.getByTestId('storage-failed')).toHaveText('0');
+
+  // A new SVG: cleaned of its external reference, on R2 with the cache header, as a download.
+  await page.goto('/media');
+  await page.getByLabel('Choose files').setInputFiles({
+    name: 'e2e-mirror.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4">' +
+        '<style>@import url(https://tracker.example.com/a.css);</style>' +
+        '<rect width="4" height="4" fill="#2a6"/></svg>',
+    ),
+  });
+  await page.getByRole('button', { name: 'Upload' }).click();
+  await page.getByRole('link', { name: 'Uploaded' }).click();
+  await expect(page.getByRole('heading', { name: 'e2e-mirror.svg' })).toBeVisible();
+  const src = (await page.locator('main img').first().getAttribute('src'))!;
+  const key = new URL(src, E2E.cms).pathname.replace(/^\/uploads\//, '');
+  await expect.poll(async () => (await fromBucket(key)).status, { timeout: 30_000 }).toBe(200);
+  const svg = await fromBucket(key);
+  expect(svg.headers.get('content-type')).toBe('image/svg+xml');
+  expect(svg.headers.get('cache-control')).toBe(cacheControl(days));
+  expect(svg.headers.get('content-disposition')).toBe('attachment');
+  const body = await svg.text();
+  expect(body).toContain('<rect');
+  expect(body).not.toContain('tracker.example.com');
+
+  // "关于" reports the sync.
+  await page.goto('/about');
+  const sync = page.getByTestId('system-status').getByRole('listitem').filter({
+    hasText: 'Storage sync',
+  });
+  await expect(sync).toContainText('Mirrored to R2:');
+
+  // A changed public domain is a new revision: the sync pauses until it passes a test. The
+  // cache lifetime changed meanwhile is applied on R2 once it runs again.
+  await page.goto('/media/storage');
+  const domain = bucket.publicBaseUrl.includes('127.0.0.1')
+    ? bucket.publicBaseUrl.replace('127.0.0.1', 'localhost')
+    : bucket.publicBaseUrl.replace('localhost', '127.0.0.1');
+  await page.getByLabel('Public domain').fill(domain);
+  await page.locator('form[action="?/r2Save"]').getByRole('button', { name: 'Save' }).click();
+  await expect(state).toHaveText('Paused');
+  await expect(mode).toHaveText('R2 mirror paused');
+  await expect(page.getByText(/The R2 settings changed and have not passed a test/)).toBeVisible();
+  await page.getByLabel('Cache lifetime (days)').fill('30');
+  await page.locator('form[action="?/save"]').getByRole('button', { name: 'Save' }).click();
+  await expect(notice).toHaveText('Saved.');
+  await page.waitForTimeout(3_000);
+  expect((await fromBucket(key)).headers.get('cache-control')).toBe(cacheControl(days));
+  await page.getByRole('button', { name: 'Test connection' }).click();
+  await expect(page.getByTestId('r2-state')).toHaveText('Test passed with a warning');
+  await expect(state).toHaveText('On');
+  await expect
+    .poll(async () => (await fromBucket(key)).headers.get('cache-control'), { timeout: 30_000 })
+    .toBe(cacheControl(30));
+  expect((await fromBucket(key)).headers.get('content-disposition')).toBe('attachment');
+  await page.getByLabel('Cache lifetime (days)').fill(String(days));
+  await page.locator('form[action="?/save"]').getByRole('button', { name: 'Save' }).click();
+  await expect(notice).toHaveText('Saved.');
+
+  // A photo: its derived files follow once the worker made them, and deleting it deletes them
+  // all on R2.
+  await page.goto('/media');
+  await page.getByLabel('Choose files').setInputFiles({
+    name: 'e2e-mirror.png',
+    mimeType: 'image/png',
+    buffer: png(800, 500, [200, 80, 40]),
+  });
+  await page.getByRole('button', { name: 'Upload' }).click();
+  await page.getByRole('link', { name: 'Uploaded' }).click();
+  await expect(page.getByRole('heading', { name: 'e2e-mirror.png' })).toBeVisible();
+  const photo = new URL(
+    (await page.locator('main img').first().getAttribute('src'))!,
+    E2E.cms,
+  ).pathname.replace(/^\/uploads\//, '');
+  const folder = photo.replace(/\.png$/, '/');
+  const onR2 = async (prefix: string) => {
+    const keys: string[] = [];
+    for await (const o of createR2Driver(bucket.driverOptions).list(prefix)) keys.push(o.key);
+    return keys.sort();
+  };
+  await expect
+    .poll(async () => (await onR2(folder)).map((k) => k.slice(folder.length)), {
+      timeout: 60_000,
+    })
+    .toEqual(['w480.avif', 'w480.webp', 'w800.avif', 'w800.webp']);
+  expect((await fromBucket(photo)).status).toBe(200);
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await expect(page).toHaveURL(/\/media(\?.*)?$/);
+  await expect.poll(async () => (await fromBucket(photo)).status, { timeout: 30_000 }).toBe(404);
+  await expect.poll(() => onR2(folder), { timeout: 30_000 }).toEqual([]);
+
+  // Switching off keeps the files on R2; the settings may go again.
+  await page.goto('/media/storage');
+  await page.getByRole('button', { name: 'Disable mirroring' }).click();
+  await expect(notice).toHaveText('Mirroring is off. The files on R2 stay as they are.');
+  await expect(state).toHaveText('Off');
+  await expect(mode).toHaveText('Local only');
+  expect(await onR2(key)).toEqual([key]);
+  expect((await fromBucket(key)).status).toBe(200);
+  await expect(page.getByRole('button', { name: 'Remove R2 settings' })).toBeVisible();
 });
 
 test('the admin removes the R2 settings', async ({ page }) => {
