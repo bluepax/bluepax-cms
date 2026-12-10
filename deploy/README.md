@@ -54,6 +54,8 @@ All settings are environment variables in `.env`; secrets live nowhere else.
 | `ADDRESS_HEADER`, `XFF_DEPTH`  | Header with the visitor's IP, set by the gateway (see below).                                                                                                   |
 | `BODY_SIZE_LIMIT`              | Largest request body, `256M`. Must exceed the largest upload limit (video 200 MB by default); other requests are held to 10 MB.                                 |
 | `BLUEPAX_ROLES`                | `web`, `worker` or both (default); see "Roles and a separate worker".                                                                                           |
+| `BLUEPAX_IMAGE_CONCURRENCY`    | Image jobs a worker runs side by side, 1–16 (default 2); see "Roles and a separate worker".                                                                     |
+| `UV_THREADPOOL_SIZE`           | Threads for image processing and other blocking work, 4 by default. Raise it with `BLUEPAX_IMAGE_CONCURRENCY` above 4.                                          |
 | `BLUEPAX_CONFIG_FILE`          | Optional instance config file for an unattended first start.                                                                                                    |
 
 Volumes: `pgdata` (database), `uploads` (local media storage, `/data/uploads`) and `backups`
@@ -198,8 +200,17 @@ the other jurisdictions) and to the public domain, which must resolve to public 
 `BLUEPAX_ROLES` decides what a process runs: `web,worker` (default) serves everything from one
 container. Under load, start a second container from the same image with `BLUEPAX_ROLES=worker`
 and set the first one to `web`; the jobs then run apart from the web traffic. Both must mount the
-same `backups` volume (the worker writes the files, the web role serves the downloads), so they
-run on the same host. A worker-only container answers only `/api/health` (everything else is 404).
+same `uploads` and `backups` volumes (the worker makes the derived images and writes the backup
+files, the web role serves them), so they run on the same host. A worker-only container answers
+only `/api/health` (everything else is 404).
+
+The worker makes the derived images of uploads in the background: AVIF and WebP about 480, 960
+and 1600 pixels wide, the 1200×630 OG image and the site icons. Until they are ready the admin
+shows "Processing" and the APIs return the original only. `BLUEPAX_IMAGE_CONCURRENCY` (default 2)
+sets how many images each worker process works on at once; every one takes about a CPU core and
+some hundred MB of memory for large photos. Above 4 also raise `UV_THREADPOOL_SIZE`, which
+defaults to 4. Both take effect after a restart. Without any running worker new images stay
+pending, and System status reports that no worker is running.
 
 ## Health and version
 

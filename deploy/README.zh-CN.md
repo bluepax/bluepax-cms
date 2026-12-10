@@ -51,6 +51,8 @@ docker compose up -d
 | `ADDRESS_HEADER`、`XFF_DEPTH`  | 由网关写入的访客 IP 头（见下文）。                                                                     |
 | `BODY_SIZE_LIMIT`              | 请求体上限，默认 `256M`。必须大于最大上传上限（视频默认 200 MB）；上传以外的请求限制在 10 MB。         |
 | `BLUEPAX_ROLES`                | `web`、`worker` 或两者（默认），见“角色与单独的 worker”。                                              |
+| `BLUEPAX_IMAGE_CONCURRENCY`    | 每个 worker 同时处理的图片任务数，1–16（默认 2），见“角色与单独的 worker”。                            |
+| `UV_THREADPOOL_SIZE`           | 图片处理等阻塞操作使用的线程数，默认 4。`BLUEPAX_IMAGE_CONCURRENCY` 大于 4 时一并调大。                |
 | `BLUEPAX_CONFIG_FILE`          | 可选，首次启动时用于无交互初始化的实例配置文件。                                                       |
 
 卷：`pgdata`（数据库）、`uploads`（本地媒体存储，`/data/uploads`）与 `backups`（`/data/backups`）。数据库备份不含
@@ -171,8 +173,14 @@ Access Key ID 与 Secret 用 `ENCRYPTION_KEY` 加密保存（这个密钥要和�
 
 `BLUEPAX_ROLES` 决定进程运行什么：`web,worker`（默认）在一个容器里提供全部功能。负载变大时，用同一镜像另起一个
 `BLUEPAX_ROLES=worker` 的容器，并把原容器改为 `web`，后台任务就与网页请求分开执行。两个容器必须挂载同一个
-`backups` 卷（worker 写入备份文件，web 角色提供下载），所以要在同一台主机上。只有 worker 角色的容器只响应
-`/api/health`（其他路径一律 404）。
+`uploads` 卷和同一个 `backups` 卷（worker 生成衍生图、写入备份文件，web 角色提供访问与下载），所以要在同一台主机
+上。只有 worker 角色的容器只响应 `/api/health`（其他路径一律 404）。
+
+上传图片的衍生图由 worker 在后台生成：约 480、960、1600 像素宽的 AVIF 与 WebP，1200×630 的 OG 图，以及站点
+图标。生成好之前，后台显示“处理中”，接口只返回原文件。`BLUEPAX_IMAGE_CONCURRENCY`（默认 2）设置每个 worker
+进程同时处理几张图片；每张图片处理时约占一个 CPU 核心，大照片还要几百 MB 内存。大于 4 时请一并调大
+`UV_THREADPOOL_SIZE`（默认 4）。两者都在重启后生效。没有任何 worker 在运行时，新图片会一直等待处理，“系统状态”会提示没有
+worker 在运行。
 
 ## 健康检查与版本
 
