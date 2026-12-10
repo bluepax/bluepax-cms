@@ -1,5 +1,6 @@
 // Local driver (chapter 5): objects are files below a root folder, `/data/uploads` in the
-// container (the `uploads` volume, chapter 9). The local copy is always the primary copy.
+// container (the `uploads` volume, chapter 9). The local copy is always the primary copy. Files
+// carry no headers: the local source (/uploads) sets them per request, so `setHeaders` is absent.
 import { randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, opendir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
@@ -107,7 +108,8 @@ export function createLocalDriver(options: LocalDriverOptions): StorageDriver {
       return Readable.toWeb(stream) as ReadableStream<Uint8Array>;
     },
 
-    stat(key) {
+    // async, so an invalid key rejects like every other method instead of throwing.
+    async stat(key) {
       return info(key, pathOf(key));
     },
 

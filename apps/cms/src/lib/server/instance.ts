@@ -201,6 +201,16 @@ export async function updateInstanceConfig(
   return { before, after, changed };
 }
 
+/** The site's time zone (`site.timezone`, chapter 2) for times shown in the admin; UTC before setup. */
+export async function siteTimeZone(db: Executor): Promise<string> {
+  const [row] = await db
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(eq(schema.settings.key, 'site'));
+  const zone = (row?.value as { timezone?: unknown } | undefined)?.timezone;
+  return typeof zone === 'string' ? zone : 'UTC';
+}
+
 /** Admin UI language that new accounts start with. */
 export async function defaultAdminLocale(db: Database): Promise<'zh' | 'en'> {
   const [row] = await db

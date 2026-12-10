@@ -32,3 +32,5 @@
 | [0023](0023-seo.md)                                  | seo：重定向表、自动 301 / 410、SEO 数据与 404 日志                 | 已采纳            |
 | [0024](0024-site-search.md)                          | 站内搜索：检索列、归一化、`GET /search` 与 SDK                     | 已采纳            |
 | [0025](0025-management-api-and-system-status.md)     | Management API：Management Token、`system/status` 与后台的系统状态 | 已采纳            |
+| [0026](0026-m3-order.md)                             | M3 的实施顺序                                                      | 已采纳            |
+| [0027](0027-r2-driver-and-connection.md)             | R2 驱动、本地 S3 模拟服务、R2 凭证与测试连接                       | 已采纳            |

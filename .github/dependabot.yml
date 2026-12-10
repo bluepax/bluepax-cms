@@ -43,7 +43,8 @@ updates:
       - dependency-name: node
         update-types: [version-update:semver-major]
 
-  # PostgreSQL in the compose files (production quick start and development database).
+  # PostgreSQL in the compose files (production quick start and development database) and the
+  # S3 emulator of the development compose file (the CI jobs pin the same tag by hand).
   - package-ecosystem: docker-compose
     directories:
       - /deploy

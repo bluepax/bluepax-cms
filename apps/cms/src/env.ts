@@ -50,6 +50,18 @@ export const variables = defineEnvVars({
       '/data/backups, the backups volume. Without it `vite dev` takes no backups at all',
     schema: (value) => value || undefined,
   },
+  BLUEPAX_R2_ENDPOINT: {
+    description:
+      'Development and tests only: S3 endpoint used for R2 instead of ' +
+      'https://<account>.r2.cloudflarestorage.com, e.g. the local S3 emulator ' +
+      'http://127.0.0.1:7070 (docs/adr/0027). Also allows http and private addresses for the ' +
+      'public domain in the connection test',
+    schema: z
+      .string()
+      .regex(/^https?:\/\/[^\s]+$/, 'must be an http(s) URL')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+  },
   // Read by adapter-node itself; declared here so startup can check them (docs/adr/0015).
   ORIGIN: {
     description:
