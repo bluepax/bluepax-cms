@@ -1,7 +1,8 @@
 // Media library, see docs/spec/README.md chapter 5 and docs/adr/0008: upload, folders,
 // localized alt texts, derived files, usages, replacement and deletion. Files are written
 // through the storage driver first and recorded in the database afterwards; objects that a
-// change leaves behind are deleted after the transaction commits.
+// change leaves behind are deleted after the transaction commits. Derived files are made by
+// the worker (processing.ts, docs/adr/0028): changes here only ask for them.
 import { createHash } from 'node:crypto';
 import { schema, type Database, type Executor, type Localized } from '@bluepax/db';
 import { originalKey, variantKey, type StorageDriver } from '@bluepax/storage';
@@ -16,10 +17,7 @@ import { checkUpload, displayName, type MediaKind, type UploadLimitsMb } from '.
 import {
   hasResponsiveVariants,
   isSiteIconSource,
-  ogImage,
   readImage,
-  responsiveVariants,
-  siteIcons,
   SITE_ICON_MIN,
   type DerivedFile,
   type ImageInfo,
@@ -40,10 +38,16 @@ export const USAGE_PURPOSES = ['default', 'og', 'site_icon'] as const;
 export type UsagePurpose = (typeof USAGE_PURPOSES)[number];
 
 /** Derived files a purpose needs, by variant name; the first one marks that they exist. */
-const PURPOSE_VARIANTS: Record<Exclude<UsagePurpose, 'default'>, string> = {
+export const PURPOSE_VARIANTS: Record<Exclude<UsagePurpose, 'default'>, string> = {
   og: 'og',
   site_icon: 'favicon',
 };
+
+/** Whether the derived files of an item exist (docs/adr/0028); see `media.derived_status`. */
+export const DERIVED_STATUSES = ['ready', 'pending', 'failed'] as const;
+export type DerivedStatus = (typeof DERIVED_STATUSES)[number];
+/** Why the worker gave up on an item's derived files. */
+export type DerivedError = 'invalid_file' | 'missing_original' | 'error';
 
 export const MAX_FOLDER_DEPTH = 5;
 
@@ -71,7 +75,7 @@ function pgCode(error: unknown): { code?: string; constraint?: string } {
   return {};
 }
 
-async function deleteStored(storage: StorageDriver, keys: readonly string[]): Promise<void> {
+export async function deleteStored(storage: StorageDriver, keys: readonly string[]): Promise<void> {
   for (const key of keys) {
     try {
       await storage.delete(key);
@@ -82,14 +86,8 @@ async function deleteStored(storage: StorageDriver, keys: readonly string[]): Pr
   }
 }
 
-async function readStored(storage: StorageDriver, key: string): Promise<Uint8Array> {
-  const stream = await storage.get(key);
-  if (!stream) throw new Error(`media object "${key}" is missing from ${storage.name} storage`);
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
 /** Writes derived files next to an original and returns their object rows. */
-async function writeDerived(
+export async function writeDerived(
   storage: StorageDriver,
   original: string,
   files: readonly DerivedFile[],
@@ -116,19 +114,6 @@ async function writeDerived(
   return rows;
 }
 
-async function derivedFor(
-  data: Uint8Array,
-  mimeType: string,
-  info: ImageInfo | null,
-  purposes: ReadonlySet<UsagePurpose>,
-): Promise<DerivedFile[]> {
-  if (!info) return [];
-  const files = hasResponsiveVariants(mimeType, info) ? await responsiveVariants(data, info) : [];
-  if (purposes.has('og')) files.push(await ogImage(data, info));
-  if (purposes.has('site_icon')) files.push(...(await siteIcons(data)));
-  return files;
-}
-
 interface StoredFile {
   key: string;
   sha256: string;
@@ -136,43 +121,79 @@ interface StoredFile {
   written: string[];
 }
 
-/** Stores an original and every derived file it needs; on failure nothing is left behind. */
-async function storeFile(
+/**
+ * Stores an original. Its derived files are made by the worker afterwards (docs/adr/0028), so
+ * the request only waits for this one write.
+ */
+async function storeOriginal(
   storage: StorageDriver,
   file: { data: Uint8Array; mimeType: string; ext: string },
   info: ImageInfo | null,
-  purposes: ReadonlySet<UsagePurpose>,
   now: Date,
 ): Promise<StoredFile> {
   const sha256 = sha256Hex(file.data);
   const key = originalKey(now, sha256, file.ext);
-  const written: string[] = [];
-  try {
-    await storage.put(key, file.data, { contentType: file.mimeType });
-    written.push(key);
-    const original: NewObject = {
-      variant: 'original',
-      key,
-      driver: storage.name,
-      status: 'synced',
-      contentType: file.mimeType,
-      width: info?.width ?? null,
-      height: info?.height ?? null,
-      size: file.data.length,
-      sha256,
-      syncedAt: new Date(),
-    };
-    const derived = await writeDerived(
-      storage,
-      key,
-      await derivedFor(file.data, file.mimeType, info, purposes),
-      written,
-    );
-    return { key, sha256, objects: [original, ...derived], written };
-  } catch (error) {
-    await deleteStored(storage, written);
-    throw error;
-  }
+  await storage.put(key, file.data, { contentType: file.mimeType });
+  const original: NewObject = {
+    variant: 'original',
+    key,
+    driver: storage.name,
+    status: 'synced',
+    contentType: file.mimeType,
+    width: info?.width ?? null,
+    height: info?.height ?? null,
+    size: file.data.length,
+    sha256,
+    syncedAt: new Date(),
+  };
+  return { key, sha256, objects: [original], written: [key] };
+}
+
+/**
+ * Whether a file needs derived files: responsive variants for raster images that are not
+ * animated, an OG image or site icons when the item is used for that purpose.
+ */
+export function needsDerived(
+  mimeType: string,
+  info: ImageInfo | null,
+  purposes: ReadonlySet<UsagePurpose>,
+): boolean {
+  if (!info) return false;
+  return hasResponsiveVariants(mimeType, info) || purposes.has('og') || purposes.has('site_icon');
+}
+
+/**
+ * Asks the worker for the derived files of these items, in the transaction of the change that
+ * needs them (docs/adr/0028): the item becomes `pending` with a new version, and the worker's
+ * hand-over sends it a job once the transaction has committed. A job still running for an
+ * older version records nothing, so the request is never lost. Only images have derived files.
+ */
+export async function requestDerived(tx: Executor, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await tx
+    .update(schema.media)
+    .set({
+      derivedStatus: 'pending',
+      derivedError: null,
+      derivedVersion: sql`${schema.media.derivedVersion} + 1`,
+      derivedQueuedAt: null,
+      derivedUpdatedAt: sql`now()`,
+    })
+    .where(and(inArray(schema.media.id, [...ids]), eq(schema.media.kind, 'image')));
+}
+
+/** After a replacement that needs no derived files: nothing is pending any more. */
+async function settleDerived(tx: Executor, id: string): Promise<void> {
+  await tx
+    .update(schema.media)
+    .set({
+      derivedStatus: 'ready',
+      derivedError: null,
+      derivedVersion: sql`${schema.media.derivedVersion} + 1`,
+      derivedQueuedAt: null,
+      derivedUpdatedAt: sql`now()`,
+    })
+    .where(eq(schema.media.id, id));
 }
 
 async function findByHash(db: Executor, sha256: string) {
@@ -227,7 +248,7 @@ export async function uploadMedia(
   const existing = await findByHash(ctx.db, sha256Hex(file.data));
   if (existing) throw new MediaError('duplicate', { existingId: existing.id });
   const info = file.kind === 'image' ? await readImage(file.data) : null;
-  const stored = await storeFile(ctx.storage, file, info, new Set(), new Date());
+  const stored = await storeOriginal(ctx.storage, file, info, new Date());
   const name = displayName(upload.name, `${file.kind}.${file.ext}`);
   try {
     return await ctx.db.transaction(async (tx) => {
@@ -244,6 +265,8 @@ export async function uploadMedia(
           width: info?.width ?? null,
           height: info?.height ?? null,
           uploadedBy: actor.id,
+          // A new item is used nowhere yet: only responsive variants may be needed.
+          derivedStatus: needsDerived(file.mimeType, info, new Set()) ? 'pending' : 'ready',
         })
         .returning({ id: schema.media.id });
       const id = row!.id;
@@ -272,7 +295,7 @@ export async function uploadMedia(
 }
 
 /** Purposes the media item is currently used for. */
-async function purposesOf(db: Executor, mediaId: string): Promise<Set<UsagePurpose>> {
+export async function purposesOf(db: Executor, mediaId: string): Promise<Set<UsagePurpose>> {
   const rows = await db
     .selectDistinct({ purpose: schema.mediaUsages.purpose })
     .from(schema.mediaUsages)
@@ -301,8 +324,8 @@ function checkPurpose(
 
 /**
  * Replaces the file of a media item and keeps its ID (chapter 5): the new file gets a new key
- * from its hash and new derived files; the old objects are deleted right away. The new file
- * must be of the same kind and suit every purpose the item is used for.
+ * from its hash, and the worker makes its derived files; the old objects are deleted right
+ * away. The new file must be of the same kind and suit every purpose the item is used for.
  */
 export async function replaceMedia(
   ctx: MediaContext,
@@ -328,7 +351,7 @@ export async function replaceMedia(
       height: info?.height ?? null,
     });
   }
-  const stored = await storeFile(ctx.storage, file, info, purposes, new Date());
+  const stored = await storeOriginal(ctx.storage, file, info, new Date());
 
   let oldKeys: string[];
   try {
@@ -359,6 +382,12 @@ export async function replaceMedia(
       await tx
         .insert(schema.mediaObjects)
         .values(stored.objects.map((o) => ({ ...o, mediaId: id })));
+      // The purposes as they stand now, under the lock: a usage written meanwhile counts too.
+      if (needsDerived(file.mimeType, info, await purposesOf(tx, id))) {
+        await requestDerived(tx, [id]);
+      } else {
+        await settleDerived(tx, id);
+      }
       await audit(tx, {
         action: 'media.replace',
         actorId: actor.id,
@@ -651,9 +680,18 @@ export interface MediaVariant {
   size: number;
 }
 
+/** Where the derived files of an item stand (docs/adr/0028), for the admin. */
+export interface MediaProcessing {
+  status: DerivedStatus;
+  /** Why the worker gave up; null unless `failed`. */
+  error: DerivedError | null;
+  /** When the status last changed, e.g. since when the item is pending. */
+  since: Date;
+}
+
 /**
- * A media item as other modules and (later) the Delivery API see it: URL, size, alt texts per
- * language and the derived files (chapter 6, "媒体返回绝对 URL、宽高、各语言 alt 与衍生图").
+ * A media item as other modules and the Delivery API see it: URL, size, alt texts per language
+ * and the derived files that exist (chapter 6, "媒体返回绝对 URL、宽高、各语言 alt 与衍生图").
  */
 export interface MediaView {
   id: string;
@@ -667,11 +705,15 @@ export interface MediaView {
   alt: Localized;
   /** Small preview for lists: the narrowest WebP variant, or the original image. */
   thumbUrl: string | null;
+  /** Only files that are written: none of an item the worker has yet to process. */
   variants: MediaVariant[];
+  processing: MediaProcessing;
 }
 
 function toView(storage: StorageDriver, row: MediaRow, objects: readonly ObjectRow[]): MediaView {
-  const mine = objects.filter((o) => o.mediaId === row.id && o.driver === storage.name);
+  const mine = objects.filter(
+    (o) => o.mediaId === row.id && o.driver === storage.name && o.status === 'synced',
+  );
   const variants = mine
     .filter((o) => o.variant !== 'original')
     .map((o) => ({
@@ -702,6 +744,11 @@ function toView(storage: StorageDriver, row: MediaRow, objects: readonly ObjectR
     alt: row.alt,
     thumbUrl: thumb?.url ?? (row.kind === 'image' ? url : null),
     variants,
+    processing: {
+      status: row.derivedStatus as DerivedStatus,
+      error: row.derivedStatus === 'failed' ? (row.derivedError as DerivedError | null) : null,
+      since: row.derivedUpdatedAt,
+    },
   };
 }
 
@@ -891,61 +938,17 @@ export interface UsageRef {
   kind?: MediaKind | readonly MediaKind[];
 }
 
-/** Makes sure the derived files of a purpose exist for the item's current file. */
-async function ensurePurposeFiles(
-  ctx: MediaContext,
-  row: MediaRow,
-  purpose: UsagePurpose,
-): Promise<void> {
-  if (purpose === 'default') return;
-  const marker = PURPOSE_VARIANTS[purpose];
-  const [exists] = await ctx.db
-    .select({ id: schema.mediaObjects.id })
-    .from(schema.mediaObjects)
-    .where(
-      and(
-        eq(schema.mediaObjects.mediaId, row.id),
-        eq(schema.mediaObjects.driver, ctx.storage.name),
-        eq(schema.mediaObjects.variant, marker),
-      ),
-    );
-  if (exists) return;
-  const data = await readStored(ctx.storage, row.key);
-  const info = await readImage(data);
-  const files = purpose === 'og' ? [await ogImage(data, info)] : await siteIcons(data);
-  const written: string[] = [];
-  let rows: NewObject[];
-  try {
-    rows = await writeDerived(ctx.storage, row.key, files, written);
-  } catch (error) {
-    await deleteStored(ctx.storage, written);
-    throw error;
-  }
-  try {
-    await ctx.db
-      .insert(schema.mediaObjects)
-      .values(rows.map((o) => ({ ...o, mediaId: row.id })))
-      .onConflictDoNothing();
-  } catch (error) {
-    // The item was replaced or deleted meanwhile; its new state no longer needs these files.
-    if (pgCode(error).code !== '23503') throw error;
-    await deleteStored(ctx.storage, written);
-  }
-}
-
 /**
  * Before saving a record that uses media: checks that every item exists and suits the field
- * (`kind`, `purpose`), and derives the files the purpose needs (OG image, site icons). Call it
- * before the transaction that saves the record, since it may take a moment; then write the
- * usages with setMediaUsages inside that transaction.
+ * (`kind`, `purpose`). Call it before the transaction that saves the record; then write the
+ * usages with setMediaUsages inside that transaction, which asks the worker for the files a
+ * purpose needs (OG image, site icons; docs/adr/0028).
  */
 export async function prepareMediaUse(ctx: MediaContext, refs: readonly UsageRef[]): Promise<void> {
   for (const ref of refs) {
     if (!z.uuid().safeParse(ref.mediaId).success) throw new MediaError('not_found');
     const row = await getMediaRow(ctx.db, ref.mediaId);
-    const purpose = ref.purpose ?? 'default';
-    checkPurpose(purpose, row, ref.kind);
-    await ensurePurposeFiles(ctx, row, purpose);
+    checkPurpose(ref.purpose ?? 'default', row, ref.kind);
   }
 }
 
@@ -982,6 +985,84 @@ export async function setMediaUsages(
       purpose: r.purpose ?? 'default',
     })),
   );
+  await requestPurposeFiles(tx, [...unique.values()]);
+}
+
+/**
+ * Items used for a purpose whose file they lack (an OG image, the site icons) are handed to the
+ * worker (docs/adr/0028). Until it is done, the APIs fall back to the original.
+ */
+async function requestPurposeFiles(tx: Executor, refs: readonly UsageRef[]): Promise<void> {
+  const wanted = refs.flatMap((r) =>
+    r.purpose === 'og' || r.purpose === 'site_icon'
+      ? [{ mediaId: r.mediaId, variant: PURPOSE_VARIANTS[r.purpose] }]
+      : [],
+  );
+  if (wanted.length === 0) return;
+  const present = await tx
+    .select({ mediaId: schema.mediaObjects.mediaId, variant: schema.mediaObjects.variant })
+    .from(schema.mediaObjects)
+    .where(
+      and(
+        inArray(schema.mediaObjects.mediaId, [...new Set(wanted.map((w) => w.mediaId))]),
+        inArray(schema.mediaObjects.variant, Object.values(PURPOSE_VARIANTS)),
+      ),
+    );
+  const has = new Set(present.map((p) => `${p.mediaId} ${p.variant}`));
+  const lacking = wanted.filter((w) => !has.has(`${w.mediaId} ${w.variant}`));
+  await requestDerived(tx, [...new Set(lacking.map((w) => w.mediaId))]);
+}
+
+/** The processing state of these items, for the admin pages that wait for it (unknown IDs are left out). */
+export async function processingOf(
+  db: Executor,
+  ids: readonly string[],
+): Promise<Record<string, Pick<MediaProcessing, 'status' | 'error'>>> {
+  const valid = ids.filter((id) => z.uuid().safeParse(id).success);
+  if (valid.length === 0) return {};
+  const rows = await db
+    .select({
+      id: schema.media.id,
+      status: schema.media.derivedStatus,
+      error: schema.media.derivedError,
+    })
+    .from(schema.media)
+    .where(inArray(schema.media.id, valid));
+  return Object.fromEntries(
+    rows.map((r) => [
+      r.id,
+      {
+        status: r.status as DerivedStatus,
+        error: r.status === 'failed' ? (r.error as DerivedError | null) : null,
+      },
+    ]),
+  );
+}
+
+/**
+ * Hands an image to the worker again, e.g. after its processing failed (docs/adr/0028). The
+ * job makes whatever the item is missing.
+ */
+export async function reprocessMedia(db: Database, id: string, actor: Actor): Promise<void> {
+  await db.transaction(async (tx) => {
+    if (!z.uuid().safeParse(id).success) throw new MediaError('not_found');
+    const [row] = await tx
+      .select({ kind: schema.media.kind, status: schema.media.derivedStatus })
+      .from(schema.media)
+      .where(eq(schema.media.id, id))
+      .for('no key update');
+    if (!row) throw new MediaError('not_found');
+    if (row.kind !== 'image') throw new MediaError('not_image');
+    await requestDerived(tx, [id]);
+    await audit(tx, {
+      action: 'media.reprocess',
+      actorId: actor.id,
+      targetType: 'media',
+      targetId: id,
+      details: { status: row.status },
+      ip: actor.ip,
+    });
+  });
 }
 
 /** The first of the given media items that is an image, e.g. the fallback OG image of a page. */

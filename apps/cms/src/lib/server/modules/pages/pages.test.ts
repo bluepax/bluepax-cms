@@ -21,6 +21,7 @@ import { listAudit } from '../../audit.ts';
 import { activeModules, initializeInstance } from '../../instance.ts';
 import { migrationSetNames, registry } from '../../modules.ts';
 import { deleteMedia, uploadMedia, usagesOf, type MediaContext } from '../media/library.ts';
+import { processMedia } from '../media/processing.ts';
 import { createNavItem, deleteNavItem, listNav } from '../site/navigation.ts';
 import { saveFrontend } from '../site/settings.ts';
 import { InvalidInputError } from '../site/values.ts';
@@ -390,7 +391,13 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
         expect.objectContaining({ field: `blocks.${saved.blocks[1]!.id}.body`, locale: 'en' }),
       ]),
     );
-    // The OG image was derived for the share image.
+    // The share image was handed to the worker (docs/adr/0028), which derives its OG image.
+    const [pending] = await db
+      .select({ status: schema.media.derivedStatus })
+      .from(schema.media)
+      .where(eq(schema.media.id, imageId));
+    expect(pending!.status).toBe('pending');
+    expect(await processMedia(ctx, imageId, { final: true })).toBe('done');
     const og = await db
       .select({ variant: schema.mediaObjects.variant })
       .from(schema.mediaObjects)

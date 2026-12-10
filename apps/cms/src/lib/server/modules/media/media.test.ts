@@ -42,6 +42,7 @@ import {
   usagesOf,
   type MediaContext,
 } from './library.ts';
+import { processMedia } from './processing.ts';
 import { mediaCacheControl, readStorageConfig, saveStorageSettings } from './storage.ts';
 
 // The file route reads the database and storage from the runtime; tests hand in their own.
@@ -104,6 +105,7 @@ describe('media module (unit)', { timeout: IMAGE_TEST_TIMEOUT }, () => {
     expect(registry.editorPermissions(all)).not.toContain('media.storage');
     expect(registry.get('media')?.webhookEvents).toEqual([
       'media.replaced',
+      'media.processed',
       'media.origin_changed',
     ]);
     // site uses media for its logo and icons, so media's tables come first.
@@ -254,6 +256,15 @@ describe.skipIf(!baseUrl)('media module', { timeout: IMAGE_TEST_TIMEOUT }, () =>
     return entry!;
   }
 
+  /** Runs the worker's image job for every pending item, as the queue would (docs/adr/0028). */
+  async function processPending(): Promise<void> {
+    const pending = await db
+      .select({ id: schema.media.id })
+      .from(schema.media)
+      .where(eq(schema.media.derivedStatus, 'pending'));
+    for (const { id } of pending) await processMedia(ctx, id, { final: true });
+  }
+
   beforeAll(async () => {
     pool = createPool(await freshTestDatabase(baseUrl!, 'media'), 4);
     await runMigrations(pool, migrationSets(migrations, migrationSetNames()));
@@ -303,20 +314,29 @@ describe.skipIf(!baseUrl)('media module', { timeout: IMAGE_TEST_TIMEOUT }, () =>
 
   let imageId: string;
 
-  it('stores an image with AVIF and WebP variants', async () => {
+  it('stores an image at once and its AVIF and WebP variants once the worker made them', async () => {
     const data = await photo(2000, 1000);
     const { id } = await uploadMedia(ctx, { name: 'Photo.JPG', data }, null, limits, actor);
     imageId = id;
-    const detail = await getMediaDetail(db, storage, id);
-    expect(detail.view).toMatchObject({
+    const uploaded = await getMediaDetail(db, storage, id);
+    expect(uploaded.view).toMatchObject({
       kind: 'image',
       name: 'Photo.JPG',
       mimeType: 'image/jpeg',
       width: 2000,
       height: 1000,
+      variants: [],
+      processing: { status: 'pending', error: null },
     });
-    expect(detail.key).toMatch(/^\d{4}\/\d{2}\/[0-9a-f]{64}\.jpg$/);
-    expect(detail.view.url).toBe(`/uploads/${detail.key}`);
+    expect(uploaded.key).toMatch(/^\d{4}\/\d{2}\/[0-9a-f]{64}\.jpg$/);
+    expect(uploaded.view.url).toBe(`/uploads/${uploaded.key}`);
+    // Until then the original is the preview.
+    expect(uploaded.view.thumbUrl).toBe(uploaded.view.url);
+    expect(await files()).toEqual([uploaded.key]);
+
+    expect(await processMedia(ctx, id, { final: false })).toBe('done');
+    const detail = await getMediaDetail(db, storage, id);
+    expect(detail.view.processing.status).toBe('ready');
     const hash = detail.key.slice(8, 72);
     expect(detail.view.variants.map((v) => [v.variant, v.contentType, v.width])).toEqual([
       ['w480', 'image/avif', 480],
@@ -368,6 +388,7 @@ describe.skipIf(!baseUrl)('media module', { timeout: IMAGE_TEST_TIMEOUT }, () =>
         width: null,
         variants: [],
         thumbUrl: null,
+        processing: { status: 'ready' },
       });
       expect(await objectKeys(id)).toEqual([detail.key]);
     }
@@ -458,14 +479,22 @@ describe.skipIf(!baseUrl)('media module', { timeout: IMAGE_TEST_TIMEOUT }, () =>
   });
 
   it('derives the OG image when an image is used as one', async () => {
-    await prepareMediaUse(ctx, [{ mediaId: imageId, field: 'og', purpose: 'og' }]);
-    const og = (await getMediaDetail(db, storage, imageId)).view.variants.find(
-      (v) => v.variant === 'og',
-    );
+    const target = { module: 'pages', targetType: 'page', targetId: 'p1' };
+    const use = { mediaId: imageId, field: 'seo.og', locale: 'en', purpose: 'og' } as const;
+    // Checked before the save; the file is asked for with the usage and made by the worker.
+    await prepareMediaUse(ctx, [use]);
+    expect((await getMediaDetail(db, storage, imageId)).view.processing.status).toBe('ready');
+    await db.transaction((tx) => setMediaUsages(tx, target, [use]));
+    expect((await getMediaDetail(db, storage, imageId)).view.processing.status).toBe('pending');
+    await processPending();
+    const view = (await getMediaDetail(db, storage, imageId)).view;
+    expect(view.processing.status).toBe('ready');
+    const og = view.variants.find((v) => v.variant === 'og');
     expect(og).toMatchObject({ contentType: 'image/jpeg', width: 1200, height: 630 });
     expect(og!.size).toBeLessThanOrEqual(OG_MAX_BYTES);
-    // Calling it again keeps the existing file.
-    await prepareMediaUse(ctx, [{ mediaId: imageId, field: 'og', purpose: 'og' }]);
+    // Saving again asks for nothing: the file exists.
+    await db.transaction((tx) => setMediaUsages(tx, target, [use]));
+    expect((await getMediaDetail(db, storage, imageId)).view.processing.status).toBe('ready');
     expect(
       (await getMediaDetail(db, storage, imageId)).view.variants.filter((v) => v.variant === 'og'),
     ).toHaveLength(1);
@@ -498,6 +527,11 @@ describe.skipIf(!baseUrl)('media module', { timeout: IMAGE_TEST_TIMEOUT }, () =>
     const oldKeys = await objectKeys(imageId);
     const data = await photo(1200, 800);
     await replaceMedia(ctx, imageId, { name: 'new.jpg', data }, limits, actor);
+    // The old derived files went with the old file; the worker makes the new ones.
+    const replaced = await getMediaDetail(db, storage, imageId);
+    expect(replaced.view).toMatchObject({ variants: [], processing: { status: 'pending' } });
+    expect(await objectKeys(imageId)).toEqual([replaced.key]);
+    await processPending();
     const after = await getMediaDetail(db, storage, imageId);
     expect(after.view).toMatchObject({ id: imageId, name: 'Hero photo', width: 1200, height: 800 });
     expect(after.key).not.toBe(before.key);
@@ -605,6 +639,7 @@ describe.skipIf(!baseUrl)('media module', { timeout: IMAGE_TEST_TIMEOUT }, () =>
 
     await saveBranding(ctx, { themeColor: '#1E40AF', logo, icon }, actor);
     expect(await readSiteData(db, 'site.branding')).toEqual({ themeColor: '#1e40af', logo, icon });
+    await processPending();
     const iconView = await getMediaDetail(db, storage, icon);
     expect(iconView.view.variants.map((v) => v.variant)).toEqual(
       expect.arrayContaining(['favicon', 'apple-touch', 'pwa-192', 'pwa-512']),
@@ -627,6 +662,7 @@ describe.skipIf(!baseUrl)('media module', { timeout: IMAGE_TEST_TIMEOUT }, () =>
       limits,
       actor,
     );
+    await processPending();
     expect(
       (await getMediaDetail(db, storage, icon)).view.variants.filter(
         (v) => v.variant === 'pwa-512',

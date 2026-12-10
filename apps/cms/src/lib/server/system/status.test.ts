@@ -48,7 +48,7 @@ function worker(heartbeatAgo: number, extra: Partial<QueueInstance> = {}): Queue
     pid: 42,
     live: true,
     worker: true,
-    queues: ['backup', 'cleanup', 'publish', 'webhook'],
+    queues: ['backup', 'cleanup', 'image', 'publish', 'webhook'],
     startedAt: ago(HOUR),
     heartbeatAt: ago(heartbeatAgo),
     stoppedAt: null,
@@ -57,7 +57,7 @@ function worker(heartbeatAgo: number, extra: Partial<QueueInstance> = {}): Queue
 }
 
 const idle = (): QueueHealth[] =>
-  (['backup', 'cleanup', 'publish', 'webhook'] as const).map((name) => ({
+  (['backup', 'cleanup', 'image', 'publish', 'webhook'] as const).map((name) => ({
     name,
     due: 0,
     oldestDueAt: null,
@@ -206,13 +206,20 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
     expect(await check('queues')).toMatchObject({ status: 'fail', reasons: ['jobs_waiting'] });
     queues = idle().map((q) => (q.name === 'webhook' ? { ...q, failed: 2 } : q));
     expect(await check('queues')).toMatchObject({ status: 'warn', reasons: ['failed_jobs'] });
+    // The image queue (docs/adr/0028) counts like the others.
+    queues = idle().map((q) =>
+      q.name === 'image' ? { ...q, due: 3, oldestDueAt: ago(6 * MIN) } : q,
+    );
+    expect(await check('queues')).toMatchObject({ status: 'warn', reasons: ['jobs_waiting'] });
+    queues = idle().map((q) => (q.name === 'image' ? { ...q, failed: 1 } : q));
+    expect(await check('queues')).toMatchObject({ status: 'warn', reasons: ['failed_jobs'] });
 
     // A queue no running worker takes (no backups folder) is listed but not judged by its
     // waiting jobs; with no worker at all every queue counts.
     queues = idle().map((q) =>
       q.name === 'backup' ? { ...q, due: 1, oldestDueAt: ago(10 * 24 * HOUR) } : q,
     );
-    instances = [worker(30_000, { queues: ['cleanup', 'publish', 'webhook'] })];
+    instances = [worker(30_000, { queues: ['cleanup', 'image', 'publish', 'webhook'] })];
     const unserved = await check('queues');
     expect(unserved).toMatchObject({ status: 'ok', reasons: [] });
     expect(unserved.queues.find((q) => q.name === 'backup')).toMatchObject({
@@ -220,7 +227,9 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       served: false,
     });
     expect(unserved.queues.find((q) => q.name === 'publish')).toMatchObject({ served: true });
-    instances = [worker(3 * HOUR, { queues: ['backup', 'cleanup', 'publish', 'webhook'] })];
+    instances = [
+      worker(3 * HOUR, { queues: ['backup', 'cleanup', 'image', 'publish', 'webhook'] }),
+    ];
     expect(await check('queues')).toMatchObject({ status: 'fail', reasons: ['jobs_waiting'] });
     instances = [worker(30_000)];
 

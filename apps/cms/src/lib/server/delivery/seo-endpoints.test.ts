@@ -40,6 +40,7 @@ import { migrationSetNames, registry } from '../modules.ts';
 import { previewSecret } from '../modules/api/frontend.ts';
 import { issueDeliveryToken } from '../modules/api/tokens.ts';
 import { uploadMedia, type MediaContext } from '../modules/media/library.ts';
+import { processMedia } from '../modules/media/processing.ts';
 import type { BlockOffer } from '../modules/pages/blocks.ts';
 import {
   createPage,
@@ -576,9 +577,13 @@ describe.skipIf(!baseUrl)('delivery api: seo data and events', { timeout: 60_000
       { description: { en: 'Notes on building sites.', 'zh-CN': '建站笔记。' }, image: share.id },
       actor,
     );
+    const waiting = await get('/pages/about?locale=en', pageSchema);
+    expect(waiting.seo.description).toBe('Notes on building sites.');
+    expect(waiting.seo.og.description).toBe('Notes on building sites.');
+    // Until the worker made its 1200×630 JPG (docs/adr/0028), the upload itself stands in.
+    expect(waiting.seo.og.image).toMatchObject({ type: 'image/png', width: 1600, height: 900 });
+    expect(await processMedia(ctx, share.id, { final: true })).toBe('done');
     const page = await get('/pages/about?locale=en', pageSchema);
-    expect(page.seo.description).toBe('Notes on building sites.');
-    expect(page.seo.og.description).toBe('Notes on building sites.');
     // The 1200×630 JPG made for OG images, not the upload itself.
     expect(page.seo.og.image).toMatchObject({ type: 'image/jpeg', width: 1200, height: 630 });
     expect(page.seo.og.image!.url).toMatch(/^https:\/\/cms\.example\.com\/uploads\//);

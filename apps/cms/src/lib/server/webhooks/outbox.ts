@@ -224,6 +224,23 @@ export async function trackContent(tx: Executor, ref: ContentRef): Promise<Conte
  */
 export async function emitMediaReplaced(tx: Executor, mediaId: string): Promise<void> {
   if (!(await webhooksEnabled(tx))) return;
+  await writeDelivery(tx, webhookPayload('media.replaced', await mediaFields(tx, mediaId)));
+}
+
+/**
+ * `media.processed` (docs/adr/0028): the worker made new derived files of a media item, so the
+ * pages that use it can now offer them. Same paths as `media.replaced`; an item used nowhere
+ * sends nothing.
+ */
+export async function emitMediaProcessed(tx: Executor, mediaId: string): Promise<void> {
+  if (!(await webhooksEnabled(tx))) return;
+  const fields = await mediaFields(tx, mediaId);
+  if (fields.usages === 0) return;
+  await writeDelivery(tx, webhookPayload('media.processed', fields));
+}
+
+/** The payload fields of a media event: the paths of every record that uses the item. */
+async function mediaFields(tx: Executor, mediaId: string) {
   const u = schema.mediaUsages;
   const usages = await tx
     .selectDistinct({ module: u.module, targetType: u.targetType, targetId: u.targetId })
@@ -238,15 +255,13 @@ export async function emitMediaReplaced(tx: Executor, mediaId: string): Promise<
       if (type) snapshots.push(await snapshotPaths(tx, setup, { type, id: usage.targetId }));
     }
   }
-  await writeDelivery(
-    tx,
-    webhookPayload('media.replaced', {
-      contentType: 'media',
-      contentId: mediaId,
-      locale: null,
-      paths: all ? [] : pathUnion(...snapshots),
-      allPaths: all,
-      pathChange: null,
-    }),
-  );
+  return {
+    usages: usages.length,
+    contentType: 'media' as const,
+    contentId: mediaId,
+    locale: null,
+    paths: all ? [] : pathUnion(...snapshots),
+    allPaths: all,
+    pathChange: null,
+  };
 }

@@ -1,14 +1,21 @@
-// The worker role (chapter 9, "接口与后台任务"; docs/adr/0019, 0021, 0022): registers the job
-// handlers — those of @bluepax/jobs with the services they need, scheduled publishing, which
-// calls the modules' publish functions, webhook deliveries and the daily clean-up — hands written
-// webhook deliveries to their queue and keeps the schedules in line with the settings.
+// The worker role (chapter 9, "接口与后台任务"; docs/adr/0019, 0021, 0022, 0028): registers the
+// job handlers — those of @bluepax/jobs with the services they need, scheduled publishing, which
+// calls the modules' publish functions, webhook deliveries, the derived files of media and the
+// daily clean-up — hands written webhook deliveries and pending media to their queues and keeps
+// the schedules in line with the settings.
 // Started only after the migrations and only in processes whose BLUEPAX_ROLES include
 // `worker`; it never sees a request.
 import type { Database } from '@bluepax/db';
 import { runBackup, type Jobs } from '@bluepax/jobs';
+import type { StorageDriver } from '@bluepax/storage';
 import { readBackupSettings, retentionPolicy, syncBackupSchedule } from './backups.ts';
 import { exportInstanceConfig } from './instance.ts';
 import { log } from './log.ts';
+import {
+  IMAGE_RELAY_INTERVAL_MS,
+  relayImageJobs,
+  runImageJob,
+} from './modules/media/processing.ts';
 import { cleanupLogs } from './modules/seo/not-found.ts';
 import { runScheduledPublication } from './scheduled-publishing.ts';
 import { cleanupWebhookDeliveries } from './webhooks/cleanup.ts';
@@ -30,6 +37,10 @@ export const CLEANUP_SCHEDULE = { key: 'daily', cron: '30 4 * * *', tz: 'UTC' } 
 export interface WorkerOptions {
   jobs: Jobs;
   db: Database;
+  /** Where media files are stored; image jobs read originals and write derived files there. */
+  storage: StorageDriver;
+  /** Image jobs this process runs side by side (BLUEPAX_IMAGE_CONCURRENCY, docs/adr/0028). */
+  imageConcurrency: number;
   /** Without a backups folder (`vite dev`) the backup jobs are not taken. */
   backupsDir: string | undefined;
   databaseUrl: string;
@@ -46,7 +57,29 @@ export interface Worker {
 export async function startWorker(options: WorkerOptions): Promise<Worker> {
   const { jobs, db, backupsDir: dir } = options;
   const timers: NodeJS.Timeout[] = [];
-  const queues = ['publish', 'webhook', 'cleanup'];
+  const queues = ['publish', 'webhook', 'image', 'cleanup'];
+
+  /** Runs `task` now and then every `ms`, never twice at once; errors are logged. */
+  const every = async (ms: number, failure: string, task: () => Promise<unknown>) => {
+    let running = false;
+    const run = async () => {
+      if (running) return;
+      running = true;
+      try {
+        await task();
+      } catch (error) {
+        log('error', failure, {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        running = false;
+      }
+    };
+    await run();
+    const timer = setInterval(() => void run(), ms);
+    timer.unref();
+    timers.push(timer);
+  };
 
   // Scheduled publications (docs/adr/0021). Jobs that came due while no worker ran wait in the
   // queue and are taken now.
@@ -61,24 +94,18 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       runWebhookDelivery({ db, key: options.encryptionKey, userAgent: options.userAgent }, job),
     { concurrency: WEBHOOK_CONCURRENCY },
   );
-  let relaying = false;
-  const relay = async () => {
-    if (relaying) return;
-    relaying = true;
-    try {
-      await relayDeliveries(db, jobs);
-    } catch (error) {
-      log('error', 'could not hand webhook deliveries to the queue', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      relaying = false;
-    }
-  };
-  await relay();
-  const relayTimer = setInterval(() => void relay(), RELAY_INTERVAL_MS);
-  relayTimer.unref();
-  timers.push(relayTimer);
+  await every(RELAY_INTERVAL_MS, 'could not hand webhook deliveries to the queue', () =>
+    relayDeliveries(db, jobs),
+  );
+
+  // Derived files of media (docs/adr/0028): pending items are handed to the queue here; how many
+  // jobs run at once is this process's BLUEPAX_IMAGE_CONCURRENCY.
+  await jobs.work('image', (job) => runImageJob({ db, storage: options.storage }, job), {
+    concurrency: options.imageConcurrency,
+  });
+  await every(IMAGE_RELAY_INTERVAL_MS, 'could not hand media to the image queue', () =>
+    relayImageJobs(db, jobs),
+  );
 
   // Daily: webhook deliveries (30 days), the 404 log and the audit log (the `logs` section of
   // the configuration, chapter 13: 90 and 365 days; docs/adr/0023).
@@ -139,7 +166,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     log('warn', 'backups are off in this process: BLUEPAX_BACKUPS_DIR is not set');
   }
 
-  log('info', 'worker started', { queues });
+  log('info', 'worker started', { queues, imageConcurrency: options.imageConcurrency });
   return {
     async stop() {
       for (const timer of timers) clearInterval(timer);
