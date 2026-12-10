@@ -10,6 +10,7 @@
   import { formatBytes } from '#lib/media.ts';
   import { failedFields, keepValues } from '#lib/ui.ts';
   import Notice from '../../settings/notice.svelte';
+  import R2 from './r2.svelte';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
@@ -34,7 +35,14 @@
 </a>
 <h1 class="mb-6 text-2xl font-semibold">{m.media_storage()}</h1>
 
-<Notice {form} />
+<Notice
+  {form}
+  texts={{
+    r2Save: m.media_r2_saved(),
+    r2Test: m.media_r2_tested(),
+    r2Remove: m.media_r2_removed(),
+  }}
+/>
 
 <div class="grid max-w-3xl gap-6">
   <Card.Root>
@@ -52,6 +60,8 @@
       </dl>
     </Card.Content>
   </Card.Root>
+
+  <R2 r2={data.r2} endpoint={data.r2Endpoint} timeZone={data.timeZone} {form} />
 
   <form method="POST" action="?/save" use:enhance={keepValues}>
     <Card.Root>

@@ -22,6 +22,7 @@ import {
   BLUEPAX_BACKUPS_DIR,
   BLUEPAX_CONFIG_FILE,
   BLUEPAX_MIGRATIONS_DIR,
+  BLUEPAX_R2_ENDPOINT,
   BLUEPAX_ROLES,
   BLUEPAX_UPLOADS_DIR,
   BODY_SIZE_LIMIT,
@@ -74,6 +75,14 @@ export function uploadsDir(): string {
 export function getStorage(): StorageDriver {
   storage ??= createLocalDriver({ root: uploadsDir(), publicBaseUrl: UPLOADS_PATH });
   return storage;
+}
+
+/**
+ * The S3 endpoint that replaces R2's in development and tests (BLUEPAX_R2_ENDPOINT, the local
+ * emulator), or undefined in production (docs/adr/0027).
+ */
+export function r2EndpointOverride(): string | undefined {
+  return BLUEPAX_R2_ENDPOINT;
 }
 
 /** The job queue: every role sends jobs; only the worker role takes them. Ready after startup. */
