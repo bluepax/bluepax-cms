@@ -263,6 +263,7 @@ export async function startup(): Promise<void> {
         backupsDir: dir,
         databaseUrl: DATABASE_URL ?? '',
         encryptionKey: encryptionKey(),
+        r2Endpoint: r2EndpointOverride(),
         userAgent: `BluePax-CMS-Webhook/${__BLUEPAX_BUILD_INFO__.version}`,
       });
     }

@@ -901,18 +901,6 @@ export async function getMediaDetail(
   };
 }
 
-/** Number of objects and bytes per driver, for the storage settings. */
-export async function storageStats(db: Executor) {
-  return db
-    .select({
-      driver: schema.mediaObjects.driver,
-      objects: count(),
-      bytes: sql<number>`coalesce(sum(${schema.mediaObjects.size}), 0)::bigint`.mapWith(Number),
-    })
-    .from(schema.mediaObjects)
-    .groupBy(schema.mediaObjects.driver);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Usages, written by other modules
 

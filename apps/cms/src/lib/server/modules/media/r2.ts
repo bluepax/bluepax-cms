@@ -24,7 +24,9 @@ import { audit } from '../../audit.ts';
 import { decrypt, encrypt } from '../../security/crypto.ts';
 import { fetchChecked, headerValue, type OutboundResult } from '../../security/outbound.ts';
 import { InvalidInputError, parseInput } from '../site/values.ts';
+import { MediaError } from './errors.ts';
 import type { Actor } from './library.ts';
+import { readStorageConfig } from './storage.ts';
 
 export const R2_SETTINGS_KEY = 'storage.r2';
 /** How long each step of the connection test may take. */
@@ -156,6 +158,32 @@ function viewOf(value: StoredR2, key: Buffer): R2View {
   };
 }
 
+/** What identifies the bucket: mirroring refuses changes of it (docs/adr/0029). */
+export interface R2Target {
+  accountId: string;
+  jurisdiction: R2Jurisdiction;
+  bucket: string;
+}
+
+const TARGET_FIELDS = ['accountId', 'jurisdiction', 'bucket'] as const;
+
+/**
+ * The saved bucket and whether the current revision passed a test, without decrypting anything:
+ * the worker and the system status check it often.
+ */
+export async function r2Readiness(
+  db: Executor,
+): Promise<{ target: R2Target; tested: boolean; testedAt: Date | null } | null> {
+  const value = await stored(db);
+  if (!value) return null;
+  const tested = value.lastTest?.revision === value.revision && value.lastTest.status !== 'failed';
+  return {
+    target: { accountId: value.accountId, jurisdiction: value.jurisdiction, bucket: value.bucket },
+    tested,
+    testedAt: tested ? new Date(value.lastTest!.at) : null,
+  };
+}
+
 export async function readR2Settings(db: Executor, key: Buffer): Promise<R2View | null> {
   const value = await stored(db);
   return value ? viewOf(value, key) : null;
@@ -194,7 +222,9 @@ export interface R2Input {
 
 /**
  * Saves the R2 credentials. The Secret is required the first time; later an empty one keeps the
- * saved Secret. Any changed value starts a new revision, so the last test no longer counts.
+ * saved Secret. Any changed value starts a new revision, so the last test no longer counts; while
+ * mirroring is on, that pauses it until the new values pass a test, and the bucket (Account ID,
+ * jurisdiction, name) cannot change at all (docs/adr/0029).
  */
 export async function saveR2Settings(
   db: Database,
@@ -220,6 +250,13 @@ export async function saveR2Settings(
     const fields = (['accountId', 'jurisdiction', 'bucket', 'publicBaseUrl'] as const).filter(
       (f) => before?.[f] !== settings[f],
     );
+    if (
+      before &&
+      TARGET_FIELDS.some((f) => fields.includes(f)) &&
+      (await readStorageConfig(tx)).mode === 'mirror'
+    ) {
+      throw new MediaError('mirror_enabled');
+    }
     const keyIdChanged = beforeKeyId !== settings.accessKeyId;
     const changed = fields.length > 0 || keyIdChanged || secretChanged;
     if (before && !changed) return viewOf(before, options.key);
@@ -263,10 +300,11 @@ export async function saveR2Settings(
   });
 }
 
-/** Removes the R2 credentials. (From M3 item 3 on: refused while mirroring is on.) */
+/** Removes the R2 credentials; refused while mirroring is on (docs/adr/0029). */
 export async function removeR2Settings(db: Database, actor: Actor): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${R2_SETTINGS_KEY}))`);
+    if ((await readStorageConfig(tx)).mode === 'mirror') throw new MediaError('mirror_enabled');
     const removed = await tx
       .delete(schema.settings)
       .where(eq(schema.settings.key, R2_SETTINGS_KEY))

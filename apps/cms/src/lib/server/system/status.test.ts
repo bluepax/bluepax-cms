@@ -14,8 +14,9 @@ import { freshTestDatabase } from '@bluepax/db/testing';
 import type { QueueHealth, QueueInstance } from '@bluepax/jobs';
 import { configFromPreset } from '@bluepax/presets';
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { initializeInstance } from '../instance.ts';
+import { initializeInstance, updateInstanceConfig } from '../instance.ts';
 import { migrationSetNames, registry } from '../modules.ts';
 import { saveWebhookSettings, rotateWebhookSecret } from '../modules/api/webhooks.ts';
 import { systemStatus, type DiskSpace, type StatusDeps } from './status.ts';
@@ -48,7 +49,7 @@ function worker(heartbeatAgo: number, extra: Partial<QueueInstance> = {}): Queue
     pid: 42,
     live: true,
     worker: true,
-    queues: ['backup', 'cleanup', 'image', 'publish', 'webhook'],
+    queues: ['backup', 'cleanup', 'image', 'mirror', 'publish', 'webhook'],
     startedAt: ago(HOUR),
     heartbeatAt: ago(heartbeatAgo),
     stoppedAt: null,
@@ -57,7 +58,7 @@ function worker(heartbeatAgo: number, extra: Partial<QueueInstance> = {}): Queue
 }
 
 const idle = (): QueueHealth[] =>
-  (['backup', 'cleanup', 'image', 'publish', 'webhook'] as const).map((name) => ({
+  (['backup', 'cleanup', 'image', 'mirror', 'publish', 'webhook'] as const).map((name) => ({
     name,
     due: 0,
     oldestDueAt: null,
@@ -160,11 +161,25 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       'backups',
       'disk',
       'webhooks',
+      'storageSync',
       'modules',
     ]);
-    for (const check of Object.values(status.checks)) {
+    const { storageSync, ...others } = status.checks;
+    for (const check of Object.values(others)) {
       expect(check).toMatchObject({ status: 'ok', reasons: [] });
     }
+    // Local only is fine, and says so.
+    expect(storageSync).toEqual({
+      status: 'ok',
+      reasons: ['not_enabled'],
+      mode: 'local',
+      paused: false,
+      pending: 0,
+      failed: 0,
+      oldestPendingAt: null,
+      lastSyncedAt: null,
+      backfill: null,
+    });
     expect(status.checks.modules.enabled).toEqual(expect.arrayContaining(['api', 'site']));
   });
 
@@ -384,5 +399,117 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       reasons: ['failed_deliveries'],
       last24h: { delivered: 2, failed: 1, pending: 1 },
     });
+  });
+  it('follows the R2 mirror: backfill, pause, failures and stalls (docs/adr/0029)', async () => {
+    const setting = (key: string, value: unknown) =>
+      db
+        .insert(schema.settings)
+        .values({ key, value })
+        .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+    const target = { accountId: 'a'.repeat(32), jurisdiction: 'default', bucket: 'media' };
+    const r2 = (testedAgo: number, revision = 'r1') =>
+      setting('storage.r2', {
+        ...target,
+        publicBaseUrl: 'https://media.example.com',
+        accessKeyId: 'x',
+        secretAccessKey: 'x',
+        revision,
+        savedAt: ago(testedAgo).toISOString(),
+        lastTest: { at: ago(testedAgo).toISOString(), revision: 'r1', status: 'passed', steps: [] },
+      });
+    const mirror = (enabledAgo: number, completed: boolean) =>
+      setting('storage.mirror', {
+        target,
+        enabledAt: ago(enabledAgo).toISOString(),
+        backfillCompletedAt: completed ? ago(MIN).toISOString() : null,
+        retriedAt: null,
+      });
+    await updateInstanceConfig(db, (c) => ({ ...c, storage: { ...c.storage, mode: 'mirror' } }));
+    await r2(8 * HOUR);
+    await mirror(7 * HOUR, false);
+    const [item] = await db
+      .insert(schema.media)
+      .values({
+        kind: 'image',
+        name: 'photo.png',
+        mimeType: 'image/png',
+        size: 10,
+        sha256: 'f'.repeat(64),
+        key: '2026/12/status.png',
+        createdAt: ago(7 * HOUR),
+      })
+      .returning();
+    const object = (driver: string, status: string) => ({
+      mediaId: item!.id,
+      variant: 'original',
+      key: item!.key,
+      driver,
+      status,
+      contentType: 'image/png',
+      size: 10,
+      sha256: item!.sha256,
+      createdAt: ago(7 * HOUR),
+    });
+    await db.insert(schema.mediaObjects).values(object('local', 'synced'));
+    const [twin] = await db.insert(schema.mediaObjects).values(object('r2', 'pending')).returning();
+
+    // Waiting for 7 hours with nothing synced: stalled.
+    expect(await check('storageSync')).toEqual({
+      status: 'fail',
+      reasons: ['backfilling', 'sync_stalled'],
+      mode: 'mirror',
+      paused: false,
+      pending: 1,
+      failed: 0,
+      oldestPendingAt: ago(7 * HOUR).toISOString(),
+      lastSyncedAt: null,
+      backfill: { total: 1, synced: 0, completedAt: null },
+    });
+    // A test passed an hour ago restarts the count: late, not yet failing.
+    await r2(HOUR);
+    expect(await check('storageSync')).toMatchObject({
+      status: 'warn',
+      reasons: ['backfilling', 'sync_stalled'],
+    });
+    await r2(10 * MIN);
+    expect(await check('storageSync')).toMatchObject({ status: 'ok', reasons: ['backfilling'] });
+
+    // Changed settings without a test: paused, which is no stall.
+    await r2(8 * HOUR, 'r2');
+    expect(await check('storageSync')).toMatchObject({
+      status: 'warn',
+      reasons: ['backfilling', 'paused'],
+      paused: true,
+    });
+    await r2(8 * HOUR);
+
+    // Synced, backfill done: ok; a failure warns until it is retried.
+    await db
+      .update(schema.mediaObjects)
+      .set({ status: 'synced', syncedAt: ago(2 * MIN) })
+      .where(eq(schema.mediaObjects.id, twin!.id));
+    await mirror(7 * HOUR, true);
+    expect(await check('storageSync')).toMatchObject({
+      status: 'ok',
+      reasons: [],
+      pending: 0,
+      lastSyncedAt: ago(2 * MIN).toISOString(),
+      backfill: { total: 1, synced: 1, completedAt: ago(MIN).toISOString() },
+    });
+    await db.insert(schema.mediaDeletions).values({
+      driver: 'r2',
+      key: '2026/12/old.png',
+      status: 'failed',
+      lastError: 'AccessDenied',
+    });
+    expect(await check('storageSync')).toMatchObject({
+      status: 'warn',
+      reasons: ['sync_failed'],
+      failed: 1,
+    });
+
+    await db.delete(schema.media);
+    await db.delete(schema.mediaDeletions);
+    await updateInstanceConfig(db, (c) => ({ ...c, storage: { ...c.storage, mode: 'local' } }));
   });
 });

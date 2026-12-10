@@ -20,6 +20,10 @@ export const MEDIA_ERROR_CODES = [
   'not_image',
   'not_image_or_video',
   'not_square_png',
+  /** R2 settings: the bucket cannot change, nor the settings go, while mirroring is on. */
+  'mirror_enabled',
+  /** Mirroring needs R2 settings whose current values passed a test. */
+  'mirror_untested',
 ] as const;
 
 export type MediaErrorCode = (typeof MEDIA_ERROR_CODES)[number];

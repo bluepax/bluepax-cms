@@ -152,6 +152,14 @@ describe.skipIf(!baseUrl)('instance initialisation', { timeout: 30_000 }, () => 
     expect(await instanceState(target)).toEqual({ initialized: true, hasAdmin: false });
   });
 
+  it('starts local only, even from the export of a mirrored instance (docs/adr/0029)', async () => {
+    const db = await freshDb('instance_mirror');
+    const preset = configFromPreset({ ...answers, type: 'blog' });
+    const config = validateConfig({ ...preset, storage: { ...preset.storage, mode: 'mirror' } });
+    await initializeInstance(db, config, { registry, source: 'config-file' });
+    expect((await exportInstanceConfig(db)).storage).toEqual({ ...config.storage, mode: 'local' });
+  });
+
   it('after an unattended start, creates only the first admin, once', async () => {
     const db = await freshDb('instance_file');
     await initializeInstance(db, configFromPreset({ ...answers, type: 'blog' }), {
