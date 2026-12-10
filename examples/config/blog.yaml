@@ -47,6 +47,8 @@ blocks:
     - contact-cta
     - rich-text
 storage:
+  # `local`; an export of a mirrored instance says `mirror` (local + Cloudflare R2), but a new
+  # instance always starts `local`: R2 is connected and mirroring enabled in the admin.
   mode: local
   # Media cache lifetime in days (Cache-Control max-age), and upload limits per kind in MB.
   cacheDays: 365

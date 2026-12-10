@@ -56,7 +56,7 @@ docker compose up -d
 | `BLUEPAX_CONFIG_FILE`          | 可选，首次启动时用于无交互初始化的实例配置文件。                                                       |
 
 卷：`pgdata`（数据库）、`uploads`（本地媒体存储，`/data/uploads`）与 `backups`（`/data/backups`）。数据库备份不含
-媒体文件：请自行备份 `uploads` 卷，或在 R2 镜像可用后接入。
+媒体文件：请自行备份 `uploads` 卷，或开启 R2 镜像（见“Cloudflare R2”）。
 
 ## 网关
 
@@ -103,8 +103,8 @@ CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓�
   备份文件（下载、删除）、最近 20 次结果及错误信息，以及“立即备份”（生成 `manual-…` 备份）。下载备份等于拿走整个
   数据库：需要 `site.backups` 权限，每次下载都记入操作日志。
 - 手动备份与迁移前备份不会自动删除。
-- 数据库备份不含媒体文件：请自行备份 `uploads` 卷，或在 R2 可用后开启 R2 镜像。备份加密后同步到独立的私有 R2 桶
-  也随 R2 提供。
+- 数据库备份不含媒体文件：请自行备份 `uploads` 卷，或开启 R2 镜像（见“Cloudflare R2”）。备份加密后同步到独立的
+  私有 R2 桶在后续版本提供。
 
 查看备份：
 
@@ -149,7 +149,7 @@ docker compose up -d
 ## Cloudflare R2
 
 媒体文件始终存放在 `uploads` 卷里，这份是主副本。Cloudflare R2 在 Cloudflare 上再放一份：媒体经 R2 的公开域名
-分发，以后还用来存放备份的异地副本。本版本只提供 R2 的接入与连接测试（媒体库 → 存储设置，仅管理员）；镜像、
+分发，以后还用来存放备份的异地副本。本版本提供 R2 的接入、连接测试与镜像（媒体库 → 存储设置，仅管理员）；
 切换分发源与异地备份在后续版本提供。
 
 1. 在 Cloudflare 控制台为媒体建一个 R2 bucket，例如 `example-media`。只有确实需要时才选欧盟或 FedRAMP 管辖区，
@@ -165,9 +165,30 @@ docker compose up -d
    下写入一个小文件，读回，经公开域名访问，再删除，并逐步显示结果。
 
 Access Key ID 与 Secret 用 `ENCRYPTION_KEY` 加密保存（这个密钥要和备份一起保管），不属于实例配置，也不会被导出。
-设置每次改动后都要重新测试；镜像提供后，只有当前这套设置测试没有失败时才能启用。CMS 需要能经 HTTPS 访问
+设置每次改动后都要重新测试；只有当前这套设置测试没有失败时才能启用镜像。CMS 需要能经 HTTPS 访问
 `<account id>.r2.cloudflarestorage.com`（其他管辖区为 `<account id>.eu.…` 或 `<account id>.fedramp.…`）和公开域名，
 公开域名必须解析到公网地址。
+
+### 镜像
+
+测试通过后，在同一张卡片里点“启用镜像”：
+
+- worker 在后台把已有文件（回填）、之后上传的文件与生成的衍生图复制到 R2，替换与删除也同步到 R2。“存储设置”页的
+  “存储状态”显示本地与 R2 的文件数和占用空间、待同步数、失败数、回填进度与失败项；系统状态（“关于”页与
+  Management API）的“存储同步”一项报告暂停、失败与长时间没有进展。
+- R2 暂时不可用时上传照常成功（本地是主副本）。同步按退避重试约 3 小时，之后记为失败；失败项每天自动重试一次
+  （本地文件缺失的除外），也可以在“存储状态”里点“重试失败项”。
+- R2 上的对象带 `Cache-Control`（按缓存天数；改了天数后 worker 会重写已有对象的响应头）。SVG 带
+  `Content-Disposition: attachment`，直接打开 R2 上的 SVG 地址时会下载而不是显示；上传时还会去掉脚本、事件与外部
+  引用。可选：为 R2 域名再加一条响应头转换规则，当 URI 路径以 `.svg` 结尾时设置
+  `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`，与本地文件路由
+  的做法一致。
+- 镜像开启时不能移除 R2 设置，也不能改 Account ID、管辖区或 Bucket。改 Access Key ID、Secret 或公开域名后同步
+  暂停，重新测试通过后自动继续。要换 Bucket：先停用镜像，改设置并测试，再启用；所有文件会重新上传到新 Bucket，
+  旧 Bucket 里的文件需要自行清理。
+- 停用镜像不删除 R2 上的文件，也不丢失同步记录；之后用同一个 Bucket 再次启用时，只补传停用期间的变化。
+- 导出的实例配置里 `storage.mode` 为 `mirror`。用它初始化新实例时仍从 `local` 开始：R2 凭证不在配置里，需要在
+  新实例上重新接入。
 
 ## 角色与单独的 worker
 
