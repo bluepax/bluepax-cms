@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.0.0-beta.56 - 2026-12-10
+
+### Documentation
+
+- Record the dist-tags of the first npmjs publish
+
 ## 1.0.0-beta.54 - 2026-12-10
 
 ### Features
