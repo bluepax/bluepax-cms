@@ -175,6 +175,9 @@ describe('instance config', () => {
     expect(() =>
       validateConfig({ ...config, storage: { mode: 'local', uploadLimitsMb: { video: 0 } } }),
     ).toThrow(/storage.uploadLimitsMb.video/);
+    // An exported configuration of a mirrored instance reads back (docs/adr/0029).
+    expect(validateConfig({ ...config, storage: { mode: 'mirror' } }).storage.mode).toBe('mirror');
+    expect(() => validateConfig({ ...config, storage: { mode: 'r2' } })).toThrow(/storage.mode/);
   });
 
   it('trims trailing slashes of the frontend base URL quickly', () => {
