@@ -2,9 +2,9 @@
 // compatible API. Requests are signed with AWS Signature V4 by `aws4fetch` (MIT, no
 // dependencies) and sent with `fetch`; the few XML answers are read by xml.ts. Keys are used
 // path-style (`<endpoint>/<bucket>/<key>`), exactly as the local driver lays out its files.
-// R2 keeps `Content-Type`, `Cache-Control` and the object's SHA-256 (`x-amz-meta-sha256`) with
-// every object, so the public domain serves the right headers and a later check can compare
-// checksums without downloading.
+// R2 keeps `Content-Type`, `Cache-Control`, `Content-Disposition` and the object's SHA-256
+// (`x-amz-meta-sha256`) with every object, so the public domain serves the right headers and a
+// later check can compare checksums without downloading.
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { AwsV4Signer } from 'aws4fetch';
@@ -242,9 +242,11 @@ function headersInfo(key: string, headers: Headers): ObjectInfo {
   };
   const contentType = headers.get('content-type');
   const cacheControl = headers.get('cache-control');
+  const contentDisposition = headers.get('content-disposition');
   const sha256 = headers.get('x-amz-meta-sha256');
   if (contentType) info.contentType = contentType;
   if (cacheControl) info.cacheControl = cacheControl;
+  if (contentDisposition) info.contentDisposition = contentDisposition;
   if (sha256) info.sha256 = sha256;
   return info;
 }
@@ -253,6 +255,7 @@ function objectHeaders(headers: ObjectHeaders): Record<string, string> {
   return {
     'content-type': headers.contentType,
     ...(headers.cacheControl ? { 'cache-control': headers.cacheControl } : {}),
+    ...(headers.contentDisposition ? { 'content-disposition': headers.contentDisposition } : {}),
     ...(headers.sha256 ? { 'x-amz-meta-sha256': headers.sha256 } : {}),
   };
 }
@@ -319,6 +322,7 @@ export function createR2Driver(options: R2DriverOptions): StorageDriver {
         contentType: putOptions.contentType,
       };
       if (putOptions.cacheControl) info.cacheControl = putOptions.cacheControl;
+      if (putOptions.contentDisposition) info.contentDisposition = putOptions.contentDisposition;
       if (sha256) info.sha256 = sha256;
       return info;
     },
