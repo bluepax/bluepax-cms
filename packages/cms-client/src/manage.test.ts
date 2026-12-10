@@ -59,6 +59,17 @@ const status: SystemStatus = {
       configured: true,
       last24h: { delivered: 3, failed: 0, pending: 0 },
     },
+    storageSync: {
+      status: 'ok',
+      reasons: ['backfilling'],
+      mode: 'mirror',
+      paused: false,
+      pending: 12,
+      failed: 0,
+      oldestPendingAt: '2026-12-09T09:58:00.000Z',
+      lastSyncedAt: '2026-12-09T09:59:58.000Z',
+      backfill: { total: 40, synced: 28, completedAt: null },
+    },
     modules: { status: 'ok', reasons: [], enabled: ['api', 'media', 'site'] },
   },
 };

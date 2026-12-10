@@ -64,6 +64,13 @@ export const BACKUPS_REASONS = [
 ] as const;
 export const DISK_REASONS = ['low_space', 'unavailable'] as const;
 export const WEBHOOKS_REASONS = ['failed_deliveries'] as const;
+export const STORAGE_SYNC_REASONS = [
+  'not_enabled',
+  'backfilling',
+  'paused',
+  'sync_failed',
+  'sync_stalled',
+] as const;
 
 export const databaseCheckSchema = z
   .object({
@@ -162,6 +169,33 @@ export const webhooksCheckSchema = z
   })
   .register(managementRegistry, { id: 'WebhooksCheck' });
 
+export const storageSyncCheckSchema = z
+  .object({
+    status: checkStatus,
+    reasons: reasons(STORAGE_SYNC_REASONS).describe(
+      'Why the check is not `ok`; also `not_enabled` (local only) and `backfilling` (older files are still being copied) while it is',
+    ),
+    mode: z.enum(['local', 'mirror']).describe('`local`, or `mirror` (local + Cloudflare R2)'),
+    paused: z
+      .boolean()
+      .describe('Mirroring is on, but the current R2 settings have not passed a connection test'),
+    pending: z.int().describe('Uploads, header rewrites and deletions on R2 still to do'),
+    failed: z
+      .int()
+      .describe('Objects whose upload or deletion failed after every retry; tried again daily'),
+    oldestPendingAt: isoDate.nullable(),
+    lastSyncedAt: isoDate.nullable().describe('The latest upload to R2 that succeeded'),
+    backfill: z
+      .object({
+        total: z.int().describe('Local objects that existed when mirroring was enabled'),
+        synced: z.int().describe('Of those, the ones on R2'),
+        completedAt: isoDate.nullable(),
+      })
+      .nullable()
+      .describe('Copying of the files that existed when mirroring was enabled; null while off'),
+  })
+  .register(managementRegistry, { id: 'StorageSyncCheck' });
+
 export const modulesCheckSchema = z
   .object({
     status: checkStatus,
@@ -184,6 +218,7 @@ export const systemStatusSchema = z
       backups: backupsCheckSchema,
       disk: diskCheckSchema,
       webhooks: webhooksCheckSchema,
+      storageSync: storageSyncCheckSchema,
       modules: modulesCheckSchema,
     }),
   })
@@ -199,6 +234,7 @@ export type BackupsCheck = z.infer<typeof backupsCheckSchema>;
 export type DiskVolume = z.infer<typeof diskVolumeSchema>;
 export type DiskCheck = z.infer<typeof diskCheckSchema>;
 export type WebhooksCheck = z.infer<typeof webhooksCheckSchema>;
+export type StorageSyncCheck = z.infer<typeof storageSyncCheckSchema>;
 export type ModulesCheck = z.infer<typeof modulesCheckSchema>;
 export type SystemStatus = z.infer<typeof systemStatusSchema>;
 export type SystemCheckName = keyof SystemStatus['checks'];
