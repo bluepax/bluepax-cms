@@ -34,3 +34,4 @@
 | [0025](0025-management-api-and-system-status.md)     | Management API：Management Token、`system/status` 与后台的系统状态 | 已采纳            |
 | [0026](0026-m3-order.md)                             | M3 的实施顺序                                                      | 已采纳            |
 | [0027](0027-r2-driver-and-connection.md)             | R2 驱动、本地 S3 模拟服务、R2 凭证与测试连接                       | 已采纳            |
+| [0028](0028-image-jobs.md)                           | 衍生图改由 worker 生成                                             | 已采纳            |

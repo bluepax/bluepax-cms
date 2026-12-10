@@ -97,7 +97,8 @@ ADR 0015 把 `packages/jobs`、pg-boss 与每日备份留给 M2 的第一个后�
 ## 影响
 
 - ADR 0015 的“延后”中 `packages/jobs` 与 pg-boss、每日备份、保留策略、后台下载与查看、迁移前备份的清理由本条完成；
-  worker 的任务并发（图片处理默认 2）随衍生图改为任务（M3，见 0018）。
+  worker 的任务并发（图片处理默认 2）随衍生图改为任务（M3，见 0018）。（2026-12-10：由
+  [0028](0028-image-jobs.md) 完成，环境变量 `BLUEPAX_IMAGE_CONCURRENCY`。）
 - 规范第 12 章“数据库备份可在全新环境中恢复并正常运行”按 M2 范围（媒体来自原 `uploads` 卷）验收，记在
   [M2 验收记录](../acceptance/m2.md)；从 R2 恢复媒体随 M3。
 - 新增目录与依赖：`packages/jobs`（pg-boss）、`apps/cms` 的 `@opentelemetry/api`。新增表 `backup_runs` 与 schema `pgboss`。
