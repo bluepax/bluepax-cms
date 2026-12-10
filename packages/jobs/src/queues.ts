@@ -15,6 +15,11 @@ export interface JobData {
   webhook: { deliveryId: string };
   /** The daily clean-up of logs past their retention (docs/adr/0022). */
   cleanup: Record<string, never>;
+  /**
+   * The derived files of a media item (docs/adr/0028); the job reads what to make from the item
+   * as it is when the job runs.
+   */
+  image: { mediaId: string };
 }
 
 export type QueueName = keyof JobData;
@@ -33,6 +38,12 @@ export const WEBHOOK_RETRY_LIMIT = 8;
 
 /** Seconds one webhook attempt may take in all (chapter 13: 10 s), well below the job's expiry. */
 export const WEBHOOK_TIMEOUT_SECONDS = 10;
+
+/** Retries of an image job after an unexpected error; the last one records the failure. */
+export const IMAGE_RETRY_LIMIT = 2;
+
+/** Image jobs a worker runs side by side unless BLUEPAX_IMAGE_CONCURRENCY says otherwise (chapter 9). */
+export const DEFAULT_IMAGE_CONCURRENCY = 2;
 
 /**
  * Retry and retention per queue. A failed job is retried with exponential backoff
@@ -80,6 +91,22 @@ export const QUEUES = {
     retryBackoff: true,
     retryDelayMax: 60 * 60,
     expireInSeconds: 60,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  image: {
+    name: 'image',
+    // Sent with the media ID as singleton key: at most one job per item waits and one runs, and
+    // pg-boss never runs two of them at once. A waiting job reads the item when it starts, so a
+    // request merged into it is not lost (docs/adr/0028).
+    policy: 'stately',
+    // Files sharp cannot read and missing originals are recorded at once; other errors (a full
+    // disk, a lost connection) are retried.
+    retryLimit: IMAGE_RETRY_LIMIT,
+    retryDelay: 30,
+    retryBackoff: true,
+    retryDelayMax: 5 * 60,
+    // A large photo takes seconds; a job still running after this is stopped and retried.
+    expireInSeconds: 15 * 60,
     deleteAfterSeconds: 7 * 24 * 60 * 60,
   },
   cleanup: {
