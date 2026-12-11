@@ -25,6 +25,11 @@ export interface JobData {
    * deletes the object, whatever the media objects and deletions say when it runs.
    */
   mirror: { key: string };
+  /**
+   * A full verification of local storage against R2 (docs/adr/0030); the row in
+   * `media_verifications` says the rest.
+   */
+  verify: { runId: string };
 }
 
 export type QueueName = keyof JobData;
@@ -55,6 +60,12 @@ export const DEFAULT_IMAGE_CONCURRENCY = 2;
  * to at most an hour, about three hours in all; the last one records the object as failed.
  */
 export const MIRROR_RETRY_LIMIT = 8;
+
+/**
+ * How long a full verification may run before pg-boss stops it (its `job.signal` aborts); the run
+ * is then recorded as failed (docs/adr/0030).
+ */
+export const VERIFY_TIMEOUT_SECONDS = 4 * 60 * 60;
 
 /**
  * Retry and retention per queue. A failed job is retried with exponential backoff
@@ -134,6 +145,16 @@ export const QUEUES = {
     retryDelayMax: 60 * 60,
     // A 1 GB video at the R2 driver's 30 s + 1 s per MB takes under 18 minutes.
     expireInSeconds: 30 * 60,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  verify: {
+    name: 'verify',
+    // One job per run. No singleton: a job a crash left behind would block new runs until it
+    // expires; the `media_verifications` rows keep one run at a time instead (docs/adr/0030).
+    policy: 'standard',
+    // A failed run is recorded and the admin starts another one.
+    retryLimit: 0,
+    expireInSeconds: VERIFY_TIMEOUT_SECONDS,
     deleteAfterSeconds: 7 * 24 * 60 * 60,
   },
   cleanup: {
