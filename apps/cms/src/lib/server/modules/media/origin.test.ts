@@ -447,7 +447,7 @@ describe.skipIf(!baseUrl)('media origin and full verification', { timeout: 60_00
     expect(item.variants.find((v) => v.name === first!.name)!.url).toBe(
       `${CMS}/uploads/${firstKey}`,
     );
-    expect(item.variants.filter((v) => v.url.startsWith(R2_BASE)).length).toBe(
+    expect(item.variants.filter((v) => v.url.startsWith(`${R2_BASE}/`)).length).toBe(
       item.variants.length - 1,
     );
 
