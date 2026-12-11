@@ -53,7 +53,7 @@ pg-boss（[ADR 0019](0019-jobs-and-daily-backups.md)），`content.*` 挂在第 
 | `media.replaced`       | 替换媒体文件                                                                                                                                                                                                                             |
 | `webhook.test`         | 管理员在“接入与 API”点“发送测试事件”                                                                                                                                                                                                     |
 
-只登记、不发送：`media.origin_changed`（M3 分发源切换）、`redirects.updated`（第 5 项 seo，已开始发送，见 [ADR 0023](0023-seo.md)）；`inquiry.created`（M4）
+只登记、不发送：`media.origin_changed`（M3 分发源切换，已开始发送，见 [ADR 0030](0030-media-origin.md)）、`redirects.updated`（第 5 项 seo，已开始发送，见 [ADR 0023](0023-seo.md)）；`inquiry.created`（M4）
 发往询盘通知地址、不发前台，不在本项的契约里。模块开关在 M2 还没有后台入口（只在初始化时写入），开关变更的
 `site.updated` 随入口一起做。
 
@@ -197,7 +197,7 @@ pg-boss（[ADR 0019](0019-jobs-and-daily-backups.md)），`content.*` 挂在第 
 
 ## 延后
 
-- `media.origin_changed`：M3（R2 分发源切换）；`redirects.updated`：第 5 项 seo（已实现，见 [ADR 0023](0023-seo.md)）；`inquiry.created` 与询盘通知模板：M4。
+- `media.origin_changed`：M3（R2 分发源切换，已实现，见 [ADR 0030](0030-media-origin.md)）；`redirects.updated`：第 5 项 seo（已实现，见 [ADR 0023](0023-seo.md)）；`inquiry.created` 与询盘通知模板：M4。
 - `system/status` 中的 Webhook 成败数：第 7 项（读 `webhook_deliveries`；已实现，见
   [ADR 0025](0025-management-api-and-system-status.md)）。
 - 模块开关的 `site.updated`：开关有后台入口时。
