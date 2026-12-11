@@ -170,8 +170,9 @@ Try this once before you rely on it (chapter 9: a restore drill before each rele
 
 Media files always live in the `uploads` volume; that copy stays the primary one. Cloudflare R2
 adds a copy on Cloudflare: media delivered from R2's public domain and, later, the off-site copy
-of the backups. This version connects, tests and mirrors to R2 (Media → Storage settings, admins
-only); switching the delivery origin and off-site backups follow in later versions.
+of the backups. This version connects, tests and mirrors to R2, switches the media origin and
+verifies both sides (Media → Storage settings, admins only); off-site backups follow in a later
+version.
 
 1. In the Cloudflare dashboard, create an R2 bucket for the media, e.g. `example-media`. Pick the
    EU or FedRAMP jurisdiction only if you need it; the CMS asks which one.
@@ -217,13 +218,50 @@ Once the test passed, click "Enable mirroring" on the same card:
   when the URI path ends in `.svg`, as the local file route does.
 - While mirroring is on, the R2 settings cannot be removed and the Account ID, jurisdiction and
   bucket cannot change. A new Access Key ID, Secret or public domain pauses the sync until a new
-  test passes. To switch buckets, disable mirroring, change and test the settings, then enable it
+  test passes (the public domain cannot change at all while R2 is the media origin). To switch buckets, disable mirroring, change and test the settings, then enable it
   again: every file is uploaded to the new bucket, and the old one is yours to clean up.
 - Disabling mirroring deletes nothing on R2 and keeps the sync records; enabling it again with the
   same bucket only uploads what changed meanwhile.
-- An exported instance configuration says `storage.mode: mirror`. A new instance set up from it
-  still starts `local`: the R2 credentials are not in the configuration, so connect R2 again
-  there.
+- An exported instance configuration says `storage.mode: mirror` (and `storage.origin: r2` while
+  R2 is the media origin). A new instance set up from it still starts with `local` for both: the
+  R2 credentials are not in the configuration, so connect R2 again there.
+
+### Media origin
+
+The "Media origin" card decides where the media URLs of the Delivery API point: this server
+(`https://<cms>/uploads/…`, the default) or R2's public domain.
+
+- R2 can become the origin once mirroring is on, not paused and its backfill is complete. Run a
+  full verification first (below) if you want to be sure R2 has every file intact; failed items
+  do not stop the switch.
+- With R2 as the origin, each file whose copy on R2 is synced gets its R2 URL; a file still
+  pending or failed (e.g. uploaded while the sync was paused) keeps its local URL until it is on
+  R2. SVG files always keep their local URL: this server serves them with a restrictive
+  Content-Security-Policy. The admin always shows local URLs.
+- Every switch sends the `media.origin_changed` webhook (`allPaths: true`) so the frontend
+  refreshes everything, and is recorded in the audit log. `GET /site` returns `mediaOrigin`: the
+  current origin with `localBaseUrl` and `r2BaseUrl`. A frontend's Content-Security-Policy has to
+  allow both, since files not on R2 yet come from this server; the example frontend does so.
+- Switching back to this server is always possible. Disabling mirroring switches back as well.
+  To change the public domain, switch back first; a new Access Key ID or Secret only pauses the
+  sync, and the synced files are still served from R2.
+
+### Full verification
+
+"Full verification" under "Storage status" compares every file in the `uploads` volume with its
+copy on R2, as a worker job with its progress on the page:
+
+- It lists the bucket, then reads each local file (size and SHA-256) and checks the size and the
+  `x-amz-meta-sha256` of its copy on R2.
+- A copy on R2 that is missing or different is handed back to the mirror and uploaded again. A
+  local file that is missing or damaged is fetched back from R2, checked against its SHA-256
+  before and after writing. A file bad on both sides is listed with its media item: replace or
+  delete it. The system status warns (`verify_unrecoverable`) until a later run finds none.
+- Objects on R2 the library does not know (an older bucket's files, uploads by hand) are counted
+  and the first 50 listed; nothing is deleted on R2.
+- It needs mirroring on and not paused; one run at a time. A run that makes no progress for 10
+  minutes (e.g. the worker stopped) counts as interrupted and a new one can start; a run stops
+  after 4 hours. The last 20 runs are kept.
 
 ## Roles and a separate worker
 
