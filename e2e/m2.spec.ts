@@ -290,24 +290,55 @@ test('a scheduled page goes live at its time, a cancelled one never, and writers
   expect((await delivery('/pages/never-shown?locale=en')).status()).toBe(404);
 });
 
-/** The latest webhook delivery of the instance. */
-async function latestDelivery(): Promise<{
+interface WebhookDelivery {
   id: string;
   event: string;
   status: string;
   attempts: number;
   error: string | null;
-}> {
+}
+
+/** The instance's webhook deliveries, newest first. */
+async function webhookDeliveries(): Promise<WebhookDelivery[]> {
   const pool = instanceDatabase();
   try {
-    const result = await pool.query(
+    const result = await pool.query<WebhookDelivery>(
       `select id, event, status, attempt_count as attempts, error from webhook_deliveries
-       order by created_at desc, id desc limit 1`,
+       order by created_at desc, id desc`,
     );
-    return result.rows[0];
+    return result.rows;
   } finally {
     await pool.end();
   }
+}
+
+/** A webhook delivery by its ID. */
+async function webhookDelivery(id: string): Promise<WebhookDelivery> {
+  const found = (await webhookDeliveries()).find((d) => d.id === id);
+  if (!found) throw new Error(`no webhook delivery ${id}`);
+  return found;
+}
+
+/** The IDs of every webhook delivery so far: read before an action that writes one. */
+async function webhookDeliveryIds(): Promise<string[]> {
+  return (await webhookDeliveries()).map((d) => d.id);
+}
+
+/**
+ * The `event` delivery an action wrote, once it is there: the one delivery of that event whose ID
+ * is not in `before` (read before the action). Taking the newest delivery instead can return the
+ * previous one, whose status and attempts may already look like the awaited ones.
+ */
+async function newWebhookDelivery(
+  event: string,
+  before: readonly string[],
+): Promise<WebhookDelivery> {
+  const added = async () =>
+    (await webhookDeliveries()).filter((d) => d.event === event && !before.includes(d.id));
+  await expect.poll(async () => (await added()).length, { timeout: 10_000 }).toBeGreaterThan(0);
+  const found = await added();
+  expect(found, `one new ${event} delivery`).toHaveLength(1);
+  return found[0]!;
 }
 
 /**
@@ -413,8 +444,18 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
   site.stdout.on('data', (chunk: Buffer) => {
     siteLog += chunk.toString();
   });
-  const settled = (status: string) =>
-    expect.poll(async () => (await latestDelivery()).status, { timeout: 20_000 }).toBe(status);
+  // Every step pins the delivery it waits for by ID (newWebhookDelivery): the previous one may
+  // already have the awaited status or number of attempts.
+  const settled = (id: string, status: string) =>
+    expect.poll(async () => (await webhookDelivery(id)).status, { timeout: 20_000 }).toBe(status);
+  /** What the receiver got for a delivery, in order. */
+  const relayedOf = (id: string) =>
+    relayed.filter((entry) => entry.headers['x-bluepax-delivery-id'] === id);
+  /** A delivery's row in the list on /integration. */
+  const deliveryRow = (id: string) =>
+    page.locator('main tr').filter({ has: page.locator(`a[href="/integration/webhooks/${id}"]`) });
+  const sendTestEvent = () =>
+    page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
   try {
     await expect
       .poll(
@@ -428,17 +469,17 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
       .toBe(200);
 
     // A test event: signed, verified by the frontend, listed as delivered.
-    await page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
+    let before = await webhookDeliveryIds();
+    await sendTestEvent();
     await expect(page.getByText(/^Test event queued/)).toBeVisible();
-    await settled('delivered');
-    const test = await latestDelivery();
-    expect(test.event).toBe('webhook.test');
-    expect(relayed.at(-1)!.headers['x-bluepax-delivery-id']).toBe(test.id);
-    expect(relayed.at(-1)!.answer).toEqual({ status: 200, body: '{"ok":true}' });
+    const test = await newWebhookDelivery('webhook.test', before);
+    await settled(test.id, 'delivered');
+    expect(relayedOf(test.id).map((entry) => entry.answer)).toEqual([
+      { status: 200, body: '{"ok":true}' },
+    ]);
     await expect.poll(() => siteLog).toContain(`[webhook] webhook.test ${test.id}`);
     await page.reload();
-    const row = page.locator('main tr').filter({ hasText: 'webhook.test' }).first();
-    await expect(row.getByText('Delivered')).toBeVisible();
+    await expect(deliveryRow(test.id).getByText('Delivered')).toBeVisible();
 
     // Publishing a page: the frontend drops what it had cached for that page.
     await page.goto(`${E2E.site}/en`);
@@ -450,12 +491,14 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
     await heroTitle.fill('Announced by a webhook');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('Saved as unpublished changes')).toBeVisible();
+    before = await webhookDeliveryIds();
     await page.getByRole('button', { name: 'Publish changes' }).click();
     await expect(page.getByText('Saved and published.')).toBeVisible();
-    await settled('delivered');
-    const published = await latestDelivery();
-    expect(published.event).toBe('content.published');
-    const payload = JSON.parse(relayed.at(-1)!.body);
+    const published = await newWebhookDelivery('content.published', before);
+    await settled(published.id, 'delivered');
+    const announcements = relayedOf(published.id);
+    expect(announcements).toHaveLength(1);
+    const payload = JSON.parse(announcements[0]!.body);
     expect(payload).toMatchObject({ event: 'content.published', contentType: 'page' });
     expect(payload.paths).toContain('/en');
     const announced = `[webhook] content.published ${published.id}: `;
@@ -467,23 +510,27 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
     // frontend recognises it as a duplicate.
     mode = 'lose-answer';
     await page.goto('/integration');
-    await page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
-    await expect.poll(async () => (await latestDelivery()).attempts, { timeout: 20_000 }).toBe(1);
-    const lost = await latestDelivery();
-    expect(lost).toMatchObject({ status: 'pending', error: 'http_status' });
+    before = await webhookDeliveryIds();
+    await sendTestEvent();
+    const lost = await newWebhookDelivery('webhook.test', before);
+    await expect
+      .poll(async () => (await webhookDelivery(lost.id)).attempts, { timeout: 20_000 })
+      .toBe(1);
+    expect(await webhookDelivery(lost.id)).toMatchObject({
+      status: 'pending',
+      error: 'http_status',
+    });
     await page.reload();
-    await expect(
-      page.locator('main tr').filter({ hasText: 'webhook.test' }).first().getByText('Retrying'),
-    ).toBeVisible();
+    await expect(deliveryRow(lost.id).getByText('Retrying')).toBeVisible();
     mode = 'pass';
     await retryNow(lost.id);
-    await settled('delivered');
-    const [first, retry] = relayed.slice(-2);
-    expect(retry!.headers['x-bluepax-delivery-id']).toBe(lost.id);
-    expect(first!.headers['x-bluepax-delivery-id']).toBe(lost.id);
+    await settled(lost.id, 'delivered');
+    const attempts = relayedOf(lost.id);
+    expect(attempts).toHaveLength(2);
+    const [first, retry] = attempts;
     expect(retry!.headers['x-bluepax-signature']).not.toBe(first!.headers['x-bluepax-signature']);
     expect(retry!.answer).toEqual({ status: 200, body: '{"duplicate":true}' });
-    expect((await latestDelivery()).attempts).toBe(2);
+    expect((await webhookDelivery(lost.id)).attempts).toBe(2);
 
     // Replayed or forged requests: a duplicate, and a 401.
     const replay = (body: string) =>
@@ -501,10 +548,11 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
 
     // 410: failed at once, no retry; resent from its page as a new delivery.
     mode = 'gone';
-    await page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
-    await settled('failed');
-    const gone = await latestDelivery();
-    expect(gone).toMatchObject({ attempts: 1, error: 'gone' });
+    before = await webhookDeliveryIds();
+    await sendTestEvent();
+    const gone = await newWebhookDelivery('webhook.test', before);
+    await settled(gone.id, 'failed');
+    expect(await webhookDelivery(gone.id)).toMatchObject({ attempts: 1, error: 'gone' });
     mode = 'pass';
     await page.goto(`/integration/webhooks/${gone.id}`);
     await expect(
@@ -514,9 +562,10 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
     await expect(page).not.toHaveURL(new RegExp(gone.id));
     const resent = /\/integration\/webhooks\/([0-9a-f-]{36})/.exec(page.url())![1]!;
     await expect(page.getByRole('link', { name: gone.id })).toBeVisible();
-    await settled('delivered');
-    expect(relayed.at(-1)!.headers['x-bluepax-delivery-id']).toBe(resent);
-    expect(relayed.at(-1)!.answer).toEqual({ status: 200, body: '{"ok":true}' });
+    await settled(resent, 'delivered');
+    expect(relayedOf(resent).map((entry) => entry.answer)).toEqual([
+      { status: 200, body: '{"ok":true}' },
+    ]);
   } finally {
     site.kill();
     receiver.closeAllConnections();
@@ -527,7 +576,7 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
 test('editors cannot see or change the webhook', async ({ page }) => {
   await logIn(page, E2E.editor);
   expect((await page.goto('/integration'))?.status()).toBe(403);
-  const delivery = await latestDelivery();
+  const delivery = (await webhookDeliveries())[0]!;
   expect((await page.goto(`/integration/webhooks/${delivery.id}`))?.status()).toBe(403);
   for (const action of ['webhook', 'webhookSecret', 'webhookTest', 'resend']) {
     const response = await page.request.post(`/integration?/${action}`, {
