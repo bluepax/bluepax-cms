@@ -152,12 +152,20 @@ describe.skipIf(!baseUrl)('instance initialisation', { timeout: 30_000 }, () => 
     expect(await instanceState(target)).toEqual({ initialized: true, hasAdmin: false });
   });
 
-  it('starts local only, even from the export of a mirrored instance (docs/adr/0029)', async () => {
+  it('starts local only, even from the export of a mirrored instance (docs/adr/0029, 0030)', async () => {
     const db = await freshDb('instance_mirror');
     const preset = configFromPreset({ ...answers, type: 'blog' });
-    const config = validateConfig({ ...preset, storage: { ...preset.storage, mode: 'mirror' } });
+    const config = validateConfig({
+      ...preset,
+      storage: { ...preset.storage, mode: 'mirror', origin: 'r2' },
+    });
+    expect(config.storage.origin).toBe('r2');
     await initializeInstance(db, config, { registry, source: 'config-file' });
-    expect((await exportInstanceConfig(db)).storage).toEqual({ ...config.storage, mode: 'local' });
+    expect((await exportInstanceConfig(db)).storage).toEqual({
+      ...config.storage,
+      mode: 'local',
+      origin: 'local',
+    });
   });
 
   it('after an unattended start, creates only the first admin, once', async () => {

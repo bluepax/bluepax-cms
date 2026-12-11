@@ -218,6 +218,14 @@ export async function trackContent(tx: Executor, ref: ContentRef): Promise<Conte
 }
 
 /**
+ * `media.origin_changed` (docs/adr/0030): every media URL the APIs return may have changed, so the
+ * frontend refreshes everything. Written in the transaction that switches the origin.
+ */
+export async function emitMediaOriginChanged(tx: Executor): Promise<void> {
+  await emitWebhook(tx, 'media.origin_changed', SITE_FIELDS);
+}
+
+/**
  * `media.replaced`: the pages of every record that uses the media item, live or in a working
  * copy; a use by the site settings (logo, icon, publisher) or the SEO defaults (the default
  * share image) affects every page.

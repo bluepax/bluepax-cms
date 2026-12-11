@@ -10,18 +10,21 @@
   import { mediaErrorText } from '#lib/media.ts';
   import { failedFields, keepValues } from '#lib/ui.ts';
   import Notice from '../../settings/notice.svelte';
+  import Origin from './origin.svelte';
   import R2 from './r2.svelte';
   import Status from './status.svelte';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
 
-  /** How often the status is reloaded while the mirror has work waiting. */
+  /** How often the status is reloaded while the mirror has work waiting or a verification runs. */
   const REFRESH_MS = 3_000;
   $effect(() => {
     const { active, stats } = data.mirror;
     const backfilling = !!stats.backfill && !stats.backfill.completedAt && stats.failed === 0;
-    if (!active || (stats.pending === 0 && !backfilling)) return;
+    const verifying = ['queued', 'running'].includes(data.verification.latest?.status ?? '');
+    const syncing = active && (stats.pending > 0 || backfilling);
+    if (!syncing && !verifying) return;
     const timer = setInterval(() => void invalidate('app:storage'), REFRESH_MS);
     return () => clearInterval(timer);
   });
@@ -55,16 +58,32 @@
     mirrorEnable: m.media_mirror_enabled(),
     mirrorDisable: m.media_mirror_disabled(),
     mirrorRetry: m.media_storage_retried(),
+    originR2: m.media_origin_switched_r2(),
+    originLocal: m.media_origin_switched_local(),
+    verifyStart: m.media_verify_started(),
   }}
   errorText={(code) => mediaErrorText(code)}
 />
 
 <div class="grid max-w-3xl gap-6">
-  <Status mirror={data.mirror} failuresShown={data.failuresShown} timeZone={data.timeZone} />
+  <Status
+    mirror={data.mirror}
+    verification={data.verification}
+    failuresShown={data.failuresShown}
+    timeZone={data.timeZone}
+  />
+
+  <Origin
+    origin={data.origin}
+    stats={data.mirror.stats}
+    verified={data.verification.finished}
+    timeZone={data.timeZone}
+  />
 
   <R2
     r2={data.r2}
     mirror={data.mirror}
+    origin={data.origin.origin}
     endpoint={data.r2Endpoint}
     timeZone={data.timeZone}
     {form}

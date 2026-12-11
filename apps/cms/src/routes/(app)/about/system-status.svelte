@@ -61,6 +61,7 @@
     paused: m.status_reason_paused,
     sync_failed: m.status_reason_sync_failed,
     sync_stalled: m.status_reason_sync_stalled,
+    verify_unrecoverable: m.status_reason_verify_unrecoverable,
   };
 
   const uses: Record<string, () => string> = {
@@ -165,6 +166,14 @@
         }
         if (sync.lastSyncedAt) {
           lines.push(m.status_storage_sync_last({ date: formatDate(sync.lastSyncedAt) }));
+        }
+        lines.push(
+          m.status_storage_sync_origin({
+            origin: sync.origin === 'r2' ? m.media_origin_r2() : m.media_origin_local(),
+          }),
+        );
+        if (sync.verification) {
+          lines.push(m.status_storage_sync_verified({ date: formatDate(sync.verification.at) }));
         }
         return lines;
       }

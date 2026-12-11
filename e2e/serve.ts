@@ -1,11 +1,10 @@
 // Starts the built CMS (apps/cms/build, run `pnpm build` first) for the end-to-end tests: an
-// empty database `<TEST_DATABASE_URL's database>_e2e`, temporary upload and backup folders and
+// empty database `<TEST_DATABASE_URL's database>_e2e`, emptied upload and backup folders and
 // throw-away secrets, so every run begins at the setup wizard (chapter 12, docs/adr/0016).
 //   TEST_DATABASE_URL=postgres://… node e2e/serve.ts
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { mkdir, rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { freshTestDatabase } from '../packages/db/src/testing.ts';
 import { E2E } from './config.ts';
 
@@ -17,16 +16,17 @@ if (!base) {
   process.exit(1);
 }
 
-const temp = await mkdtemp(join(tmpdir(), 'bluepax-e2e-'));
-await rm(E2E.backupsDir, { recursive: true, force: true });
-await mkdir(E2E.backupsDir, { recursive: true });
+for (const dir of [E2E.backupsDir, E2E.uploadsDir]) {
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+}
 Object.assign(process.env, {
   NODE_ENV: 'production',
   DATABASE_URL: await freshTestDatabase(base, 'e2e'),
   APP_SECRET: randomBytes(48).toString('base64'),
   ENCRYPTION_KEY: randomBytes(32).toString('base64'),
   BLUEPAX_INSTALL_TOKEN: E2E.installToken,
-  BLUEPAX_UPLOADS_DIR: join(temp, 'uploads'),
+  BLUEPAX_UPLOADS_DIR: E2E.uploadsDir,
   BLUEPAX_BACKUPS_DIR: E2E.backupsDir,
   BLUEPAX_MIGRATIONS_DIR: resolve('packages/db/migrations'),
   // As in deploy/docker-compose.yml: above the largest upload limit.

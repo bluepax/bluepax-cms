@@ -64,6 +64,9 @@ storage:
   # `local`; an export of a mirrored instance says `mirror` (local + Cloudflare R2), but a new
   # instance always starts `local`: R2 is connected and mirroring enabled in the admin.
   mode: local
+  # Where API media URLs point: `local` (the CMS) or `r2` (only with `mirror`); a new instance
+  # always starts `local` too, R2 becomes the origin in the admin once the backfill is done.
+  origin: local
   # Media cache lifetime in days (Cache-Control max-age), and upload limits per kind in MB.
   cacheDays: 365
   uploadLimitsMb:

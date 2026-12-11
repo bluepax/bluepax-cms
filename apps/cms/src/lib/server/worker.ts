@@ -1,8 +1,9 @@
-// The worker role (chapter 9, "接口与后台任务"; docs/adr/0019, 0021, 0022, 0028, 0029): registers
-// the job handlers — those of @bluepax/jobs with the services they need, scheduled publishing,
-// which calls the modules' publish functions, webhook deliveries, the derived files of media, the
-// R2 mirror and the daily clean-up — hands written webhook deliveries, pending media and mirror
-// work to their queues and keeps the schedules in line with the settings.
+// The worker role (chapter 9, "接口与后台任务"; docs/adr/0019, 0021, 0022, 0028, 0029, 0030):
+// registers the job handlers — those of @bluepax/jobs with the services they need, scheduled
+// publishing, which calls the modules' publish functions, webhook deliveries, the derived files of
+// media, the R2 mirror, full verifications against R2 and the daily clean-up — hands written
+// webhook deliveries, pending media and mirror work to their queues and keeps the schedules in line
+// with the settings.
 // Started only after the migrations and only in processes whose BLUEPAX_ROLES include
 // `worker`; it never sees a request.
 import type { Database } from '@bluepax/db';
@@ -24,6 +25,7 @@ import {
   runMirrorJob,
 } from './modules/media/mirror.ts';
 import { r2Driver } from './modules/media/r2.ts';
+import { runVerification } from './modules/media/verification.ts';
 import { cleanupLogs } from './modules/seo/not-found.ts';
 import { runScheduledPublication } from './scheduled-publishing.ts';
 import { cleanupWebhookDeliveries } from './webhooks/cleanup.ts';
@@ -67,7 +69,7 @@ export interface Worker {
 export async function startWorker(options: WorkerOptions): Promise<Worker> {
   const { jobs, db, backupsDir: dir } = options;
   const timers: NodeJS.Timeout[] = [];
-  const queues = ['publish', 'webhook', 'image', 'mirror', 'cleanup'];
+  const queues = ['publish', 'webhook', 'image', 'mirror', 'verify', 'cleanup'];
 
   /** Runs `task` now and then every `ms`, never twice at once; errors are logged. */
   const every = async (ms: number, failure: string, task: () => Promise<unknown>) => {
@@ -119,24 +121,18 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
 
   // The R2 mirror (docs/adr/0029): missing uploads, header rewrites and deletions are handed to
   // the queue here; each job reads the R2 settings afresh, so changed keys apply at once.
-  await jobs.work(
-    'mirror',
-    (job) =>
-      runMirrorJob(
-        {
-          db,
-          storage: options.storage,
-          r2: () => r2Driver(db, { key: options.encryptionKey, endpoint: options.r2Endpoint }),
-        },
-        job,
-      ),
-    { concurrency: MIRROR_CONCURRENCY },
-  );
+  const r2 = () => r2Driver(db, { key: options.encryptionKey, endpoint: options.r2Endpoint });
+  await jobs.work('mirror', (job) => runMirrorJob({ db, storage: options.storage, r2 }, job), {
+    concurrency: MIRROR_CONCURRENCY,
+  });
   await every(
     MIRROR_RELAY_INTERVAL_MS,
     'could not hand media to the mirror queue',
     mirrorRelay(db, jobs),
   );
+
+  // Full verifications against R2 (docs/adr/0030), one at a time: an admin starts them.
+  await jobs.work('verify', (job) => runVerification({ db, storage: options.storage, r2 }, job));
 
   // Daily: webhook deliveries (30 days), the 404 log and the audit log (the `logs` section of
   // the configuration, chapter 13: 90 and 365 days; docs/adr/0023); failed mirror objects are

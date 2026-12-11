@@ -631,6 +631,7 @@ describe.skipIf(!baseUrl)('media module', { timeout: IMAGE_TEST_TIMEOUT }, () =>
     );
     expect((await exportInstanceConfig(db)).storage).toEqual({
       mode: 'local',
+      origin: 'local',
       cacheDays: 90,
       uploadLimitsMb: { image: 10, document: 50, video: 100 },
     });

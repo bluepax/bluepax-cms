@@ -67,7 +67,7 @@ describe('media access', () => {
       './processing/+server.ts',
       './storage/+page.server.ts',
     ]);
-    expect(handlers.filter((h) => h.method === 'POST').length).toBe(15);
+    expect(handlers.filter((h) => h.method === 'POST').length).toBe(18);
     expect(storage.map((h) => h.name)).toEqual([
       './storage/+page.server.ts load',
       './storage/+page.server.ts ?/save',
@@ -76,6 +76,9 @@ describe('media access', () => {
       './storage/+page.server.ts ?/r2Remove',
       './storage/+page.server.ts ?/mirrorEnable',
       './storage/+page.server.ts ?/mirrorDisable',
+      './storage/+page.server.ts ?/originR2',
+      './storage/+page.server.ts ?/originLocal',
+      './storage/+page.server.ts ?/verifyStart',
       './storage/+page.server.ts ?/mirrorRetry',
     ]);
   });

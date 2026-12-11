@@ -1,9 +1,11 @@
 // Media in Delivery responses (docs/spec/README.md chapter 6: absolute URLs at the current
-// distribution origin, size, alt per language and derived files; docs/adr/0012). Local storage is
-// the only origin in M1, so URLs start with the CMS's public origin.
+// distribution origin, size, alt per language and derived files; docs/adr/0012). Local URLs start
+// with the CMS's public origin; with R2 as the origin, each file synced there gets its R2 URL
+// (docs/adr/0030).
 import type { Executor } from '@bluepax/db';
 import type { StorageDriver } from '@bluepax/storage';
 import { getMediaViews, type MediaView } from '../modules/media/library.ts';
+import type { MediaDistribution } from '../modules/media/origin.ts';
 import type { Media, OgImage } from '@bluepax/cms-client/contract';
 
 export function absoluteMediaUrl(origin: string, url: string): string {
@@ -35,12 +37,19 @@ export class MediaLoader {
   readonly #db: Executor;
   readonly #storage: StorageDriver;
   readonly #origin: string;
+  readonly #distribution: MediaDistribution | undefined;
   readonly #cache = new Map<string, Media | null>();
 
-  constructor(db: Executor, storage: StorageDriver, origin: string) {
+  constructor(
+    db: Executor,
+    storage: StorageDriver,
+    origin: string,
+    distribution?: MediaDistribution,
+  ) {
     this.#db = db;
     this.#storage = storage;
     this.#origin = origin;
+    this.#distribution = distribution;
   }
 
   /** Fetches the items that are not cached yet. */
@@ -49,7 +58,7 @@ export class MediaLoader {
       (id): id is string => typeof id === 'string' && !this.#cache.has(id),
     );
     if (missing.length === 0) return;
-    const views = await getMediaViews(this.#db, this.#storage, missing);
+    const views = await getMediaViews(this.#db, this.#storage, missing, this.#distribution);
     for (const id of missing) this.#cache.set(id, null);
     for (const view of views) this.#cache.set(view.id, toDeliveryMedia(this.#origin, view));
   }

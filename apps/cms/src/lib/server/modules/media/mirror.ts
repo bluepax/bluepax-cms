@@ -37,7 +37,7 @@ import { log } from '../../log.ts';
 import { MediaError } from './errors.ts';
 import type { Actor } from './library.ts';
 import { R2_SETTINGS_KEY, r2Readiness, type R2Target } from './r2.ts';
-import { mediaCacheControl, readStorageConfig } from './storage.ts';
+import { mediaCacheControl, readStorageConfig, writeMediaOrigin } from './storage.ts';
 
 export const MIRROR_SETTINGS_KEY = 'storage.mirror';
 /** The driver name of the mirror rows. */
@@ -180,11 +180,15 @@ export async function enableMirror(db: Database, actor: Actor): Promise<void> {
   });
 }
 
-/** Switches mirroring off. Files on R2 and the rows stay; uploads continue locally. */
+/**
+ * Switches mirroring off. Files on R2 and the rows stay; uploads continue locally. With R2 as the
+ * distribution origin, the origin goes back to local first (chapter 5; docs/adr/0030).
+ */
 export async function disableMirror(db: Database, actor: Actor): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${R2_SETTINGS_KEY}))`);
     if ((await readStorageConfig(tx)).mode !== 'mirror') return;
+    await writeMediaOrigin(tx, 'local', actor, 'mirror_disabled');
     await updateInstanceConfig(tx, (c) => ({ ...c, storage: { ...c.storage, mode: 'local' } }));
     await audit(tx, {
       action: 'media.mirror_disable',

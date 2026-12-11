@@ -11,6 +11,7 @@
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import type { MediaOrigin } from '@bluepax/presets';
   import type { MirrorState } from '#lib/server/modules/media/mirror.ts';
   import type { R2TestStep, R2View } from '#lib/server/modules/media/r2.ts';
   import { failedFields, formatDateIn, selectClass } from '#lib/ui.ts';
@@ -18,20 +19,29 @@
   import { r2ErrorText } from './r2-errors.ts';
 
   // R2 connection of chapter 5 ("接入 R2", docs/adr/0027): save, test, remove; and switching the
-  // mirror on and off (docs/adr/0029). While it is on, the bucket is fixed and the settings stay.
+  // mirror on and off (docs/adr/0029). While it is on, the bucket is fixed and the settings stay;
+  // while R2 is the media origin, so is the public domain (docs/adr/0030).
   let {
     r2,
     mirror,
+    origin,
     endpoint,
     timeZone,
     form,
   }: {
     r2: R2View | null;
     mirror: MirrorState;
+    /** The media origin (docs/adr/0030): while it is R2, the public domain is fixed. */
+    origin: MediaOrigin;
     endpoint: string | null;
     timeZone: string;
     form: unknown;
   } = $props();
+
+  const domainLocked = $derived(origin === 'r2');
+  const confirmDisable = (event: MouseEvent) => {
+    if (domainLocked && !confirm(m.media_mirror_disable_confirm_origin())) event.preventDefault();
+  };
 
   const bad = $derived(failedFields(form, 'r2Save'));
   /** Fields fixed while mirroring is on look fixed, too. */
@@ -147,7 +157,9 @@
           </div>
           {#if mirror.enabled}
             <form method="POST" action="?/mirrorDisable" use:enhance>
-              <Button type="submit" variant="outline">{m.media_mirror_disable()}</Button>
+              <Button type="submit" variant="outline" onclick={confirmDisable}>
+                {m.media_mirror_disable()}
+              </Button>
             </form>
           {:else}
             <form method="POST" action="?/mirrorEnable" use:enhance>
@@ -265,11 +277,13 @@
           required
           placeholder="https://media.example.com"
           value={r2?.publicBaseUrl ?? ''}
+          readonly={domainLocked}
+          class={domainLocked ? lockedClass : undefined}
           aria-invalid={bad('publicBaseUrl')}
           aria-describedby="r2-public-hint"
         />
         <p id="r2-public-hint" class="text-muted-foreground text-xs">
-          {m.media_r2_public_url_hint()}
+          {domainLocked ? m.media_r2_public_url_locked() : m.media_r2_public_url_hint()}
         </p>
       </div>
       <div class="flex flex-wrap gap-2">

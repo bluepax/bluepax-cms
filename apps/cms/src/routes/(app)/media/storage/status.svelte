@@ -10,20 +10,39 @@
     MirrorState,
     MirrorStats,
   } from '#lib/server/modules/media/mirror.ts';
+  import type { Verifications } from '#lib/server/modules/media/verification.ts';
   import { formatDateIn } from '#lib/ui.ts';
   import { r2ErrorText } from './r2-errors.ts';
+  import { verifyErrorText } from './verify-texts.ts';
 
-  // "存储状态" of chapter 5 (docs/adr/0029): the mode, files and space per location, what is
-  // still to sync or failed, the backfill and the failed items with a retry.
+  // "存储状态" of chapter 5 (docs/adr/0029, 0030): the mode, files and space per location, what is
+  // still to sync or failed, the backfill, the failed items with a retry and the full verification.
   let {
     mirror,
+    verification,
     failuresShown,
     timeZone,
   }: {
     mirror: MirrorState & { stats: MirrorStats; failures: MirrorFailure[] };
+    verification: Verifications;
     failuresShown: number;
     timeZone: string;
   } = $props();
+
+  /** Keys the result lists of unsynced and unknown objects (the first ones only). */
+  const LISTED_KEYS = 50;
+  const latest = $derived(verification.latest);
+  const running = $derived(latest?.status === 'queued' || latest?.status === 'running');
+  const finished = $derived(verification.finished);
+  const result = $derived(finished?.status === 'done' ? finished.result : null);
+  const verifyPercent = $derived(
+    latest?.total ? Math.floor((latest.checked / latest.total) * 100) : 0,
+  );
+  const localProblem = {
+    missing: m.media_verify_local_missing,
+    corrupt: m.media_verify_local_corrupt,
+  };
+  const r2Problem = { missing: m.media_verify_r2_missing, mismatch: m.media_verify_r2_mismatch };
 
   const stats = $derived(mirror.stats);
   const backfill = $derived(stats.backfill);
@@ -157,6 +176,136 @@
           <p class="text-muted-foreground text-xs">
             {m.media_storage_failures_more({ count: String(failuresShown) })}
           </p>
+        {/if}
+      </section>
+    {/if}
+
+    {#if mirror.enabled || finished}
+      <section class="grid gap-2" aria-labelledby="verify-title" data-testid="verify">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 id="verify-title" class="text-sm font-medium">{m.media_verify()}</h3>
+            <p class="text-muted-foreground text-xs">{m.media_verify_hint()}</p>
+          </div>
+          <form method="POST" action="?/verifyStart" use:enhance>
+            <Button type="submit" variant="outline" disabled={!mirror.active || running}>
+              {m.media_verify_start()}
+            </Button>
+          </form>
+        </div>
+        {#if !mirror.active}
+          <p class="text-muted-foreground text-xs">{m.media_verify_needs_mirror()}</p>
+        {/if}
+
+        {#if latest && running}
+          <div class="grid max-w-md gap-1" data-testid="verify-progress">
+            <span class="text-muted-foreground">
+              {#if latest.status === 'queued'}
+                {m.media_verify_queued()}
+              {:else if latest.phase === 'listing'}
+                {m.media_verify_listing()}
+              {:else}
+                {m.media_verify_progress({
+                  checked: String(latest.checked),
+                  total: String(latest.total ?? 0),
+                })}
+              {/if}
+            </span>
+            <div
+              class="bg-muted h-2 overflow-hidden rounded-full"
+              role="progressbar"
+              aria-label={m.media_verify()}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={verifyPercent}
+            >
+              <div class="bg-primary h-full" style:width="{verifyPercent}%"></div>
+            </div>
+          </div>
+        {:else if latest?.status === 'interrupted'}
+          <p class="text-amber-700 dark:text-amber-500">{m.media_verify_interrupted()}</p>
+        {/if}
+
+        {#if finished?.finishedAt}
+          <div class="grid gap-2" data-testid="verify-result">
+            <p class="text-muted-foreground text-xs">
+              {m.media_verify_last({ time: formatDateIn(finished.finishedAt, timeZone) })}
+            </p>
+            {#if result}
+              <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                <dt class="text-muted-foreground">{m.media_verify_checked()}</dt>
+                <dd class="tabular-nums" data-testid="verify-checked">{result.checked}</dd>
+                <dt class="text-muted-foreground">{m.media_verify_ok()}</dt>
+                <dd class="tabular-nums" data-testid="verify-ok">{result.ok}</dd>
+                <dt class="text-muted-foreground">{m.media_verify_reuploaded()}</dt>
+                <dd class="tabular-nums" data-testid="verify-reuploaded">
+                  {result.reuploaded.length}
+                </dd>
+                <dt class="text-muted-foreground">{m.media_verify_fetched()}</dt>
+                <dd class="tabular-nums" data-testid="verify-fetched">{result.fetched.length}</dd>
+                <dt class="text-muted-foreground">{m.media_verify_not_synced()}</dt>
+                <dd class="tabular-nums" data-testid="verify-not-synced">
+                  {result.notSynced.count}
+                </dd>
+                <dt class="text-muted-foreground">{m.media_verify_unrecoverable()}</dt>
+                <dd class="tabular-nums" data-testid="verify-unrecoverable">
+                  {result.unrecoverable.length}
+                </dd>
+                <dt class="text-muted-foreground">{m.media_verify_orphans()}</dt>
+                <dd class="tabular-nums" data-testid="verify-orphans">{result.orphans.count}</dd>
+              </dl>
+              {#if result.unrecoverable.length > 0}
+                <div class="grid gap-1">
+                  <p class="text-destructive text-xs">{m.media_verify_unrecoverable_hint()}</p>
+                  <ul class="divide-y" data-testid="verify-unrecoverable-list">
+                    {#each result.unrecoverable as problem (problem.key)}
+                      <li class="grid gap-0.5 py-2">
+                        <a
+                          class="font-medium break-all underline-offset-4 hover:underline"
+                          href="/media/{problem.mediaId}"
+                        >
+                          {problem.key}
+                        </a>
+                        <span class="text-muted-foreground text-xs">
+                          {[
+                            problem.local ? localProblem[problem.local]() : null,
+                            problem.r2 ? r2Problem[problem.r2]() : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </li>
+                    {/each}
+                  </ul>
+                </div>
+              {/if}
+              {#if result.orphans.count > 0}
+                <details class="text-xs">
+                  <summary class="cursor-pointer">{m.media_verify_orphans()}</summary>
+                  <p class="text-muted-foreground mt-1">
+                    {m.media_verify_orphans_hint()}
+                    {#if result.orphans.count > result.orphans.keys.length}
+                      {m.media_verify_keys_hint({ count: String(LISTED_KEYS) })}
+                    {/if}
+                  </p>
+                  <ul
+                    class="mt-1 grid gap-0.5 font-mono break-all"
+                    data-testid="verify-orphan-keys"
+                  >
+                    {#each result.orphans.keys as key (key)}
+                      <li>{key}</li>
+                    {/each}
+                  </ul>
+                </details>
+              {/if}
+            {:else}
+              <p class="text-destructive text-xs" data-testid="verify-failed">
+                {verifyErrorText(finished.error)}
+              </p>
+            {/if}
+          </div>
+        {:else if !running}
+          <p class="text-muted-foreground text-xs">{m.media_verify_none()}</p>
         {/if}
       </section>
     {/if}

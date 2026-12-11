@@ -144,7 +144,7 @@ SVG 另加 `Content-Disposition: attachment`。
 
 ## 延后
 
-- 第 4 项：R2 为分发源（Delivery 返回 R2 地址、回退）、全量校验与从 R2 取回。
+- 第 4 项：R2 为分发源（Delivery 返回 R2 地址、回退）、全量校验与从 R2 取回。已完成，见 [0030](0030-media-origin.md)。
 - 第 7 项：真实 R2 上的验收，包括 R2 域名的 `X-Robots-Tag`（M1 验收第 20b 条）与可选的 SVG CSP 规则。
 - 清理旧 Bucket、对比 R2 上的孤立对象：不做，旧 Bucket 留给所有者。
 - 后台按单个媒体重试、失败项分页：有需求时再做。

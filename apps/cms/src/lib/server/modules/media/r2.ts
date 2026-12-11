@@ -3,7 +3,8 @@
 // instance configuration or its export: the Access Key ID and the Secret are encrypted with
 // ENCRYPTION_KEY, the Secret is never shown again. Saving and testing are separate steps; every
 // change of the values gives them a new revision, and mirroring (M3 item 3) needs a test of the
-// current revision that did not fail.
+// current revision that did not fail. While R2 is the distribution origin (docs/adr/0030), the
+// public domain stays as it is.
 import { randomUUID } from 'node:crypto';
 import { schema, type Database, type Executor } from '@bluepax/db';
 import {
@@ -184,6 +185,11 @@ export async function r2Readiness(
   };
 }
 
+/** The public domain of the saved settings (no decryption): media URLs on R2 start with it. */
+export async function r2PublicBaseUrl(db: Executor): Promise<string | null> {
+  return (await stored(db))?.publicBaseUrl ?? null;
+}
+
 export async function readR2Settings(db: Executor, key: Buffer): Promise<R2View | null> {
   const value = await stored(db);
   return value ? viewOf(value, key) : null;
@@ -250,12 +256,13 @@ export async function saveR2Settings(
     const fields = (['accountId', 'jurisdiction', 'bucket', 'publicBaseUrl'] as const).filter(
       (f) => before?.[f] !== settings[f],
     );
-    if (
-      before &&
-      TARGET_FIELDS.some((f) => fields.includes(f)) &&
-      (await readStorageConfig(tx)).mode === 'mirror'
-    ) {
+    const storage = before && fields.length > 0 ? await readStorageConfig(tx) : null;
+    if (storage?.mode === 'mirror' && TARGET_FIELDS.some((f) => fields.includes(f))) {
       throw new MediaError('mirror_enabled');
+    }
+    // URLs the APIs hand out start with the public domain while R2 is the origin (docs/adr/0030).
+    if (storage?.origin === 'r2' && fields.includes('publicBaseUrl')) {
+      throw new MediaError('origin_r2');
     }
     const keyIdChanged = beforeKeyId !== settings.accessKeyId;
     const changed = fields.length > 0 || keyIdChanged || secretChanged;

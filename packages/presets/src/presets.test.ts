@@ -166,6 +166,7 @@ describe('instance config', () => {
     const config = configFromPreset({ ...answers, type: 'blog' });
     expect(config.storage).toEqual({
       mode: 'local',
+      origin: 'local',
       cacheDays: 365,
       uploadLimitsMb: { image: 20, document: 50, video: 200 },
     });
@@ -178,6 +179,15 @@ describe('instance config', () => {
     // An exported configuration of a mirrored instance reads back (docs/adr/0029).
     expect(validateConfig({ ...config, storage: { mode: 'mirror' } }).storage.mode).toBe('mirror');
     expect(() => validateConfig({ ...config, storage: { mode: 'r2' } })).toThrow(/storage.mode/);
+    // R2 as the origin only with the mirror (docs/adr/0030).
+    const mirrored = { ...config, storage: { mode: 'mirror', origin: 'r2' } };
+    expect(validateConfig(mirrored).storage.origin).toBe('r2');
+    expect(() => validateConfig({ ...config, storage: { mode: 'local', origin: 'r2' } })).toThrow(
+      /storage.origin/,
+    );
+    expect(() => validateConfig({ ...config, storage: { mode: 'mirror', origin: 'cdn' } })).toThrow(
+      /storage.origin/,
+    );
   });
 
   it('trims trailing slashes of the frontend base URL quickly', () => {

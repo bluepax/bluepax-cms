@@ -171,25 +171,48 @@ const contentLanguage = z.strictObject({
 export const STORAGE_MODES = ['local', 'mirror'] as const;
 export type StorageMode = (typeof STORAGE_MODES)[number];
 
+/** Where the APIs point media URLs (chapter 5, "分发源"): the CMS itself, or R2's public domain. */
+export const MEDIA_ORIGINS = ['local', 'r2'] as const;
+export type MediaOrigin = (typeof MEDIA_ORIGINS)[number];
+
 /** The `storage` section (chapter 2, "存储"; chapter 5). */
-export const storageConfigSchema = z.strictObject({
-  /**
-   * `local`, or `mirror` (local + R2, chapter 5): R2 is added and mirroring switched on in the
-   * admin, so a new instance always starts `local` whatever the file says (chapter 2, step 5); the
-   * export writes the current mode (docs/adr/0029).
-   */
-  mode: z.enum(STORAGE_MODES),
-  /** Media cache lifetime in days: `Cache-Control: max-age=<days × 86400>` (chapter 5). */
-  cacheDays: z.int().min(1).max(3650).default(DEFAULT_CACHE_DAYS),
-  /** Upload limits per kind of file in MB (chapter 13). */
-  uploadLimitsMb: z
-    .strictObject({
-      image: z.int().min(1).max(UPLOAD_LIMIT_MAX_MB).default(DEFAULT_UPLOAD_LIMITS_MB.image),
-      document: z.int().min(1).max(UPLOAD_LIMIT_MAX_MB).default(DEFAULT_UPLOAD_LIMITS_MB.document),
-      video: z.int().min(1).max(UPLOAD_LIMIT_MAX_MB).default(DEFAULT_UPLOAD_LIMITS_MB.video),
-    })
-    .prefault({}),
-});
+export const storageConfigSchema = z
+  .strictObject({
+    /**
+     * `local`, or `mirror` (local + R2, chapter 5): R2 is added and mirroring switched on in the
+     * admin, so a new instance always starts `local` whatever the file says (chapter 2, step 5); the
+     * export writes the current mode (docs/adr/0029).
+     */
+    mode: z.enum(STORAGE_MODES),
+    /**
+     * `local`, or `r2` while mirroring (chapter 5, "分发源"; docs/adr/0030). Like the mode, a new
+     * instance always starts `local`.
+     */
+    origin: z.enum(MEDIA_ORIGINS).default('local'),
+    /** Media cache lifetime in days: `Cache-Control: max-age=<days × 86400>` (chapter 5). */
+    cacheDays: z.int().min(1).max(3650).default(DEFAULT_CACHE_DAYS),
+    /** Upload limits per kind of file in MB (chapter 13). */
+    uploadLimitsMb: z
+      .strictObject({
+        image: z.int().min(1).max(UPLOAD_LIMIT_MAX_MB).default(DEFAULT_UPLOAD_LIMITS_MB.image),
+        document: z
+          .int()
+          .min(1)
+          .max(UPLOAD_LIMIT_MAX_MB)
+          .default(DEFAULT_UPLOAD_LIMITS_MB.document),
+        video: z.int().min(1).max(UPLOAD_LIMIT_MAX_MB).default(DEFAULT_UPLOAD_LIMITS_MB.video),
+      })
+      .prefault({}),
+  })
+  .superRefine((storage, ctx) => {
+    if (storage.origin === 'r2' && storage.mode !== 'mirror') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['origin'],
+        message: 'r2 needs the mode mirror',
+      });
+    }
+  });
 
 export type StorageConfig = z.output<typeof storageConfigSchema>;
 

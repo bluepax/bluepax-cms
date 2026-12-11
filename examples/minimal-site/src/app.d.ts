@@ -23,8 +23,8 @@ declare global {
       contentLanguage?: DocumentLanguage;
       /** Seconds for `Retry-After` when the CMS is unavailable (503). */
       retryAfter?: number;
-      /** Origin the media URLs start with, for the Content-Security-Policy. */
-      mediaOrigin?: string;
+      /** Origins the media URLs start with (CMS and R2), for the Content-Security-Policy. */
+      mediaOrigins?: string[];
     }
     interface PageData {
       site?: Site;

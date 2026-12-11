@@ -507,7 +507,12 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
         routes: config.frontend.routes,
         reservedSlugs: [],
       });
-      expect(site.mediaOrigin).toEqual({ driver: 'local', baseUrl: `${CMS}/uploads` });
+      expect(site.mediaOrigin).toEqual({
+        driver: 'local',
+        baseUrl: `${CMS}/uploads`,
+        localBaseUrl: `${CMS}/uploads`,
+        r2BaseUrl: null,
+      });
       expect(site.branding.logo?.url.startsWith(`${CMS}/uploads/`)).toBe(true);
       expect(site.branding.themeColor).toBe('#112233');
       // The About page is not published in Chinese: the item has no address there.

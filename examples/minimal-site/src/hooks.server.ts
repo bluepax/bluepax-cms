@@ -5,10 +5,11 @@ import { cmsOrigin, reportNotFound } from '#lib/server/cms.ts';
 /**
  * Pages render on the server only (no client JavaScript, see +layout.server.ts), so the policy
  * allows no scripts at all; JSON-LD is a data block, not a script, and is not affected. Media
- * come from the CMS (or its distribution origin, which `/site` names).
+ * come from the CMS or from R2 (`/site` names both prefixes: with R2 as the origin, files not
+ * synced there yet and SVGs still come from the CMS).
  */
 function contentSecurityPolicy(locals: App.Locals): string {
-  const sources = ["'self'", 'data:', cmsOrigin(), locals.mediaOrigin].filter(Boolean);
+  const sources = ["'self'", 'data:', cmsOrigin(), ...(locals.mediaOrigins ?? [])].filter(Boolean);
   const media = [...new Set(sources)].join(' ');
   return [
     "default-src 'self'",

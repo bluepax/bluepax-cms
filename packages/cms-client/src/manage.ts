@@ -70,6 +70,7 @@ export const STORAGE_SYNC_REASONS = [
   'paused',
   'sync_failed',
   'sync_stalled',
+  'verify_unrecoverable',
 ] as const;
 
 export const databaseCheckSchema = z
@@ -193,6 +194,24 @@ export const storageSyncCheckSchema = z
       })
       .nullable()
       .describe('Copying of the files that existed when mirroring was enabled; null while off'),
+    origin: z
+      .enum(['local', 'r2'])
+      .describe('Where media URLs point: the CMS, or R2 for the files synced there'),
+    verification: z
+      .object({
+        at: isoDate.describe('When it finished'),
+        status: z.enum(['done', 'failed']),
+        unrecoverable: z
+          .int()
+          .nullable()
+          .describe('Files bad both locally and on R2; null when the run failed'),
+        orphans: z
+          .int()
+          .nullable()
+          .describe('Objects on R2 the library does not know; null when the run failed'),
+      })
+      .nullable()
+      .describe('The latest full verification of local storage against R2 that finished'),
   })
   .register(managementRegistry, { id: 'StorageSyncCheck' });
 
