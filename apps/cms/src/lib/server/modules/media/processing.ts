@@ -257,7 +257,7 @@ export async function processMedia(
       }
       // The pages that use the item can offer the new files now.
       if (inserted.length > 0) await emitMediaProcessed(tx, mediaId);
-      // R2 mirroring (M3 item 3) takes the new objects from here.
+      // The R2 mirror's hand-over finds the new objects and uploads them (mirror.ts).
       return 'done' as const;
     });
     if (outcome === 'stale') {

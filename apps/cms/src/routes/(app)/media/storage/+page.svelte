@@ -1,19 +1,30 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import { invalidate } from '$app/navigation';
   import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
-  import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
-  import { formatBytes } from '#lib/media.ts';
+  import { mediaErrorText } from '#lib/media.ts';
   import { failedFields, keepValues } from '#lib/ui.ts';
   import Notice from '../../settings/notice.svelte';
   import R2 from './r2.svelte';
+  import Status from './status.svelte';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
+
+  /** How often the status is reloaded while the mirror has work waiting. */
+  const REFRESH_MS = 3_000;
+  $effect(() => {
+    const { active, stats } = data.mirror;
+    const backfilling = !!stats.backfill && !stats.backfill.completedAt && stats.failed === 0;
+    if (!active || (stats.pending === 0 && !backfilling)) return;
+    const timer = setInterval(() => void invalidate('app:storage'), REFRESH_MS);
+    return () => clearInterval(timer);
+  });
   const bad = $derived(failedFields(form, 'save'));
   const limits = [
     { name: 'image', label: m.media_limit_image() },
@@ -41,27 +52,23 @@
     r2Save: m.media_r2_saved(),
     r2Test: m.media_r2_tested(),
     r2Remove: m.media_r2_removed(),
+    mirrorEnable: m.media_mirror_enabled(),
+    mirrorDisable: m.media_mirror_disabled(),
+    mirrorRetry: m.media_storage_retried(),
   }}
+  errorText={(code) => mediaErrorText(code)}
 />
 
 <div class="grid max-w-3xl gap-6">
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>{m.media_storage_mode()}</Card.Title>
-      <Card.Description>{m.media_storage_mode_hint()}</Card.Description>
-    </Card.Header>
-    <Card.Content class="grid gap-3 text-sm">
-      <div><Badge>{m.media_storage_local_only()}</Badge></div>
-      <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-        <dt class="text-muted-foreground">{m.media_storage_objects()}</dt>
-        <dd>{data.local.objects}</dd>
-        <dt class="text-muted-foreground">{m.media_storage_bytes()}</dt>
-        <dd>{formatBytes(data.local.bytes)}</dd>
-      </dl>
-    </Card.Content>
-  </Card.Root>
+  <Status mirror={data.mirror} failuresShown={data.failuresShown} timeZone={data.timeZone} />
 
-  <R2 r2={data.r2} endpoint={data.r2Endpoint} timeZone={data.timeZone} {form} />
+  <R2
+    r2={data.r2}
+    mirror={data.mirror}
+    endpoint={data.r2Endpoint}
+    timeZone={data.timeZone}
+    {form}
+  />
 
   <form method="POST" action="?/save" use:enhance={keepValues}>
     <Card.Root>

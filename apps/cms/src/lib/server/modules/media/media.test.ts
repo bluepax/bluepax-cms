@@ -22,7 +22,7 @@ import { migrationSetNames, registry } from '../../modules.ts';
 import { readSiteData, saveBranding, saveGeneral } from '../site/settings.ts';
 import { InvalidInputError } from '../site/values.ts';
 import { MediaError, type MediaErrorCode } from './errors.ts';
-import { checkUpload, detectType, displayName, sanitizeSvg } from './files.ts';
+import { checkUpload, detectType, displayName, loadsExternalCss, sanitizeSvg } from './files.ts';
 import { parseRange } from './http.ts';
 import { encodeIco, ogImage, OG_MAX_BYTES, readImage, siteIcons, variantWidths } from './images.ts';
 import {
@@ -169,6 +169,39 @@ describe('media module (unit)', { timeout: IMAGE_TEST_TIMEOUT }, () => {
     expect(clean).toContain('xmlns="http://www.w3.org/2000/svg"');
     expect(() => sanitizeSvg(Buffer.from('<svg><unclosed></svg>'))).toThrow(MediaError);
     expect(() => sanitizeSvg(Buffer.from('<html/>'))).toThrow(MediaError);
+  });
+
+  it('removes what an SVG would load or link from outside (docs/adr/0029)', () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    const dirty = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">
+  <style>@import url(https://evil.example/a.css); rect { fill: red }</style>
+  <style>.b { background: url("https://evil.example/b.png") }</style>
+  <style>.c { background: \\75 rl(https://evil.example/c.png) }</style>
+  <style>.d { fill: url(#g) } .e { cursor: url(data:image/png;base64,AAAA), auto }</style>
+  <defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient></defs>
+  <image href="https://evil.example/d.png" width="5" height="5"/>
+  <image xlink:href="//evil.example/e.png" width="5" height="5"/>
+  <image href="${png}" width="5" height="5"/>
+  <use href="other.svg#x"/>
+  <a href="https://evil.example/"><rect width="1" height="1" fill="url(#g)"/></a>
+  <rect width="2" height="2" fill="url(https://evil.example/f.svg#p)" style="filter: url(https://evil.example/g.svg#f)"/>
+  <rect width="3" height="3" style="fill: image-set('https://evil.example/h.png' 1x)"/>
+  <a href="#g"><set attributeName="href" to="https://evil.example/"/></a>
+</svg>`;
+    const clean = new TextDecoder().decode(sanitizeSvg(Buffer.from(dirty)));
+    expect(clean).not.toMatch(/evil\.example|other\.svg|@import|attributeName/);
+    // A style that loads anything is dropped whole; the others stay.
+    expect(clean).not.toMatch(/fill: red|\.b \{|\.c \{/);
+    expect(clean).toContain('.d { fill: url(#g) }');
+    expect(clean).toContain(`href="${png}"`);
+    expect(clean).toContain('<a href="#g"/>');
+    expect(clean).toContain('fill="url(#g)"');
+    expect(clean).toContain('<rect width="2" height="2"/>');
+    expect(loadsExternalCss('fill: url( "#a" ); stroke: url(data:image/png;base64,AA)')).toBe(
+      false,
+    );
+    expect(loadsExternalCss('fill: URL(HTTPS://x)')).toBe(true);
+    expect(loadsExternalCss('/* url(https://x) */ fill: red')).toBe(false);
   });
 
   it('cleans display names', () => {

@@ -167,10 +167,18 @@ const contentLanguage = z.strictObject({
   dir: z.enum(['ltr', 'rtl']).optional(),
 });
 
+/** Storage modes (chapter 5, "模式"): local only, or local with an R2 mirror. */
+export const STORAGE_MODES = ['local', 'mirror'] as const;
+export type StorageMode = (typeof STORAGE_MODES)[number];
+
 /** The `storage` section (chapter 2, "存储"; chapter 5). */
 export const storageConfigSchema = z.strictObject({
-  /** R2 is added later in the admin (chapter 5); a fresh instance is local only. */
-  mode: z.literal('local'),
+  /**
+   * `local`, or `mirror` (local + R2, chapter 5): R2 is added and mirroring switched on in the
+   * admin, so a new instance always starts `local` whatever the file says (chapter 2, step 5); the
+   * export writes the current mode (docs/adr/0029).
+   */
+  mode: z.enum(STORAGE_MODES),
   /** Media cache lifetime in days: `Cache-Control: max-age=<days × 86400>` (chapter 5). */
   cacheDays: z.int().min(1).max(3650).default(DEFAULT_CACHE_DAYS),
   /** Upload limits per kind of file in MB (chapter 13). */

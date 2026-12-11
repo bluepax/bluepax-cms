@@ -20,6 +20,11 @@ export interface JobData {
    * as it is when the job runs.
    */
   image: { mediaId: string };
+  /**
+   * One object key on the R2 mirror (docs/adr/0029): the job uploads, rewrites the headers of or
+   * deletes the object, whatever the media objects and deletions say when it runs.
+   */
+  mirror: { key: string };
 }
 
 export type QueueName = keyof JobData;
@@ -44,6 +49,12 @@ export const IMAGE_RETRY_LIMIT = 2;
 
 /** Image jobs a worker runs side by side unless BLUEPAX_IMAGE_CONCURRENCY says otherwise (chapter 9). */
 export const DEFAULT_IMAGE_CONCURRENCY = 2;
+
+/**
+ * Retries of a mirror job after the first attempt (docs/adr/0029): delays grow from about a minute
+ * to at most an hour, about three hours in all; the last one records the object as failed.
+ */
+export const MIRROR_RETRY_LIMIT = 8;
 
 /**
  * Retry and retention per queue. A failed job is retried with exponential backoff
@@ -107,6 +118,22 @@ export const QUEUES = {
     retryDelayMax: 5 * 60,
     // A large photo takes seconds; a job still running after this is stopped and retried.
     expireInSeconds: 15 * 60,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  mirror: {
+    name: 'mirror',
+    // Sent with the object key as singleton key: at most one job per key waits and one runs, so
+    // an upload and the deletion of the same key never run at once. A job reads the rows when it
+    // starts, so a request merged into a waiting job is not lost (docs/adr/0029).
+    policy: 'stately',
+    // Network errors, timeouts and refusals by R2 are retried; a missing local file is recorded
+    // at once.
+    retryLimit: MIRROR_RETRY_LIMIT,
+    retryDelay: 60,
+    retryBackoff: true,
+    retryDelayMax: 60 * 60,
+    // A 1 GB video at the R2 driver's 30 s + 1 s per MB takes under 18 minutes.
+    expireInSeconds: 30 * 60,
     deleteAfterSeconds: 7 * 24 * 60 * 60,
   },
   cleanup: {

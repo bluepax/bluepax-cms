@@ -103,7 +103,10 @@ export async function initializeInstance(
     if (claimed.length === 0)
       throw new AlreadyInitializedError('the instance is already initialised');
 
-    await tx.insert(schema.settings).values(SECTIONS.map((key) => ({ key, value: config[key] })));
+    // A new instance stores its media locally; R2 is added and mirrored in the admin later
+    // (chapter 2, step 5), so an exported `mirror` mode does not carry over (docs/adr/0029).
+    const initial = { ...config, storage: { ...config.storage, mode: 'local' as const } };
+    await tx.insert(schema.settings).values(SECTIONS.map((key) => ({ key, value: initial[key] })));
     const enabled = new Set<string>(config.modules.enabled);
     await tx
       .insert(schema.instanceModules)

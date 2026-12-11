@@ -60,7 +60,7 @@ All settings are environment variables in `.env`; secrets live nowhere else.
 
 Volumes: `pgdata` (database), `uploads` (local media storage, `/data/uploads`) and `backups`
 (`/data/backups`, see "Backups"). Media files are not in the database backups: back up the
-`uploads` volume yourself, or add R2 mirroring once it is available.
+`uploads` volume yourself, or turn on R2 mirroring (see "Cloudflare R2").
 
 ## Gateway
 
@@ -119,9 +119,9 @@ still running then (a long backup, say) is stopped and retried later.
   Downloading a backup hands out the whole database: it needs the `site.backups` permission and
   every download is in the audit log.
 - Manual backups and those taken before migrations are never deleted automatically.
-- Media files are not in the database backups: back up the `uploads` volume yourself, or add R2
-  mirroring once it is available. Off-site copies of the backups (encrypted, to a private R2
-  bucket) come with R2 as well.
+- Media files are not in the database backups: back up the `uploads` volume yourself, or turn on
+  R2 mirroring (see "Cloudflare R2"). Off-site copies of the backups (encrypted, to a private R2
+  bucket) follow in a later version.
 
 List the backups:
 
@@ -170,8 +170,8 @@ Try this once before you rely on it (chapter 9: a restore drill before each rele
 
 Media files always live in the `uploads` volume; that copy stays the primary one. Cloudflare R2
 adds a copy on Cloudflare: media delivered from R2's public domain and, later, the off-site copy
-of the backups. This version connects and tests R2 (Media → Storage settings, admins only);
-mirroring, switching the delivery origin and off-site backups follow in later versions.
+of the backups. This version connects, tests and mirrors to R2 (Media → Storage settings, admins
+only); switching the delivery origin and off-site backups follow in later versions.
 
 1. In the Cloudflare dashboard, create an R2 bucket for the media, e.g. `example-media`. Pick the
    EU or FedRAMP jurisdiction only if you need it; the CMS asks which one.
@@ -190,10 +190,40 @@ mirroring, switching the delivery origin and off-site backups follow in later ve
 
 The Access Key ID and the Secret are stored encrypted with `ENCRYPTION_KEY` (keep that key with
 your backups) and are not part of the instance configuration or its export. Every change of the
-settings needs a new test; mirroring, once available, can only be turned on after a test of the
-current settings that did not fail. The CMS needs outbound HTTPS to
-`<account id>.r2.cloudflarestorage.com` (`<account id>.eu.…` or `<account id>.fedramp.…` for
-the other jurisdictions) and to the public domain, which must resolve to public addresses.
+settings needs a new test; mirroring can only be turned on after a test of the current settings
+that did not fail. The CMS needs outbound HTTPS to `<account id>.r2.cloudflarestorage.com`
+(`<account id>.eu.…` or `<account id>.fedramp.…` for the other jurisdictions) and to the public
+domain, which must resolve to public addresses.
+
+### Mirroring
+
+Once the test passed, click "Enable mirroring" on the same card:
+
+- The worker copies the existing files (the backfill), new uploads and the derived files to R2 in
+  the background; replacements and deletions follow. "Storage status" on the storage settings
+  page shows files and space on both sides, what is pending or failed, the backfill progress and
+  the failed items. The "Storage sync" check of the system status ("About" and the Management
+  API) reports a pause, failures and a sync that stopped moving.
+- Uploads still succeed while R2 is unavailable (the local copy is the primary one). The sync
+  retries with growing delays for about 3 hours, then records the file as failed. Failed items
+  are retried once a day (except when the local file is missing), or right away with "Retry
+  failed items" under "Storage status".
+- Objects on R2 carry `Cache-Control` from the cache lifetime; after a change the worker rewrites
+  the headers of the existing objects. SVG files carry `Content-Disposition: attachment`, so
+  opening an SVG address on R2 downloads it instead of showing it; uploads also lose scripts,
+  event handlers and external references. Optionally add another response header transform rule
+  for the R2 domain that sets
+  `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`
+  when the URI path ends in `.svg`, as the local file route does.
+- While mirroring is on, the R2 settings cannot be removed and the Account ID, jurisdiction and
+  bucket cannot change. A new Access Key ID, Secret or public domain pauses the sync until a new
+  test passes. To switch buckets, disable mirroring, change and test the settings, then enable it
+  again: every file is uploaded to the new bucket, and the old one is yours to clean up.
+- Disabling mirroring deletes nothing on R2 and keeps the sync records; enabling it again with the
+  same bucket only uploads what changed meanwhile.
+- An exported instance configuration says `storage.mode: mirror`. A new instance set up from it
+  still starts `local`: the R2 credentials are not in the configuration, so connect R2 again
+  there.
 
 ## Roles and a separate worker
 

@@ -2,8 +2,8 @@
 // `GET /api/manage/v1/system/status` answers and the admins' "关于" page shows. Every check is
 // worked out afresh from small, indexed reads; each has a state, the reasons for it (codes the
 // admin UI translates) and its values. The overall state is the worst check. Checks for features
-// that are not there yet (storage and off-site sync, the origin check, mail, data-source sync,
-// AI usage) are left out until those features ship.
+// that are not there yet (off-site sync, the origin check, mail, data-source sync, AI usage) are
+// left out until those features ship.
 import { stat, statfs } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import {
@@ -15,6 +15,7 @@ import {
   type DiskVolume,
   type ModulesCheck,
   type QueuesCheck,
+  type StorageSyncCheck,
   type SystemStatus,
   type WebhooksCheck,
   type WorkerCheck,
@@ -25,6 +26,7 @@ import type { Jobs } from '@bluepax/jobs';
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
 import { activeModules } from '../instance.ts';
 import { webhookState } from '../modules/api/webhooks.ts';
+import { mirrorState, mirrorStats } from '../modules/media/mirror.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -52,6 +54,13 @@ export const STATUS_LIMITS = {
   /** Free space below either is `fail`. */
   diskFailRatio: 0.05,
   diskFailBytes: 1 * GB,
+  /**
+   * With R2 work waiting, nothing synced for this long is `warn` (docs/adr/0029); counted from the
+   * latest of: the last upload, the oldest waiting item, enabling, a retry, the passed test…
+   */
+  storageSyncWarnMs: 30 * MINUTE,
+  /** …and for this long `fail`. */
+  storageSyncFailMs: 6 * HOUR,
 } as const;
 
 export interface DiskSpace {
@@ -298,6 +307,50 @@ async function webhooksCheck(db: Database, since: Date): Promise<WebhooksCheck> 
   return { ...findings, configured, last24h };
 }
 
+async function storageSyncCheck(db: Database, now: Date): Promise<StorageSyncCheck> {
+  const state = await mirrorState(db);
+  const stats = await mirrorStats(db, state);
+  const findings = new Findings<StorageSyncCheck['reasons'][number]>();
+  if (!state.enabled) {
+    findings.add('ok', 'not_enabled');
+  } else {
+    if (!state.backfillCompletedAt) findings.add('ok', 'backfilling');
+    if (state.paused) findings.add('warn', 'paused');
+    if (stats.failed > 0) findings.add('warn', 'sync_failed');
+    if (!state.paused && stats.pending > 0) {
+      const since = Math.max(
+        ...[
+          stats.lastSyncedAt,
+          stats.oldestPendingAt,
+          state.enabledAt,
+          state.retriedAt,
+          state.testedAt,
+        ].map((t) => t?.getTime() ?? 0),
+      );
+      const idle = now.getTime() - since;
+      if (idle > STATUS_LIMITS.storageSyncFailMs) findings.add('fail', 'sync_stalled');
+      else if (idle > STATUS_LIMITS.storageSyncWarnMs) findings.add('warn', 'sync_stalled');
+    }
+  }
+  const iso = (t: Date | null) => t?.toISOString() ?? null;
+  return {
+    ...findings,
+    mode: state.enabled ? 'mirror' : 'local',
+    paused: state.paused,
+    pending: stats.pending,
+    failed: stats.failed,
+    oldestPendingAt: iso(stats.oldestPendingAt),
+    lastSyncedAt: iso(stats.lastSyncedAt),
+    backfill: stats.backfill
+      ? {
+          total: stats.backfill.total,
+          synced: stats.backfill.synced,
+          completedAt: iso(stats.backfill.completedAt),
+        }
+      : null,
+  };
+}
+
 async function modulesCheck(deps: StatusDeps): Promise<ModulesCheck> {
   const enabled = [...(await activeModules(deps.db, deps.registry))].sort();
   return { status: 'ok', reasons: [], enabled };
@@ -313,14 +366,15 @@ export async function systemStatus(deps: StatusDeps): Promise<SystemStatus> {
   const database = await databaseCheck(deps.db);
   const processes = await workerProcesses(deps.jobs, now);
   const worker = workerCheck(processes, now);
-  const [queues, backups, disk, webhooks, modules] = await Promise.all([
+  const [queues, backups, disk, webhooks, storageSync, modules] = await Promise.all([
     queuesCheck(deps, processes.alive, now, since),
     backupsCheck(deps, now),
     diskCheck(deps),
     webhooksCheck(deps.db, since),
+    storageSyncCheck(deps.db, now),
     modulesCheck(deps),
   ]);
-  const checks = { database, worker, queues, backups, disk, webhooks, modules };
+  const checks = { database, worker, queues, backups, disk, webhooks, storageSync, modules };
   const status = Object.values(checks).reduce<CheckStatus>(
     (worst, check) => worseStatus(worst, check.status),
     'ok',

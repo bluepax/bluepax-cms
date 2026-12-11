@@ -11,6 +11,7 @@ export interface ObjectInfo {
   /** Drivers that store response headers with the object (R2) return them; local does not. */
   contentType?: string;
   cacheControl?: string;
+  contentDisposition?: string;
   /** SHA-256 (hex) recorded with the object at `put`, when the driver stores it (R2). */
   sha256?: string;
 }
@@ -20,6 +21,11 @@ export interface PutOptions {
   contentType: string;
   /** `Cache-Control` for drivers that store response headers with the object (R2). */
   cacheControl?: string;
+  /**
+   * `Content-Disposition` for drivers that store response headers with the object (R2), e.g.
+   * `attachment` for SVG files on a mirror (docs/adr/0029).
+   */
+  contentDisposition?: string;
   /**
    * Length of a stream body in bytes. Drivers that send the body over HTTP (R2) need it for a
    * stream; a byte array carries its own length.
@@ -33,6 +39,7 @@ export interface PutOptions {
 export interface ObjectHeaders {
   contentType: string;
   cacheControl?: string;
+  contentDisposition?: string;
   sha256?: string;
 }
 

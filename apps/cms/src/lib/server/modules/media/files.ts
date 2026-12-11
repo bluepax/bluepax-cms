@@ -138,9 +138,31 @@ export async function checkUpload(
   return { ...type, data };
 }
 
+/** A reference inside the file itself (`#id`) or an embedded raster image. */
+const LOCAL_REFERENCE = /^\s*#/;
+const EMBEDDED_IMAGE = /^\s*data:image\/(?:png|jpeg|gif|webp|avif)[;,]/i;
+const REFERENCE_ATTRIBUTES = ['href', 'xlink:href', 'src'] as const;
+
+/**
+ * Whether CSS (a `<style>` element, a `style` attribute or a presentation attribute such as
+ * `fill`) may load something from outside the file: `@import`, `url()` with anything but `#id`
+ * or a `data:` URL, `image-set()` / `image()` / `src()` with a string, or any escape (`\75 rl(`
+ * is `url(` to a browser), which is refused rather than decoded.
+ */
+export function loadsExternalCss(text: string): boolean {
+  const css = text.replace(/\/\*[\s\S]*?\*\//g, '');
+  if (/\\|@import|image-set\(|\bimage\(|\bsrc\(/i.test(css)) return true;
+  for (const match of css.matchAll(/url\(\s*(['"]?)\s*([^'")]*)/gi)) {
+    if (!/^(?:#|data:)/i.test(match[2]!)) return true;
+  }
+  return false;
+}
+
 /**
  * Removes scripts, event handlers, `javascript:` links, foreign objects and anything else that
- * is not plain SVG (DOMPurify's SVG profile), then serialises the result as XML.
+ * is not plain SVG (DOMPurify's SVG profile), then everything that would load or link something
+ * outside the file (docs/adr/0029): references other than `#id` and embedded raster images,
+ * external CSS and animations of a reference. Serialises the result as XML.
  */
 export function sanitizeSvg(data: Uint8Array): Uint8Array {
   const source = new TextDecoder('utf-8', { fatal: false }).decode(data);
@@ -161,6 +183,23 @@ export function sanitizeSvg(data: Uint8Array): Uint8Array {
   }
   const window = new JSDOM('').window;
   const purify = createDOMPurify(window as unknown as Parameters<typeof createDOMPurify>[0]);
+  purify.addHook('uponSanitizeElement', (node, data) => {
+    if (data.tagName === 'style' && loadsExternalCss(node.textContent ?? '')) node.textContent = '';
+  });
+  purify.addHook('afterSanitizeAttributes', (node) => {
+    for (const name of REFERENCE_ATTRIBUTES) {
+      const value = node.getAttribute(name);
+      if (value !== null && !LOCAL_REFERENCE.test(value) && !EMBEDDED_IMAGE.test(value)) {
+        node.removeAttribute(name);
+      }
+    }
+    for (const { name, value } of [...node.attributes]) {
+      if (loadsExternalCss(value)) node.removeAttribute(name);
+    }
+    // `<set attributeName="href" to="https://…">` would put the reference back while it plays.
+    const animated = node.getAttribute('attributeName') ?? '';
+    if (/^(?:animate|set)$/i.test(node.localName) && /href$/i.test(animated)) node.remove();
+  });
   const clean = purify.sanitize(root.outerHTML, {
     USE_PROFILES: { svg: true, svgFilters: true },
     FORBID_TAGS: ['foreignObject', 'script', 'iframe', 'embed', 'object'],

@@ -275,11 +275,13 @@ describe.skipIf(!server)('r2 driver on the S3 emulator', { timeout: 30_000 }, ()
     await driver.put(key, body, {
       contentType: 'image/svg+xml',
       cacheControl: 'public, max-age=86400, immutable',
+      contentDisposition: 'attachment',
     });
     expect(await driver.stat(key)).toMatchObject({
       size: body.length,
       contentType: 'image/svg+xml',
       cacheControl: 'public, max-age=86400, immutable',
+      contentDisposition: 'attachment',
       sha256: sha,
     });
 
@@ -288,17 +290,20 @@ describe.skipIf(!server)('r2 driver on the S3 emulator', { timeout: 30_000 }, ()
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('image/svg+xml');
     expect(response.headers.get('cache-control')).toBe('public, max-age=86400, immutable');
+    expect(response.headers.get('content-disposition')).toBe('attachment');
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(body);
 
     // New headers without sending the bytes again (a changed media cache lifetime).
     await driver.setHeaders!(key, {
       contentType: 'image/svg+xml',
       cacheControl: 'public, max-age=172800, immutable',
+      contentDisposition: 'attachment',
       sha256: sha,
     });
     expect(await driver.stat(key)).toMatchObject({
       size: body.length,
       cacheControl: 'public, max-age=172800, immutable',
+      contentDisposition: 'attachment',
       sha256: sha,
     });
     expect(await new Response(await driver.get(key)).text()).toContain('<svg');

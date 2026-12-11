@@ -123,14 +123,55 @@ export const mediaObjects = pgTable(
     size: bigint('size', { mode: 'number' }).notNull(),
     sha256: text('sha256').notNull(),
     syncedAt: timestamptz('synced_at'),
+    /** Mirror uploads tried so far (docs/adr/0029); local rows keep 0. */
     attempts: integer('attempts').notNull().default(0),
+    /** Why the last mirror upload failed: the storage error code, or `missing_local`. */
     lastError: text('last_error'),
+    /**
+     * When a mirror row was handed to the `mirror` queue; null while it still has to be (or needs
+     * nothing). Local rows keep null.
+     */
+    queuedAt: timestamptz('queued_at'),
+    /**
+     * `Cache-Control` the object carries on a driver that stores response headers (R2); the worker
+     * rewrites it when the media cache lifetime changes. Null for local rows, whose source sets
+     * the header per request.
+     */
+    cacheControl: text('cache_control'),
     ...timestamps,
   },
   (t) => [
     uniqueIndex('media_objects_driver_key_unique').on(t.driver, t.key),
     index('media_objects_media_idx').on(t.mediaId),
     index('media_objects_status_idx').on(t.driver, t.status),
+    check('media_objects_status_check', sql`${t.status} in ('pending', 'synced', 'failed')`),
+  ],
+);
+
+/**
+ * Objects to delete on a mirror (R2) after their media item was deleted or replaced (docs/adr/0029):
+ * written in the same transaction as the change, so a deletion is not lost while R2 is down. The
+ * worker deletes the object unless a media object with the same key was stored again meanwhile.
+ */
+export const mediaDeletions = pgTable(
+  'media_deletions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Storage driver the object is on, e.g. `r2`. */
+    driver: text('driver').notNull(),
+    key: text('key').notNull(),
+    /** `pending` or `failed`. */
+    status: text('status').notNull().default('pending'),
+    /** When it was handed to the `mirror` queue; null while it still has to be. */
+    queuedAt: timestamptz('queued_at'),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('media_deletions_driver_key_unique').on(t.driver, t.key),
+    index('media_deletions_status_idx').on(t.driver, t.status),
+    check('media_deletions_status_check', sql`${t.status} in ('pending', 'failed')`),
   ],
 );
 
