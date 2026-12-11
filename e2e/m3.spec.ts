@@ -1,8 +1,11 @@
-// End-to-end tests of the M3 items (chapter 12, docs/adr/0026–0029), against the same instance
+// End-to-end tests of the M3 items (chapter 12, docs/adr/0026–0030), against the same instance
 // as m1.spec.ts and m2.spec.ts. R2 is the S3 emulator (deploy/dev/compose.yaml, the CI service
 // `s3`): without TEST_S3_ENDPOINT the R2 tests are skipped.
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { createPool } from '../packages/db/src/index.ts';
 import { createR2Driver } from '../packages/storage/src/index.ts';
 import {
   createTestBucket,
@@ -86,6 +89,7 @@ test('the admin connects R2 and tests the connection', async ({ page }) => {
 
   await page.getByLabel('Bucket', { exact: true }).fill(bucket.name);
   await save.click();
+  await expect(state).toHaveText('Changed, test again');
   await page.getByRole('button', { name: 'Test connection' }).click();
   await expect(state).toHaveText('Test passed with a warning');
 });
@@ -101,6 +105,9 @@ test('editors cannot see or change the R2 settings', async ({ page }) => {
     'mirrorEnable',
     'mirrorDisable',
     'mirrorRetry',
+    'originR2',
+    'originLocal',
+    'verifyStart',
   ]) {
     const response = await page.request.post(`/media/storage?/${action}`, {
       headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
@@ -277,6 +284,201 @@ test('the admin mirrors the media to R2', async ({ page }) => {
   expect(await onR2(key)).toEqual([key]);
   expect((await fromBucket(key)).status).toBe(200);
   await expect(page.getByRole('button', { name: 'Remove R2 settings' })).toBeVisible();
+});
+
+/** The IDs of the instance's `media.origin_changed` deliveries. */
+async function originChanges(): Promise<string[]> {
+  const url = new URL(process.env.TEST_DATABASE_URL!);
+  url.pathname = `${url.pathname}_e2e`;
+  const pool = createPool(url.toString(), 1);
+  try {
+    const result = await pool.query<{ id: string }>(
+      `select id from webhook_deliveries where event = 'media.origin_changed'`,
+    );
+    return result.rows.map((r) => r.id);
+  } finally {
+    await pool.end();
+  }
+}
+
+/** Uploads one file in the media library; its ID and storage key. */
+async function uploadMedia(page: Page, name: string, mimeType: string, buffer: Buffer) {
+  await page.goto('/media');
+  await page.getByLabel('Choose files').setInputFiles({ name, mimeType, buffer });
+  await page.getByRole('button', { name: 'Upload' }).click();
+  await page.getByRole('link', { name: 'Uploaded' }).click();
+  await expect(page.getByRole('heading', { name })).toBeVisible();
+  const id = /\/media\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+  const src = (await page.locator('main img').first().getAttribute('src'))!;
+  return { id, key: new URL(src, E2E.cms).pathname.replace(/^\/uploads\//, '') };
+}
+
+// The media origin and full verification (docs/adr/0030): R2 becomes the origin once the backfill
+// is complete, Delivery URLs move there except SVGs, `/site` names both prefixes, every switch
+// sends `media.origin_changed`, a full verification uploads a file missing on R2 again and
+// fetches a file missing here back, and disabling the mirror switches back.
+test('the admin switches the media origin to R2 and verifies both sides', async ({ page }) => {
+  test.skip(!s3, 'needs the S3 emulator (TEST_S3_ENDPOINT)');
+  test.setTimeout(240_000);
+  const json = { origin: E2E.cms, 'x-sveltekit-action': 'true' };
+  page.on('dialog', (dialog) => void dialog.accept());
+  await logIn(page, E2E.admin);
+
+  // A Delivery Token to read what the frontend gets.
+  await page.goto('/integration');
+  const issue = page.locator('form[action="?/issue"]');
+  await issue.locator('input[name=name]').fill('e2e media origin');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  const token = ((await page.getByTestId('issued-token').textContent()) ?? '').trim();
+  const site = async () => {
+    const response = await page.request.get('/api/delivery/v1/site?locale=en', {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(response.status()).toBe(200);
+    return (await response.json()) as {
+      mediaOrigin: Record<string, string | null>;
+      branding: {
+        logo: { id: string; url: string; variants: { url: string }[] } | null;
+        icon: { id: string } | null;
+        themeColor: string;
+      };
+    };
+  };
+  const original = (await site()).branding;
+  const brand = async (logo: string) => {
+    const response = await page.request.post('/settings/branding?/branding', {
+      headers: json,
+      form: { themeColor: original.themeColor, logo, icon: original.icon?.id ?? '' },
+    });
+    expect(await response.json()).toMatchObject({ type: 'success' });
+  };
+
+  const photo = await uploadMedia(
+    page,
+    'e2e-origin.png',
+    'image/png',
+    png(600, 400, [30, 160, 90]),
+  );
+  const icon = await uploadMedia(
+    page,
+    'e2e-origin.svg',
+    'image/svg+xml',
+    Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4"/></svg>',
+    ),
+  );
+
+  await page.goto('/media/storage');
+  const origin = page.getByTestId('origin-state');
+  const notice = page.getByRole('status');
+  const toR2 = page.getByRole('button', { name: 'Switch to R2' });
+  await expect(origin).toHaveText('This server');
+  await expect(toR2).toBeDisabled();
+  await expect(page.getByTestId('origin-blocked')).toHaveText(
+    'Enable mirroring first: R2 can become the origin once its backfill is complete.',
+  );
+  await expect(page.getByTestId('origin-verified')).toHaveText(
+    'No full verification yet: running one before switching is recommended (see Storage status).',
+  );
+  await page.getByRole('button', { name: 'Enable mirroring' }).click();
+  await expect(page.getByTestId('storage-backfill')).toContainText('Backfill completed', {
+    timeout: 90_000,
+  });
+  await expect(toR2).toBeEnabled();
+  const r2Base = (await page.getByLabel('Public domain').inputValue()).replace(/\/$/, '');
+  // The new files and the photo's derived files are on R2.
+  await expect
+    .poll(async () => (await fromBucket(photo.key)).status, { timeout: 30_000 })
+    .toBe(200);
+  const folder = photo.key.replace(/\.png$/, '/');
+  await expect
+    .poll(
+      async () => {
+        const keys: string[] = [];
+        for await (const o of createR2Driver(bucket.driverOptions).list(folder)) keys.push(o.key);
+        return keys.length;
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(4);
+
+  // Switching sends the webhook; the public domain is fixed now.
+  const before = await originChanges();
+  await toR2.click();
+  await expect(notice).toHaveText('Media URLs now point at R2.');
+  await expect(origin).toHaveText('R2');
+  await expect(page.getByLabel('Public domain')).toHaveAttribute('readonly', '');
+  await expect(
+    page.getByText('R2 is the media origin: switch back to this server before changing'),
+  ).toBeVisible();
+  await expect
+    .poll(async () => (await originChanges()).filter((id) => !before.includes(id)).length)
+    .toBe(1);
+
+  // The Delivery API: the photo and its derived files from R2, the SVG from here.
+  await brand(photo.id);
+  let current = await site();
+  expect(current.mediaOrigin).toEqual({
+    driver: 'r2',
+    baseUrl: r2Base,
+    localBaseUrl: `${E2E.cms}/uploads`,
+    r2BaseUrl: r2Base,
+  });
+  expect(current.branding.logo!.url).toBe(`${r2Base}/${photo.key}`);
+  expect(current.branding.logo!.variants.length).toBeGreaterThan(0);
+  for (const variant of current.branding.logo!.variants) {
+    expect(variant.url.startsWith(`${r2Base}/`)).toBe(true);
+  }
+  await brand(icon.id);
+  current = await site();
+  expect(current.branding.logo!.url).toBe(`${E2E.cms}/uploads/${icon.key}`);
+
+  // "关于" names the origin.
+  await page.goto('/about');
+  await expect(
+    page.getByTestId('system-status').getByRole('listitem').filter({ hasText: 'Storage sync' }),
+  ).toContainText('Media origin: R2');
+
+  // Full verification: the photo deleted from the bucket is uploaded again, the SVG deleted
+  // here is fetched back from R2.
+  await createR2Driver(bucket.driverOptions).delete(photo.key);
+  await rm(join(E2E.uploadsDir, icon.key));
+  expect((await page.request.get(`/uploads/${icon.key}`)).status()).toBe(404);
+  await page.goto('/media/storage');
+  await page.getByRole('button', { name: 'Start full verification' }).click();
+  await expect(notice).toHaveText(
+    'The full verification is queued; its progress shows under Storage status.',
+  );
+  // The page follows the run without a reload.
+  await expect(page.getByTestId('verify-result')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('verify-reuploaded')).toHaveText('1');
+  await expect(page.getByTestId('verify-fetched')).toHaveText('1');
+  await expect(page.getByTestId('verify-unrecoverable')).toHaveText('0');
+  await expect(page.getByTestId('origin-verified')).toContainText('Files repaired: 2.');
+  expect((await page.request.get(`/uploads/${icon.key}`)).status()).toBe(200);
+  await expect
+    .poll(async () => (await fromBucket(photo.key)).status, { timeout: 30_000 })
+    .toBe(200);
+
+  // Back to this server, then to R2 again, and disabling the mirror switches back too.
+  await page.getByRole('button', { name: 'Switch back to this server' }).click();
+  await expect(notice).toHaveText('Media URLs now point at this server.');
+  await expect(origin).toHaveText('This server');
+  await brand(photo.id);
+  current = await site();
+  expect(current.mediaOrigin).toMatchObject({ driver: 'local', r2BaseUrl: null });
+  expect(current.branding.logo!.url).toBe(`${E2E.cms}/uploads/${photo.key}`);
+  await toR2.click();
+  await expect(origin).toHaveText('R2');
+  await page.getByRole('button', { name: 'Disable mirroring' }).click();
+  await expect(notice).toHaveText('Mirroring is off. The files on R2 stay as they are.');
+  await expect(origin).toHaveText('This server');
+  await expect(page.getByLabel('Public domain')).not.toHaveAttribute('readonly', '');
+  expect((await site()).mediaOrigin).toMatchObject({ driver: 'local' });
+  await expect
+    .poll(async () => (await originChanges()).filter((id) => !before.includes(id)).length)
+    .toBe(4);
+  await brand(original.logo?.id ?? '');
 });
 
 test('the admin removes the R2 settings', async ({ page }) => {
