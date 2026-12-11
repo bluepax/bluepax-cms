@@ -179,6 +179,8 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       oldestPendingAt: null,
       lastSyncedAt: null,
       backfill: null,
+      origin: 'local',
+      verification: null,
     });
     expect(status.checks.modules.enabled).toEqual(expect.arrayContaining(['api', 'site']));
   });
@@ -464,6 +466,8 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       oldestPendingAt: ago(7 * HOUR).toISOString(),
       lastSyncedAt: null,
       backfill: { total: 1, synced: 0, completedAt: null },
+      origin: 'local',
+      verification: null,
     });
     // A test passed an hour ago restarts the count: late, not yet failing.
     await r2(HOUR);
@@ -508,8 +512,66 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       failed: 1,
     });
 
-    await db.delete(schema.media);
     await db.delete(schema.mediaDeletions);
-    await updateInstanceConfig(db, (c) => ({ ...c, storage: { ...c.storage, mode: 'local' } }));
+
+    // R2 as the media origin, and the latest finished full verification (docs/adr/0030):
+    // files damaged on both sides warn until a later run finds none.
+    await updateInstanceConfig(db, (c) => ({ ...c, storage: { ...c.storage, origin: 'r2' } }));
+    const run = (finishedAgo: number, unrecoverable: number) =>
+      db.insert(schema.mediaVerifications).values({
+        status: 'done',
+        checked: 1,
+        createdAt: ago(finishedAgo + MIN),
+        startedAt: ago(finishedAgo + MIN),
+        finishedAt: ago(finishedAgo),
+        updatedAt: ago(finishedAgo),
+        result: {
+          checked: 1,
+          ok: 1 - unrecoverable,
+          reuploaded: [],
+          fetched: [],
+          notSynced: { count: 0, keys: [] },
+          unrecoverable: Array.from({ length: unrecoverable }, () => ({
+            key: item!.key,
+            mediaId: item!.id,
+            local: 'missing' as const,
+            r2: 'missing' as const,
+          })),
+          orphans: { count: 2, keys: ['old/a.png', 'old/b.png'] },
+        },
+      });
+    await run(HOUR, 1);
+    expect(await check('storageSync')).toMatchObject({
+      status: 'warn',
+      reasons: ['verify_unrecoverable'],
+      origin: 'r2',
+      verification: { at: ago(HOUR).toISOString(), status: 'done', unrecoverable: 1, orphans: 2 },
+    });
+    // A run that stopped early has no counts, and clears nothing.
+    await db.insert(schema.mediaVerifications).values({
+      status: 'failed',
+      error: 'timeout',
+      createdAt: ago(40 * MIN),
+      finishedAt: ago(30 * MIN),
+      updatedAt: ago(30 * MIN),
+    });
+    expect(await check('storageSync')).toMatchObject({
+      status: 'warn',
+      reasons: ['verify_unrecoverable'],
+      verification: { status: 'failed', unrecoverable: null, orphans: null },
+    });
+    await run(10 * MIN, 0);
+    expect(await check('storageSync')).toMatchObject({
+      status: 'ok',
+      reasons: [],
+      verification: { at: ago(10 * MIN).toISOString(), unrecoverable: 0 },
+    });
+
+    await db.delete(schema.mediaVerifications);
+    await db.delete(schema.media);
+    await updateInstanceConfig(db, (c) => ({
+      ...c,
+      storage: { ...c.storage, mode: 'local', origin: 'local' },
+    }));
   });
 });

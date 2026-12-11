@@ -27,6 +27,8 @@ import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
 import { activeModules } from '../instance.ts';
 import { webhookState } from '../modules/api/webhooks.ts';
 import { mirrorState, mirrorStats } from '../modules/media/mirror.ts';
+import { mediaDistribution } from '../modules/media/origin.ts';
+import { verifications } from '../modules/media/verification.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -309,7 +311,11 @@ async function webhooksCheck(db: Database, since: Date): Promise<WebhooksCheck> 
 
 async function storageSyncCheck(db: Database, now: Date): Promise<StorageSyncCheck> {
   const state = await mirrorState(db);
-  const stats = await mirrorStats(db, state);
+  const [stats, distribution, { finished, done }] = await Promise.all([
+    mirrorStats(db, state),
+    mediaDistribution(db),
+    verifications(db),
+  ]);
   const findings = new Findings<StorageSyncCheck['reasons'][number]>();
   if (!state.enabled) {
     findings.add('ok', 'not_enabled');
@@ -331,6 +337,10 @@ async function storageSyncCheck(db: Database, now: Date): Promise<StorageSyncChe
       if (idle > STATUS_LIMITS.storageSyncFailMs) findings.add('fail', 'sync_stalled');
       else if (idle > STATUS_LIMITS.storageSyncWarnMs) findings.add('warn', 'sync_stalled');
     }
+    // Until a later run gets to the end and finds nothing left (docs/adr/0030).
+    if ((done?.result?.unrecoverable.length ?? 0) > 0) {
+      findings.add('warn', 'verify_unrecoverable');
+    }
   }
   const iso = (t: Date | null) => t?.toISOString() ?? null;
   return {
@@ -348,6 +358,16 @@ async function storageSyncCheck(db: Database, now: Date): Promise<StorageSyncChe
           completedAt: iso(stats.backfill.completedAt),
         }
       : null,
+    origin: distribution.origin,
+    verification:
+      finished && finished.finishedAt
+        ? {
+            at: finished.finishedAt.toISOString(),
+            status: finished.status === 'done' ? 'done' : 'failed',
+            unrecoverable: finished.result?.unrecoverable.length ?? null,
+            orphans: finished.result?.orphans.count ?? null,
+          }
+        : null,
   };
 }
 

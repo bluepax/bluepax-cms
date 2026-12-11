@@ -69,6 +69,8 @@ const status: SystemStatus = {
       oldestPendingAt: '2026-12-09T09:58:00.000Z',
       lastSyncedAt: '2026-12-09T09:59:58.000Z',
       backfill: { total: 40, synced: 28, completedAt: null },
+      origin: 'local',
+      verification: null,
     },
     modules: { status: 'ok', reasons: [], enabled: ['api', 'media', 'site'] },
   },
