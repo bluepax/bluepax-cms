@@ -22,6 +22,7 @@ export {
 } from './schema/api.ts';
 export type { WebhookAttempt, WebhookDeliveryStatus } from './schema/api.ts';
 export type { DraftStatus, ScheduleStatus } from './schema/core.ts';
+export type { VerificationProblem, VerificationResult } from './schema/media.ts';
 export type { ContentStatus, SeoFields } from './schema/pages.ts';
 export type { PostSource, RichTextJson } from './schema/posts.ts';
 export {

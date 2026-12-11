@@ -215,3 +215,66 @@ export const mediaUsages = pgTable(
     index('media_usages_target_idx').on(t.module, t.targetType, t.targetId),
   ],
 );
+
+/** One problem a full verification found and could not repair (docs/adr/0030). */
+export interface VerificationProblem {
+  key: string;
+  mediaId: string;
+  /** `missing` or `corrupt` (size or SHA-256 differ); null when the local copy is fine. */
+  local: 'missing' | 'corrupt' | null;
+  /** `missing` or `mismatch` (size or `x-amz-meta-sha256` differ); null when R2's copy is fine. */
+  r2: 'missing' | 'mismatch' | null;
+}
+
+/** What a finished full verification found and did (docs/adr/0030). */
+export interface VerificationResult {
+  /** Local objects compared. */
+  checked: number;
+  /** Fine on both sides. */
+  ok: number;
+  /** Handed back to the mirror to upload again (all keys). */
+  reuploaded: string[];
+  /** Copied back from R2 to local storage (all keys). */
+  fetched: string[];
+  /**
+   * Bad on R2, but their R2 copy was pending or failed anyway: the mirror deals with them. The
+   * first keys only.
+   */
+  notSynced: { count: number; keys: string[] };
+  unrecoverable: VerificationProblem[];
+  /** Objects on R2 the library does not know (not waiting for deletion either); the first keys. */
+  orphans: { count: number; keys: string[] };
+}
+
+/**
+ * Full verifications of local storage against R2 (docs/adr/0030): an admin starts one, the
+ * worker's `verify` queue runs it. Only the latest few are kept.
+ */
+export const mediaVerifications = pgTable(
+  'media_verifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** `queued`, `running`, `done` or `failed`. */
+    status: text('status').notNull().default('queued'),
+    requestedBy: uuid('requested_by').references(() => users.id, { onDelete: 'set null' }),
+    /** `listing` (R2's keys) or `checking` (each local object) while running. */
+    phase: text('phase'),
+    /** Local objects to compare, once listed. */
+    total: integer('total'),
+    checked: integer('checked').notNull().default(0),
+    result: jsonb('result').$type<VerificationResult>(),
+    error: text('error'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    startedAt: timestamptz('started_at'),
+    finishedAt: timestamptz('finished_at'),
+    /** Last progress; a run that makes none for a while is treated as interrupted. */
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('media_verifications_created_idx').on(t.createdAt.desc()),
+    check(
+      'media_verifications_status_check',
+      sql`${t.status} in ('queued', 'running', 'done', 'failed')`,
+    ),
+  ],
+);
