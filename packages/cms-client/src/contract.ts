@@ -328,7 +328,19 @@ export const siteSchema = z
       routes: routeTemplates,
       reservedSlugs: z.array(z.string()),
     }),
-    mediaOrigin: z.object({ driver: z.string(), baseUrl: z.url() }),
+    mediaOrigin: z
+      .object({
+        driver: z.string().describe('The current distribution origin: `local` or `r2`'),
+        baseUrl: z.url().describe('Where media URLs of the current origin start'),
+        localBaseUrl: z.url().describe('Where media URLs on the CMS start'),
+        r2BaseUrl: z
+          .url()
+          .nullable()
+          .describe(
+            'Where media URLs on R2 start while it is the origin, otherwise null. Files not synced to R2 yet, and SVGs, still come from the CMS: allow both prefixes',
+          ),
+      })
+      .describe('Media URL prefixes, e.g. for the Content-Security-Policy'),
     verification: z
       .array(z.object({ name: z.string(), content: z.string() }))
       .describe('Site verification tags of search engines: `<meta name content>` for the head'),

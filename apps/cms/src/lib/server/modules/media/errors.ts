@@ -24,6 +24,18 @@ export const MEDIA_ERROR_CODES = [
   'mirror_enabled',
   /** Mirroring needs R2 settings whose current values passed a test. */
   'mirror_untested',
+  /** R2 as the origin (docs/adr/0030): needs the mirror switched on, */
+  'origin_mirror_off',
+  /** not paused by untested settings, */
+  'origin_paused',
+  /** and the backfill done. */
+  'origin_backfilling',
+  /** While R2 is the origin, its public domain cannot change (switch back to local first). */
+  'origin_r2',
+  /** Full verification needs the mirror switched on and not paused. */
+  'verify_unavailable',
+  /** A full verification is already waiting or running. */
+  'verify_running',
 ] as const;
 
 export type MediaErrorCode = (typeof MEDIA_ERROR_CODES)[number];

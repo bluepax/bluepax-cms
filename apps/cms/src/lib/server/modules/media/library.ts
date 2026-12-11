@@ -22,6 +22,7 @@ import {
   type DerivedFile,
   type ImageInfo,
 } from './images.ts';
+import type { MediaDistribution } from './origin.ts';
 
 export interface Actor {
   id: string;
@@ -710,15 +711,44 @@ export interface MediaView {
   processing: MediaProcessing;
 }
 
-function toView(storage: StorageDriver, row: MediaRow, objects: readonly ObjectRow[]): MediaView {
+/**
+ * The URL of one stored file: on R2 while it is the distribution origin and this file's copy there
+ * is synced, otherwise on the CMS. SVGs always come from the CMS, which serves them with its own
+ * Content-Security-Policy (docs/adr/0030).
+ */
+function fileUrl(
+  storage: StorageDriver,
+  r2BaseUrl: string | null,
+  onR2: ReadonlySet<string>,
+  key: string,
+  contentType: string,
+): string {
+  if (r2BaseUrl && contentType !== 'image/svg+xml' && onR2.has(key)) return `${r2BaseUrl}/${key}`;
+  return storage.publicUrl(key);
+}
+
+function toView(
+  storage: StorageDriver,
+  row: MediaRow,
+  objects: readonly ObjectRow[],
+  distribution?: MediaDistribution,
+): MediaView {
+  const r2BaseUrl = distribution?.r2BaseUrl ?? null;
   const mine = objects.filter(
     (o) => o.mediaId === row.id && o.driver === storage.name && o.status === 'synced',
+  );
+  const onR2 = new Set(
+    r2BaseUrl
+      ? objects
+          .filter((o) => o.mediaId === row.id && o.driver === 'r2' && o.status === 'synced')
+          .map((o) => o.key)
+      : [],
   );
   const variants = mine
     .filter((o) => o.variant !== 'original')
     .map((o) => ({
       variant: o.variant,
-      url: storage.publicUrl(o.key),
+      url: fileUrl(storage, r2BaseUrl, onR2, o.key, o.contentType),
       contentType: o.contentType,
       width: o.width,
       height: o.height,
@@ -731,7 +761,7 @@ function toView(storage: StorageDriver, row: MediaRow, objects: readonly ObjectR
         a.contentType.localeCompare(b.contentType),
     );
   const thumb = variants.find((v) => v.variant.startsWith('w') && v.contentType === 'image/webp');
-  const url = storage.publicUrl(row.key);
+  const url = fileUrl(storage, r2BaseUrl, onR2, row.key, row.mimeType);
   return {
     id: row.id,
     kind: row.kind as MediaKind,
@@ -756,6 +786,7 @@ async function views(
   db: Executor,
   storage: StorageDriver,
   rows: readonly MediaRow[],
+  distribution?: MediaDistribution,
 ): Promise<MediaView[]> {
   if (rows.length === 0) return [];
   const objects = await db
@@ -767,7 +798,7 @@ async function views(
         rows.map((r) => r.id),
       ),
     );
-  return rows.map((row) => toView(storage, row, objects));
+  return rows.map((row) => toView(storage, row, objects, distribution));
 }
 
 async function getMediaRow(db: Executor, id: string): Promise<MediaRow> {
@@ -777,16 +808,21 @@ async function getMediaRow(db: Executor, id: string): Promise<MediaRow> {
   return row;
 }
 
-/** Views of the given media items, in the given order; missing IDs are left out. */
+/**
+ * Views of the given media items, in the given order; missing IDs are left out. URLs point at the
+ * CMS unless a distribution says otherwise (the Delivery API passes the current one; the admin
+ * always shows local URLs).
+ */
 export async function getMediaViews(
   db: Executor,
   storage: StorageDriver,
   ids: readonly string[],
+  distribution?: MediaDistribution,
 ): Promise<MediaView[]> {
   const wanted = [...new Set(ids.filter((id) => z.uuid().safeParse(id).success))];
   if (wanted.length === 0) return [];
   const rows = await db.select().from(schema.media).where(inArray(schema.media.id, wanted));
-  const result = await views(db, storage, rows);
+  const result = await views(db, storage, rows, distribution);
   return wanted.flatMap((id) => result.find((v) => v.id === id) ?? []);
 }
 

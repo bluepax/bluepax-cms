@@ -98,6 +98,21 @@ async function legalEntities(ctx: DeliveryContext, locale: string): Promise<Site
   }));
 }
 
+/**
+ * Where media URLs start (docs/adr/0030): the current origin's prefix, and both prefixes, since
+ * with R2 as the origin the files not synced there (and SVGs) still come from the CMS.
+ */
+function mediaOrigin(ctx: DeliveryContext): Site['mediaOrigin'] {
+  const localBaseUrl = absoluteMediaUrl(ctx.origin, UPLOADS_PATH);
+  const r2BaseUrl = ctx.distribution.r2BaseUrl;
+  return {
+    driver: ctx.distribution.origin,
+    baseUrl: r2BaseUrl ?? localBaseUrl,
+    localBaseUrl,
+    r2BaseUrl,
+  };
+}
+
 export async function getSite(ctx: DeliveryContext, params: URLSearchParams) {
   const locale = requestLocale(ctx, params.get('locale'));
   const { config } = ctx;
@@ -135,7 +150,7 @@ export async function getSite(ctx: DeliveryContext, params: URLSearchParams) {
       routes: { ...config.frontend.routes },
       reservedSlugs: config.frontend.reservedSlugs,
     },
-    mediaOrigin: { driver: ctx.storage.name, baseUrl: absoluteMediaUrl(ctx.origin, UPLOADS_PATH) },
+    mediaOrigin: mediaOrigin(ctx),
     // The site verification tags of the seo module (admins set them, docs/adr/0023).
     verification: verificationTags(await readSeoData(ctx.db, 'seo.verification')),
   };
