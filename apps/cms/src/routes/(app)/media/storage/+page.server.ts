@@ -8,6 +8,7 @@ import {
   mirrorStats,
   retryMirrorFailures,
 } from '#lib/server/modules/media/mirror.ts';
+import { originView, setMediaOrigin } from '#lib/server/modules/media/origin.ts';
 import {
   readR2Settings,
   removeR2Settings,
@@ -15,9 +16,10 @@ import {
   testR2Connection,
 } from '#lib/server/modules/media/r2.ts';
 import { readStorageConfig, saveStorageSettings } from '#lib/server/modules/media/storage.ts';
+import { requestVerification, verifications } from '#lib/server/modules/media/verification.ts';
 import { integer } from '#lib/server/modules/site/forms.ts';
 import { siteTimeZone } from '#lib/server/instance.ts';
-import { encryptionKey, r2EndpointOverride } from '#lib/server/runtime.ts';
+import { encryptionKey, getJobs, r2EndpointOverride } from '#lib/server/runtime.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? '');
@@ -28,19 +30,24 @@ const FAILURES_SHOWN = 20;
 
 export const load: PageServerLoad = async ({ locals, depends }) => {
   requirePermission(locals, STORAGE_PERMISSION);
-  // The page reloads this while the mirror has work waiting (docs/adr/0029).
+  // The page reloads this while the mirror has work waiting (docs/adr/0029) or a full
+  // verification runs (docs/adr/0030).
   depends('app:storage');
   const { db } = mediaContext();
-  const [config, mirror, r2, timeZone, failures] = await Promise.all([
+  const [config, mirror, r2, timeZone, failures, verification] = await Promise.all([
     readStorageConfig(db),
     mirrorState(db),
     readR2Settings(db, encryptionKey()),
     siteTimeZone(db),
     mirrorFailures(db, FAILURES_SHOWN),
+    verifications(db),
   ]);
+  const [stats, origin] = await Promise.all([mirrorStats(db, mirror), originView(db, mirror)]);
   return {
     config,
-    mirror: { ...mirror, stats: await mirrorStats(db, mirror), failures },
+    mirror: { ...mirror, stats, failures },
+    origin,
+    verification,
     failuresShown: FAILURES_SHOWN,
     r2,
     timeZone,
@@ -98,6 +105,18 @@ export const actions: Actions = {
     mediaAction(event, STORAGE_PERMISSION, 'mirrorDisable', (_form, actor) =>
       disableMirror(mediaContext().db, actor),
     ),
+  originR2: (event) =>
+    mediaAction(event, STORAGE_PERMISSION, 'originR2', async (_form, actor) => {
+      await setMediaOrigin(mediaContext().db, 'r2', actor);
+    }),
+  originLocal: (event) =>
+    mediaAction(event, STORAGE_PERMISSION, 'originLocal', async (_form, actor) => {
+      await setMediaOrigin(mediaContext().db, 'local', actor);
+    }),
+  verifyStart: (event) =>
+    mediaAction(event, STORAGE_PERMISSION, 'verifyStart', async (_form, actor) => {
+      await requestVerification(mediaContext().db, getJobs(), actor);
+    }),
   mirrorRetry: (event) =>
     mediaAction(event, STORAGE_PERMISSION, 'mirrorRetry', async (_form, actor) => {
       await retryMirrorFailures(mediaContext().db, { actor });
