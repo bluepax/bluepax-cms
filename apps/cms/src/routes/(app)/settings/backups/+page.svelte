@@ -51,8 +51,9 @@
     return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
   }
 
+  // On the button: `use:enhance` submits whatever a submit listener does.
   function confirmDelete(name: string) {
-    return (event: SubmitEvent) => {
+    return (event: MouseEvent) => {
       if (!confirm(m.backups_delete_confirm({ name }))) event.preventDefault();
     };
   }
@@ -242,18 +243,14 @@
                       <DownloadIcon class="size-4" />
                       {m.backups_download()}
                     </a>
-                    <form
-                      method="POST"
-                      action="?/delete"
-                      use:enhance
-                      onsubmit={confirmDelete(file.name)}
-                    >
+                    <form method="POST" action="?/delete" use:enhance>
                       <input type="hidden" name="name" value={file.name} />
                       <Button
                         type="submit"
                         variant="ghost"
                         size="sm"
                         aria-label={m.backups_delete()}
+                        onclick={confirmDelete(file.name)}
                       >
                         <Trash2Icon class="size-4" />
                       </Button>

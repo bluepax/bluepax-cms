@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
 import { systemStatusSchema } from '../packages/cms-client/src/manage.ts';
 import { createPool } from '../packages/db/src/index.ts';
 import { E2E } from './config.ts';
@@ -1067,4 +1067,176 @@ test('editors cannot issue Management Tokens or see the system status', async ({
   expect((await page.goto('/about'))?.status()).toBe(200);
   await expect(page.getByRole('heading', { name: 'About' })).toBeVisible();
   await expect(page.getByTestId('system-status')).toHaveCount(0);
+});
+
+/**
+ * Clicks a button that asks first and answers Cancel: the question is the expected one and the
+ * page sends nothing. (A question in a submit listener did not stop `use:enhance`, which sent the
+ * form anyway; see apps/cms/src/routes/forms.test.ts.)
+ */
+async function clickAndCancel(page: Page, button: Locator, question: string): Promise<void> {
+  const sent: string[] = [];
+  const record = (request: Request) => {
+    if (request.method() === 'POST') sent.push(request.url());
+  };
+  const asked: string[] = [];
+  page.on('request', record);
+  page.once('dialog', (dialog) => {
+    asked.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await button.click();
+  // A form sent by the click has started its request before the page runs a later task.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  page.off('request', record);
+  expect(asked).toEqual([question]);
+  expect(sent).toEqual([]);
+}
+
+/** Clicks a button that asks first and answers OK. */
+async function clickAndConfirm(page: Page, button: Locator): Promise<void> {
+  page.once('dialog', (dialog) => void dialog.accept());
+  await button.click();
+}
+
+/** The stored (encrypted) preview and webhook secrets: replacing one changes it. */
+async function storedSecrets(): Promise<{ preview: string | null; webhook: string | null }> {
+  const pool = instanceDatabase();
+  try {
+    const result = await pool.query<{ preview: string | null; webhook: string | null }>(
+      'select preview_secret as preview, webhook_secret as webhook from frontends',
+    );
+    expect(result.rows).toHaveLength(1);
+    return result.rows[0]!;
+  } finally {
+    await pool.end();
+  }
+}
+
+test('Cancel in a confirmation changes nothing, and OK goes ahead', async ({ page }) => {
+  test.setTimeout(90_000);
+  await logIn(page, E2E.admin);
+
+  // Deleting a backup.
+  const backup = 'manual-20261212-080000Z.dump';
+  await writeFile(join(E2E.backupsDir, backup), 'PGDMP kept by Cancel');
+  await page.goto('/settings/backups');
+  const backupRow = page.getByRole('row').filter({ hasText: backup });
+  await clickAndCancel(
+    page,
+    backupRow.getByRole('button', { name: 'Delete' }),
+    `Delete backup ${backup}? This cannot be undone.`,
+  );
+  await page.reload();
+  await expect(backupRow).toBeVisible();
+  expect(await readFile(join(E2E.backupsDir, backup), 'utf8')).toBe('PGDMP kept by Cancel');
+  await clickAndConfirm(page, backupRow.getByRole('button', { name: 'Delete' }));
+  await expect(page.getByText('Backup deleted.')).toBeVisible();
+  await expect(backupRow).toHaveCount(0);
+  expect((await page.request.get(`/settings/backups/${backup}`)).status()).toBe(404);
+
+  // Replacing the preview secret and rotating the webhook secret (the first one of each is
+  // created without a question).
+  await page.goto('/integration');
+  const previewForm = page.locator('main form[action="?/preview"]');
+  const webhookForm = page.locator('main form[action="?/webhookSecret"]');
+  if ((await storedSecrets()).preview === null) {
+    await previewForm.getByRole('button', { name: 'Create preview secret' }).click();
+    await expect(page.getByText('New preview secret')).toBeVisible();
+  }
+  if ((await storedSecrets()).webhook === null) {
+    await webhookForm.getByRole('button', { name: 'Create secret' }).click();
+    await expect(page.getByTestId('webhook-secret')).toBeVisible();
+  }
+  await page.reload();
+  const before = await storedSecrets();
+  await clickAndCancel(
+    page,
+    previewForm.getByRole('button', { name: 'Replace preview secret' }),
+    'Replace the preview secret? Existing preview links stop working, and the frontend needs the new secret.',
+  );
+  await clickAndCancel(
+    page,
+    webhookForm.getByRole('button', { name: 'Rotate secret' }),
+    'Rotate the webhook secret? The old secret stops working at once and every delivery from now on, retries included, is signed with the new one; deliveries fail until the frontend has it, and can be resent below.',
+  );
+  await page.reload();
+  expect(await storedSecrets()).toEqual(before);
+  await expect(page.getByText('New preview secret')).toHaveCount(0);
+  await expect(page.getByTestId('webhook-secret')).toHaveCount(0);
+
+  await clickAndConfirm(page, previewForm.getByRole('button', { name: 'Replace preview secret' }));
+  await expect(page.getByText('New preview secret')).toBeVisible();
+  await clickAndConfirm(page, webhookForm.getByRole('button', { name: 'Rotate secret' }));
+  await expect(page.getByTestId('webhook-secret')).toHaveText(/^\s*bpxw_/);
+  const after = await storedSecrets();
+  expect(after.preview).not.toBe(before.preview);
+  expect(after.webhook).not.toBe(before.webhook);
+
+  // Revoking a Delivery Token.
+  const issue = page.locator('main form[action="?/issue"]');
+  await issue.locator('input[name=name]').fill('e2e confirm');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  const token = ((await page.getByTestId('issued-token').textContent()) ?? '').trim();
+  const delivery = async () =>
+    (
+      await page.request.get('/api/delivery/v1/site', {
+        headers: { authorization: `Bearer ${token}` },
+      })
+    ).status();
+  expect(await delivery()).toBe(200);
+  const tokenRow = page.getByRole('row').filter({ hasText: 'e2e confirm' });
+  await clickAndCancel(
+    page,
+    tokenRow.getByRole('button', { name: 'Revoke' }),
+    'Revoke this token? Requests with it are refused from now on; this cannot be undone.',
+  );
+  await page.reload();
+  await expect(tokenRow.getByText('Active', { exact: true })).toBeVisible();
+  expect(await delivery()).toBe(200);
+  await clickAndConfirm(page, tokenRow.getByRole('button', { name: 'Revoke' }));
+  await expect(page.getByText('Token revoked.')).toBeVisible();
+  await expect(tokenRow.getByText('Revoked', { exact: true })).toBeVisible();
+  expect(await delivery()).toBe(401);
+
+  // Deleting a redirect from the table and from its own page.
+  for (const from of ['/confirm-check-list', '/confirm-check-page']) {
+    await page.goto('/seo/redirects/new');
+    await page.locator('input[name=from]').fill(from);
+    await page.locator('select[name=status]').selectOption('410');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page).toHaveURL(`${E2E.cms}/seo/redirects?saved`);
+  }
+  const redirectRow = (from: string) => page.locator('main tr').filter({ hasText: from });
+  await clickAndCancel(
+    page,
+    redirectRow('/confirm-check-list').getByRole('button', { name: 'Delete' }),
+    'Delete the redirect from /confirm-check-list? The path will answer 404 afterwards.',
+  );
+  await page.reload();
+  await expect(redirectRow('/confirm-check-list')).toBeVisible();
+  await clickAndConfirm(
+    page,
+    redirectRow('/confirm-check-list').getByRole('button', { name: 'Delete' }),
+  );
+  await expect(page.getByText('Redirect deleted.')).toBeVisible();
+  await expect(redirectRow('/confirm-check-list')).toHaveCount(0);
+
+  await redirectRow('/confirm-check-page')
+    .getByRole('link', { name: '/confirm-check-page' })
+    .click();
+  await expect(page).toHaveURL(/\/seo\/redirects\/[0-9a-f-]{36}$/);
+  const entry = page.url();
+  await clickAndCancel(
+    page,
+    page.getByRole('button', { name: 'Delete redirect' }),
+    'Delete the redirect from /confirm-check-page? The path will answer 404 afterwards.',
+  );
+  expect((await page.reload())?.status()).toBe(200);
+  await expect(page.locator('input[name=from]')).toHaveValue('/confirm-check-page');
+  await clickAndConfirm(page, page.getByRole('button', { name: 'Delete redirect' }));
+  await expect(page).toHaveURL(`${E2E.cms}/seo/redirects?deleted`);
+  await expect(page.getByText('Redirect deleted.')).toBeVisible();
+  await expect(redirectRow('/confirm-check-page')).toHaveCount(0);
+  expect((await page.goto(entry))?.status()).toBe(404);
 });
