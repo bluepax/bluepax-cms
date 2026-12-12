@@ -263,6 +263,37 @@ copy on R2, as a worker job with its progress on the page:
   minutes (e.g. the worker stopped) counts as interrupted and a new one can start; a run stops
   after 4 hours. The last 20 runs are kept.
 
+### Frontend origin check
+
+"Frontend origin check" on Storage settings shows where the frontend's media really come from. A
+worker job reads frontend pages, takes the media addresses from them and sends each a `HEAD`:
+
+- By default it reads the home page of every content language and the 5 most recently published
+  or updated pages and posts (at most 10 pages); you can list up to 20 addresses or paths of your
+  own, on the origin of the frontend base URL. It follows up to 3 redirects on that origin and
+  reads up to 2 MB of each page; nothing on the page is run or loaded.
+- Media are images, sources, video, audio, icons and share images (`og:image`, `twitter:image`)
+  wherever they point, plus any link or JSON-LD value that starts with this server's
+  `/uploads/` or R2's public domain. At most 500 addresses are checked per run.
+- Each address on this server or on R2 is compared with the end the APIs give for that file now
+  (with R2 as the origin: R2 for synced files, this server for SVGs and files not synced yet).
+  "Differ from the settings" means the frontend uses the other end, e.g. a cached URL from before a
+  switch. "Gone" is a file the library no longer has. "Unreachable" is any answer but 2xx
+  (redirects included), a timeout or a refused connection.
+- Addresses on other domains are listed but not judged. When the frontend or a CDN proxies this
+  server's files, their answers carry `X-BluePax-Origin: local` and count as "this server (via a
+  proxy)".
+- Requests go out with the same protections as webhooks. If the frontend, the CMS or R2 is on this
+  machine or a private network (typical for testing), turn on "Allow private addresses" on the
+  Webhook card under Integration & API.
+- One check at a time, started by hand or by the Management API (`POST /api/manage/v1/storage/check`,
+  scope `storage:check`; the result at `GET /api/manage/v1/storage/checks/{id}`). It does not run
+  on a schedule: call the API from a cron job if you want one. The last 20 checks are kept, each
+  with a full report.
+- The "Origin check" item of the system status warns when the latest check found addresses that
+  differ, are unreachable or gone, or when it could not read any page. After switching the media
+  origin the older result no longer counts: check again once the frontend has refreshed.
+
 ## Roles and a separate worker
 
 `BLUEPAX_ROLES` decides what a process runs: `web,worker` (default) serves everything from one
