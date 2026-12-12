@@ -1310,7 +1310,7 @@
   "backups_offsite_paused_hint": "The settings changed and have not passed a test: syncing is paused. Test the connection again.",
   "backups_offsite_backups_off": "Daily backups are switched off, so nothing is synced off-site.",
   "backups_offsite_sync": "Sync now",
-  "backups_offsite_last_sync": "Last successful sync: {time}; {count} daily backups in R2",
+  "backups_offsite_last_sync": "Last successful sync: {time}; daily backups in R2: {count}",
   "backups_offsite_never_synced": "No sync has succeeded yet.",
   "backups_offsite_use_media_account": "Use the media R2 Account ID",
   "backups_offsite_bucket_hint": "Create a private bucket of its own: no public access, and not the media bucket.",

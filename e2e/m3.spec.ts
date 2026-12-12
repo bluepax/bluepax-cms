@@ -877,7 +877,7 @@ test('the admin copies the daily backups to a private bucket, encrypted', async 
 
     await page.getByRole('button', { name: 'Refresh' }).click();
     await expect(card.getByTestId('offsite-last-sync')).toContainText(
-      `${dailies.length} daily backups in R2`,
+      `daily backups in R2: ${dailies.length}`,
     );
     const fileRow = (name: string) => page.getByRole('row').filter({ hasText: name });
     await expect(fileRow(today).getByTestId('offsite-cell')).toHaveText('Synced');
