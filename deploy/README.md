@@ -251,7 +251,10 @@ server:
    ```
 
 5. `docker compose up -d`. The instance starts where the backup left it (the notes of "Restore on
-   a new server" above apply).
+   a new server" above apply), the off-site backup included. Its record of the bucket is as old as
+   the backup: click "Sync now" in Settings → Backups, and the page and the system status show
+   the copies in the bucket again. The downloaded file has the right size, so nothing is uploaded
+   again.
 6. Media: if mirroring to R2 was on, the restored database has the R2 settings and mirroring is
    still on. Open Media → Storage settings → Storage status and start "Full verification": every
    file missing in the empty `uploads` volume is fetched back from R2 and checked against its

@@ -214,7 +214,9 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
      | docker compose exec -T postgres pg_restore -U bluepax -d bluepax --no-owner
    ```
 
-5. `docker compose up -d`。实例从备份时的状态继续运行（上文“在新服务器上”的说明同样适用）。
+5. `docker compose up -d`。实例从备份时的状态继续运行（上文“在新服务器上”的说明同样适用），异地备份的设置也在。
+   它对桶里情况的记录停在备份那一刻：在“设置 → 备份”点“立即同步”，页面与系统状态就会重新列出桶里的副本。下载下来
+   的文件大小一致，不会重复上传。
 6. 媒体：如果原实例开着 R2 镜像，恢复出的数据库里有 R2 设置，镜像仍是开启状态。打开“媒体库 → 存储设置 → 存储
    状态”，点“全量校验”：空的 `uploads` 卷里缺的文件都会从 R2 取回，并按 SHA-256 核对（见“全量校验”）。备份之后
    才上传的媒体不在恢复后的媒体库里，它们在 R2 上的对象会被计为未知对象，不会删除。没开过镜像的，请用你自己备份
