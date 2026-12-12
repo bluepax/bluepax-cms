@@ -596,7 +596,7 @@
   "media_check_none": "还没有检查过。",
   "media_check_last": "最近一次：{time}，按分发源“{origin}”判断。",
   "media_check_outdated": "这次检查之后分发源改过：前台刷新后请重新检查。",
-  "media_check_pages": "读取了 {read} / {total} 个页面",
+  "media_check_pages": "读取了 {read} / {total} 个页面。",
   "media_check_failed": "检查失败：{reason}",
   "media_check_error_no_pages": "一个页面也没有读到。",
   "media_check_error_interrupted": "10 分钟没有进展（worker 在运行吗？）。",

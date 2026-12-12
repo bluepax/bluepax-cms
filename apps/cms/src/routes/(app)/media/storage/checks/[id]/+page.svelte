@@ -178,10 +178,14 @@
             <thead class="text-muted-foreground">
               <tr>
                 <th class="py-1 pr-3 font-normal">{m.media_check_col_address()}</th>
-                <th class="py-1 pr-3 font-normal">{m.media_check_col_where()}</th>
-                <th class="py-1 pr-3 font-normal">{m.media_check_col_expected()}</th>
-                <th class="py-1 pr-3 font-normal">{m.media_check_col_answer()}</th>
-                <th class="py-1 font-normal">{m.media_check_col_problems()}</th>
+                <th class="py-1 pr-3 font-normal whitespace-nowrap">{m.media_check_col_where()}</th>
+                <th class="py-1 pr-3 font-normal whitespace-nowrap">
+                  {m.media_check_col_expected()}
+                </th>
+                <th class="py-1 pr-3 font-normal whitespace-nowrap">
+                  {m.media_check_col_answer()}
+                </th>
+                <th class="py-1 font-normal whitespace-nowrap">{m.media_check_col_problems()}</th>
               </tr>
             </thead>
             <tbody>
@@ -212,13 +216,16 @@
                       </details>
                     {/if}
                   </td>
-                  <td class="py-1 pr-3 text-xs" data-testid="report-address-source">
+                  <td
+                    class="py-1 pr-3 text-xs whitespace-nowrap"
+                    data-testid="report-address-source"
+                  >
                     {sourceText(address.source, address.proxied)}
                   </td>
-                  <td class="py-1 pr-3 text-xs">
+                  <td class="py-1 pr-3 text-xs whitespace-nowrap">
                     {address.expected ? endText(address.expected) : '—'}
                   </td>
-                  <td class="py-1 pr-3 text-xs">
+                  <td class="min-w-24 py-1 pr-3 text-xs">
                     {#if address.status !== null}
                       {address.method === 'GET' ? 'GET' : 'HEAD'}
                       {m.media_check_http({ status: String(address.status) })}
