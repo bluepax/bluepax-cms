@@ -1,14 +1,15 @@
-// End-to-end tests of the M3 items (chapter 12, docs/adr/0026–0031), against the same instance
+// End-to-end tests of the M3 items (chapter 12, docs/adr/0026–0032), against the same instance
 // as m1.spec.ts and m2.spec.ts. R2 is the S3 emulator (deploy/dev/compose.yaml, the CI service
 // `s3`): without TEST_S3_ENDPOINT the R2 tests are skipped.
 import { spawn } from 'node:child_process';
-import { rm } from 'node:fs/promises';
+import { readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { storageCheckSchema, type StorageCheck } from '../packages/cms-client/src/manage.ts';
 import { createPool } from '../packages/db/src/index.ts';
+import { backupFileName } from '../packages/jobs/src/backups/files.ts';
 import { createR2Driver } from '../packages/storage/src/index.ts';
 import {
   createTestBucket,
@@ -780,4 +781,186 @@ test('an uploaded image gets its derived files from the worker', async ({ page }
   const webp = await page.request.get((await derived.last().getAttribute('href'))!);
   expect(webp.status()).toBe(200);
   expect(webp.headers()['content-type']).toBe('image/webp');
+});
+
+/** Clicks a button that asks first and answers OK. */
+async function clickAndConfirm(page: Page, button: Locator): Promise<void> {
+  page.once('dialog', (dialog) => void dialog.accept());
+  await button.click();
+}
+
+/** The row of one check on "关于". */
+const statusRow = (page: Page, name: string) =>
+  page
+    .getByTestId('system-status')
+    .getByRole('listitem')
+    .filter({ has: page.getByText(name, { exact: true }) });
+
+// The off-site backup (docs/adr/0032): a private bucket of its own, tested before it can be
+// switched on; the worker copies the daily backups, encrypted, and the page and "关于" say so. The
+// switch of the daily backup stops it. Backup files are placed by the test: taking one needs
+// pg_dump, which the restore drill of the acceptance covers.
+test('the admin copies the daily backups to a private bucket, encrypted', async ({ page }) => {
+  test.skip(!s3, 'needs the S3 emulator (TEST_S3_ENDPOINT)');
+  const offsite = await createTestBucket(s3!, 'e2e-offsite', { private: true });
+  const driver = createR2Driver(offsite.driverOptions);
+  const today = backupFileName('daily', new Date());
+  const yesterday = backupFileName('daily', new Date(Date.now() - 86_400_000));
+  const manual = backupFileName('manual', new Date(Date.now() - 3_600_000));
+  for (const [name, size] of [
+    [today, 3000],
+    [yesterday, 2000],
+    [manual, 1000],
+  ] as const) {
+    await writeFile(join(E2E.backupsDir, name), `PGDMP ${'x'.repeat(size)}`);
+  }
+  const dailies = (await readdir(E2E.backupsDir)).filter((f) => f.startsWith('daily-')).sort();
+  const copies = async () => {
+    const keys: string[] = [];
+    for await (const o of driver.list()) keys.push(o.key);
+    return keys.sort();
+  };
+  try {
+    await logIn(page, E2E.admin);
+    await page.goto('/settings/backups');
+    const card = page.getByTestId('offsite');
+    const state = page.getByTestId('offsite-state');
+    await expect(state).toHaveText('Not set up');
+    const keyId = (await page.getByTestId('offsite-key-id').textContent())!.trim();
+    expect(keyId).toMatch(/^[0-9a-f]{16}$/);
+
+    await card.getByLabel('Account ID').fill(ACCOUNT_ID);
+    await card.getByLabel('Access Key ID').fill(s3!.accessKeyId);
+    await card.getByLabel('Secret Access Key').fill(s3!.secretAccessKey);
+    await card.getByLabel('Bucket', { exact: true }).fill(offsite.name);
+    await card.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('status')).toHaveText('Saved. Test the connection.');
+    await expect(state).toHaveText('Off');
+    await expect(card.getByLabel('Secret Access Key')).toHaveValue('');
+    await expect(card.getByRole('button', { name: 'Switch on off-site backup' })).toBeDisabled();
+
+    await card.getByRole('button', { name: 'Test connection' }).click();
+    await expect(page.getByRole('status')).toHaveText(
+      'Test finished; see the steps under Off-site backup.',
+    );
+    const steps = page.getByTestId('offsite-steps').getByRole('listitem');
+    await expect(steps).toContainText([
+      'Write a test file · Passed',
+      'Read it back · Passed',
+      'Find it in the listing · Passed',
+      'Delete it · Passed',
+    ]);
+    expect(await copies()).toEqual([]);
+
+    await card.getByRole('button', { name: 'Switch on off-site backup' }).click();
+    await expect(page.getByRole('status')).toHaveText(
+      'The off-site backup is on; the first sync is queued.',
+    );
+    await expect(state).toHaveText('On');
+
+    // The worker copies the daily backups only, each as the backup + 44 bytes, under the key whose
+    // fingerprint the page shows; anonymous reads are refused.
+    await expect
+      .poll(copies, { timeout: 30_000 })
+      .toEqual(dailies.map((name) => `${name}.enc`).sort());
+    for (const name of [today, yesterday]) {
+      const local = await stat(join(E2E.backupsDir, name));
+      expect((await driver.stat(`${name}.enc`))?.size).toBe(local.size + 44);
+      const head = Buffer.from(
+        await new Response(await driver.get(`${name}.enc`, { start: 0, end: 15 })).arrayBuffer(),
+      );
+      expect(head.subarray(0, 6).toString('latin1')).toBe('BPXBAK');
+      expect(head.subarray(8, 16).toString('hex')).toBe(keyId);
+      expect(head.includes(Buffer.from('PGDMP'))).toBe(false);
+    }
+    expect((await fetch(`${offsite.publicBaseUrl}/${today}.enc`)).status).toBe(403);
+
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(card.getByTestId('offsite-last-sync')).toContainText(
+      `${dailies.length} daily backups in R2`,
+    );
+    const fileRow = (name: string) => page.getByRole('row').filter({ hasText: name });
+    await expect(fileRow(today).getByTestId('offsite-cell')).toHaveText('Synced');
+    await expect(fileRow(manual).getByTestId('offsite-cell')).toHaveText('Local only');
+    await expect(page.getByRole('row').filter({ hasText: 'Off-site sync' }).first()).toContainText(
+      `Succeeded · ${dailies.length} uploaded`,
+    );
+
+    // "立即同步" queues one more; nothing new to copy.
+    await card.getByRole('button', { name: 'Sync now' }).click();
+    await expect(page.getByRole('status')).toHaveText(
+      'Sync queued for the worker; click Refresh later to see the result.',
+    );
+
+    // "关于" reports the newest copy.
+    await page.goto('/about');
+    await expect(statusRow(page, 'Off-site backup')).toContainText(
+      `Newest daily backup in R2: ${today}`,
+    );
+    await expect(statusRow(page, 'Off-site backup')).toContainText(`Bucket: ${offsite.name}`);
+
+    // The switch of the daily backup: off stops the daily backup and the sync.
+    await page.goto('/settings/backups');
+    await clickAndConfirm(page, page.getByRole('button', { name: 'Switch off daily backups' }));
+    await expect(page.getByRole('status')).toHaveText('Daily backups are switched off.');
+    await expect(page.getByTestId('backups-switched-off')).toBeVisible();
+    await expect(page.getByText('Switched off', { exact: true })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Sync now' })).toBeDisabled();
+    await expect(card).toContainText('Daily backups are switched off, so nothing is synced');
+    // Files stay; a backup can still be started by hand.
+    await expect(fileRow(today)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back up now' })).toBeEnabled();
+    await page.goto('/about');
+    await expect(statusRow(page, 'Daily backups')).toContainText(
+      'An admin switched daily backups off',
+    );
+    await expect(statusRow(page, 'Off-site backup')).toContainText(
+      'Daily backups are switched off, so nothing is copied off-site.',
+    );
+
+    await page.goto('/settings/backups');
+    await page.getByRole('button', { name: 'Switch on daily backups' }).click();
+    await expect(page.getByRole('status')).toHaveText(
+      'Daily backups are switched on; the schedule is back within a minute.',
+    );
+    await expect(page.getByTestId('backups-switched-off')).toHaveCount(0);
+
+    // Editors can do none of it.
+    await page.context().clearCookies();
+    await logIn(page, E2E.editor);
+    for (const action of [
+      'toggle',
+      'offsiteSave',
+      'offsiteTest',
+      'offsiteEnable',
+      'offsiteDisable',
+      'offsiteSync',
+      'offsiteRemove',
+    ]) {
+      const response = await page.request.post(`/settings/backups?/${action}`, {
+        headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
+        form: { enabled: 'false', bucket: 'taken-over' },
+      });
+      expect(response.status(), action).toBe(403);
+    }
+    await page.context().clearCookies();
+    await logIn(page, E2E.admin);
+
+    // Switched off, the settings can go; the copies stay in the bucket.
+    await page.goto('/settings/backups');
+    await expect(card.getByRole('button', { name: 'Remove settings' })).toHaveCount(0);
+    await clickAndConfirm(page, card.getByRole('button', { name: 'Switch off off-site backup' }));
+    await expect(page.getByRole('status')).toHaveText(
+      'The off-site backup is off; backups in R2 are kept.',
+    );
+    await card.getByRole('button', { name: 'Remove settings' }).click();
+    await expect(page.getByRole('status')).toHaveText('Off-site backup settings removed.');
+    await expect(state).toHaveText('Not set up');
+    expect(await copies()).toHaveLength(dailies.length);
+  } finally {
+    for (const name of [today, yesterday, manual]) {
+      await rm(join(E2E.backupsDir, name), { force: true });
+    }
+    await offsite.remove();
+  }
 });
