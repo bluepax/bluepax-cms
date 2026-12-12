@@ -145,8 +145,10 @@
 
 - 核心迁移 0006：`backup_runs` 加 `details`（JSONB，同步的结果）。新队列 `offsite`。新设置行 `backups.offsite`。
 - `@bluepax/storage` 的 R2 驱动的公开域名改为可选（异地桶没有公开域名，`publicUrl` 此时抛错）。
-- `@bluepax/jobs` 新增子路径 `./encryption`。没有新依赖。
-- 新错误码 `offsite_same_bucket`、`r2_offsite_bucket`、`offsite_untested`、`offsite_enabled`；新审计动作见上文。
+- `@bluepax/jobs` 新增子路径 `./offsite`（加密、解密与对象名，命令行用），并依赖工作区包 `@bluepax/storage`。没有新的
+  第三方依赖。
+- 新错误码 `offsite_same_bucket`、`r2_offsite_bucket`、`offsite_untested`、`offsite_enabled`、`offsite_off`、
+  `offsite_pending`；新审计动作见上文。
 - 镜像多一个文件 `build/cli/offsite.js`；部署文档新增“异地备份”与“从异地备份恢复”。
 
 ## 延后
