@@ -25,7 +25,7 @@
     "@bluepax/presets": "workspace:*",
     "@bluepax/storage": "workspace:*",
     "@internationalized/date": "^3.12.0",
-    "@lucide/svelte": "~1.88.0",
+    "@lucide/svelte": "~1.89.0",
     "@node-rs/argon2": "^2.2.2",
     "@opentelemetry/api": "^1.10.0",
     "@tiptap/core": "^3.35.2",
@@ -47,16 +47,16 @@
   },
   "devDependencies": {
     "@inlang/paraglide-js": "^3.5.0",
-    "@inlang/plugin-m-function-matcher": "^2.4.5",
-    "@inlang/plugin-message-format": "^4.6.3",
-    "@sveltejs/adapter-node": "^6.0.6",
-    "@sveltejs/kit": "^3.5.0",
+    "@inlang/plugin-m-function-matcher": "^2.4.6",
+    "@inlang/plugin-message-format": "^4.6.4",
+    "@sveltejs/adapter-node": "^6.0.7",
+    "@sveltejs/kit": "^3.5.2",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
     "@types/jsdom": "^30.0.0",
     "svelte": "^5.60.2",
     "svelte-check": "^4.7.9",
     "tailwindcss": "^4.3.5",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   }
 }
