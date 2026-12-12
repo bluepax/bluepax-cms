@@ -408,7 +408,8 @@ describe.skipIf(!baseUrl)('management api', { timeout: 60_000 }, () => {
           headers: { 'content-type': 'application/json' },
         });
 
-      for (const body of ['not json', '[]', '{"urls":"/about"}', '{"urls":[1]}']) {
+      const tooLarge = JSON.stringify({ urls: [`/${'a'.repeat(70_000)}`] });
+      for (const body of ['not json', '[]', '{"urls":"/about"}', '{"urls":[1]}', tooLarge]) {
         const refused = await post(body);
         expect(refused.status, body).toBe(400);
         expect(described(managementErrorSchema, refused.body).error.code).toBe('invalid_body');
