@@ -30,6 +30,11 @@ export interface JobData {
    * `media_verifications` says the rest.
    */
   verify: { runId: string };
+  /**
+   * An origin check of the frontend's pages (docs/adr/0031); the row in `storage_checks` says the
+   * rest.
+   */
+  'origin-check': { checkId: string };
 }
 
 export type QueueName = keyof JobData;
@@ -66,6 +71,12 @@ export const MIRROR_RETRY_LIMIT = 8;
  * is then recorded as failed (docs/adr/0030).
  */
 export const VERIFY_TIMEOUT_SECONDS = 4 * 60 * 60;
+
+/**
+ * How long an origin check may run before pg-boss stops it (its `job.signal` aborts); the run
+ * itself stops checking after 10 minutes (docs/adr/0031).
+ */
+export const ORIGIN_CHECK_TIMEOUT_SECONDS = 15 * 60;
 
 /**
  * Retry and retention per queue. A failed job is retried with exponential backoff
@@ -155,6 +166,15 @@ export const QUEUES = {
     // A failed run is recorded and the admin starts another one.
     retryLimit: 0,
     expireInSeconds: VERIFY_TIMEOUT_SECONDS,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  'origin-check': {
+    name: 'origin-check',
+    // One job per check, like `verify`: the `storage_checks` rows keep one check at a time.
+    policy: 'standard',
+    // A failed check is recorded and the admin starts another one.
+    retryLimit: 0,
+    expireInSeconds: ORIGIN_CHECK_TIMEOUT_SECONDS,
     deleteAfterSeconds: 7 * 24 * 60 * 60,
   },
   cleanup: {
