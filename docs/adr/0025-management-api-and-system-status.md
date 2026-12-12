@@ -41,7 +41,8 @@ Management API。开工时请用户选定（2026-12-09，均取推荐方案）�
   约束）。Token 为 `bpxm_` + 32 字节随机数（base64url），只存 SHA-256，只在签发的那次响应里显示，列表显示前 11 个
   字符；过期选项同 Delivery（30 / 90 / 365 天或永不过期）；同一种 Token 最多 10 个有效（两种分别计数）。
 - 范围：M2 只有 `system:read`（`MANAGEMENT_SCOPES`，`packages/db`）。读内容（`content:read`）、询盘、源站检查的范围
-  随各自功能加入；新范围不自动加到已签发的 Token 上。
+  随各自功能加入；新范围不自动加到已签发的 Token 上。（源站检查的 `storage:check` 已在 M3 第 5 项加入，见
+  [0031](0031-origin-check.md)。）
 - 不绑定账号：签发人只记在 `created_by` 与审计里，Token 的能力只看范围，签发人被停用或删除不影响它（与 Delivery
   Token 相同）。签发与吊销写审计 `api.token_issue` / `api.token_revoke`，`details.kind` 区分两种 Token。
 - 两种 Token 互不通用：Management API 按 `kind = 'management'` 查哈希，Delivery Token 拿来调用得到 401
@@ -128,7 +129,8 @@ Management API。开工时请用户选定（2026-12-09，均取推荐方案）�
   （规范第 13 章 M4 一行已写）。
 - Management API 的定时发布与其他写内容的接口：规范第 6 章没有，不在计划内；有需要时先改规范，届时要决定发布人与
   权限检查（定时发布的执行要一个账号，见 ADR 0021）。
-- `POST /storage/check` 与源站检查、存储同步、异地同步的检查项：M3（存储同步已完成，见 [0029](0029-r2-mirror.md)）。
+- `POST /storage/check` 与源站检查、存储同步、异地同步的检查项：M3（存储同步已完成，见 [0029](0029-r2-mirror.md)；
+  源站检查与 `POST /storage/check` 已完成，见 [0031](0031-origin-check.md)）。
   邮件：M4。数据源同步：1.1。AI 用量：1.2。
 - 告警推送：第 13 章“v1 不做”。
 - 第 4 项留下的“模块开关的 `site.updated`”：模块开关有后台入口时（可选模块随 M4 起），与本项无关；“按事件订阅、
