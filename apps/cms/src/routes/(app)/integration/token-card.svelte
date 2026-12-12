@@ -65,7 +65,8 @@
         ? m.api_token_expired()
         : m.api_token_revoked_status();
 
-  const confirmRevoke = (event: SubmitEvent) => {
+  // On the button: `use:enhance` submits whatever a submit listener does.
+  const confirmRevoke = (event: MouseEvent) => {
     if (!confirm(m.api_token_revoke_confirm())) event.preventDefault();
   };
 
@@ -155,14 +156,9 @@
               </Table.Cell>
               <Table.Cell class="text-right">
                 {#if token.status === 'active'}
-                  <form
-                    method="POST"
-                    action="?/{revokeAction}"
-                    use:enhance
-                    onsubmit={confirmRevoke}
-                  >
+                  <form method="POST" action="?/{revokeAction}" use:enhance>
                     <input type="hidden" name="id" value={token.id} />
-                    <Button type="submit" variant="outline" size="sm">
+                    <Button type="submit" variant="outline" size="sm" onclick={confirmRevoke}>
                       {m.api_token_revoke()}
                     </Button>
                   </form>

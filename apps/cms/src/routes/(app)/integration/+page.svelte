@@ -61,12 +61,13 @@
     'system:read': m.api_scope_system,
   };
   const scopeLabel = (scope: string) => scopeLabels[scope]?.() ?? scope;
-  const confirmRotate = (event: SubmitEvent) => {
+  // On the button: `use:enhance` submits whatever a submit listener does.
+  const confirmRotate = (event: MouseEvent) => {
     if (data.frontend.previewSecretSet && !confirm(m.api_preview_rotate_confirm())) {
       event.preventDefault();
     }
   };
-  const confirmWebhookRotate = (event: SubmitEvent) => {
+  const confirmWebhookRotate = (event: MouseEvent) => {
     if (data.webhook.secretSet && !confirm(m.api_webhook_rotate_confirm())) event.preventDefault();
   };
 
@@ -195,8 +196,12 @@
           </Alert.Description>
         </Alert.Root>
       {/if}
-      <form method="POST" action="?/preview" use:enhance onsubmit={confirmRotate}>
-        <Button type="submit" variant={data.frontend.previewSecretSet ? 'outline' : 'default'}>
+      <form method="POST" action="?/preview" use:enhance>
+        <Button
+          type="submit"
+          variant={data.frontend.previewSecretSet ? 'outline' : 'default'}
+          onclick={confirmRotate}
+        >
           {data.frontend.previewSecretSet ? m.api_preview_rotate() : m.api_preview_create()}
         </Button>
       </form>
@@ -279,8 +284,12 @@
           </Alert.Root>
         {/if}
         <div class="flex flex-wrap gap-2">
-          <form method="POST" action="?/webhookSecret" use:enhance onsubmit={confirmWebhookRotate}>
-            <Button type="submit" variant={data.webhook.secretSet ? 'outline' : 'default'}>
+          <form method="POST" action="?/webhookSecret" use:enhance>
+            <Button
+              type="submit"
+              variant={data.webhook.secretSet ? 'outline' : 'default'}
+              onclick={confirmWebhookRotate}
+            >
               {data.webhook.secretSet
                 ? m.api_webhook_secret_rotate()
                 : m.api_webhook_secret_create()}
