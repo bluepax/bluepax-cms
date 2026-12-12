@@ -210,8 +210,11 @@ export interface R2DriverOptions extends S3Credentials {
   accountId: string;
   jurisdiction?: R2Jurisdiction;
   bucket: string;
-  /** Public domain the bucket is served at, e.g. `https://media.example.com`. */
-  publicBaseUrl: string;
+  /**
+   * Public domain the bucket is served at, e.g. `https://media.example.com`. A private bucket
+   * (the off-site backups, docs/adr/0032) has none: `publicUrl` then throws.
+   */
+  publicBaseUrl?: string | undefined;
   /**
    * S3 endpoint used instead of the account's R2 endpoint. Development and tests only: a local
    * S3 emulator (docs/adr/0027).
@@ -270,7 +273,8 @@ export function createR2Driver(options: R2DriverOptions): StorageDriver {
     timeoutMs: options.timeoutMs,
     retries: options.retries,
   });
-  const base = withoutTrailingSlashes(options.publicBaseUrl);
+  const base =
+    options.publicBaseUrl === undefined ? null : withoutTrailingSlashes(options.publicBaseUrl);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const bucketPath = `/${options.bucket}`;
   const pathOf = (key: string) => {
@@ -378,6 +382,7 @@ export function createR2Driver(options: R2DriverOptions): StorageDriver {
 
     publicUrl(key) {
       assertValidKey(key);
+      if (base === null) throw new Error(`r2: bucket "${options.bucket}" has no public domain`);
       return `${base}/${key}`;
     },
 

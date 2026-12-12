@@ -5,13 +5,15 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./offsite": "./src/backups/offsite-files.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@bluepax/db": "workspace:*",
+    "@bluepax/storage": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "pg-boss": "12.41.0"
   },

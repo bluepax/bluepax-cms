@@ -35,6 +35,11 @@ export interface JobData {
    * rest.
    */
   'origin-check': { checkId: string };
+  /**
+   * A sync of the daily backups to the off-site bucket (docs/adr/0032); it reads the settings and
+   * the backups folder when it runs.
+   */
+  offsite: Record<string, never>;
 }
 
 export type QueueName = keyof JobData;
@@ -77,6 +82,12 @@ export const VERIFY_TIMEOUT_SECONDS = 4 * 60 * 60;
  * itself stops checking after 10 minutes (docs/adr/0031).
  */
 export const ORIGIN_CHECK_TIMEOUT_SECONDS = 15 * 60;
+
+/** Retries of an off-site sync after the first attempt (docs/adr/0032), from 5 minutes to an hour. */
+export const OFFSITE_RETRY_LIMIT = 4;
+
+/** Singleton key of the off-site sync: one waits and one runs at most. */
+export const OFFSITE_SYNC = 'sync';
 
 /**
  * Retry and retention per queue. A failed job is retried with exponential backoff
@@ -175,6 +186,20 @@ export const QUEUES = {
     // A failed check is recorded and the admin starts another one.
     retryLimit: 0,
     expireInSeconds: ORIGIN_CHECK_TIMEOUT_SECONDS,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  offsite: {
+    name: 'offsite',
+    // Sent with the singleton key `sync`: at most one sync waits and one runs. A waiting sync
+    // reads the backups folder when it starts, so a request merged into it is not lost.
+    policy: 'stately',
+    // Network errors and refusals by R2 are retried; the next daily backup sends another sync
+    // anyway.
+    retryLimit: OFFSITE_RETRY_LIMIT,
+    retryDelay: 5 * 60,
+    retryBackoff: true,
+    retryDelayMax: 60 * 60,
+    expireInSeconds: BACKUP_TIMEOUT_SECONDS,
     deleteAfterSeconds: 7 * 24 * 60 * 60,
   },
   cleanup: {
