@@ -177,7 +177,7 @@ export const offsiteCheckSchema = z
   .object({
     status: checkStatus,
     reasons: reasons(OFFSITE_REASONS).describe(
-      'Why the check is not `ok`; also `not_enabled`, `backups_disabled` (the daily backup is switched off) and `never_succeeded` (counted from enabling)',
+      'Why the check is not `ok`; also `not_enabled`, `backups_disabled` (the daily backup is switched off) and `never_succeeded` (no daily backup in R2 yet, counted from enabling)',
     ),
     enabled: z.boolean().describe('Daily backups are copied to the off-site R2 bucket'),
     bucket: z.string().nullable().describe('The off-site bucket, when one is set up'),

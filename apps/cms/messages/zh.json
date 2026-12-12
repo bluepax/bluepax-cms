@@ -119,7 +119,7 @@
   "status_reason_offsite_not_enabled": "没有开启异地备份，备份只存放在本服务器。",
   "status_reason_offsite_backups_disabled": "每日备份已关闭，异地备份不会同步。",
   "status_reason_offsite_untested": "异地桶的设置改过后还没有通过测试，同步已暂停。请在“设置 → 备份”里重新测试连接。",
-  "status_reason_offsite_never_succeeded": "还没有成功同步过，从开启时起计时。",
+  "status_reason_offsite_never_succeeded": "R2 里还没有每日备份，从开启异地备份时起计时。",
   "status_reason_offsite_late": "R2 上最新的每日备份已超过 26 小时（超过 50 小时为故障）。",
   "status_reason_offsite_last_failed": "最近一次异地同步失败，详情见“设置 → 备份”。",
   "account_title": "我的账号",

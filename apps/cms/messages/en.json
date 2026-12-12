@@ -119,7 +119,7 @@
   "status_reason_offsite_not_enabled": "The off-site backup is off; backups are kept on this server only.",
   "status_reason_offsite_backups_disabled": "Daily backups are switched off, so nothing is copied off-site.",
   "status_reason_offsite_untested": "The off-site bucket's settings changed and have not passed a test: syncing is paused. Test the connection again in Settings → Backups.",
-  "status_reason_offsite_never_succeeded": "No sync has succeeded yet; counted from when it was switched on.",
+  "status_reason_offsite_never_succeeded": "No daily backup is in R2 yet; counted from when the off-site backup was switched on.",
   "status_reason_offsite_late": "The newest daily backup in R2 is more than 26 hours old (more than 50 hours is a failure).",
   "status_reason_offsite_last_failed": "The latest off-site sync failed; see Settings → Backups.",
   "account_title": "My account",
