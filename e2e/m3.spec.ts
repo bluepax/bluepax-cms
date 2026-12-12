@@ -1,10 +1,13 @@
-// End-to-end tests of the M3 items (chapter 12, docs/adr/0026–0030), against the same instance
+// End-to-end tests of the M3 items (chapter 12, docs/adr/0026–0031), against the same instance
 // as m1.spec.ts and m2.spec.ts. R2 is the S3 emulator (deploy/dev/compose.yaml, the CI service
 // `s3`): without TEST_S3_ENDPOINT the R2 tests are skipped.
+import { spawn } from 'node:child_process';
 import { rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
+import { storageCheckSchema, type StorageCheck } from '../packages/cms-client/src/manage.ts';
 import { createPool } from '../packages/db/src/index.ts';
 import { createR2Driver } from '../packages/storage/src/index.ts';
 import {
@@ -108,6 +111,7 @@ test('editors cannot see or change the R2 settings', async ({ page }) => {
     'originR2',
     'originLocal',
     'verifyStart',
+    'checkStart',
   ]) {
     const response = await page.request.post(`/media/storage?/${action}`, {
       headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
@@ -479,6 +483,236 @@ test('the admin switches the media origin to R2 and verifies both sides', async 
     .poll(async () => (await originChanges()).filter((id) => !before.includes(id)).length)
     .toBe(4);
   await brand(original.logo?.id ?? '');
+});
+
+/** The example frontend with a Delivery Token, until `stop()`. */
+async function startSite(token: string): Promise<{ stop: () => Promise<void> }> {
+  const site = spawn(process.execPath, ['examples/minimal-site/build/index.js'], {
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: String(E2E.sitePort),
+      ORIGIN: E2E.site,
+      BLUEPAX_CMS_URL: E2E.cms,
+      BLUEPAX_DELIVERY_TOKEN: token,
+    },
+    stdio: 'ignore',
+  });
+  await expect
+    .poll(
+      () =>
+        fetch(`${E2E.site}/en`).then(
+          (r) => r.status,
+          () => 0,
+        ),
+      { timeout: 20_000 },
+    )
+    .toBe(200);
+  return {
+    stop: () =>
+      new Promise((resolve) => {
+        site.once('exit', () => resolve());
+        site.kill();
+      }),
+  };
+}
+
+// The origin check of the frontend (docs/adr/0031): the example frontend's default pages take
+// their media from this server; a page with a deleted file, an R2 address while this server is
+// the origin, a proxy and a missing file shows each problem on the storage page, in the report,
+// on "关于" and through the Management API. Editors can do none of it.
+test('the admin checks where the frontend takes its media from', async ({ page }) => {
+  test.setTimeout(180_000);
+  page.on('dialog', (dialog) => void dialog.accept());
+  await logIn(page, E2E.admin);
+  await page.goto('/integration');
+  const issue = page.locator('main form[action="?/issue"]');
+  await issue.locator('input[name=name]').fill('e2e origin check');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  const token = ((await page.getByTestId('issued-token').textContent()) ?? '').trim();
+  const photo = await uploadMedia(page, 'e2e-check.png', 'image/png', png(40, 30, [200, 60, 60]));
+
+  const card = page.getByTestId('origin-check');
+  const notice = page.getByRole('status');
+  const count = (name: string) => card.getByTestId(`check-count-${name}`);
+  const start = async (urls = '') => {
+    await page.goto('/media/storage');
+    await page.getByLabel('Pages to check (optional)').fill(urls);
+    await card.getByRole('button', { name: 'Start check' }).click();
+    await expect(notice).toHaveText(
+      'The origin check is queued; its result shows under Frontend origin check.',
+    );
+    // The page follows the check without a reload.
+    await expect(card.getByTestId('check-progress')).toHaveCount(0, { timeout: 60_000 });
+    await expect(card.getByTestId('check-result')).toBeVisible();
+  };
+
+  // 1. The example frontend: its pages are read, its media are on this server.
+  const site = await startSite(token);
+  try {
+    await page.goto('/media/storage');
+    await expect(card.getByTestId('check-none')).toBeVisible();
+    // The frontend runs on this machine: the webhook's switch allows it (set in m2.spec.ts).
+    await expect(card.getByTestId('check-private')).toContainText('(now: on)');
+    await start();
+    await expect(card.getByTestId('check-failed')).toHaveCount(0);
+    await expect(card.getByTestId('check-clean')).toBeVisible();
+    await expect(count('mismatch')).toHaveText('0');
+    await expect(count('unreachable')).toHaveText('0');
+    await expect(count('stale')).toHaveText('0');
+  } finally {
+    await site.stop();
+  }
+
+  // 2. A page of the frontend's own making, with every kind of problem. R2's public domain is
+  // the one saved (the mirror test above switched its host).
+  await page.goto('/media/storage');
+  const r2Base = s3
+    ? (await page.getByLabel('Public domain').inputValue()).replace(/\/$/, '')
+    : null;
+  if (r2Base) {
+    // R2 has the photo, but this server is the origin: the address differs from the settings.
+    await createR2Driver(bucket.driverOptions).put(photo.key, png(40, 30, [200, 60, 60]), {
+      contentType: 'image/png',
+    });
+  }
+  const gone = `${E2E.cms}/uploads/2026/01/e2e-gone.png`;
+  const stub = createServer((request, response) => {
+    const path = new URL(request.url ?? '/', E2E.site).pathname;
+    if (path === '/stub') {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      response.end(`<!doctype html><html><head>
+        <link rel="icon" href="http://127.0.0.1:${E2E.sitePort}/missing.ico">
+        ${r2Base ? `<meta property="og:image" content="${r2Base}/${photo.key}">` : ''}
+        </head><body>
+        <img src="${E2E.cms}/uploads/${photo.key}" srcset="${gone} 2x">
+        <img src="http://127.0.0.1:${E2E.sitePort}/proxied/${photo.key}">
+        </body></html>`);
+    } else if (path.startsWith('/proxied/')) {
+      response.writeHead(200, { 'x-bluepax-origin': 'local', 'content-type': 'image/png' });
+      response.end();
+    } else {
+      response.writeHead(404).end();
+    }
+  });
+  await new Promise<void>((resolve) => stub.listen(E2E.sitePort, '127.0.0.1', resolve));
+  try {
+    await start('/stub\n/nothing');
+    await expect(count('addresses')).toHaveText(r2Base ? '5' : '4');
+    await expect(count('local')).toHaveText('2');
+    await expect(count('proxied')).toHaveText('1');
+    await expect(count('r2')).toHaveText(r2Base ? '1' : '0');
+    await expect(count('other')).toHaveText('1');
+    await expect(count('mismatch')).toHaveText(r2Base ? '1' : '0');
+    await expect(count('unreachable')).toHaveText('2');
+    await expect(count('stale')).toHaveText('1');
+    await expect(card.getByTestId('check-failed-pages')).toContainText(
+      `${E2E.site}/nothing · answered HTTP 404`,
+    );
+    const problems = card.getByTestId('check-problems').getByRole('listitem');
+    await expect(problems).toHaveCount(r2Base ? 3 : 2);
+    await expect(problems.filter({ hasText: gone })).toContainText(/Gone\s*Unreachable/);
+    if (r2Base) {
+      await expect(problems.filter({ hasText: `${r2Base}/${photo.key}` })).toContainText(
+        'Differ from the settings',
+      );
+      await expect(problems.filter({ hasText: `${r2Base}/${photo.key}` })).toContainText(
+        'Should be on: This server',
+      );
+    }
+
+    // The full report lists every address.
+    await card.getByTestId('check-report-link').click();
+    await expect(page.getByRole('heading', { name: 'Origin check report' })).toBeVisible();
+    await expect(page.getByTestId('report-state')).toHaveText('Done');
+    await expect(page.getByTestId('report-address')).toHaveCount(r2Base ? 5 : 4);
+    await expect(page.getByTestId('report-address').filter({ hasText: '/proxied/' })).toContainText(
+      'This server (via a proxy)',
+    );
+    const reportUrl = page.url();
+
+    // "关于" warns.
+    await page.goto('/about');
+    const status = page
+      .getByTestId('system-status')
+      .getByRole('listitem')
+      .filter({ hasText: 'Frontend origin check' });
+    await expect(status).toContainText('Warning');
+    await expect(status).toContainText(
+      'The latest check found media addresses on the frontend for files that are gone.',
+    );
+
+    // 3. The Management API: a token with storage:check starts one and reads it.
+    await page.goto('/integration');
+    const issueManagement = page.locator('main form[action="?/issueManagement"]');
+    await issueManagement.locator('input[name=name]').fill('e2e origin checks');
+    await issueManagement.getByRole('button', { name: 'Issue token' }).click();
+    const managementToken = (
+      (await page.getByTestId('issued-management-token').textContent()) ?? ''
+    ).trim();
+    const headers = { authorization: `Bearer ${managementToken}` };
+    const refused = await page.request.post('/api/manage/v1/storage/check', {
+      headers,
+      data: { urls: ['https://evil.example.net/'] },
+    });
+    expect(refused.status()).toBe(400);
+    expect((await refused.json()).error).toMatchObject({
+      code: 'check_urls',
+      details: { foreign: ['https://evil.example.net/'] },
+    });
+    const started = await page.request.post('/api/manage/v1/storage/check', {
+      headers,
+      data: { urls: ['/stub'] },
+    });
+    expect(started.status()).toBe(202);
+    const queued = storageCheckSchema.parse(await started.json());
+    expect(queued).toMatchObject({ status: 'queued', source: 'api', urls: [`${E2E.site}/stub`] });
+    expect(started.headers()['location']).toBe(`/api/manage/v1/storage/checks/${queued.id}`);
+    let finished: StorageCheck = queued;
+    await expect
+      .poll(
+        async () => {
+          const read = await page.request.get(started.headers()['location']!, { headers });
+          finished = storageCheckSchema.parse(await read.json());
+          return finished.status;
+        },
+        { timeout: 60_000 },
+      )
+      .toBe('done');
+    expect(finished.counts).toMatchObject({ stale: 1, proxied: 1, unreachable: 2 });
+    expect(finished.addresses?.find((a) => a.url === gone)).toMatchObject({
+      source: 'local',
+      problems: ['stale', 'unreachable'],
+      status: 404,
+    });
+    const latest = await page.request.get('/api/manage/v1/storage/checks/latest', { headers });
+    expect((await latest.json()).id).toBe(queued.id);
+    await page.goto('/media/storage');
+    await card.getByText('Recent checks').click();
+    await expect(card.getByTestId('check-history').getByRole('row')).toHaveCount(4);
+    await expect(card.getByTestId('check-history')).toContainText('Management API');
+    await page.goto('/integration');
+    await page
+      .getByRole('row')
+      .filter({ hasText: 'e2e origin checks' })
+      .getByRole('button', { name: 'Revoke' })
+      .click();
+    await expect(page.getByText('Token revoked.')).toBeVisible();
+
+    // 4. Editors can neither start checks nor read the reports.
+    await page.context().clearCookies();
+    await logIn(page, E2E.editor);
+    expect((await page.goto(reportUrl))?.status()).toBe(403);
+    const editorStart = await page.request.post('/media/storage?/checkStart', {
+      headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
+      form: { urls: '/stub' },
+    });
+    expect(editorStart.status()).toBe(403);
+    await page.context().clearCookies();
+  } finally {
+    await new Promise((resolve) => stub.close(resolve));
+  }
+  if (r2Base) await createR2Driver(bucket.driverOptions).delete(photo.key);
 });
 
 test('the admin removes the R2 settings', async ({ page }) => {
