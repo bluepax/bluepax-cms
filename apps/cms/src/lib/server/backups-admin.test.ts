@@ -14,7 +14,7 @@ import {
 import { freshTestDatabase } from '@bluepax/db/testing';
 import { Jobs } from '@bluepax/jobs';
 import { configFromPreset } from '@bluepax/presets';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   backupOverview,
@@ -25,7 +25,7 @@ import {
 } from './backups.ts';
 import { exportInstanceConfig, initializeInstance } from './instance.ts';
 import { migrationSetNames, registry } from './modules.ts';
-import { saveBackupSettings } from './modules/site/settings.ts';
+import { saveBackupSettings, setDailyBackups } from './modules/site/settings.ts';
 import { InvalidInputError } from './modules/site/values.ts';
 
 // Integration test: needs a PostgreSQL server (TEST_DATABASE_URL).
@@ -86,6 +86,7 @@ describe.skipIf(!baseUrl)('backups in the admin', { timeout: 30_000 }, () => {
     );
     actor.id = adminId!;
     expect(await readBackupSettings(db)).toEqual({
+      enabled: true,
       time: '03:00',
       keepDaily: 7,
       keepWeekly: 4,
@@ -98,6 +99,7 @@ describe.skipIf(!baseUrl)('backups in the admin', { timeout: 30_000 }, () => {
     });
     // The section is part of the exported configuration.
     expect((await exportInstanceConfig(db)).backups).toEqual({
+      enabled: true,
       time: '03:00',
       keepDaily: 7,
       keepWeekly: 4,
@@ -173,5 +175,40 @@ describe.skipIf(!baseUrl)('backups in the admin', { timeout: 30_000 }, () => {
       workers: [],
     });
     expect((await backupOverview(db, jobs, undefined)).enabled).toBe(false);
+  });
+
+  it('switches the daily backup off and on: the schedule goes and comes back (docs/adr/0032)', async () => {
+    await setDailyBackups(db, false, actor);
+    expect((await readBackupSettings(db))?.enabled).toBe(false);
+    // Part of the exported configuration, like the rest of the section.
+    expect((await exportInstanceConfig(db)).backups.enabled).toBe(false);
+    await syncBackupSchedule(db, jobs);
+    expect(await jobs.getSchedule('backup', 'daily')).toBeNull();
+    // Syncing again is fine with no schedule to remove.
+    await syncBackupSchedule(db, jobs);
+    const off = await backupOverview(db, jobs, dir, new Date('2026-11-28T12:00:00Z'));
+    expect(off).toMatchObject({ settings: { enabled: false }, next: null, scheduled: true });
+    // Files stay, a manual backup can still be queued.
+    expect(off.files.length).toBeGreaterThan(0);
+    const [entry] = await db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.targetId, 'backups'))
+      .orderBy(desc(schema.auditLog.id))
+      .limit(1);
+    expect(entry).toMatchObject({
+      action: 'site.update',
+      details: { backups: ['enabled'] },
+    });
+
+    await setDailyBackups(db, true, actor);
+    await syncBackupSchedule(db, jobs);
+    expect(await jobs.getSchedule('backup', 'daily')).toEqual({
+      cron: '30 4 * * *',
+      tz: 'Asia/Shanghai',
+    });
+    expect((await backupOverview(db, jobs, dir, new Date('2026-11-28T12:00:00Z'))).next).toBe(
+      '2026-11-28T20:30:00.000Z',
+    );
   });
 });

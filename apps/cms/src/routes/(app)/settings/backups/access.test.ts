@@ -1,6 +1,7 @@
-// Backups hand out the whole database (docs/adr/0019): besides editors (settings/access.test.ts),
-// a role that may change the site settings but lacks `site.backups` is refused too, for the
-// page, every action and the download, before anything touches the database.
+// Backups hand out the whole database (docs/adr/0019), and so does the off-site bucket
+// (docs/adr/0032): besides editors (settings/access.test.ts), a role that may change the site
+// settings but lacks `site.backups` is refused too, for the page, every action and the download,
+// before anything touches the database.
 import { isHttpError } from '@sveltejs/kit';
 import { describe, expect, it } from 'vitest';
 import { testUser } from '#lib/server/testing.ts';
@@ -43,11 +44,18 @@ describe('backups access', () => {
     ),
   ];
 
-  it('covers the page, its three actions and the download', () => {
+  it('covers the page, its actions and the download', () => {
     expect(handlers.map(([name]) => name)).toEqual([
       'load',
       'download',
       '?/settings',
+      '?/toggle',
+      '?/offsiteSave',
+      '?/offsiteTest',
+      '?/offsiteRemove',
+      '?/offsiteEnable',
+      '?/offsiteDisable',
+      '?/offsiteSync',
       '?/run',
       '?/delete',
     ]);

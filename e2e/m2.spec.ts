@@ -46,13 +46,16 @@ test('the admin changes the schedule, downloads and deletes a backup', async ({ 
 
   await page.locator('input[name=time]').fill('04:30');
   await page.locator('input[name=keepDaily]').fill('10');
-  await page.getByRole('button', { name: 'Save' }).click();
+  // The page has a second form, the off-site backup's (docs/adr/0032).
+  await page.locator('form[action="?/settings"]').getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Saved; the backup schedule is updated.')).toBeVisible();
   await expect(page.getByText('Every day at 04:30 (UTC)')).toBeVisible();
   await expect(page.getByText('The latest 10 daily backups are kept')).toBeVisible();
   // The settings are part of the exported instance configuration.
   const config = await (await page.request.get('/settings/config/download')).text();
-  expect(config).toContain('backups:\n  time: 04:30\n  keepDaily: 10\n  keepWeekly: 4\n');
+  expect(config).toContain(
+    'backups:\n  enabled: true\n  time: 04:30\n  keepDaily: 10\n  keepWeekly: 4\n',
+  );
 
   const row = page.getByRole('row').filter({ hasText: BACKUP });
   await expect(row).toBeVisible();

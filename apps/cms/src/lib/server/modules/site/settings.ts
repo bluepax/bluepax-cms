@@ -171,6 +171,14 @@ export function saveBackupSettings(db: Database, input: BackupSettingsInput, act
   return saveConfig(db, 'backups', actor, (c) => ({ ...c, backups: { ...c.backups, ...input } }));
 }
 
+/**
+ * Switches the daily backup on or off (`backups.enabled`, docs/adr/0032). Off, there is no daily
+ * backup and no off-site sync; backups before migrations and the ones an admin starts still run.
+ */
+export function setDailyBackups(db: Database, enabled: boolean, actor: Actor) {
+  return saveConfig(db, 'backups', actor, (c) => ({ ...c, backups: { ...c.backups, enabled } }));
+}
+
 export interface InstantMessagingInput {
   channel: string;
   number: string;

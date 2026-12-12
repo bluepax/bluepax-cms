@@ -1,14 +1,14 @@
-// The worker role (chapter 9, "接口与后台任务"; docs/adr/0019, 0021, 0022, 0028, 0029, 0030, 0031):
-// registers the job handlers — those of @bluepax/jobs with the services they need, scheduled
-// publishing, which calls the modules' publish functions, webhook deliveries, the derived files of
-// media, the R2 mirror, full verifications against R2, origin checks of the frontend and the daily
-// clean-up — hands written
+// The worker role (chapter 9, "接口与后台任务"; docs/adr/0019, 0021, 0022, 0028, 0029, 0030, 0031,
+// 0032): registers the job handlers — those of @bluepax/jobs with the services they need (backups
+// and their off-site sync), scheduled publishing, which calls the modules' publish functions,
+// webhook deliveries, the derived files of media, the R2 mirror, full verifications against R2,
+// origin checks of the frontend and the daily clean-up — hands written
 // webhook deliveries, pending media and mirror work to their queues and keeps the schedules in line
 // with the settings.
 // Started only after the migrations and only in processes whose BLUEPAX_ROLES include
 // `worker`; it never sees a request.
 import type { Database } from '@bluepax/db';
-import { runBackup, type Jobs } from '@bluepax/jobs';
+import { offsiteKey, runBackup, runOffsiteSync, type Jobs } from '@bluepax/jobs';
 import type { StorageDriver } from '@bluepax/storage';
 import { readBackupSettings, retentionPolicy, syncBackupSchedule } from './backups.ts';
 import { exportInstanceConfig } from './instance.ts';
@@ -29,6 +29,7 @@ import { runOriginCheck } from './modules/media/origin-check.ts';
 import { r2Driver } from './modules/media/r2.ts';
 import { runVerification } from './modules/media/verification.ts';
 import { cleanupLogs } from './modules/seo/not-found.ts';
+import { offsiteDriver, offsiteSyncAllowed, requestOffsiteSync } from './offsite.ts';
 import { runScheduledPublication } from './scheduled-publishing.ts';
 import { cleanupWebhookDeliveries } from './webhooks/cleanup.ts';
 import { runWebhookDelivery } from './webhooks/deliver.ts';
@@ -53,10 +54,13 @@ export interface WorkerOptions {
   storage: StorageDriver;
   /** Image jobs this process runs side by side (BLUEPAX_IMAGE_CONCURRENCY, docs/adr/0028). */
   imageConcurrency: number;
-  /** Without a backups folder (`vite dev`) the backup jobs are not taken. */
+  /** Without a backups folder (`vite dev`) the backup and off-site jobs are not taken. */
   backupsDir: string | undefined;
   databaseUrl: string;
-  /** ENCRYPTION_KEY: the webhook secret and the R2 keys are stored with it. */
+  /**
+   * ENCRYPTION_KEY: the webhook secret and the R2 keys are stored with it; the off-site copies are
+   * encrypted with a key derived from it.
+   */
   encryptionKey: Buffer;
   /** BLUEPAX_R2_ENDPOINT (development and tests): where R2 requests go instead of Cloudflare. */
   r2Endpoint: string | undefined;
@@ -166,22 +170,60 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   );
 
   if (dir) {
-    await jobs.work('backup', (job) =>
-      runBackup(
+    const policy = async () => {
+      const settings = await readBackupSettings(db);
+      if (!settings) throw new Error('the instance is not initialised');
+      return retentionPolicy(settings);
+    };
+    await jobs.work('backup', async (job) => {
+      const daily = job.data.kind === 'daily';
+      // Switched off (docs/adr/0032): a daily backup queued before is not taken.
+      if (daily && (await readBackupSettings(db))?.enabled === false) {
+        log('info', 'daily backup skipped: daily backups are switched off', { job: job.id });
+        return null;
+      }
+      const result = await runBackup(
+        { db, dir, databaseUrl: options.databaseUrl, policy, log },
+        { kind: job.data.kind, jobId: job.id, attempt: job.retryCount, signal: job.signal },
+      );
+      if (daily) {
+        try {
+          if (await offsiteSyncAllowed(db)) await requestOffsiteSync(jobs);
+        } catch (error) {
+          log('error', 'could not start the off-site sync', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      return result;
+    });
+    await jobs.work('offsite', async (job) => {
+      // Switched off, paused by untested values or the daily backup switched off: nothing to do.
+      if (!(await offsiteSyncAllowed(db))) {
+        log('info', 'off-site sync skipped: it is off or waits for a connection test', {
+          job: job.id,
+        });
+        return null;
+      }
+      const target = await offsiteDriver(db, {
+        key: options.encryptionKey,
+        endpoint: options.r2Endpoint,
+      });
+      if (!target) return null;
+      const details = await runOffsiteSync(
         {
           db,
           dir,
-          databaseUrl: options.databaseUrl,
-          policy: async () => {
-            const settings = await readBackupSettings(db);
-            if (!settings) throw new Error('the instance is not initialised');
-            return retentionPolicy(settings);
-          },
+          driver: target.driver,
+          bucket: target.bucket,
+          key: offsiteKey(options.encryptionKey),
+          policy,
           log,
         },
-        { kind: job.data.kind, jobId: job.id, attempt: job.retryCount, signal: job.signal },
-      ),
-    );
+        { jobId: job.id, attempt: job.retryCount, signal: job.signal },
+      );
+      return { uploaded: details.uploaded, removeFailed: details.removeFailed };
+    });
     const sync = async () => {
       try {
         await syncBackupSchedule(db, jobs);
@@ -195,7 +237,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     const timer = setInterval(() => void sync(), SYNC_INTERVAL_MS);
     timer.unref();
     timers.push(timer);
-    queues.push('backup');
+    queues.push('backup', 'offsite');
   } else {
     log('warn', 'backups are off in this process: BLUEPAX_BACKUPS_DIR is not set');
   }

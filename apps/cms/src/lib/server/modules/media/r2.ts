@@ -30,6 +30,11 @@ import type { Actor } from './library.ts';
 import { readStorageConfig } from './storage.ts';
 
 export const R2_SETTINGS_KEY = 'storage.r2';
+/**
+ * The off-site backup's settings row (docs/adr/0032, `offsite.ts`): its bucket must not be the
+ * media bucket. Read here directly, since that module reads this one.
+ */
+const OFFSITE_SETTINGS_KEY = 'backups.offsite';
 /** How long each step of the connection test may take. */
 const TEST_TIMEOUT_MS = 10_000;
 
@@ -245,8 +250,18 @@ export async function saveR2Settings(
     throw new InvalidInputError(['secretAccessKey']);
   }
   return db.transaction(async (tx) => {
-    // One save at a time, so two admins saving at once cannot mix their values.
+    // One save at a time, so two admins saving at once cannot mix their values; the off-site
+    // backup's lock too, so the two buckets cannot become the same one at once.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${R2_SETTINGS_KEY}))`);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${OFFSITE_SETTINGS_KEY}))`);
+    const [offsite] = await tx
+      .select({ value: schema.settings.value })
+      .from(schema.settings)
+      .where(eq(schema.settings.key, OFFSITE_SETTINGS_KEY));
+    const other = offsite?.value as R2Target | undefined;
+    if (other && TARGET_FIELDS.every((f) => other[f] === settings[f])) {
+      throw new MediaError('r2_offsite_bucket');
+    }
     const before = await stored(tx);
     if (!before && newSecret === null) throw new InvalidInputError(['secretAccessKey']);
     const beforeKeyId = before ? decrypt(before.accessKeyId, options.key) : null;

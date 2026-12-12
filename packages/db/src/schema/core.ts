@@ -137,7 +137,10 @@ export const backupRuns = pgTable(
   'backup_runs',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    /** `daily`, `manual` or `pre-migrate`. */
+    /**
+     * `daily`, `manual` or `pre-migrate`, or `offsite` for a sync of the daily backups to the
+     * off-site bucket (docs/adr/0032).
+     */
     kind: text('kind').notNull(),
     /** `running`, `succeeded` or `failed`. */
     status: text('status').notNull(),
@@ -150,6 +153,8 @@ export const backupRuns = pgTable(
     attempt: integer('attempt').notNull().default(0),
     /** Older daily backups this run removed under the retention rules. */
     removed: jsonb('removed').$type<string[]>().notNull().default([]),
+    /** What an off-site sync did and found (docs/adr/0032); null for backups. */
+    details: jsonb('details').$type<Record<string, unknown>>(),
     startedAt: timestamptz('started_at').notNull().defaultNow(),
     finishedAt: timestamptz('finished_at'),
   },

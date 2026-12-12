@@ -43,20 +43,20 @@ uncomment the `./config:/config:ro` mount in `docker-compose.yml` and set
 
 All settings are environment variables in `.env`; secrets live nowhere else.
 
-| Variable                       | Notes                                                                                                                                                           |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ORIGIN`                       | Required. Public URL of the CMS. Media URLs in the Delivery API start with it and form submissions are checked against it; the CMS refuses to start without it. |
-| `POSTGRES_PASSWORD`            | Required. Only used when the `pgdata` volume is created; changing it later does not change the database password.                                               |
-| `APP_SECRET`, `ENCRYPTION_KEY` | Required. Keep a copy of `ENCRYPTION_KEY` outside the server: a restored backup needs the same key to read stored credentials.                                  |
-| `BLUEPAX_INSTALL_TOKEN`        | Required. Asked for by the setup wizard.                                                                                                                        |
-| `BLUEPAX_IMAGE`                | Image and tag. Pin a version in production and change it to upgrade.                                                                                            |
-| `BLUEPAX_BIND`, `BLUEPAX_PORT` | Where the CMS listens on the host, `127.0.0.1:3001` by default.                                                                                                 |
-| `ADDRESS_HEADER`, `XFF_DEPTH`  | Header with the visitor's IP, set by the gateway (see below).                                                                                                   |
-| `BODY_SIZE_LIMIT`              | Largest request body, `256M`. Must exceed the largest upload limit (video 200 MB by default); other requests are held to 10 MB.                                 |
-| `BLUEPAX_ROLES`                | `web`, `worker` or both (default); see "Roles and a separate worker".                                                                                           |
-| `BLUEPAX_IMAGE_CONCURRENCY`    | Image jobs a worker runs side by side, 1–16 (default 2); see "Roles and a separate worker".                                                                     |
-| `UV_THREADPOOL_SIZE`           | Threads for image processing and other blocking work, 4 by default. Raise it with `BLUEPAX_IMAGE_CONCURRENCY` above 4.                                          |
-| `BLUEPAX_CONFIG_FILE`          | Optional instance config file for an unattended first start.                                                                                                    |
+| Variable                       | Notes                                                                                                                                                                                         |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ORIGIN`                       | Required. Public URL of the CMS. Media URLs in the Delivery API start with it and form submissions are checked against it; the CMS refuses to start without it.                               |
+| `POSTGRES_PASSWORD`            | Required. Only used when the `pgdata` volume is created; changing it later does not change the database password.                                                                             |
+| `APP_SECRET`, `ENCRYPTION_KEY` | Required. Keep a copy of `ENCRYPTION_KEY` outside the server: a restored backup needs the same key to read stored credentials, and off-site backups are encrypted with a key derived from it. |
+| `BLUEPAX_INSTALL_TOKEN`        | Required. Asked for by the setup wizard.                                                                                                                                                      |
+| `BLUEPAX_IMAGE`                | Image and tag. Pin a version in production and change it to upgrade.                                                                                                                          |
+| `BLUEPAX_BIND`, `BLUEPAX_PORT` | Where the CMS listens on the host, `127.0.0.1:3001` by default.                                                                                                                               |
+| `ADDRESS_HEADER`, `XFF_DEPTH`  | Header with the visitor's IP, set by the gateway (see below).                                                                                                                                 |
+| `BODY_SIZE_LIMIT`              | Largest request body, `256M`. Must exceed the largest upload limit (video 200 MB by default); other requests are held to 10 MB.                                                               |
+| `BLUEPAX_ROLES`                | `web`, `worker` or both (default); see "Roles and a separate worker".                                                                                                                         |
+| `BLUEPAX_IMAGE_CONCURRENCY`    | Image jobs a worker runs side by side, 1–16 (default 2); see "Roles and a separate worker".                                                                                                   |
+| `UV_THREADPOOL_SIZE`           | Threads for image processing and other blocking work, 4 by default. Raise it with `BLUEPAX_IMAGE_CONCURRENCY` above 4.                                                                        |
+| `BLUEPAX_CONFIG_FILE`          | Optional instance config file for an unattended first start.                                                                                                                                  |
 
 Volumes: `pgdata` (database), `uploads` (local media storage, `/data/uploads`) and `backups`
 (`/data/backups`, see "Backups"). Media files are not in the database backups: back up the
@@ -113,15 +113,21 @@ still running then (a long backup, say) is stopped and retried later.
   besides them, the Sunday backups of the 4 weeks before (at most 11) and deletes the rest after
   each successful backup. A failed backup is retried twice (5–10 and 10–20 minutes later) and
   never deletes anything. If no worker was running at 03:00, the backup is taken once when one runs again.
-- **Settings → Backups** (admins only): time and retention (part of the instance configuration,
-  section `backups`), the next run, the workers' heartbeats, the backup files with download and
-  delete, the latest 20 results with their errors, and "Back up now" (a `manual-…` backup).
+- **Switch.** "Switch off daily backups" on Settings → Backups stops the daily backup and its
+  off-site copy (configuration `backups.enabled: false`). Existing backups stay, the retention
+  rules do not run, and the backup before an upgrade and "Back up now" still work. The system
+  status warns (`disabled`) while it is off. Switched on again, the schedule is back within a
+  minute; the days in between are not made up.
+- **Settings → Backups** (admins only): the switch, time and retention (part of the instance
+  configuration, section `backups`), the off-site backup, the next run, the workers' heartbeats,
+  the backup files with download and delete and whether each is off-site, the latest 20 results
+  (backups and off-site syncs) with their errors, and "Back up now" (a `manual-…` backup).
   Downloading a backup hands out the whole database: it needs the `site.backups` permission and
   every download is in the audit log.
 - Manual backups and those taken before migrations are never deleted automatically.
 - Media files are not in the database backups: back up the `uploads` volume yourself, or turn on
-  R2 mirroring (see "Cloudflare R2"). Off-site copies of the backups (encrypted, to a private R2
-  bucket) follow in a later version.
+  R2 mirroring (see "Cloudflare R2"). The daily backups can also be copied, encrypted, to a
+  private R2 bucket (see "Off-site backup").
 
 List the backups:
 
@@ -166,13 +172,107 @@ Restore on a new server, from a file downloaded in Settings → Backups:
 
 Try this once before you rely on it (chapter 9: a restore drill before each release).
 
+### Off-site backup
+
+With the off-site backup on, the worker encrypts each daily backup and copies it to a private R2
+bucket of its own once the backup succeeded. The bucket keeps what the local retention rules keep
+(the copies the rules drop are deleted there too); manual backups and backups before upgrades
+stay local. It is off by default.
+
+1. In the Cloudflare dashboard, create a second R2 bucket for the backups, e.g.
+   `example-backups`. Leave it private: no custom domain, no `r2.dev` access. It must not be the
+   media bucket (the CMS refuses that either way). An object lock or lifecycle rule on the bucket
+   is your choice; a copy the lock keeps is listed as "could not be removed" and tried again.
+2. Create an R2 API token with "Object Read & Write", limited to this bucket.
+3. In the CMS, Settings → Backups → Off-site backup: enter the Account ID ("Use the media R2
+   Account ID" fills it in when media are on R2), the jurisdiction, the Access Key ID, the Secret
+   and the bucket, save, then "Test connection" (it writes, reads back, lists and deletes a file
+   below `_bluepax/connection-test/`). Then "Switch on off-site backup": the first sync copies
+   the daily backups the folder holds, newest first.
+
+- Every copy is `<backup name>.enc`, encrypted with AES-256-GCM under a key derived from
+  `ENCRYPTION_KEY` (HKDF-SHA256). Its first bytes name the key by a fingerprint, which the page
+  shows under "Key fingerprint". Without the same `ENCRYPTION_KEY` the copies cannot be read:
+  keep a copy of it outside the server.
+- A sync runs after each successful daily backup, when the off-site backup is switched on, when
+  a test passes while it is on, and with "Sync now". It uploads the kept daily backups the bucket
+  lacks (or holds with another size) and deletes the copies the rules no longer keep. A failed
+  upload is retried 4 times, from 5 minutes to an hour apart.
+- Every change of the settings needs a new test; until it passes, syncing is paused. Another
+  bucket is filled by the next sync; the old one is left as it is. "Switch off off-site backup"
+  stops syncing and keeps the copies; the settings can be removed only while it is off.
+- The credentials are stored encrypted with `ENCRYPTION_KEY` and are not part of the instance
+  configuration or its export. The system status reports the newest copy (`offsite`: more than
+  26 hours old warns, more than 50 hours fails).
+
+### Restore from the off-site backup
+
+The image has a small command for this, `node build/cli/offsite.js`, which lists, downloads and
+decrypts the copies. On a new server there is no database to read the bucket's credentials from,
+so they are given to that command only, for that run. A token with "Object Read" on the bucket is
+enough. Set them in the shell (the Secret without echoing it):
+
+```bash
+export BLUEPAX_OFFSITE_ACCOUNT_ID=<account id> BLUEPAX_OFFSITE_BUCKET=example-backups
+export BLUEPAX_OFFSITE_ACCESS_KEY_ID=<access key id>
+read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCESS_KEY
+```
+
+(For an EU or FedRAMP bucket also `BLUEPAX_OFFSITE_JURISDICTION=eu` or `fedramp`.) On a new
+server:
+
+1. Copy `docker-compose.yml` and the old `.env` (the same `ENCRYPTION_KEY`: it decrypts the
+   copies and the stored credentials).
+2. Check the key and list the copies:
+
+   ```bash
+   docker compose run --rm --no-deps cms node build/cli/offsite.js key-id
+   docker compose run --rm --no-deps -e BLUEPAX_OFFSITE_ACCOUNT_ID -e BLUEPAX_OFFSITE_BUCKET \
+     -e BLUEPAX_OFFSITE_ACCESS_KEY_ID -e BLUEPAX_OFFSITE_SECRET_ACCESS_KEY \
+     cms node build/cli/offsite.js list
+   ```
+
+   The fingerprint must be the one Settings → Backups showed; another `ENCRYPTION_KEY` is refused.
+
+3. Download and decrypt the newest copy (or name one) into the `backups` volume. It is checked
+   as a whole before it gets its name; an existing file is never overwritten:
+
+   ```bash
+   docker compose run --rm --no-deps -e BLUEPAX_OFFSITE_ACCOUNT_ID -e BLUEPAX_OFFSITE_BUCKET \
+     -e BLUEPAX_OFFSITE_ACCESS_KEY_ID -e BLUEPAX_OFFSITE_SECRET_ACCESS_KEY \
+     cms node build/cli/offsite.js download latest
+   ```
+
+4. `docker compose up -d postgres`, then restore it into the empty database:
+
+   ```bash
+   docker compose run --rm --no-deps -T --entrypoint cat cms /data/backups/daily-20261129-190000Z.dump \
+     | docker compose exec -T postgres pg_restore -U bluepax -d bluepax --no-owner
+   ```
+
+5. `docker compose up -d`. The instance starts where the backup left it (the notes of "Restore on
+   a new server" above apply), the off-site backup included. Its record of the bucket is as old as
+   the backup: click "Sync now" in Settings → Backups, and the page and the system status show
+   the copies in the bucket again. The downloaded file has the right size, so nothing is uploaded
+   again.
+6. Media: if mirroring to R2 was on, the restored database has the R2 settings and mirroring is
+   still on. Open Media → Storage settings → Storage status and start "Full verification": every
+   file missing in the empty `uploads` volume is fetched back from R2 and checked against its
+   SHA-256 (see "Full verification"). Files uploaded after the backup are not in the restored
+   library; their objects on R2 are counted as unknown and left alone. Without mirroring, restore
+   the `uploads` volume from your own copy.
+
+A copy downloaded some other way (the Cloudflare dashboard, rclone) is decrypted with
+`node build/cli/offsite.js decrypt <file.enc> <file.dump>` (mount the folder into the container).
+Restoring in place works the same as from a local backup (above) once `download` has put the file
+into `/data/backups`.
+
 ## Cloudflare R2
 
 Media files always live in the `uploads` volume; that copy stays the primary one. Cloudflare R2
-adds a copy on Cloudflare: media delivered from R2's public domain and, later, the off-site copy
-of the backups. This version connects, tests and mirrors to R2, switches the media origin and
-verifies both sides (Media → Storage settings, admins only); off-site backups follow in a later
-version.
+adds a copy on Cloudflare: media delivered from R2's public domain, and the off-site copy of the
+backups in a bucket of its own (see "Off-site backup"). Media → Storage settings (admins only)
+connects, tests and mirrors to R2, switches the media origin and verifies both sides.
 
 1. In the Cloudflare dashboard, create an R2 bucket for the media, e.g. `example-media`. Pick the
    EU or FedRAMP jurisdiction only if you need it; the CMS asks which one.

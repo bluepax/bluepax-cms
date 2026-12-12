@@ -130,7 +130,8 @@ Management API。开工时请用户选定（2026-12-09，均取推荐方案）�
 - Management API 的定时发布与其他写内容的接口：规范第 6 章没有，不在计划内；有需要时先改规范，届时要决定发布人与
   权限检查（定时发布的执行要一个账号，见 ADR 0021）。
 - `POST /storage/check` 与源站检查、存储同步、异地同步的检查项：M3（存储同步已完成，见 [0029](0029-r2-mirror.md)；
-  源站检查与 `POST /storage/check` 已完成，见 [0031](0031-origin-check.md)）。
+  源站检查与 `POST /storage/check` 已完成，见 [0031](0031-origin-check.md)；异地同步 `offsite` 与“备份”一项的
+  `disabled` 已完成，见 [0032](0032-offsite-backup.md)）。
   邮件：M4。数据源同步：1.1。AI 用量：1.2。
 - 告警推送：第 13 章“v1 不做”。
 - 第 4 项留下的“模块开关的 `site.updated`”：模块开关有后台入口时（可选模块随 M4 起），与本项无关；“按事件订阅、

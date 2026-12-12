@@ -20,6 +20,7 @@
 - 结构化内容 + 由 13 种标准区块拼装的页面。
 - 多语言内容（BCP 47 语言代码，支持 RTL）；管理界面支持中文与英文。
 - 默认本地存储，可选接入 Cloudflare R2 作镜像与分发。
+- 每日数据库备份，可选加密后复制到私有的 R2 桶。
 - SvelteKit + Node.js + PostgreSQL，以容器形式通过 docker compose 部署，不使用 Redis。
 
 ## 快速开始

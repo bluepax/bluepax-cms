@@ -2,8 +2,8 @@
 // `GET /api/manage/v1/system/status` answers and the admins' "关于" page shows. Every check is
 // worked out afresh from small, indexed reads; each has a state, the reasons for it (codes the
 // admin UI translates) and its values. The overall state is the worst check. Checks for features
-// that are not there yet (off-site sync, mail, data-source sync, AI usage) are left out until those
-// features ship; the origin check of the frontend joined in M3 (docs/adr/0031).
+// that are not there yet (mail, data-source sync, AI usage) are left out until those features ship;
+// the origin check of the frontend (docs/adr/0031) and the off-site sync (docs/adr/0032) joined in M3.
 import { stat, statfs } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import {
@@ -14,6 +14,7 @@ import {
   type DiskCheck,
   type DiskVolume,
   type ModulesCheck,
+  type OffsiteCheck,
   type OriginCheckCheck,
   type QueuesCheck,
   type StorageSyncCheck,
@@ -25,12 +26,14 @@ import type { ModuleRegistry } from '@bluepax/core';
 import { schema, type Database } from '@bluepax/db';
 import type { Jobs } from '@bluepax/jobs';
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
+import { readBackupSettings } from '../backups.ts';
 import { activeModules } from '../instance.ts';
 import { webhookState } from '../modules/api/webhooks.ts';
 import { mirrorState, mirrorStats } from '../modules/media/mirror.ts';
 import { checkRunning, latestFinishedCheck } from '../modules/media/origin-check.ts';
 import { mediaDistribution } from '../modules/media/origin.ts';
 import { verifications } from '../modules/media/verification.ts';
+import { offsiteReadiness, type OffsiteRunDetails } from '../offsite.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -50,7 +53,7 @@ export const STATUS_LIMITS = {
   recentMs: 24 * HOUR,
   /** The latest successful daily backup is late (`warn`) after this long… */
   backupWarnMs: 26 * HOUR,
-  /** …and missing (`fail`) after this long. */
+  /** …and missing (`fail`) after this long; the same limits hold for the newest off-site copy. */
   backupFailMs: 50 * HOUR,
   /** Free space below either is `warn`. */
   diskWarnRatio: 0.1,
@@ -191,6 +194,10 @@ async function queuesCheck(
   };
 }
 
+/** When a backup or sync finished (or started, if it never did). */
+const finished = (run: { finishedAt: Date | null; startedAt: Date }) =>
+  run.finishedAt ?? run.startedAt;
+
 async function backupsCheck(deps: StatusDeps, now: Date): Promise<BackupsCheck> {
   const daily = (status: 'succeeded' | 'failed') =>
     deps.db
@@ -201,11 +208,13 @@ async function backupsCheck(deps: StatusDeps, now: Date): Promise<BackupsCheck> 
       .limit(1);
   const [[success], [failure]] = await Promise.all([daily('succeeded'), daily('failed')]);
   const findings = new Findings<BackupsCheck['reasons'][number]>();
-  const finished = (run: { finishedAt: Date | null; startedAt: Date }) =>
-    run.finishedAt ?? run.startedAt;
+  const settings = await readBackupSettings(deps.db);
   if (!deps.backupsDir) {
     // Nothing can be backed up here, so the age of the latest backup says nothing.
     findings.add('warn', 'not_configured');
+  } else if (settings?.enabled === false) {
+    // Switched off by an admin (docs/adr/0032): no age to judge, but worth a look.
+    findings.add('warn', 'disabled');
   } else {
     let since = success ? finished(success) : null;
     if (!since) {
@@ -230,6 +239,63 @@ async function backupsCheck(deps: StatusDeps, now: Date): Promise<BackupsCheck> 
     ...findings,
     lastSuccess: success
       ? { finishedAt: finished(success).toISOString(), file: success.file, bytes: success.bytes }
+      : null,
+    lastFailure: failure
+      ? { finishedAt: finished(failure).toISOString(), error: failure.error }
+      : null,
+  };
+}
+
+/**
+ * The off-site copies of the daily backups (docs/adr/0032): judged by the newest daily backup in
+ * the bucket as the latest successful sync left it, with the limits of the local backups.
+ */
+async function offsiteCheck(deps: StatusDeps, now: Date): Promise<OffsiteCheck> {
+  const latest = (status: 'succeeded' | 'failed') =>
+    deps.db
+      .select()
+      .from(schema.backupRuns)
+      .where(and(eq(schema.backupRuns.kind, 'offsite'), eq(schema.backupRuns.status, status)))
+      .orderBy(desc(schema.backupRuns.startedAt))
+      .limit(1);
+  const [readiness, settings, [success], [failure]] = await Promise.all([
+    offsiteReadiness(deps.db),
+    readBackupSettings(deps.db),
+    latest('succeeded'),
+    latest('failed'),
+  ]);
+  const details = success?.details as OffsiteRunDetails | null | undefined;
+  const newest = details?.remote?.[0] ?? null;
+  const findings = new Findings<OffsiteCheck['reasons'][number]>();
+  if (!readiness?.enabled) {
+    findings.add('ok', 'not_enabled');
+  } else if (settings?.enabled === false) {
+    // The backups check warns already; nothing new is made to copy.
+    findings.add('ok', 'backups_disabled');
+  } else {
+    if (!readiness.tested) findings.add('warn', 'untested');
+    let since = newest ? new Date(newest.takenAt) : null;
+    if (!since) {
+      findings.add('ok', 'never_succeeded');
+      since = readiness.enabledAt ?? now;
+    }
+    const age = now.getTime() - since.getTime();
+    if (age > STATUS_LIMITS.backupFailMs) findings.add('fail', 'offsite_late');
+    else if (age > STATUS_LIMITS.backupWarnMs) findings.add('warn', 'offsite_late');
+    if (failure && (!success || failure.startedAt > success.startedAt)) {
+      findings.add('warn', 'last_failed');
+    }
+  }
+  return {
+    ...findings,
+    enabled: readiness?.enabled ?? false,
+    bucket: readiness?.bucket ?? null,
+    newest: newest ? { file: newest.name, takenAt: newest.takenAt } : null,
+    lastSuccess: success
+      ? {
+          finishedAt: finished(success).toISOString(),
+          uploaded: details?.uploaded?.length ?? 0,
+        }
       : null,
     lastFailure: failure
       ? { finishedAt: finished(failure).toISOString(), error: failure.error }
@@ -429,20 +495,23 @@ export async function systemStatus(deps: StatusDeps): Promise<SystemStatus> {
   const database = await databaseCheck(deps.db);
   const processes = await workerProcesses(deps.jobs, now);
   const worker = workerCheck(processes, now);
-  const [queues, backups, disk, webhooks, storageSync, originCheck, modules] = await Promise.all([
-    queuesCheck(deps, processes.alive, now, since),
-    backupsCheck(deps, now),
-    diskCheck(deps),
-    webhooksCheck(deps.db, since),
-    storageSyncCheck(deps.db, now),
-    originCheckCheck(deps.db),
-    modulesCheck(deps),
-  ]);
+  const [queues, backups, offsite, disk, webhooks, storageSync, originCheck, modules] =
+    await Promise.all([
+      queuesCheck(deps, processes.alive, now, since),
+      backupsCheck(deps, now),
+      offsiteCheck(deps, now),
+      diskCheck(deps),
+      webhooksCheck(deps.db, since),
+      storageSyncCheck(deps.db, now),
+      originCheckCheck(deps.db),
+      modulesCheck(deps),
+    ]);
   const checks = {
     database,
     worker,
     queues,
     backups,
+    offsite,
     disk,
     webhooks,
     storageSync,

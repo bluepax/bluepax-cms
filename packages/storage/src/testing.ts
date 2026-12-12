@@ -27,7 +27,10 @@ export function s3TestServer(env: NodeJS.ProcessEnv = process.env): S3TestServer
 
 export interface TestBucket {
   name: string;
-  /** Where objects can be read without credentials, as through R2's public domain. */
+  /**
+   * Where objects can be read without credentials, as through R2's public domain (for a private
+   * bucket, the address an anonymous read is refused at).
+   */
   publicBaseUrl: string;
   /** Options for `createR2Driver` that reach this bucket on the emulator. */
   driverOptions: R2DriverOptions;
@@ -36,14 +39,15 @@ export interface TestBucket {
 }
 
 /**
- * Creates (or empties) a bucket on the emulator and makes its objects publicly readable.
- * `name` becomes part of the bucket name; a random suffix keeps parallel suites apart unless
- * `exact` is set (the dev bucket).
+ * Creates (or empties) a bucket on the emulator and makes its objects publicly readable, unless
+ * `private` is set (the off-site backups, docs/adr/0032: its driver options then have no public
+ * domain). `name` becomes part of the bucket name; a random suffix keeps parallel suites apart
+ * unless `exact` is set (the dev bucket).
  */
 export async function createTestBucket(
   server: S3TestServer,
   name: string,
-  { exact = false }: { exact?: boolean } = {},
+  { exact = false, private: isPrivate = false }: { exact?: boolean; private?: boolean } = {},
 ): Promise<TestBucket> {
   const bucket = exact ? name : `bluepax-test-${name}-${randomBytes(3).toString('hex')}`;
   const s3 = new S3Connection({ ...server, retries: 5 });
@@ -58,24 +62,32 @@ export async function createTestBucket(
   if (created.status !== 200 && xmlText(created.text, 'Code') !== 'BucketAlreadyOwnedByYou') {
     throw s3Error('PUT', path, created);
   }
-  const policy = JSON.stringify({
-    Version: '2012-10-17',
-    Statement: [
-      {
-        Effect: 'Allow',
-        Principal: '*',
-        Action: ['s3:GetObject'],
-        Resource: [`arn:aws:s3:::${bucket}/*`],
-      },
-    ],
-  });
-  const allowed = await s3.request('PUT', path, {
-    query: { policy: '' },
-    headers: { 'content-type': 'application/json' },
-    body: new TextEncoder().encode(policy),
-    readBody: true,
-  });
-  if (allowed.status >= 300) throw s3Error('PUT', `${path}?policy`, allowed);
+  if (isPrivate) {
+    // A leftover bucket of the same name may still be public.
+    const removed = await s3.request('DELETE', path, { query: { policy: '' }, readBody: true });
+    if (removed.status >= 300 && removed.status !== 404) {
+      throw s3Error('DELETE', `${path}?policy`, removed);
+    }
+  } else {
+    const policy = JSON.stringify({
+      Version: '2012-10-17',
+      Statement: [
+        {
+          Effect: 'Allow',
+          Principal: '*',
+          Action: ['s3:GetObject'],
+          Resource: [`arn:aws:s3:::${bucket}/*`],
+        },
+      ],
+    });
+    const allowed = await s3.request('PUT', path, {
+      query: { policy: '' },
+      headers: { 'content-type': 'application/json' },
+      body: new TextEncoder().encode(policy),
+      readBody: true,
+    });
+    if (allowed.status >= 300) throw s3Error('PUT', `${path}?policy`, allowed);
+  }
 
   async function empty(): Promise<void> {
     for (;;) {
@@ -106,7 +118,7 @@ export async function createTestBucket(
       bucket,
       accessKeyId: server.accessKeyId,
       secretAccessKey: server.secretAccessKey,
-      publicBaseUrl: `${s3.endpoint}/${bucket}`,
+      ...(isPrivate ? {} : { publicBaseUrl: `${s3.endpoint}/${bucket}` }),
       endpoint: server.endpoint,
     },
     async remove() {

@@ -159,13 +159,14 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       'worker',
       'queues',
       'backups',
+      'offsite',
       'disk',
       'webhooks',
       'storageSync',
       'originCheck',
       'modules',
     ]);
-    const { storageSync, originCheck, ...others } = status.checks;
+    const { storageSync, originCheck, offsite, ...others } = status.checks;
     for (const check of Object.values(others)) {
       expect(check).toMatchObject({ status: 'ok', reasons: [] });
     }
@@ -182,6 +183,16 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       backfill: null,
       origin: 'local',
       verification: null,
+    });
+    // So is no off-site backup (docs/adr/0032).
+    expect(offsite).toEqual({
+      status: 'ok',
+      reasons: ['not_enabled'],
+      enabled: false,
+      bucket: null,
+      newest: null,
+      lastSuccess: null,
+      lastFailure: null,
     });
     // No origin check yet is fine too.
     expect(originCheck).toEqual({
@@ -328,6 +339,127 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       status: 'warn',
       reasons: ['not_configured'],
     });
+  });
+
+  it('warns when an admin switched the daily backup off, whatever its age (docs/adr/0032)', async () => {
+    const switchTo = (enabled: boolean) =>
+      updateInstanceConfig(db, (c) => ({ ...c, backups: { ...c.backups, enabled } }));
+    await switchTo(false);
+    try {
+      await db.delete(schema.backupRuns);
+      await backupRun('succeeded', 80 * HOUR);
+      expect(await check('backups')).toMatchObject({ status: 'warn', reasons: ['disabled'] });
+      // Without a backups folder that says more.
+      expect(await check('backups', { backupsDir: undefined })).toMatchObject({
+        reasons: ['not_configured'],
+      });
+    } finally {
+      await switchTo(true);
+    }
+    expect(await check('backups')).toMatchObject({ status: 'fail', reasons: ['backup_late'] });
+  });
+
+  it('judges the off-site copies by the newest one in the bucket (docs/adr/0032)', async () => {
+    const revision = randomUUID();
+    const offsite = (value: Record<string, unknown>) =>
+      db
+        .insert(schema.settings)
+        .values({ key: 'backups.offsite', value })
+        .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+    const settings = {
+      accountId: '0'.repeat(32),
+      jurisdiction: 'default',
+      bucket: 'bluepax-backups',
+      accessKeyId: 'x',
+      secretAccessKey: 'x',
+      revision,
+      savedAt: ago(3 * 24 * HOUR).toISOString(),
+      lastTest: { at: ago(3 * 24 * HOUR).toISOString(), revision, status: 'passed', steps: [] },
+      enabledAt: ago(3 * HOUR).toISOString(),
+    };
+    async function sync(status: 'succeeded' | 'failed', startedAgo: number, newestAgo?: number) {
+      const remote =
+        newestAgo === undefined
+          ? []
+          : [
+              {
+                name: `daily-${newestAgo}.dump`,
+                bytes: 100,
+                takenAt: ago(newestAgo).toISOString(),
+              },
+            ];
+      await db.insert(schema.backupRuns).values({
+        kind: 'offsite',
+        status,
+        error: status === 'failed' ? 'r2: PUT failed with 500' : null,
+        details: {
+          bucket: 'bluepax-backups',
+          keyId: 'k',
+          uploaded: ['x'],
+          removeFailed: [],
+          remote,
+        },
+        startedAt: ago(startedAgo),
+        finishedAt: ago(startedAgo - MIN),
+      });
+    }
+    try {
+      // Saved but off.
+      await offsite({ ...settings, enabledAt: null });
+      expect(await check('offsite')).toMatchObject({
+        status: 'ok',
+        reasons: ['not_enabled'],
+        enabled: false,
+        bucket: 'bluepax-backups',
+      });
+      // On, nothing synced yet: counted from enabling.
+      await offsite(settings);
+      expect(await check('offsite')).toMatchObject({
+        status: 'ok',
+        reasons: ['never_succeeded'],
+        enabled: true,
+        newest: null,
+      });
+      await offsite({ ...settings, enabledAt: ago(30 * HOUR).toISOString() });
+      expect(await check('offsite')).toMatchObject({
+        status: 'warn',
+        reasons: ['never_succeeded', 'offsite_late'],
+      });
+      // The newest copy in the bucket counts, not when the sync ran.
+      await sync('succeeded', HOUR, 9 * HOUR);
+      const synced = await check('offsite');
+      expect(synced).toMatchObject({
+        status: 'ok',
+        reasons: [],
+        newest: { file: `daily-${9 * HOUR}.dump`, takenAt: ago(9 * HOUR).toISOString() },
+        lastSuccess: { uploaded: 1 },
+        lastFailure: null,
+      });
+      expect(systemStatusSchema.shape.checks.shape.offsite.parse(synced)).toEqual(synced);
+      await sync('succeeded', 30 * MIN, 27 * HOUR);
+      expect(await check('offsite')).toMatchObject({ status: 'warn', reasons: ['offsite_late'] });
+      await sync('succeeded', 20 * MIN, 51 * HOUR);
+      expect(await check('offsite')).toMatchObject({ status: 'fail', reasons: ['offsite_late'] });
+      await sync('succeeded', 10 * MIN, 2 * HOUR);
+      await sync('failed', 5 * MIN);
+      expect(await check('offsite')).toMatchObject({
+        status: 'warn',
+        reasons: ['last_failed'],
+        lastFailure: { error: 'r2: PUT failed with 500' },
+      });
+      // Changed values not tested yet pause the sync.
+      await offsite({ ...settings, revision: randomUUID() });
+      expect((await check('offsite')).reasons).toEqual(['untested', 'last_failed']);
+      // With daily backups switched off, only the backups check speaks up.
+      await updateInstanceConfig(db, (c) => ({ ...c, backups: { ...c.backups, enabled: false } }));
+      expect(await check('offsite')).toMatchObject({
+        status: 'ok',
+        reasons: ['backups_disabled'],
+      });
+    } finally {
+      await updateInstanceConfig(db, (c) => ({ ...c, backups: { ...c.backups, enabled: true } }));
+      await db.delete(schema.settings).where(eq(schema.settings.key, 'backups.offsite'));
+    }
   });
 
   it('judges the disks by their free space, each disk once', async () => {

@@ -50,6 +50,15 @@ const status: SystemStatus = {
       lastSuccess: { finishedAt: '2026-12-09T03:00:05.000Z', file: 'daily.dump', bytes: 1024 },
       lastFailure: null,
     },
+    offsite: {
+      status: 'ok',
+      reasons: [],
+      enabled: true,
+      bucket: 'bluepax-backups',
+      newest: { file: 'daily-20261209-030000Z.dump', takenAt: '2026-12-09T03:00:00.000Z' },
+      lastSuccess: { finishedAt: '2026-12-09T03:00:20.000Z', uploaded: 1 },
+      lastFailure: null,
+    },
     disk: {
       status: 'ok',
       reasons: [],

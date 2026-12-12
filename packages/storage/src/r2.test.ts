@@ -144,6 +144,18 @@ describe('r2 driver requests', () => {
     );
   });
 
+  it('works without a public domain but cannot name a public URL then', async () => {
+    const calls: Call[] = [];
+    const driver = createR2Driver(
+      options(fakeFetch([new Response(null)], calls), { publicBaseUrl: undefined }),
+    );
+    await driver.put('backup.enc', new Uint8Array([1, 2, 3]), {
+      contentType: 'application/octet-stream',
+    });
+    expect(calls[0]!.url).toBe(`https://${ACCOUNT}.r2.cloudflarestorage.com/media/backup.enc`);
+    expect(() => driver.publicUrl('backup.enc')).toThrow('has no public domain');
+  });
+
   it('refuses a body whose SHA-256 is not the one given', async () => {
     const calls: Call[] = [];
     const driver = createR2Driver(options(fakeFetch([], calls)));

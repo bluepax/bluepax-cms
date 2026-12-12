@@ -40,20 +40,20 @@ docker compose up -d
 
 全部设置都是 `.env` 中的环境变量，密钥不放在任何其他地方。
 
-| 变量                           | 说明                                                                                                   |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `ORIGIN`                       | 必填。CMS 的公开地址。Delivery API 的媒体地址以它开头，表单提交按它做同源检查；未设置时 CMS 拒绝启动。 |
-| `POSTGRES_PASSWORD`            | 必填。只在创建 `pgdata` 卷时使用，之后修改不会改变数据库密码。                                         |
-| `APP_SECRET`、`ENCRYPTION_KEY` | 必填。`ENCRYPTION_KEY` 请在服务器之外另存一份：恢复备份后要用同一个密钥才能读出加密保存的凭据。        |
-| `BLUEPAX_INSTALL_TOKEN`        | 必填。初始化向导会要求输入。                                                                           |
-| `BLUEPAX_IMAGE`                | 镜像与标签。生产环境固定版本号，升级时修改它。                                                         |
-| `BLUEPAX_BIND`、`BLUEPAX_PORT` | CMS 在宿主机上监听的地址，默认 `127.0.0.1:3001`。                                                      |
-| `ADDRESS_HEADER`、`XFF_DEPTH`  | 由网关写入的访客 IP 头（见下文）。                                                                     |
-| `BODY_SIZE_LIMIT`              | 请求体上限，默认 `256M`。必须大于最大上传上限（视频默认 200 MB）；上传以外的请求限制在 10 MB。         |
-| `BLUEPAX_ROLES`                | `web`、`worker` 或两者（默认），见“角色与单独的 worker”。                                              |
-| `BLUEPAX_IMAGE_CONCURRENCY`    | 每个 worker 同时处理的图片任务数，1–16（默认 2），见“角色与单独的 worker”。                            |
-| `UV_THREADPOOL_SIZE`           | 图片处理等阻塞操作使用的线程数，默认 4。`BLUEPAX_IMAGE_CONCURRENCY` 大于 4 时一并调大。                |
-| `BLUEPAX_CONFIG_FILE`          | 可选，首次启动时用于无交互初始化的实例配置文件。                                                       |
+| 变量                           | 说明                                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `ORIGIN`                       | 必填。CMS 的公开地址。Delivery API 的媒体地址以它开头，表单提交按它做同源检查；未设置时 CMS 拒绝启动。                          |
+| `POSTGRES_PASSWORD`            | 必填。只在创建 `pgdata` 卷时使用，之后修改不会改变数据库密码。                                                                  |
+| `APP_SECRET`、`ENCRYPTION_KEY` | 必填。`ENCRYPTION_KEY` 请在服务器之外另存一份：恢复备份后要用同一个密钥才能读出加密保存的凭据，异地备份也用由它派生的密钥加密。 |
+| `BLUEPAX_INSTALL_TOKEN`        | 必填。初始化向导会要求输入。                                                                                                    |
+| `BLUEPAX_IMAGE`                | 镜像与标签。生产环境固定版本号，升级时修改它。                                                                                  |
+| `BLUEPAX_BIND`、`BLUEPAX_PORT` | CMS 在宿主机上监听的地址，默认 `127.0.0.1:3001`。                                                                               |
+| `ADDRESS_HEADER`、`XFF_DEPTH`  | 由网关写入的访客 IP 头（见下文）。                                                                                              |
+| `BODY_SIZE_LIMIT`              | 请求体上限，默认 `256M`。必须大于最大上传上限（视频默认 200 MB）；上传以外的请求限制在 10 MB。                                  |
+| `BLUEPAX_ROLES`                | `web`、`worker` 或两者（默认），见“角色与单独的 worker”。                                                                       |
+| `BLUEPAX_IMAGE_CONCURRENCY`    | 每个 worker 同时处理的图片任务数，1–16（默认 2），见“角色与单独的 worker”。                                                     |
+| `UV_THREADPOOL_SIZE`           | 图片处理等阻塞操作使用的线程数，默认 4。`BLUEPAX_IMAGE_CONCURRENCY` 大于 4 时一并调大。                                         |
+| `BLUEPAX_CONFIG_FILE`          | 可选，首次启动时用于无交互初始化的实例配置文件。                                                                                |
 
 卷：`pgdata`（数据库）、`uploads`（本地媒体存储，`/data/uploads`）与 `backups`（`/data/backups`）。数据库备份不含
 媒体文件：请自行备份 `uploads` 卷，或开启 R2 镜像（见“Cloudflare R2”）。
@@ -99,12 +99,16 @@ CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓�
   保留最近 7 天的每日备份，另保留此前 4 周每周日的那份（最多共 11 份），每次备份成功后删除其余的每日备份。
   失败的备份会重试两次（约 5–10 分钟、10–20 分钟后），失败时不删除任何文件。03:00 时若没有 worker 在运行，
   等 worker 再次运行时补做一次。
-- **设置 → 备份**（仅管理员）：备份时间与保留份数（属于实例配置的 `backups` 一节）、下次备份时间、worker 心跳、
-  备份文件（下载、删除）、最近 20 次结果及错误信息，以及“立即备份”（生成 `manual-…` 备份）。下载备份等于拿走整个
-  数据库：需要 `site.backups` 权限，每次下载都记入操作日志。
+- **总开关。** 在“设置 → 备份”点“关闭每日备份”，就不再做每日备份，也不再同步到异地（实例配置
+  `backups.enabled: false`）。已有的备份都保留，保留规则不再执行；升级前的备份与“立即备份”照常。关闭期间系统状态
+  提示 `disabled`（黄色）。重新开启后 1 分钟内恢复定时，关闭期间的那几天不补做。
+- **设置 → 备份**（仅管理员）：总开关、备份时间与保留份数（属于实例配置的 `backups` 一节）、异地备份、下次备份
+  时间、worker 心跳、备份文件（下载、删除，是否已同步到异地）、最近 20 次结果（备份与异地同步）及错误信息，以及
+  “立即备份”（生成 `manual-…` 备份）。下载备份等于拿走整个数据库：需要 `site.backups` 权限，每次下载都记入操作
+  日志。
 - 手动备份与迁移前备份不会自动删除。
-- 数据库备份不含媒体文件：请自行备份 `uploads` 卷，或开启 R2 镜像（见“Cloudflare R2”）。备份加密后同步到独立的
-  私有 R2 桶在后续版本提供。
+- 数据库备份不含媒体文件：请自行备份 `uploads` 卷，或开启 R2 镜像（见“Cloudflare R2”）。每日备份还可以加密后
+  复制到一个私有的 R2 桶（见“异地备份”）。
 
 查看备份：
 
@@ -146,11 +150,86 @@ docker compose up -d
 
 正式依赖之前先演练一次（规范第 9 章：发版前做恢复演练）。
 
+### 异地备份
+
+开启异地备份后，每次每日备份成功，worker 都会把它加密，复制到一个单独的私有 R2 桶。桶里按与本地相同的保留规则
+保留（本地规则不再保留的，桶里也删掉）；手动备份与升级前的备份只留在本地。默认关闭。
+
+1. 在 Cloudflare 控制台为备份再建一个 R2 bucket，例如 `example-backups`。保持私有：不要绑自定义域名，也不要开
+   `r2.dev` 访问。不能用媒体的桶（两边的设置都会拒绝）。是否给它加对象锁定或生命周期规则由你决定；被锁定规则
+   留住的副本会显示为“没能删除”，下次再删。
+2. 创建一个 R2 API Token，权限选“对象读和写”，只授权这个桶。
+3. 在 CMS 的“设置 → 备份 → 异地备份”中填写 Account ID（媒体已接入 R2 时，可点“使用媒体 R2 的 Account ID”
+   带入）、管辖区、Access Key ID、Secret 和 Bucket，保存后点“测试连接”（在 `_bluepax/connection-test/` 下写入、
+   读回、列出并删除一个测试文件）。再点“开启异地备份”：第一次同步会从新到旧复制备份目录里保留的每日备份。
+
+- 每份副本名为 `<备份文件名>.enc`，用 AES-256-GCM 加密，密钥由 `ENCRYPTION_KEY` 经 HKDF-SHA256 派生。文件开头
+  记着密钥指纹，页面在“密钥指纹”处显示同一个值。没有同一个 `ENCRYPTION_KEY` 就解不开：请在服务器之外另存一份。
+- 何时同步：每日备份成功后、开启时、开启状态下测试通过时，以及点“立即同步”时。每次同步上传桶里没有（或大小不
+  对）的保留中的每日备份，并删除规则不再保留的副本。上传失败会重试 4 次，间隔从 5 分钟到 1 小时。
+- 设置改过后要重新测试，通过之前同步暂停。换了 Bucket，下一次同步会把副本传到新桶，旧桶保持原样。“停用异地备份”
+  只停止同步，副本都保留；停用后才能移除设置。
+- 凭证用 `ENCRYPTION_KEY` 加密保存，不属于实例配置，也不随导出。系统状态的 `offsite` 一项按桶里最新的副本判断：
+  超过 26 小时为黄色，超过 50 小时为红色。
+
+### 从异地备份恢复
+
+镜像里带一个小命令 `node build/cli/offsite.js`，用来列出、下载并解密副本。新服务器上还没有数据库，读不到桶的
+凭证，所以凭证只在运行这条命令时提供，不会保存。只有“对象读”权限的 Token 也够用。先在 shell 里设好（Secret
+不回显）：
+
+```bash
+export BLUEPAX_OFFSITE_ACCOUNT_ID=<account id> BLUEPAX_OFFSITE_BUCKET=example-backups
+export BLUEPAX_OFFSITE_ACCESS_KEY_ID=<access key id>
+read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCESS_KEY
+```
+
+（欧盟或 FedRAMP 管辖区的桶另设 `BLUEPAX_OFFSITE_JURISDICTION=eu` 或 `fedramp`。）在新服务器上：
+
+1. 复制 `docker-compose.yml` 与原来的 `.env`（`ENCRYPTION_KEY` 必须相同：它既解密副本，也解密保存的凭据）。
+2. 核对密钥并列出副本：
+
+   ```bash
+   docker compose run --rm --no-deps cms node build/cli/offsite.js key-id
+   docker compose run --rm --no-deps -e BLUEPAX_OFFSITE_ACCOUNT_ID -e BLUEPAX_OFFSITE_BUCKET \
+     -e BLUEPAX_OFFSITE_ACCESS_KEY_ID -e BLUEPAX_OFFSITE_SECRET_ACCESS_KEY \
+     cms node build/cli/offsite.js list
+   ```
+
+   指纹必须与“设置 → 备份”里显示的一致；`ENCRYPTION_KEY` 不同会被拒绝。
+
+3. 把最新的副本（或指定文件名）下载并解密到 `backups` 卷。整个文件校验通过后才使用正式文件名，已有同名文件时
+   不会覆盖：
+
+   ```bash
+   docker compose run --rm --no-deps -e BLUEPAX_OFFSITE_ACCOUNT_ID -e BLUEPAX_OFFSITE_BUCKET \
+     -e BLUEPAX_OFFSITE_ACCESS_KEY_ID -e BLUEPAX_OFFSITE_SECRET_ACCESS_KEY \
+     cms node build/cli/offsite.js download latest
+   ```
+
+4. `docker compose up -d postgres`，再把它恢复到空数据库：
+
+   ```bash
+   docker compose run --rm --no-deps -T --entrypoint cat cms /data/backups/daily-20261129-190000Z.dump \
+     | docker compose exec -T postgres pg_restore -U bluepax -d bluepax --no-owner
+   ```
+
+5. `docker compose up -d`。实例从备份时的状态继续运行（上文“在新服务器上”的说明同样适用），异地备份的设置也在。
+   它对桶里情况的记录停在备份那一刻：在“设置 → 备份”点“立即同步”，页面与系统状态就会重新列出桶里的副本。下载下来
+   的文件大小一致，不会重复上传。
+6. 媒体：如果原实例开着 R2 镜像，恢复出的数据库里有 R2 设置，镜像仍是开启状态。打开“媒体库 → 存储设置 → 存储
+   状态”，点“全量校验”：空的 `uploads` 卷里缺的文件都会从 R2 取回，并按 SHA-256 核对（见“全量校验”）。备份之后
+   才上传的媒体不在恢复后的媒体库里，它们在 R2 上的对象会被计为未知对象，不会删除。没开过镜像的，请用你自己备份
+   的 `uploads` 卷恢复。
+
+用别的方式（Cloudflare 控制台、rclone）下载的副本，用 `node build/cli/offsite.js decrypt <文件.enc> <文件.dump>`
+解密（把所在目录挂进容器）。原地恢复时，用 `download` 把文件放进 `/data/backups` 后，步骤与上文本地备份相同。
+
 ## Cloudflare R2
 
 媒体文件始终存放在 `uploads` 卷里，这份是主副本。Cloudflare R2 在 Cloudflare 上再放一份：媒体经 R2 的公开域名
-分发，以后还用来存放备份的异地副本。本版本提供 R2 的接入、连接测试、镜像、切换分发源与全量校验（媒体库 →
-存储设置，仅管理员）；异地备份在后续版本提供。
+分发；备份的异地副本放在另一个单独的桶里（见“异地备份”）。“媒体库 → 存储设置”（仅管理员）提供 R2 的接入、连接
+测试、镜像、切换分发源与全量校验。
 
 1. 在 Cloudflare 控制台为媒体建一个 R2 bucket，例如 `example-media`。只有确实需要时才选欧盟或 FedRAMP 管辖区，
    CMS 里要填同一个管辖区。
