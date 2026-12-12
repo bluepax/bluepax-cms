@@ -4,8 +4,10 @@ import {
   CmsError,
   createManagementClient,
   managementRegistry,
+  storageCheckSchema,
   systemStatusSchema,
   worseStatus,
+  type StorageCheck,
   type SystemStatus,
 } from './manage.ts';
 
@@ -72,8 +74,51 @@ const status: SystemStatus = {
       origin: 'local',
       verification: null,
     },
+    originCheck: {
+      status: 'warn',
+      reasons: ['mismatch'],
+      running: false,
+      latest: {
+        id: '7d3c1f9e-2b4a-4c8d-9e6f-0a1b2c3d4e5f',
+        at: '2026-12-09T09:30:00.000Z',
+        status: 'done',
+        origin: 'r2',
+        pages: 3,
+        pagesFailed: 0,
+        error: null,
+        counts: {
+          addresses: 12,
+          local: 2,
+          proxied: 0,
+          r2: 9,
+          other: 1,
+          mismatch: 1,
+          unreachable: 0,
+          stale: 0,
+          skipped: 0,
+        },
+      },
+    },
     modules: { status: 'ok', reasons: [], enabled: ['api', 'media', 'site'] },
   },
+};
+
+const check: StorageCheck = {
+  id: '7d3c1f9e-2b4a-4c8d-9e6f-0a1b2c3d4e5f',
+  status: 'queued',
+  source: 'api',
+  urls: ['https://www.example.test/about'],
+  phase: null,
+  total: null,
+  checked: 0,
+  error: null,
+  createdAt: '2026-12-09T10:00:00.000Z',
+  startedAt: null,
+  finishedAt: null,
+  basis: null,
+  counts: null,
+  pages: null,
+  addresses: null,
 };
 
 function respond(body: unknown, init: ResponseInit = {}): Response {
@@ -120,6 +165,42 @@ describe('createManagementClient', () => {
     expect(calls[0]!.init.method).toBe('GET');
     expect(calls[0]!.init.headers).toMatchObject({ Authorization: `Bearer ${TOKEN}` });
     expect(calls[0]!.init.headers).not.toHaveProperty('If-None-Match');
+  });
+
+  it('starts an origin check with a JSON body and reads it back', async () => {
+    expect(storageCheckSchema.parse(check)).toEqual(check);
+    const { fetch, calls } = recording(() => respond(check, { status: 202 }));
+    const client = createManagementClient({ baseUrl: BASE, token: TOKEN, fetch });
+    await expect(client.startStorageCheck(['/about'])).resolves.toEqual(check);
+    await client.startStorageCheck();
+    await client.getStorageCheck('latest');
+    await client.getStorageCheck('a/b');
+    expect(calls.map((c) => [c.init.method, c.url, c.init.body])).toEqual([
+      ['POST', `${API}/storage/check`, '{"urls":["/about"]}'],
+      ['POST', `${API}/storage/check`, '{}'],
+      ['GET', `${API}/storage/checks/latest`, undefined],
+      ['GET', `${API}/storage/checks/a%2Fb`, undefined],
+    ]);
+    expect(calls[0]!.init.headers).toMatchObject({
+      Authorization: `Bearer ${TOKEN}`,
+      'Content-Type': 'application/json',
+    });
+    expect(calls[2]!.init.headers).not.toHaveProperty('Content-Type');
+
+    const busy = createManagementClient({
+      baseUrl: BASE,
+      token: TOKEN,
+      fetch: recording(() =>
+        respond(
+          { error: { code: 'check_running', message: 'busy', details: { id: check.id } } },
+          { status: 409 },
+        ),
+      ).fetch,
+    });
+    await expect(busy.startStorageCheck()).rejects.toMatchObject({
+      code: 'check_running',
+      status: 409,
+    });
   });
 
   it('fetches the OpenAPI document without the token', async () => {
