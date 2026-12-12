@@ -29,12 +29,13 @@ CMS 拉取前台页面、提取其中的媒体地址并逐个 `HEAD`，报告来
 ### 检查的页面
 
 - 默认页面按顺序取：每种内容语言（实例配置的顺序）已发布的首页；再取最近的 5 条已发布内容——页面按 `published_at`
-  （每次发布都会更新），文章按 `published_at` 与 `modified_at` 中较晚的一个，不分语言，不含首页；去重后最多 10 页。
+  （每次发布都会更新），文章按 `published_at` 与 `modified_at` 中较晚的一个，不分语言（只取当前的内容语言），不含
+  首页；去重后最多 10 页。
   一页也没有时（没有任何已发布内容）检查前台基础 URL 本身。地址按路由模板生成，与 sitemap 相同。
-- 自填地址：最多 20 行，每行一个绝对的 http(s) 地址，或以 `/` 开头的路径（按前台基础 URL 补全）；去掉片段，去重；
-  协议、主机与端口必须与前台基础 URL 相同。有不合格的行时整次请求拒绝：400 `check_urls`，`details` 列出
-  `invalid`（不是地址）与 `foreign`（不同源）的行，超过 20 行为 `too_many`。
-- 取页面：`GET`，`Accept: text/html`，每页 10 秒，只读前 2 MB（截断的页面照常解析读到的部分并标出）。301、302、
+- 自填地址：最多 20 行，每行一个绝对的 http(s) 地址，或以 `/` 开头的路径（按前台基础 URL 补全；`//` 开头的不算）；
+  去掉片段，去重；协议、主机与端口必须与前台基础 URL 相同。有不合格的行时整次请求拒绝：400 `check_urls`，
+  `details` 列出 `invalid`（不是地址）与 `foreign`（不同源）的行；超过 20 行时 `details.tooMany` 为上限 20。
+- 取页面：`GET`，`Accept` 以 `text/html` 为主，每页 10 秒，只读前 2 MB（截断的页面照常解析读到的部分并标出）。301、302、
   303、307、308 跟随最多 3 次，且只跟随到同源地址；跳到别处记为 `redirect_foreign`，超过 3 次为
   `too_many_redirects`；最终不是 200 记为 `http_<状态码>`，不是 HTML（`text/html`、`application/xhtml+xml`）记为
   `not_html`；网络错误用出站请求的错误码（`timeout`、`dns_failed`、`address_not_allowed` 等）。同时取 2 页。
@@ -67,8 +68,10 @@ CMS 拉取前台页面、提取其中的媒体地址并逐个 `HEAD`，报告来
 - 一个地址可以同时有几个问题（例如不一致且无法访问）。
 - 记录的响应头：`content-type`、`content-length`、`cache-control`、`x-robots-tag`、`x-bluepax-origin`、`location`、
   `cf-cache-status`、`age`、`server`，每个最多 200 个字符。
-- `HEAD` 同时 4 个，每个 10 秒。地址是否允许解析到本机与内网，取前台的“允许内网地址”（`frontends.
-  webhook_allow_private`）；链路本地、未指定与组播地址始终拒绝（`security/outbound.ts`）。
+- `HEAD` 同时 4 个，每个 10 秒。地址是否允许解析到本机与内网，取前台的“允许内网地址”
+  （`frontends.webhook_allow_private`）；链路本地、未指定与组播地址始终拒绝（`security/outbound.ts`）。
+- 计数：地址总数与本地、R2、其他各多少按找到的全部地址算（含跳过的）；经代理的本地、不一致、无法访问、已失效只在
+  列出的（最多 500 个）地址里算，经代理与无法访问还要求这个地址检查过。
 - 判断用的依据在开始运行时取一次并存入结果：分发源、本地与 R2 的地址前缀、是否允许内网地址。
 
 ### 运行与保存
