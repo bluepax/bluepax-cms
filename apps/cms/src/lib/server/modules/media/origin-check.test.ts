@@ -512,16 +512,19 @@ describe.skipIf(!baseUrl)('origin check of the frontend', { timeout: 60_000 }, (
     pages.set('/site/loop', { status: 307, headers: { location: '/site/loop' } });
     pages.set('/site/json', { status: 200, headers: { 'content-type': 'application/json' } });
     pages.set('/site/err', { status: 500 });
+    // Only the first 2 MB are read; what was read is checked.
+    page('/site/big', `<img src="${origin}/uploads/big.png">${'<p>x</p>'.repeat(300_000)}`);
     const { outcome, view } = await check([
       `${origin}/site/old#x`,
       '/away',
       '/loop',
       '/json',
       '/err',
+      '/big',
       `${origin}/site/old`,
     ]);
     expect(outcome).toBe('done');
-    expect(view.urls).toHaveLength(5);
+    expect(view.urls).toHaveLength(6);
     expect(
       view.result!.pages.map((p) => [
         p.url.replace(origin, ''),
@@ -534,8 +537,17 @@ describe.skipIf(!baseUrl)('origin check of the frontend', { timeout: 60_000 }, (
       ['/site/loop', '/site/loop', 'too_many_redirects'],
       ['/site/json', '/site/json', 'not_html'],
       ['/site/err', '/site/err', 'http_500'],
+      ['/site/big', '/site/big', null],
     ]);
-    expect(view.result!.counts.addresses).toBe(1);
+    expect(view.result!.pages.map((p) => p.truncated)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
+    expect(view.result!.counts.addresses).toBe(2);
   });
 
   it('only accepts pages on the frontend, at most 20', () => {
