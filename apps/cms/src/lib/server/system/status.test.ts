@@ -162,9 +162,10 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       'disk',
       'webhooks',
       'storageSync',
+      'originCheck',
       'modules',
     ]);
-    const { storageSync, ...others } = status.checks;
+    const { storageSync, originCheck, ...others } = status.checks;
     for (const check of Object.values(others)) {
       expect(check).toMatchObject({ status: 'ok', reasons: [] });
     }
@@ -181,6 +182,13 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       backfill: null,
       origin: 'local',
       verification: null,
+    });
+    // No origin check yet is fine too.
+    expect(originCheck).toEqual({
+      status: 'ok',
+      reasons: ['never_checked'],
+      running: false,
+      latest: null,
     });
     expect(status.checks.modules.enabled).toEqual(expect.arrayContaining(['api', 'site']));
   });
@@ -573,5 +581,130 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       ...c,
       storage: { ...c.storage, mode: 'local', origin: 'local' },
     }));
+  });
+
+  it('follows the latest origin check of the frontend (docs/adr/0031)', async () => {
+    const counts = {
+      addresses: 9,
+      local: 4,
+      proxied: 1,
+      r2: 0,
+      other: 5,
+      mismatch: 0,
+      unreachable: 0,
+      stale: 0,
+      skipped: 0,
+    };
+    const finished = async (
+      values: Partial<typeof schema.storageChecks.$inferInsert>,
+      origin: 'local' | 'r2' = 'local',
+      problems: Partial<typeof counts> = {},
+    ) => {
+      const [row] = await db
+        .insert(schema.storageChecks)
+        .values({
+          status: 'done',
+          source: 'admin',
+          localBaseUrl: 'https://cms.example.com/uploads',
+          checked: 9,
+          result: {
+            basis: {
+              origin,
+              localBaseUrl: 'https://cms.example.com/uploads',
+              r2BaseUrl: null,
+              allowPrivate: false,
+            },
+            pages: [
+              {
+                url: 'https://www.example.com/',
+                finalUrl: 'https://www.example.com/',
+                status: 200,
+                error: null,
+                truncated: false,
+                addresses: 9,
+              },
+              {
+                url: 'https://www.example.com/x',
+                finalUrl: 'https://www.example.com/x',
+                status: 404,
+                error: 'http_404',
+                truncated: false,
+                addresses: 0,
+              },
+            ],
+            addresses: [],
+            counts: { ...counts, ...problems },
+          },
+          createdAt: ago(20 * MIN),
+          startedAt: ago(20 * MIN),
+          finishedAt: ago(10 * MIN),
+          updatedAt: ago(10 * MIN),
+          ...values,
+        })
+        .returning();
+      return row!;
+    };
+
+    const clean = await finished({});
+    expect(await check('originCheck')).toEqual({
+      status: 'ok',
+      reasons: [],
+      running: false,
+      latest: {
+        id: clean.id,
+        at: ago(10 * MIN).toISOString(),
+        status: 'done',
+        origin: 'local',
+        pages: 2,
+        pagesFailed: 1,
+        error: null,
+        counts,
+      },
+    });
+
+    await finished({ finishedAt: ago(5 * MIN) }, 'local', { mismatch: 2, stale: 1 });
+    expect(await check('originCheck')).toMatchObject({
+      status: 'warn',
+      reasons: ['mismatch', 'stale'],
+      latest: { counts: { mismatch: 2, stale: 1 } },
+    });
+
+    // A queued check does not change the verdict, but shows.
+    await db.insert(schema.storageChecks).values({
+      source: 'api',
+      localBaseUrl: 'https://cms.example.com/uploads',
+    });
+    expect(await check('originCheck')).toMatchObject({
+      status: 'warn',
+      running: true,
+      latest: { status: 'done' },
+    });
+    await db.delete(schema.storageChecks).where(eq(schema.storageChecks.status, 'queued'));
+
+    // A check that read no page failed.
+    await db.insert(schema.storageChecks).values({
+      status: 'failed',
+      source: 'admin',
+      localBaseUrl: 'https://cms.example.com/uploads',
+      error: 'timeout',
+      createdAt: ago(4 * MIN),
+      finishedAt: ago(MIN),
+      updatedAt: ago(MIN),
+    });
+    expect(await check('originCheck')).toMatchObject({
+      status: 'warn',
+      reasons: ['check_failed'],
+      latest: { status: 'failed', error: 'timeout', origin: null, pages: 0, counts: null },
+    });
+
+    // Judged by another origin than the current one: no longer counts.
+    await finished({ finishedAt: ago(30_000) }, 'r2', { unreachable: 3 });
+    expect(await check('originCheck')).toMatchObject({
+      status: 'ok',
+      reasons: ['outdated'],
+      latest: { origin: 'r2' },
+    });
+
+    await db.delete(schema.storageChecks);
   });
 });
