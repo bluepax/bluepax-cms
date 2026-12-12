@@ -22,6 +22,8 @@ export const MEDIA_ERROR_CODES = [
   'not_square_png',
   /** R2 settings: the bucket cannot change, nor the settings go, while mirroring is on. */
   'mirror_enabled',
+  /** The media bucket cannot be the off-site backups' bucket (docs/adr/0032). */
+  'r2_offsite_bucket',
   /** Mirroring needs R2 settings whose current values passed a test. */
   'mirror_untested',
   /** R2 as the origin (docs/adr/0030): needs the mirror switched on, */

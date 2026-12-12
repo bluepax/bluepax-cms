@@ -69,6 +69,7 @@ export const WORKER_REASONS = ['no_worker', 'heartbeat_late'] as const;
 export const QUEUES_REASONS = ['jobs_waiting', 'failed_jobs', 'failed_schedules'] as const;
 export const BACKUPS_REASONS = [
   'not_configured',
+  'disabled',
   'never_succeeded',
   'backup_late',
   'last_failed',
@@ -82,6 +83,14 @@ export const STORAGE_SYNC_REASONS = [
   'sync_failed',
   'sync_stalled',
   'verify_unrecoverable',
+] as const;
+export const OFFSITE_REASONS = [
+  'not_enabled',
+  'backups_disabled',
+  'untested',
+  'never_succeeded',
+  'offsite_late',
+  'last_failed',
 ] as const;
 export const ORIGIN_CHECK_REASONS = [
   'never_checked',
@@ -124,14 +133,16 @@ export const workerCheckSchema = z
 
 export const queueStateSchema = z
   .object({
-    name: z.string().describe('`backup`, `cleanup`, `publish` or `webhook`'),
+    name: z
+      .string()
+      .describe('The queue, e.g. `backup`, `cleanup`, `offsite`, `publish` or `webhook`'),
     due: z.int().describe('Jobs whose start time has passed but that no worker has taken yet'),
     oldestDueAt: isoDate.nullable().describe('The earliest start time among them'),
     failed: z.int().describe('Jobs that failed for good in the last 24 hours'),
     served: z
       .boolean()
       .describe(
-        'Whether a running worker takes jobs from this queue. While some worker runs, jobs waiting in a queue none of them takes (`backup` in processes without a backups folder) do not count toward `jobs_waiting`',
+        'Whether a running worker takes jobs from this queue. While some worker runs, jobs waiting in a queue none of them takes (`backup` and `offsite` in processes without a backups folder) do not count toward `jobs_waiting`',
       ),
   })
   .register(managementRegistry, { id: 'QueueState' });
@@ -148,7 +159,9 @@ export const queuesCheckSchema = z
 export const backupsCheckSchema = z
   .object({
     status: checkStatus,
-    reasons: reasons(BACKUPS_REASONS),
+    reasons: reasons(BACKUPS_REASONS).describe(
+      'Why the check is not `ok`; `disabled` when an admin switched the daily backup off (its age is not judged then), `never_succeeded` before the first daily backup',
+    ),
     lastSuccess: z
       .object({ finishedAt: isoDate, file: z.string().nullable(), bytes: z.int().nullable() })
       .nullable()
@@ -159,6 +172,29 @@ export const backupsCheckSchema = z
       .describe('The latest daily backup that failed'),
   })
   .register(managementRegistry, { id: 'BackupsCheck' });
+
+export const offsiteCheckSchema = z
+  .object({
+    status: checkStatus,
+    reasons: reasons(OFFSITE_REASONS).describe(
+      'Why the check is not `ok`; also `not_enabled`, `backups_disabled` (the daily backup is switched off) and `never_succeeded` (counted from enabling)',
+    ),
+    enabled: z.boolean().describe('Daily backups are copied to the off-site R2 bucket'),
+    bucket: z.string().nullable().describe('The off-site bucket, when one is set up'),
+    newest: z
+      .object({ file: z.string(), takenAt: isoDate })
+      .nullable()
+      .describe('The newest daily backup in the bucket, as the latest successful sync left it'),
+    lastSuccess: z
+      .object({ finishedAt: isoDate, uploaded: z.int() })
+      .nullable()
+      .describe('The latest sync that succeeded and how many backups it copied'),
+    lastFailure: z
+      .object({ finishedAt: isoDate, error: z.string().nullable() })
+      .nullable()
+      .describe('The latest sync that failed'),
+  })
+  .register(managementRegistry, { id: 'OffsiteCheck' });
 
 export const diskVolumeSchema = z
   .object({
@@ -386,6 +422,7 @@ export const systemStatusSchema = z
       worker: workerCheckSchema,
       queues: queuesCheckSchema,
       backups: backupsCheckSchema,
+      offsite: offsiteCheckSchema,
       disk: diskCheckSchema,
       webhooks: webhooksCheckSchema,
       storageSync: storageSyncCheckSchema,
@@ -402,6 +439,7 @@ export type WorkerCheck = z.infer<typeof workerCheckSchema>;
 export type QueueState = z.infer<typeof queueStateSchema>;
 export type QueuesCheck = z.infer<typeof queuesCheckSchema>;
 export type BackupsCheck = z.infer<typeof backupsCheckSchema>;
+export type OffsiteCheck = z.infer<typeof offsiteCheckSchema>;
 export type DiskVolume = z.infer<typeof diskVolumeSchema>;
 export type DiskCheck = z.infer<typeof diskCheckSchema>;
 export type WebhooksCheck = z.infer<typeof webhooksCheckSchema>;

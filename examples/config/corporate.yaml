@@ -83,6 +83,8 @@ posts:
 backups:
   # Daily full database backup at this time (HH:MM) in the site's time zone. Keeps the latest
   # keepDaily daily backups and, besides them, the Sunday backups of the keepWeekly weeks before.
+  # enabled: false stops the daily backup (and its off-site copy); backups before upgrades still run.
+  enabled: true
   time: '03:00'
   keepDaily: 7
   keepWeekly: 4

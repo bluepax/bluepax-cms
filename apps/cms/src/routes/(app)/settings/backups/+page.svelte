@@ -1,8 +1,11 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
   import { invalidateAll } from '$app/navigation';
+  import CloudCheckIcon from '@lucide/svelte/icons/cloud-check';
   import DatabaseBackupIcon from '@lucide/svelte/icons/database-backup';
   import DownloadIcon from '@lucide/svelte/icons/download';
+  import PowerIcon from '@lucide/svelte/icons/power';
+  import PowerOffIcon from '@lucide/svelte/icons/power-off';
   import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
   import * as Alert from '#lib/components/ui/alert/index.js';
@@ -15,22 +18,54 @@
   import { formatBytes } from '#lib/media.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { failedFields, formatDateIn, keepValues } from '#lib/ui.ts';
+  import Offsite from './offsite.svelte';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
   const o = $derived(data.overview);
+  /** The switch of the daily backup (docs/adr/0032). */
+  const switchedOn = $derived(o.settings.enabled);
   const bad = $derived(failedFields(form, 'settings'));
   const result = $derived(form as { saved?: string; failed?: string; reason?: string } | null);
 
+  const failures: Record<string, () => string> = {
+    backup_pending: m.backups_run_pending,
+    backups_off: m.backups_disabled,
+    offsite_same_bucket: m.backups_offsite_error_offsite_same_bucket,
+    offsite_untested: m.backups_offsite_error_offsite_untested,
+    offsite_enabled: m.backups_offsite_error_offsite_enabled,
+    offsite_off: m.backups_offsite_error_offsite_off,
+    offsite_pending: m.backups_offsite_error_offsite_pending,
+  };
+  const successes: Record<string, () => string> = {
+    run: m.backups_run_queued,
+    delete: m.backups_deleted,
+    settings: m.backups_saved,
+    offsiteSave: m.backups_offsite_saved,
+    offsiteTest: m.backups_offsite_tested,
+    offsiteRemove: m.backups_offsite_removed,
+    offsiteEnable: m.backups_offsite_enabled,
+    offsiteDisable: m.backups_offsite_disabled,
+    offsiteSync: m.backups_offsite_sync_queued,
+  };
+
   const notice = $derived.by(() => {
-    if (result?.reason === 'backup_pending') return { error: true, text: m.backups_run_pending() };
-    if (result?.reason === 'backups_off') return { error: true, text: m.backups_disabled() };
+    const failure = result?.reason ? failures[result.reason] : undefined;
+    if (failure) return { error: true, text: failure() };
     if (result?.failed) return { error: true, text: m.settings_invalid() };
-    if (result?.saved === 'run') return { error: false, text: m.backups_run_queued() };
-    if (result?.saved === 'delete') return { error: false, text: m.backups_deleted() };
-    if (result?.saved === 'settings') return { error: false, text: m.backups_saved() };
-    return null;
+    if (result?.saved === 'toggle') {
+      return {
+        error: false,
+        text: switchedOn ? m.backups_toggled_on() : m.backups_toggled_off(),
+      };
+    }
+    const success = result?.saved ? successes[result.saved] : undefined;
+    return success ? { error: false, text: success() } : null;
   });
+
+  /** Daily backups in the off-site bucket, as the latest successful sync left it. */
+  const offsiteNames = $derived(new Set(data.offsite.remote.map((c) => c.name)));
+  const offsiteShown = $derived(!!data.offsite.settings?.enabled || data.offsite.remote.length > 0);
 
   // Every time on this page is in the site's time zone, the zone the schedule runs in.
   const at = (value: string | null) => formatDateIn(value, o.settings.timeZone);
@@ -42,6 +77,7 @@
     if (kind === 'daily') return m.backups_kind_daily();
     if (kind === 'manual') return m.backups_kind_manual();
     if (kind === 'pre-migrate') return m.backups_kind_pre_migrate();
+    if (kind === 'offsite') return m.backups_kind_offsite();
     return kind;
   }
 
@@ -56,6 +92,10 @@
     return (event: MouseEvent) => {
       if (!confirm(m.backups_delete_confirm({ name }))) event.preventDefault();
     };
+  }
+
+  function confirmSwitchOff(event: MouseEvent) {
+    if (!confirm(m.backups_switch_off_confirm())) event.preventDefault();
   }
 </script>
 
@@ -81,6 +121,10 @@
           {m.backups_status_title()}
           {#if !o.enabled}
             <Badge variant="outline">{m.backups_off()}</Badge>
+          {:else if !switchedOn}
+            <Badge variant="outline" class="border-amber-500 text-amber-700 dark:text-amber-400">
+              {m.backups_switched_off()}
+            </Badge>
           {:else if o.workers.length === 0}
             <Badge variant="destructive">{m.backups_worker_none_badge()}</Badge>
           {:else}
@@ -96,11 +140,25 @@
           })}
         </Card.Description>
       </div>
-      <div class="flex shrink-0 gap-2">
+      <div class="flex shrink-0 flex-wrap justify-end gap-2">
         <Button variant="outline" size="sm" onclick={() => invalidateAll()}>
           <RefreshCwIcon class="size-4" />
           {m.backups_refresh()}
         </Button>
+        <form method="POST" action="?/toggle" use:enhance>
+          <input type="hidden" name="enabled" value={switchedOn ? 'false' : 'true'} />
+          {#if switchedOn}
+            <Button type="submit" variant="outline" size="sm" onclick={confirmSwitchOff}>
+              <PowerOffIcon class="size-4" />
+              {m.backups_switch_off()}
+            </Button>
+          {:else}
+            <Button type="submit" size="sm">
+              <PowerIcon class="size-4" />
+              {m.backups_switch_on()}
+            </Button>
+          {/if}
+        </form>
         <form method="POST" action="?/run" use:enhance>
           <Button type="submit" size="sm" disabled={!o.enabled}>
             <DatabaseBackupIcon class="size-4" />
@@ -110,6 +168,11 @@
       </div>
     </Card.Header>
     <Card.Content class="grid gap-3 text-sm">
+      {#if !switchedOn}
+        <Alert.Root class="border-amber-500" data-testid="backups-switched-off">
+          <Alert.Description>{m.backups_switched_off_hint()}</Alert.Description>
+        </Alert.Root>
+      {/if}
       {#if !o.enabled}
         <p class="text-muted-foreground">{m.backups_disabled()}</p>
       {:else if o.workers.length === 0}
@@ -119,7 +182,7 @@
         <dt class="text-muted-foreground">{m.backups_next()}</dt>
         <dd>
           {o.next ? at(o.next) : '—'}
-          {#if !o.scheduled && o.enabled}
+          {#if !o.scheduled && o.enabled && switchedOn}
             <span class="text-muted-foreground"> · {m.backups_not_scheduled()}</span>
           {/if}
         </dd>
@@ -206,6 +269,14 @@
     </Card.Root>
   </form>
 
+  <Offsite
+    offsite={data.offsite}
+    backupsEnabled={switchedOn}
+    endpoint={data.r2Endpoint}
+    timeZone={o.settings.timeZone}
+    {form}
+  />
+
   <Card.Root>
     <Card.Header>
       <Card.Title>{m.backups_files_title()}</Card.Title>
@@ -222,6 +293,9 @@
               <Table.Head>{m.backups_col_kind()}</Table.Head>
               <Table.Head>{m.backups_col_size()}</Table.Head>
               <Table.Head>{m.backups_col_file()}</Table.Head>
+              {#if offsiteShown}
+                <Table.Head class="whitespace-nowrap">{m.backups_col_offsite()}</Table.Head>
+              {/if}
               <Table.Head class="text-right">{m.backups_col_actions()}</Table.Head>
             </Table.Row>
           </Table.Header>
@@ -232,6 +306,20 @@
                 <Table.Cell><Badge variant="outline">{kindLabel(file.kind)}</Badge></Table.Cell>
                 <Table.Cell>{formatBytes(file.bytes)}</Table.Cell>
                 <Table.Cell class="font-mono text-xs" dir="ltr">{file.name}</Table.Cell>
+                {#if offsiteShown}
+                  <Table.Cell class="whitespace-nowrap" data-testid="offsite-cell">
+                    {#if file.kind !== 'daily'}
+                      <span class="text-muted-foreground">{m.backups_offsite_local_only()}</span>
+                    {:else if offsiteNames.has(file.name)}
+                      <span class="inline-flex items-center gap-1">
+                        <CloudCheckIcon class="size-4 text-emerald-600" />
+                        {m.backups_offsite_synced()}
+                      </span>
+                    {:else}
+                      <span class="text-muted-foreground">{m.backups_offsite_not_synced()}</span>
+                    {/if}
+                  </Table.Cell>
+                {/if}
                 <Table.Cell class="text-right">
                   <div class="flex justify-end gap-2">
                     <a
@@ -304,10 +392,20 @@
                 <Table.Cell class="max-w-sm whitespace-normal">
                   {#if run.status === 'succeeded'}
                     {m.backups_status_succeeded()}
+                    {#if run.uploaded !== null}
+                      <span class="text-muted-foreground text-xs">
+                        · {m.backups_offsite_uploaded({ count: String(run.uploaded) })}
+                      </span>
+                    {/if}
                     {#if run.removed.length > 0}
                       <span class="text-muted-foreground text-xs">
                         · {m.backups_removed({ count: String(run.removed.length) })}
                       </span>
+                    {/if}
+                    {#if run.removeFailed}
+                      <div class="text-xs text-amber-700 dark:text-amber-400">
+                        {m.backups_offsite_remove_failed({ count: String(run.removeFailed) })}
+                      </div>
                     {/if}
                   {:else if run.status === 'running'}
                     {m.backups_status_running()}

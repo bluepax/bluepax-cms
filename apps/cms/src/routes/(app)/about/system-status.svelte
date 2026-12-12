@@ -37,6 +37,7 @@
     worker: m.status_check_worker,
     queues: m.status_check_queues,
     backups: m.status_check_backups,
+    offsite: m.status_check_offsite,
     disk: m.status_check_disk,
     webhooks: m.status_check_webhooks,
     storageSync: m.status_check_storage_sync,
@@ -51,6 +52,7 @@
     failed_jobs: m.status_reason_failed_jobs,
     failed_schedules: m.status_reason_failed_schedules,
     not_configured: m.status_reason_not_configured,
+    disabled: m.status_reason_disabled,
     never_succeeded: m.status_reason_never_succeeded,
     backup_late: m.status_reason_backup_late,
     last_failed: m.status_reason_last_failed,
@@ -70,6 +72,20 @@
     unreachable: m.status_reason_unreachable,
     stale: m.status_reason_stale,
   };
+
+  /** Codes that mean something else for one check (docs/adr/0032). */
+  const checkReasons: Partial<Record<SystemCheckName, Record<string, () => string>>> = {
+    offsite: {
+      not_enabled: m.status_reason_offsite_not_enabled,
+      backups_disabled: m.status_reason_offsite_backups_disabled,
+      untested: m.status_reason_offsite_untested,
+      never_succeeded: m.status_reason_offsite_never_succeeded,
+      offsite_late: m.status_reason_offsite_late,
+      last_failed: m.status_reason_offsite_last_failed,
+    },
+  };
+  const reasonText = (name: SystemCheckName, code: string) =>
+    (checkReasons[name]?.[code] ?? reasons[code])?.() ?? code;
 
   const uses: Record<string, () => string> = {
     uploads: m.status_disk_uploads,
@@ -132,6 +148,25 @@
               })
             : m.status_backups_none(),
         ];
+      }
+      case 'offsite': {
+        const { enabled, bucket, newest, lastSuccess } = checks.offsite;
+        if (!enabled) return [];
+        const lines = [
+          newest
+            ? m.status_offsite_newest({ file: newest.file, date: formatDate(newest.takenAt) })
+            : m.status_offsite_none(),
+        ];
+        if (lastSuccess) {
+          lines.push(
+            m.status_offsite_last({
+              date: formatDate(lastSuccess.finishedAt),
+              count: String(lastSuccess.uploaded),
+            }),
+          );
+        }
+        if (bucket) lines.push(m.status_offsite_bucket({ bucket }));
+        return lines;
       }
       case 'disk':
         return checks.disk.volumes.map((volume) =>
@@ -225,7 +260,7 @@
     (Object.keys(names) as SystemCheckName[]).map((name) => ({
       name,
       status: status.checks[name].status,
-      reasons: (status.checks[name].reasons as string[]).map((r) => reasons[r]?.() ?? r),
+      reasons: (status.checks[name].reasons as string[]).map((r) => reasonText(name, r)),
       details: details(name),
     })),
   );
