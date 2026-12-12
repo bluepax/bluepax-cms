@@ -23,10 +23,10 @@ export const DELIVERY_SCOPES = ['delivery:read', 'events:write'] as const;
 export type DeliveryScope = (typeof DELIVERY_SCOPES)[number];
 
 /**
- * Scopes of a Management Token (chapter 6, docs/adr/0025). Reading content, inquiries and the
- * origin check add theirs when they ship (M3, M4).
+ * Scopes of a Management Token (chapter 6, docs/adr/0025): the system status and the origin check
+ * (docs/adr/0031). Reading content and inquiries add theirs when they ship (M4).
  */
-export const MANAGEMENT_SCOPES = ['system:read'] as const;
+export const MANAGEMENT_SCOPES = ['system:read', 'storage:check'] as const;
 export type ManagementScope = (typeof MANAGEMENT_SCOPES)[number];
 
 /** Kinds of API token: the frontend's Delivery Tokens and the internal systems' Management Tokens. */

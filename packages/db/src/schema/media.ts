@@ -278,3 +278,121 @@ export const mediaVerifications = pgTable(
     ),
   ],
 );
+
+/** Where a media address on the frontend points (docs/adr/0031). */
+export type StorageCheckSource = 'local' | 'r2' | 'other';
+/** The two ends the APIs can point a file at. */
+export type StorageCheckEnd = 'local' | 'r2';
+/** What can be wrong with one address. */
+export type StorageCheckProblem = 'mismatch' | 'unreachable' | 'stale';
+
+/** One frontend page an origin check read. */
+export interface StorageCheckPage {
+  url: string;
+  /** Where the redirects ended; null when nothing was fetched. */
+  finalUrl: string | null;
+  /** Status of the last answer; null without one. */
+  status: number | null;
+  /**
+   * Why the page could not be read: an outbound error (`timeout`, `address_not_allowed`…),
+   * `http_<status>`, `not_html`, `redirect_foreign` or `too_many_redirects`; null when it was.
+   */
+  error: string | null;
+  /** Only the first part of the page was read. */
+  truncated: boolean;
+  /** Media addresses found on the page. */
+  addresses: number;
+}
+
+/** One media address an origin check found on the frontend's pages. */
+export interface StorageCheckAddress {
+  url: string;
+  source: StorageCheckSource;
+  /** An address of another domain whose answer carried `X-BluePax-Origin: local`. */
+  proxied: boolean;
+  /** The object key of a local or R2 address. */
+  key: string | null;
+  /** The media item the key belongs to; null when the library does not know it. */
+  mediaId: string | null;
+  /** Where the APIs point this file now; null for other domains and unknown keys. */
+  expected: StorageCheckEnd | null;
+  problems: StorageCheckProblem[];
+  /** `HEAD`, or `GET` when the server refused `HEAD`; null when it was not checked in time. */
+  method: 'HEAD' | 'GET' | null;
+  status: number | null;
+  /** An outbound error, or `skipped` when the run ran out of time first. */
+  error: string | null;
+  /** The recorded response headers, lower-case names. */
+  headers: Record<string, string>;
+  /** Indexes into the pages it was found on. */
+  pages: number[];
+}
+
+/** What an origin check found (docs/adr/0031). */
+export interface StorageCheckResult {
+  /** What the addresses were judged by, read when the run started. */
+  basis: {
+    origin: StorageCheckEnd;
+    localBaseUrl: string;
+    r2BaseUrl: string | null;
+    allowPrivate: boolean;
+  };
+  pages: StorageCheckPage[];
+  addresses: StorageCheckAddress[];
+  counts: {
+    /** Distinct addresses found, the skipped ones included. */
+    addresses: number;
+    local: number;
+    /** Other domains answering for the local origin. */
+    proxied: number;
+    r2: number;
+    other: number;
+    mismatch: number;
+    unreachable: number;
+    stale: number;
+    /** Not checked: over the limit, or the run ran out of time. */
+    skipped: number;
+  };
+}
+
+/**
+ * Origin checks of the frontend (chapter 5, docs/adr/0031): an admin or a Management Token starts
+ * one, the worker's `origin-check` queue runs it. Only the latest few are kept.
+ */
+export const storageChecks = pgTable(
+  'storage_checks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** `queued`, `running`, `done` or `failed`. */
+    status: text('status').notNull().default('queued'),
+    /** `admin` (the storage page) or `api` (a Management Token). */
+    source: text('source').notNull(),
+    requestedBy: uuid('requested_by').references(() => users.id, { onDelete: 'set null' }),
+    /** The Management Token that started it; no foreign key, tokens belong to the api module. */
+    tokenId: uuid('token_id'),
+    /** The pages asked for; null for the default pages. */
+    urls: jsonb('urls').$type<string[]>(),
+    /** The CMS's `/uploads` prefix as seen by the request that started it. */
+    localBaseUrl: text('local_base_url').notNull(),
+    /** `pages` (reading the frontend) or `addresses` (checking each address) while running. */
+    phase: text('phase'),
+    /** Addresses to check, once the pages are read. */
+    total: integer('total'),
+    checked: integer('checked').notNull().default(0),
+    result: jsonb('result').$type<StorageCheckResult>(),
+    error: text('error'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    startedAt: timestamptz('started_at'),
+    finishedAt: timestamptz('finished_at'),
+    /** Last progress; a run that makes none for a while is treated as interrupted. */
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('storage_checks_created_idx').on(t.createdAt.desc()),
+    check(
+      'storage_checks_status_check',
+      sql`${t.status} in ('queued', 'running', 'done', 'failed')`,
+    ),
+    check('storage_checks_source_check', sql`${t.source} in ('admin', 'api')`),
+  ],
+);
