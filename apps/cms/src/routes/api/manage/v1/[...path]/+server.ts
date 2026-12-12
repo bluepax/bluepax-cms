@@ -13,6 +13,7 @@ const handle: RequestHandler = (event) =>
     // adapter-node takes it from ORIGIN, which production sets to the CMS's public URL.
     origin: event.url.origin,
     clientIp: clientIp(event),
+    jobs: getJobs(),
     systemStatus: () =>
       systemStatus({
         db: getDatabase(),
@@ -25,4 +26,5 @@ const handle: RequestHandler = (event) =>
   });
 
 export const GET = handle;
+export const POST = handle;
 export const fallback = handle;

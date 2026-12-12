@@ -1026,7 +1026,11 @@ test('the admin issues a Management Token that reads the system status, and noth
   // Its own OpenAPI document, without a token.
   const openapi = await manage('/openapi.json', { token: null });
   expect(openapi.status()).toBe(200);
-  expect(Object.keys((await openapi.json()).paths)).toEqual(['/system/status']);
+  expect(Object.keys((await openapi.json()).paths)).toEqual([
+    '/system/status',
+    '/storage/check',
+    '/storage/checks/{id}',
+  ]);
 
   // The console on "接入与 API" calls it from the CMS's own origin.
   await page.locator('#console-api').selectOption('management');

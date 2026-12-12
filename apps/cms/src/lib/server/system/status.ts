@@ -2,8 +2,8 @@
 // `GET /api/manage/v1/system/status` answers and the admins' "关于" page shows. Every check is
 // worked out afresh from small, indexed reads; each has a state, the reasons for it (codes the
 // admin UI translates) and its values. The overall state is the worst check. Checks for features
-// that are not there yet (off-site sync, the origin check, mail, data-source sync, AI usage) are
-// left out until those features ship.
+// that are not there yet (off-site sync, mail, data-source sync, AI usage) are left out until those
+// features ship; the origin check of the frontend joined in M3 (docs/adr/0031).
 import { stat, statfs } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import {
@@ -14,6 +14,7 @@ import {
   type DiskCheck,
   type DiskVolume,
   type ModulesCheck,
+  type OriginCheckCheck,
   type QueuesCheck,
   type StorageSyncCheck,
   type SystemStatus,
@@ -27,6 +28,7 @@ import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
 import { activeModules } from '../instance.ts';
 import { webhookState } from '../modules/api/webhooks.ts';
 import { mirrorState, mirrorStats } from '../modules/media/mirror.ts';
+import { checkRunning, latestFinishedCheck } from '../modules/media/origin-check.ts';
 import { mediaDistribution } from '../modules/media/origin.ts';
 import { verifications } from '../modules/media/verification.ts';
 
@@ -371,6 +373,47 @@ async function storageSyncCheck(db: Database, now: Date): Promise<StorageSyncChe
   };
 }
 
+/**
+ * The latest origin check of the frontend that finished (docs/adr/0031): problems are `warn`, never
+ * `fail`; a check that judged by another media origin than the current one no longer counts.
+ */
+async function originCheckCheck(db: Database): Promise<OriginCheckCheck> {
+  const [latest, running, distribution] = await Promise.all([
+    latestFinishedCheck(db),
+    checkRunning(db),
+    mediaDistribution(db),
+  ]);
+  const findings = new Findings<OriginCheckCheck['reasons'][number]>();
+  if (!latest) {
+    findings.add('ok', 'never_checked');
+  } else if (latest.origin !== null && latest.origin !== distribution.origin) {
+    findings.add('ok', 'outdated');
+  } else if (latest.status !== 'done') {
+    findings.add('warn', 'check_failed');
+  } else {
+    if ((latest.counts?.mismatch ?? 0) > 0) findings.add('warn', 'mismatch');
+    if ((latest.counts?.unreachable ?? 0) > 0) findings.add('warn', 'unreachable');
+    if ((latest.counts?.stale ?? 0) > 0) findings.add('warn', 'stale');
+  }
+  return {
+    ...findings,
+    running,
+    latest:
+      latest && latest.finishedAt
+        ? {
+            id: latest.id,
+            at: latest.finishedAt.toISOString(),
+            status: latest.status === 'done' ? 'done' : 'failed',
+            origin: latest.origin,
+            pages: latest.pages,
+            pagesFailed: latest.pagesFailed,
+            error: latest.error,
+            counts: latest.counts,
+          }
+        : null,
+  };
+}
+
 async function modulesCheck(deps: StatusDeps): Promise<ModulesCheck> {
   const enabled = [...(await activeModules(deps.db, deps.registry))].sort();
   return { status: 'ok', reasons: [], enabled };
@@ -386,15 +429,26 @@ export async function systemStatus(deps: StatusDeps): Promise<SystemStatus> {
   const database = await databaseCheck(deps.db);
   const processes = await workerProcesses(deps.jobs, now);
   const worker = workerCheck(processes, now);
-  const [queues, backups, disk, webhooks, storageSync, modules] = await Promise.all([
+  const [queues, backups, disk, webhooks, storageSync, originCheck, modules] = await Promise.all([
     queuesCheck(deps, processes.alive, now, since),
     backupsCheck(deps, now),
     diskCheck(deps),
     webhooksCheck(deps.db, since),
     storageSyncCheck(deps.db, now),
+    originCheckCheck(deps.db),
     modulesCheck(deps),
   ]);
-  const checks = { database, worker, queues, backups, disk, webhooks, storageSync, modules };
+  const checks = {
+    database,
+    worker,
+    queues,
+    backups,
+    disk,
+    webhooks,
+    storageSync,
+    originCheck,
+    modules,
+  };
   const status = Object.values(checks).reduce<CheckStatus>(
     (worst, check) => worseStatus(worst, check.status),
     'ok',

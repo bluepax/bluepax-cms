@@ -242,12 +242,38 @@ if (status.status !== 'ok') {
 ```
 
 `getSystemStatus()` (`GET /system/status`, scope `system:read`) returns every check (`database`,
-`worker`, `queues`, `backups`, `disk`, `webhooks`, `modules`) with its `status` (`ok`, `warn`,
-`fail`), the `reasons` codes and its values; `status` at the top is the worst of them. A failing
-check is still a 200; only an unreachable database makes the call fail (`CmsError` with
-`kind: 'server'`, status 503). It is never cached. The entry also exports the Zod schemas
+`worker`, `queues`, `backups`, `disk`, `webhooks`, `storageSync`, `originCheck`, `modules`) with
+its `status` (`ok`, `warn`, `fail`), the `reasons` codes and its values; `status` at the top is the
+worst of them. A failing check is still a 200; only an unreachable database makes the call fail
+(`CmsError` with `kind: 'server'`, status 503). It is never cached. The entry also exports the Zod schemas
 (`systemStatusSchema`, …) and `MANAGEMENT_ENDPOINTS`; the OpenAPI document is
 `GET /api/manage/v1/openapi.json`.
+
+The origin check of the frontend (scope `storage:check`) reads the frontend's pages, takes the
+media addresses from them and checks each: where the media come from (the CMS, R2, other domains)
+and which addresses differ from the media origin, cannot be reached or are of deleted files.
+
+```ts
+const started = await manage.startStorageCheck(); // or startStorageCheck(['/about', '/en/blog'])
+// The worker runs it; poll until it is done or failed.
+let check = started;
+while (check.status === 'queued' || check.status === 'running') {
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  check = await manage.getStorageCheck(started.id); // or getStorageCheck('latest')
+}
+console.log(
+  check.counts,
+  check.addresses?.filter((a) => a.problems.length > 0),
+);
+```
+
+`startStorageCheck(urls?)` (`POST /storage/check`) answers at once (202) with the queued check;
+without `urls` it reads the home page of every content language and the 5 latest pages and posts.
+`urls` (at most 20) are absolute addresses or paths on the origin of the frontend base URL. Another
+check still queued or running is a 409 (`check_running`, its ID in `details.id`); pages that are not
+accepted are a 400 (`check_urls`, with `details.invalid`, `details.foreign` or `details.tooMany`).
+`getStorageCheck(id)` (`GET /storage/checks/{id}`) reads a check with its progress, or when it is
+finished its pages, addresses and counts; a 404 when there is no such check. The last 20 are kept.
 
 ## License
 

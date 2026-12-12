@@ -59,6 +59,7 @@
     'delivery:read': m.api_scope_read,
     'events:write': m.api_scope_events,
     'system:read': m.api_scope_system,
+    'storage:check': m.api_scope_storage_check,
   };
   const scopeLabel = (scope: string) => scopeLabels[scope]?.() ?? scope;
   // On the button: `use:enhance` submits whatever a submit listener does.

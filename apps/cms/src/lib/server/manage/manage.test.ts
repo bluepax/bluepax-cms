@@ -9,6 +9,7 @@ import {
   MANAGEMENT_API_PREFIX,
   MANAGEMENT_ENDPOINTS,
   managementErrorSchema,
+  storageCheckSchema,
   systemStatusSchema,
 } from '@bluepax/cms-client/manage';
 import {
@@ -58,12 +59,15 @@ describe('@bluepax/cms-client/manage', () => {
   it('calls every Management operation with its path', () => {
     expect(MANAGEMENT_API_PREFIX).toBe(MANAGEMENT_PREFIX);
     const served = Object.fromEntries(
-      MANAGE_OPERATIONS.map((op) => [op.operationId, { path: op.path, scope: op.scope }]),
+      MANAGE_OPERATIONS.map((op) => [
+        op.operationId,
+        { method: op.method, path: op.path, scope: op.scope },
+      ]),
     );
     const called = Object.fromEntries(
       Object.entries(MANAGEMENT_ENDPOINTS).map(([id, endpoint]) => [
         id,
-        { path: endpoint.path, scope: endpoint.scope },
+        { method: endpoint.method, path: endpoint.path, scope: endpoint.scope },
       ]),
     );
     expect(called).toEqual(served);
@@ -75,11 +79,18 @@ describe.skipIf(!baseUrl)('management api', { timeout: 60_000 }, () => {
   let db: Database;
   let actor: { id: string; ip: string };
   let token: string;
+  const sent: { name: string; data: unknown }[] = [];
 
   const deps = (extra: Partial<ManageDeps> = {}): ManageDeps => ({
     db,
     origin: CMS,
     clientIp: '203.0.113.9',
+    jobs: {
+      send: async (name: string, data: unknown) => {
+        sent.push({ name, data });
+        return 'job';
+      },
+    },
     systemStatus: () =>
       systemStatus({
         db,
@@ -94,14 +105,23 @@ describe.skipIf(!baseUrl)('management api', { timeout: 60_000 }, () => {
 
   async function call(
     path: string,
-    init: { token?: string | null; headers?: Record<string, string>; method?: string } = {},
+    init: {
+      token?: string | null;
+      headers?: Record<string, string>;
+      method?: string;
+      body?: string;
+    } = {},
     extra: Partial<ManageDeps> = {},
   ) {
     const headers: Record<string, string> = { ...init.headers };
     const bearer = init.token === undefined ? token : init.token;
     if (bearer !== null) headers.authorization = `Bearer ${bearer}`;
     const response = await handleManageRequest(
-      new Request(`${CMS}${MANAGEMENT_PREFIX}${path}`, { method: init.method ?? 'GET', headers }),
+      new Request(`${CMS}${MANAGEMENT_PREFIX}${path}`, {
+        method: init.method ?? 'GET',
+        headers,
+        body: init.body,
+      }),
       deps(extra),
     );
     const text = await response.text();
@@ -367,6 +387,99 @@ describe.skipIf(!baseUrl)('management api', { timeout: 60_000 }, () => {
       }
     });
 
+    it('starts origin checks of the frontend and reads them with the storage:check scope', async () => {
+      // A token with system:read only may not.
+      expect(await errorOf('/storage/check', { method: 'POST' })).toEqual({
+        status: 403,
+        code: 'insufficient_scope',
+      });
+      const checker = await issueToken(
+        db,
+        'management',
+        { name: 'checks', scopes: ['storage:check'] },
+        actor,
+      );
+      const as = { token: checker.token };
+      const post = (body?: string) =>
+        call('/storage/check', {
+          ...as,
+          method: 'POST',
+          body,
+          headers: { 'content-type': 'application/json' },
+        });
+
+      const tooLarge = JSON.stringify({ urls: [`/${'a'.repeat(70_000)}`] });
+      for (const body of ['not json', '[]', '{"urls":"/about"}', '{"urls":[1]}', tooLarge]) {
+        const refused = await post(body);
+        expect(refused.status, body).toBe(400);
+        expect(described(managementErrorSchema, refused.body).error.code).toBe('invalid_body');
+      }
+      const foreign = await post(JSON.stringify({ urls: ['/about', 'https://evil.example.org/'] }));
+      expect(foreign.status).toBe(400);
+      expect(described(managementErrorSchema, foreign.body).error).toMatchObject({
+        code: 'check_urls',
+        details: { foreign: ['https://evil.example.org/'] },
+      });
+
+      const started = await post(JSON.stringify({ urls: ['/about'] }));
+      expect(started.status).toBe(202);
+      const check = described(storageCheckSchema, started.body);
+      expect(check).toMatchObject({
+        status: 'queued',
+        source: 'api',
+        urls: ['https://www.example.com/about'],
+        error: null,
+        basis: null,
+        addresses: null,
+      });
+      expect(started.response.headers.get('location')).toBe(
+        `${MANAGEMENT_PREFIX}/storage/checks/${check.id}`,
+      );
+      expect(started.response.headers.get('cache-control')).toBe('no-store');
+      expect(sent.at(-1)).toEqual({ name: 'origin-check', data: { checkId: check.id } });
+      const [entry] = await db
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.targetId, check.id));
+      expect(entry).toMatchObject({
+        action: 'media.origin_check',
+        actorId: null,
+        details: { source: 'api', tokenId: checker.id, urls: 1 },
+        ip: '203.0.113.9',
+      });
+
+      // One at a time.
+      const again = await post();
+      expect(again.status).toBe(409);
+      expect(described(managementErrorSchema, again.body).error).toMatchObject({
+        code: 'check_running',
+        details: { id: check.id },
+      });
+
+      for (const id of [check.id, 'latest']) {
+        const read = await call(`/storage/checks/${id}`, as);
+        expect(read.status).toBe(200);
+        expect(described(storageCheckSchema, read.body)).toMatchObject({ id: check.id });
+        expect(read.response.headers.get('cache-control')).toBe('no-store');
+      }
+      for (const id of [randomUUID(), 'not-a-uuid']) {
+        expect(await errorOf(`/storage/checks/${id}`, as)).toEqual({
+          status: 404,
+          code: 'not_found',
+        });
+      }
+      const wrong = await call('/storage/check', as);
+      expect(wrong.status).toBe(405);
+      expect(wrong.response.headers.get('allow')).toBe('POST');
+      expect(await errorOf('/storage/checks', as)).toEqual({ status: 404, code: 'not_found' });
+
+      await db
+        .update(schema.storageChecks)
+        .set({ status: 'failed', error: 'interrupted', finishedAt: new Date() })
+        .where(eq(schema.storageChecks.id, check.id));
+      await revokeToken(db, 'management', checker.id, actor);
+    });
+
     it('describes its operations in its own OpenAPI 3.1 document without a token', async () => {
       const { status, body, response } = await call('/openapi.json', { token: null });
       expect(status).toBe(200);
@@ -386,6 +499,23 @@ describe.skipIf(!baseUrl)('management api', { timeout: 60_000 }, () => {
       expect(body.paths['/system/status'].get.responses['200'].content).toEqual({
         'application/json': { schema: { $ref: '#/components/schemas/SystemStatus' } },
       });
+      const start = body.paths['/storage/check'].post;
+      expect(start.tags).toEqual(['storage']);
+      expect(start.requestBody.content['application/json'].schema).toEqual({
+        $ref: '#/components/schemas/StorageCheckRequest',
+      });
+      expect(start.responses['202'].headers.Location).toBeTruthy();
+      expect(Object.keys(start.responses)).toEqual(
+        expect.arrayContaining(['202', '400', '401', '403', '409', '429', '503']),
+      );
+      const read = body.paths['/storage/checks/{id}'].get;
+      expect(read.parameters).toEqual([
+        expect.objectContaining({ name: 'id', in: 'path', required: true }),
+      ]);
+      expect(read.responses['200'].content['application/json'].schema).toEqual({
+        $ref: '#/components/schemas/StorageCheck',
+      });
+      expect(body.components.schemas.OriginCheckCheck).toBeTruthy();
       expect(JSON.stringify(manageOpenApiDocument())).not.toContain('__schema');
       // The Delivery document, which frontend developers read, does not list them.
       const delivery = openApiDocument() as { components: { schemas: Record<string, unknown> } };

@@ -10,6 +10,7 @@
   import { mediaErrorText } from '#lib/media.ts';
   import { failedFields, keepValues } from '#lib/ui.ts';
   import Notice from '../../settings/notice.svelte';
+  import OriginCheck from './origin-check.svelte';
   import Origin from './origin.svelte';
   import R2 from './r2.svelte';
   import Status from './status.svelte';
@@ -17,14 +18,18 @@
 
   let { data, form }: PageProps = $props();
 
-  /** How often the status is reloaded while the mirror has work waiting or a verification runs. */
+  /**
+   * How often the status is reloaded while the mirror has work waiting, a verification or an
+   * origin check runs.
+   */
   const REFRESH_MS = 3_000;
   $effect(() => {
     const { active, stats } = data.mirror;
     const backfilling = !!stats.backfill && !stats.backfill.completedAt && stats.failed === 0;
     const verifying = ['queued', 'running'].includes(data.verification.latest?.status ?? '');
+    const checking = ['queued', 'running'].includes(data.originCheck.latest?.status ?? '');
     const syncing = active && (stats.pending > 0 || backfilling);
-    if (!syncing && !verifying) return;
+    if (!syncing && !verifying && !checking) return;
     const timer = setInterval(() => void invalidate('app:storage'), REFRESH_MS);
     return () => clearInterval(timer);
   });
@@ -61,6 +66,7 @@
     originR2: m.media_origin_switched_r2(),
     originLocal: m.media_origin_switched_local(),
     verifyStart: m.media_verify_started(),
+    checkStart: m.media_check_started(),
   }}
   errorText={(code) => mediaErrorText(code)}
 />
@@ -77,6 +83,13 @@
     origin={data.origin}
     stats={data.mirror.stats}
     verified={data.verification.finished}
+    timeZone={data.timeZone}
+  />
+
+  <OriginCheck
+    check={data.originCheck}
+    currentOrigin={data.origin.origin}
+    {form}
     timeZone={data.timeZone}
   />
 

@@ -354,7 +354,7 @@ async function verifyObject(
 }
 
 /** Runs `task` on every item, at most `limit` at once. */
-async function eachLimited<T>(
+export async function eachLimited<T>(
   items: readonly T[],
   limit: number,
   task: (item: T) => Promise<void>,

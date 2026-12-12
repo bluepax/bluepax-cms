@@ -1,4 +1,5 @@
 import { requirePermission } from '#lib/server/guard.ts';
+import { exportInstanceConfig, siteTimeZone } from '#lib/server/instance.ts';
 import { STORAGE_PERMISSION, mediaAction, mediaContext } from '#lib/server/media-actions.ts';
 import {
   disableMirror,
@@ -8,6 +9,14 @@ import {
   mirrorStats,
   retryMirrorFailures,
 } from '#lib/server/modules/media/mirror.ts';
+import { webhookState } from '#lib/server/modules/api/webhooks.ts';
+import {
+  CHECK_MAX_URLS,
+  digestOf,
+  latestFinishedReport,
+  startStorageCheck,
+  storageCheckHistory,
+} from '#lib/server/modules/media/origin-check.ts';
 import { originView, setMediaOrigin } from '#lib/server/modules/media/origin.ts';
 import {
   readR2Settings,
@@ -18,7 +27,6 @@ import {
 import { readStorageConfig, saveStorageSettings } from '#lib/server/modules/media/storage.ts';
 import { requestVerification, verifications } from '#lib/server/modules/media/verification.ts';
 import { integer } from '#lib/server/modules/site/forms.ts';
-import { siteTimeZone } from '#lib/server/instance.ts';
 import { encryptionKey, getJobs, r2EndpointOverride } from '#lib/server/runtime.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -30,8 +38,8 @@ const FAILURES_SHOWN = 20;
 
 export const load: PageServerLoad = async ({ locals, depends }) => {
   requirePermission(locals, STORAGE_PERMISSION);
-  // The page reloads this while the mirror has work waiting (docs/adr/0029) or a full
-  // verification runs (docs/adr/0030).
+  // The page reloads this while the mirror has work waiting (docs/adr/0029), a full
+  // verification runs (docs/adr/0030) or an origin check (docs/adr/0031).
   depends('app:storage');
   const { db } = mediaContext();
   const [config, mirror, r2, timeZone, failures, verification] = await Promise.all([
@@ -42,12 +50,27 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
     mirrorFailures(db, FAILURES_SHOWN),
     verifications(db),
   ]);
-  const [stats, origin] = await Promise.all([mirrorStats(db, mirror), originView(db, mirror)]);
+  const [stats, origin, checks, report, webhook, instance] = await Promise.all([
+    mirrorStats(db, mirror),
+    originView(db, mirror),
+    storageCheckHistory(db),
+    latestFinishedReport(db),
+    webhookState(db),
+    exportInstanceConfig(db),
+  ]);
   return {
     config,
     mirror: { ...mirror, stats, failures },
     origin,
     verification,
+    originCheck: {
+      latest: checks[0] ?? null,
+      history: checks,
+      report: report ? digestOf(report) : null,
+      allowPrivate: webhook.allowPrivate,
+      frontendBaseUrl: instance.frontend.baseUrl,
+      maxUrls: CHECK_MAX_URLS,
+    },
     failuresShown: FAILURES_SHOWN,
     r2,
     timeZone,
@@ -116,6 +139,14 @@ export const actions: Actions = {
   verifyStart: (event) =>
     mediaAction(event, STORAGE_PERMISSION, 'verifyStart', async (_form, actor) => {
       await requestVerification(mediaContext().db, getJobs(), actor);
+    }),
+  checkStart: (event) =>
+    mediaAction(event, STORAGE_PERMISSION, 'checkStart', async (form, actor) => {
+      await startStorageCheck(mediaContext().db, getJobs(), {
+        requester: { source: 'admin', actor },
+        lines: text(form, 'urls').split('\n'),
+        cmsOrigin: event.url.origin,
+      });
     }),
   mirrorRetry: (event) =>
     mediaAction(event, STORAGE_PERMISSION, 'mirrorRetry', async (_form, actor) => {

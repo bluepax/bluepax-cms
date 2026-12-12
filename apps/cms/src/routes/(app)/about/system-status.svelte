@@ -40,6 +40,7 @@
     disk: m.status_check_disk,
     webhooks: m.status_check_webhooks,
     storageSync: m.status_check_storage_sync,
+    originCheck: m.status_check_origin_check,
     modules: m.status_check_modules,
   };
 
@@ -62,6 +63,12 @@
     sync_failed: m.status_reason_sync_failed,
     sync_stalled: m.status_reason_sync_stalled,
     verify_unrecoverable: m.status_reason_verify_unrecoverable,
+    never_checked: m.status_reason_never_checked,
+    outdated: m.status_reason_outdated,
+    check_failed: m.status_reason_check_failed,
+    mismatch: m.status_reason_mismatch,
+    unreachable: m.status_reason_unreachable,
+    stale: m.status_reason_stale,
   };
 
   const uses: Record<string, () => string> = {
@@ -175,6 +182,38 @@
         if (sync.verification) {
           lines.push(m.status_storage_sync_verified({ date: formatDate(sync.verification.at) }));
         }
+        return lines;
+      }
+      case 'originCheck': {
+        const { latest, running } = checks.originCheck;
+        const lines: string[] = [];
+        if (latest) {
+          lines.push(
+            m.status_origin_check_last({
+              date: formatDate(latest.at),
+              pages: String(latest.pages),
+              failed: String(latest.pagesFailed),
+              addresses: String(latest.counts?.addresses ?? 0),
+            }),
+          );
+          if (latest.counts) {
+            const counts = latest.counts;
+            lines.push(
+              m.status_origin_check_shares({
+                local: String(counts.local),
+                proxied: String(counts.proxied),
+                r2: String(counts.r2),
+                other: String(counts.other - counts.proxied),
+              }),
+              m.status_origin_check_problems({
+                mismatch: String(counts.mismatch),
+                unreachable: String(counts.unreachable),
+                stale: String(counts.stale),
+              }),
+            );
+          }
+        }
+        if (running) lines.push(m.status_origin_check_running());
         return lines;
       }
       case 'modules':

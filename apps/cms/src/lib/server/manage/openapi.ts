@@ -40,16 +40,36 @@ export function manageOpenApiDocument(): Record<string, unknown> {
       operationId: op.operationId,
       summary: op.summary,
       description: op.description,
-      tags: ['system'],
+      tags: [op.tag],
       security: [{ managementToken: [op.scope] }],
+      ...(op.parameters && {
+        parameters: op.parameters.map((p) => ({
+          name: p.name,
+          in: 'path',
+          required: true,
+          description: p.description,
+          schema: { type: 'string' },
+        })),
+      }),
+      ...(op.requestBody && {
+        requestBody: {
+          required: false,
+          content: { 'application/json': { schema: ref(idOf(op.requestBody)) } },
+        },
+      }),
       responses: {
-        '200': {
-          description: 'OK',
-          headers: { 'Cache-Control': { schema: { type: 'string', const: 'no-store' } } },
+        [String(op.status)]: {
+          description: op.status === 202 ? 'Accepted: queued' : 'OK',
+          headers: {
+            'Cache-Control': { schema: { type: 'string', const: 'no-store' } },
+            ...(op.status === 202 && {
+              Location: { description: 'Where to read the result', schema: { type: 'string' } },
+            }),
+          },
           content: { 'application/json': { schema: ref(idOf(op.response)) } },
         },
         ...Object.fromEntries(
-          Object.entries(ERRORS).map(([status, description]) => [
+          Object.entries({ ...ERRORS, ...op.errors }).map(([status, description]) => [
             status,
             { description, content: { 'application/json': { schema: ref('Error') } } },
           ]),

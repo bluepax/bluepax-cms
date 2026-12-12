@@ -1,7 +1,8 @@
-// The worker role (chapter 9, "接口与后台任务"; docs/adr/0019, 0021, 0022, 0028, 0029, 0030):
+// The worker role (chapter 9, "接口与后台任务"; docs/adr/0019, 0021, 0022, 0028, 0029, 0030, 0031):
 // registers the job handlers — those of @bluepax/jobs with the services they need, scheduled
 // publishing, which calls the modules' publish functions, webhook deliveries, the derived files of
-// media, the R2 mirror, full verifications against R2 and the daily clean-up — hands written
+// media, the R2 mirror, full verifications against R2, origin checks of the frontend and the daily
+// clean-up — hands written
 // webhook deliveries, pending media and mirror work to their queues and keeps the schedules in line
 // with the settings.
 // Started only after the migrations and only in processes whose BLUEPAX_ROLES include
@@ -24,6 +25,7 @@ import {
   retryMirrorFailures,
   runMirrorJob,
 } from './modules/media/mirror.ts';
+import { runOriginCheck } from './modules/media/origin-check.ts';
 import { r2Driver } from './modules/media/r2.ts';
 import { runVerification } from './modules/media/verification.ts';
 import { cleanupLogs } from './modules/seo/not-found.ts';
@@ -69,7 +71,7 @@ export interface Worker {
 export async function startWorker(options: WorkerOptions): Promise<Worker> {
   const { jobs, db, backupsDir: dir } = options;
   const timers: NodeJS.Timeout[] = [];
-  const queues = ['publish', 'webhook', 'image', 'mirror', 'verify', 'cleanup'];
+  const queues = ['publish', 'webhook', 'image', 'mirror', 'verify', 'origin-check', 'cleanup'];
 
   /** Runs `task` now and then every `ms`, never twice at once; errors are logged. */
   const every = async (ms: number, failure: string, task: () => Promise<unknown>) => {
@@ -133,6 +135,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
 
   // Full verifications against R2 (docs/adr/0030), one at a time: an admin starts them.
   await jobs.work('verify', (job) => runVerification({ db, storage: options.storage, r2 }, job));
+  // Origin checks of the frontend (docs/adr/0031), one at a time: an admin or a token starts them.
+  await jobs.work('origin-check', (job) => runOriginCheck({ db }, job));
 
   // Daily: webhook deliveries (30 days), the 404 log and the audit log (the `logs` section of
   // the configuration, chapter 13: 90 and 365 days; docs/adr/0023); failed mirror objects are

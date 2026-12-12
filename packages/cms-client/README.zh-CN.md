@@ -150,10 +150,33 @@ if (status.status !== 'ok') {
 ```
 
 `getSystemStatus()`（`GET /system/status`，范围 `system:read`）返回每一项检查（`database`、`worker`、`queues`、
-`backups`、`disk`、`webhooks`、`modules`）的 `status`（`ok`、`warn`、`fail`）、说明码 `reasons` 与数值；最外层的
-`status` 取各项中最差的一项。某项 `fail` 时仍是 200；只有数据库连不上时调用才失败（`CmsError`，`kind: 'server'`，
-状态 503）。结果不缓存。该入口也导出 Zod schema（`systemStatusSchema` 等）与 `MANAGEMENT_ENDPOINTS`；接口文档是
+`backups`、`disk`、`webhooks`、`storageSync`、`originCheck`、`modules`）的 `status`（`ok`、`warn`、`fail`）、
+说明码 `reasons` 与数值；最外层的 `status` 取各项中最差的一项。某项 `fail` 时仍是 200；只有数据库连不上时调用才
+失败（`CmsError`，`kind: 'server'`，状态 503）。结果不缓存。该入口也导出 Zod schema（`systemStatusSchema` 等）与 `MANAGEMENT_ENDPOINTS`；接口文档是
 `GET /api/manage/v1/openapi.json`。
+
+前台源站检查（范围 `storage:check`）读取前台页面，提取其中的媒体地址并逐个检查：媒体来自 CMS、R2 还是其他域名，
+哪些地址与分发源不一致、无法访问或指向已删除的文件。
+
+```ts
+const started = await manage.startStorageCheck(); // 或 startStorageCheck(['/about', '/en/blog'])
+// 由 worker 执行；轮询到完成或失败为止。
+let check = started;
+while (check.status === 'queued' || check.status === 'running') {
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  check = await manage.getStorageCheck(started.id); // 或 getStorageCheck('latest')
+}
+console.log(
+  check.counts,
+  check.addresses?.filter((a) => a.problems.length > 0),
+);
+```
+
+`startStorageCheck(urls?)`（`POST /storage/check`）立即返回排队中的这次检查（202）；不带 `urls` 时检查每种内容
+语言的首页与最近的 5 条页面和文章。`urls`（最多 20 个）是与前台基础 URL 同源的绝对地址或路径。已有一次在排队或
+运行时为 409（`check_running`，`details.id` 是那一次）；地址不合格时为 400（`check_urls`，带 `details.invalid`、
+`details.foreign` 或 `details.tooMany`）。`getStorageCheck(id)`（`GET /storage/checks/{id}`）读取一次检查：进行中
+时带进度，结束后带每个页面、每个地址与计数；没有这次检查时为 404。保留最近 20 次。
 
 ## 许可
 

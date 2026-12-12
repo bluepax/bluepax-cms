@@ -124,6 +124,7 @@ describe.skipIf(!baseUrl)('Jobs (pg-boss)', { timeout: 30_000 }, () => {
       },
       { name: 'image', due: 0, oldestDueAt: null, failed: 0 },
       { name: 'mirror', due: 0, oldestDueAt: null, failed: 0 },
+      { name: 'origin-check', due: 0, oldestDueAt: null, failed: 0 },
       { name: 'publish', due: 0, oldestDueAt: null, failed: 0 },
       { name: 'verify', due: 0, oldestDueAt: null, failed: 0 },
       { name: 'webhook', due: 0, oldestDueAt: null, failed: 1 },

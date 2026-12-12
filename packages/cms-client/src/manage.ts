@@ -6,7 +6,8 @@
 // Token must never reach a browser.
 //
 // The schemas are registered in `managementRegistry`, not in Zod's global registry, so the
-// Delivery document (generated from the global registry) does not list them.
+// Delivery document (generated from the global registry) does not list them. The origin check
+// (`/storage/check`, docs/adr/0031) joined in M3.
 import { z } from 'zod';
 import { apiRoot, isBrowser } from './api-root.ts';
 import { DEFAULT_TIMEOUT, type FetchLike, type RequestOptions } from './client.ts';
@@ -22,8 +23,18 @@ export const MANAGEMENT_RATE_LIMIT = 120;
  * CMS's tests compare this table with its own operations table.
  */
 export const MANAGEMENT_ENDPOINTS = {
-  getSystemStatus: { path: '/system/status', query: [], scope: 'system:read' },
-} as const satisfies Record<string, { path: string; query: readonly string[]; scope: string }>;
+  getSystemStatus: { method: 'GET', path: '/system/status', query: [], scope: 'system:read' },
+  startStorageCheck: { method: 'POST', path: '/storage/check', query: [], scope: 'storage:check' },
+  getStorageCheck: {
+    method: 'GET',
+    path: '/storage/checks/{id}',
+    query: [],
+    scope: 'storage:check',
+  },
+} as const satisfies Record<
+  string,
+  { method: 'GET' | 'POST'; path: string; query: readonly string[]; scope: string }
+>;
 
 export type ManagementOperationId = keyof typeof MANAGEMENT_ENDPOINTS;
 
@@ -71,6 +82,14 @@ export const STORAGE_SYNC_REASONS = [
   'sync_failed',
   'sync_stalled',
   'verify_unrecoverable',
+] as const;
+export const ORIGIN_CHECK_REASONS = [
+  'never_checked',
+  'outdated',
+  'check_failed',
+  'mismatch',
+  'unreachable',
+  'stale',
 ] as const;
 
 export const databaseCheckSchema = z
@@ -215,6 +234,138 @@ export const storageSyncCheckSchema = z
   })
   .register(managementRegistry, { id: 'StorageSyncCheck' });
 
+const storageEnd = z
+  .enum(['local', 'r2'])
+  .describe('`local` (the CMS, `/uploads`) or `r2` (the public domain of Cloudflare R2)');
+
+export const storageCheckCountsSchema = z
+  .object({
+    addresses: z.int().describe('Distinct media addresses found, the skipped ones included'),
+    local: z.int().describe('Addresses on the CMS'),
+    proxied: z
+      .int()
+      .describe('Addresses on another domain whose answer carried `X-BluePax-Origin: local`'),
+    r2: z.int().describe("Addresses on R2's public domain"),
+    other: z.int().describe('Addresses on other domains, the proxied ones included'),
+    mismatch: z.int().describe('Files on the other end than the APIs give now'),
+    unreachable: z.int().describe('`HEAD` failed or answered other than 2xx (redirects too)'),
+    stale: z.int().describe('Local or R2 addresses of files the library no longer has'),
+    skipped: z.int().describe('Not checked: over 500 addresses, or the run ran out of time'),
+  })
+  .register(managementRegistry, { id: 'StorageCheckCounts' });
+
+export const storageCheckPageSchema = z
+  .object({
+    url: z.string(),
+    finalUrl: z.string().nullable().describe('Where the redirects ended; null when not fetched'),
+    status: z.int().nullable(),
+    error: z
+      .string()
+      .nullable()
+      .describe(
+        'Why the page could not be read: `timeout`, `dns_failed`, `address_not_allowed`, `http_<status>`, `not_html`, `redirect_foreign`, `too_many_redirects`…',
+      ),
+    truncated: z.boolean().describe('Only the first 2 MB were read'),
+    addresses: z.int().describe('Media addresses found on the page'),
+  })
+  .register(managementRegistry, { id: 'StorageCheckPage' });
+
+export const storageCheckAddressSchema = z
+  .object({
+    url: z.string(),
+    source: z.enum(['local', 'r2', 'other']),
+    proxied: z.boolean().describe('Another domain whose answer carried `X-BluePax-Origin: local`'),
+    key: z.string().nullable().describe('The object key of a local or R2 address'),
+    mediaId: z.string().nullable().describe('Null when the library does not know the key'),
+    expected: storageEnd
+      .nullable()
+      .describe('Where the APIs point this file now; null for other domains and unknown keys'),
+    problems: z.array(z.enum(['mismatch', 'unreachable', 'stale'])),
+    method: z
+      .enum(['HEAD', 'GET'])
+      .nullable()
+      .describe('`GET` when the server refused `HEAD`; null when not checked'),
+    status: z.int().nullable(),
+    error: z.string().nullable().describe('A network error, or `skipped`'),
+    headers: z
+      .record(z.string(), z.string())
+      .describe(
+        'Recorded response headers (lower case): content-type, content-length, cache-control, x-robots-tag, x-bluepax-origin, location, cf-cache-status, age, server',
+      ),
+    pages: z.array(z.int()).describe('Indexes into `pages`'),
+  })
+  .register(managementRegistry, { id: 'StorageCheckAddress' });
+
+export const storageCheckRequestSchema = z
+  .object({
+    urls: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'Pages to check, at most 20: absolute addresses or paths (from the frontend base URL) on the origin of the frontend base URL; without it, the default pages',
+      ),
+  })
+  .register(managementRegistry, { id: 'StorageCheckRequest' });
+
+export const storageCheckSchema = z
+  .object({
+    id: z.uuid(),
+    status: z
+      .enum(['queued', 'running', 'done', 'failed'])
+      .describe('`done` also when addresses have problems; `failed` when no page could be read'),
+    source: z.enum(['admin', 'api']).describe('Started on the storage page or with a token'),
+    urls: z.array(z.string()).nullable().describe('The pages asked for; null for the defaults'),
+    phase: z.enum(['pages', 'addresses']).nullable().describe('While running'),
+    total: z.int().nullable().describe('Addresses to check, once the pages are read'),
+    checked: z.int(),
+    error: z
+      .string()
+      .nullable()
+      .describe('Why it failed: `no_pages`, `timeout`, `interrupted` or `error`'),
+    createdAt: isoDate,
+    startedAt: isoDate.nullable(),
+    finishedAt: isoDate.nullable(),
+    basis: z
+      .object({
+        origin: storageEnd.describe('The media origin when the run started'),
+        localBaseUrl: z.string(),
+        r2BaseUrl: z.string().nullable(),
+        allowPrivate: z.boolean().describe('Loopback and private network addresses were allowed'),
+      })
+      .nullable()
+      .describe('What the addresses were judged by; null until the run starts'),
+    counts: storageCheckCountsSchema.nullable(),
+    pages: z.array(storageCheckPageSchema).nullable(),
+    addresses: z
+      .array(storageCheckAddressSchema)
+      .nullable()
+      .describe('Every address found (at most 500), problems or not'),
+  })
+  .register(managementRegistry, { id: 'StorageCheck' });
+
+export const originCheckCheckSchema = z
+  .object({
+    status: checkStatus,
+    reasons: reasons(ORIGIN_CHECK_REASONS).describe(
+      'Why the check is not `ok`; also `never_checked`, and `outdated` when the media origin changed since the latest check',
+    ),
+    running: z.boolean().describe('A check is queued or running'),
+    latest: z
+      .object({
+        id: z.uuid(),
+        at: isoDate.describe('When it finished'),
+        status: z.enum(['done', 'failed']),
+        origin: storageEnd.nullable().describe('The media origin it judged by'),
+        pages: z.int(),
+        pagesFailed: z.int(),
+        error: z.string().nullable(),
+        counts: storageCheckCountsSchema.nullable(),
+      })
+      .nullable()
+      .describe('The latest origin check of the frontend that finished'),
+  })
+  .register(managementRegistry, { id: 'OriginCheckCheck' });
+
 export const modulesCheckSchema = z
   .object({
     status: checkStatus,
@@ -238,6 +389,7 @@ export const systemStatusSchema = z
       disk: diskCheckSchema,
       webhooks: webhooksCheckSchema,
       storageSync: storageSyncCheckSchema,
+      originCheck: originCheckCheckSchema,
       modules: modulesCheckSchema,
     }),
   })
@@ -254,6 +406,11 @@ export type DiskVolume = z.infer<typeof diskVolumeSchema>;
 export type DiskCheck = z.infer<typeof diskCheckSchema>;
 export type WebhooksCheck = z.infer<typeof webhooksCheckSchema>;
 export type StorageSyncCheck = z.infer<typeof storageSyncCheckSchema>;
+export type StorageCheckCounts = z.infer<typeof storageCheckCountsSchema>;
+export type StorageCheckPage = z.infer<typeof storageCheckPageSchema>;
+export type StorageCheckAddress = z.infer<typeof storageCheckAddressSchema>;
+export type StorageCheck = z.infer<typeof storageCheckSchema>;
+export type OriginCheckCheck = z.infer<typeof originCheckCheckSchema>;
 export type ModulesCheck = z.infer<typeof modulesCheckSchema>;
 export type SystemStatus = z.infer<typeof systemStatusSchema>;
 export type SystemCheckName = keyof SystemStatus['checks'];
@@ -315,15 +472,49 @@ export class ManagementClient {
     return this.#request(MANAGEMENT_ENDPOINTS.getSystemStatus.path, options, true);
   }
 
+  /**
+   * `POST /storage/check` (scope `storage:check`): starts an origin check of the frontend — of the
+   * default pages, or of up to 20 pages on the frontend's origin. Answers at once (202) with the
+   * queued check; read its result with `getStorageCheck`. Another check still running is a 409
+   * (`check_running`), pages that are no addresses or on another origin a 400 (`check_urls`).
+   */
+  startStorageCheck(
+    urls?: readonly string[] | undefined,
+    options?: RequestOptions,
+  ): Promise<StorageCheck> {
+    return this.#request(MANAGEMENT_ENDPOINTS.startStorageCheck.path, options, true, {
+      method: 'POST',
+      body: JSON.stringify(urls ? { urls } : {}),
+    });
+  }
+
+  /**
+   * `GET /storage/checks/{id}` (scope `storage:check`): one origin check with its progress or
+   * result; `latest` for the most recent one. 404 when there is none.
+   */
+  getStorageCheck(id: string, options?: RequestOptions): Promise<StorageCheck> {
+    return this.#request(
+      MANAGEMENT_ENDPOINTS.getStorageCheck.path.replace('{id}', encodeURIComponent(id)),
+      options,
+      true,
+    );
+  }
+
   /** `GET /openapi.json`: the OpenAPI 3.1 document of the Management API (no token needed). */
   getOpenApi(options?: RequestOptions): Promise<Record<string, unknown>> {
     return this.#request('/openapi.json', options, false);
   }
 
-  async #request<T>(path: string, options: RequestOptions | undefined, auth: boolean): Promise<T> {
+  async #request<T>(
+    path: string,
+    options: RequestOptions | undefined,
+    auth: boolean,
+    send: { method: 'POST'; body: string } | undefined = undefined,
+  ): Promise<T> {
     const url = `${this.#root}${path}`;
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (auth) headers.Authorization = `Bearer ${this.#token}`;
+    if (send) headers['Content-Type'] = 'application/json';
     const signals: AbortSignal[] = [];
     if (options?.signal) signals.push(options.signal);
     const timer = this.#timeout > 0 ? AbortSignal.timeout(this.#timeout) : undefined;
@@ -333,7 +524,12 @@ export class ManagementClient {
     let response: Response;
     let text: string;
     try {
-      response = await this.#fetch(url, { method: 'GET', headers, ...(signal && { signal }) });
+      response = await this.#fetch(url, {
+        method: send?.method ?? 'GET',
+        headers,
+        ...(send && { body: send.body }),
+        ...(signal && { signal }),
+      });
       if (!response.ok) throw await errorFromResponse(response, url);
       text = await response.text();
     } catch (error) {

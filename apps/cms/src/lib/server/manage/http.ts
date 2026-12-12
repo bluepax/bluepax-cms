@@ -2,17 +2,18 @@
 // 0025): server-side calls with a Management Token and the scope the endpoint needs, 120 requests
 // a minute per token, no CORS (a browser request from another origin is refused), JSON errors
 // `{ error: { code, message, details } }`. Unknown endpoints answer 404, wrong methods 405; when
-// the database cannot be reached, 503.
+// the database cannot be reached, 503. Every answer is `Cache-Control: no-store`.
 import { MANAGEMENT_API_PREFIX, MANAGEMENT_RATE_LIMIT } from '@bluepax/cms-client/manage';
 import type { SystemStatus } from '@bluepax/cms-client/manage';
 import type { Database } from '@bluepax/db';
+import type { Jobs } from '@bluepax/jobs';
 import { bearer, errorResponse, jsonResponse, rateLimited } from '../api-http.ts';
 import { log } from '../log.ts';
 import { authenticateToken } from '../modules/api/tokens.ts';
 import { SlidingWindowLimiter } from '../security/rate-limit.ts';
 import { databaseReachable } from '../system/status.ts';
 import { manageOpenApiDocument } from './openapi.ts';
-import { matchManageOperation } from './operations.ts';
+import { ManageError, matchManageOperation } from './operations.ts';
 
 export const MANAGEMENT_PREFIX = MANAGEMENT_API_PREFIX;
 /** Requests with an unknown token per client address and minute, against guessing. */
@@ -26,6 +27,8 @@ export interface ManageDeps {
   /** The CMS's own origin: the only one a browser may call from (the admin's console). */
   origin: string;
   clientIp: string | null;
+  /** Where the origin check of the frontend is queued. */
+  jobs: Pick<Jobs, 'send'>;
   systemStatus: () => Promise<SystemStatus>;
   now?: Date;
   /** Defaults to the process-wide limiters; tests pass their own. */
@@ -53,7 +56,7 @@ export async function handleManageRequest(request: Request, deps: ManageDeps): P
     if (!match) return errorResponse(404, 'not_found', 'Unknown endpoint');
     if ('methods' in match) {
       return errorResponse(405, 'method_not_allowed', 'Method not allowed', undefined, {
-        Allow: [...match.methods, 'HEAD'].join(', '),
+        Allow: match.methods.join(', '),
       });
     }
 
@@ -79,7 +82,7 @@ export async function handleManageRequest(request: Request, deps: ManageDeps): P
         { 'WWW-Authenticate': 'Bearer error="invalid_token"' },
       );
     }
-    const { operation } = match;
+    const { operation, params } = match;
     if (!auth.scopes.has(operation.scope)) {
       return errorResponse(
         403,
@@ -92,16 +95,32 @@ export async function handleManageRequest(request: Request, deps: ManageDeps): P
     const limit = limiter.hit(auth.id, now.getTime());
     if (!limit.allowed) return rateLimited(limit.retryAfterMs, {});
 
-    const body = await operation.handler({ systemStatus: deps.systemStatus });
+    const rateHeaders = {
+      'X-RateLimit-Limit': String(limiter.limit),
+      'X-RateLimit-Remaining': String(limit.remaining),
+    };
+    let result;
+    try {
+      result = await operation.handler({
+        db: deps.db,
+        jobs: deps.jobs,
+        origin: deps.origin,
+        clientIp: deps.clientIp,
+        tokenId: auth.id,
+        params,
+        request,
+        systemStatus: deps.systemStatus,
+      });
+    } catch (error) {
+      if (!(error instanceof ManageError)) throw error;
+      return errorResponse(error.status, error.code, error.message, error.details, rateHeaders);
+    }
     return jsonResponse(
       request,
-      body,
-      {
-        'Cache-Control': 'no-store',
-        'X-RateLimit-Limit': String(limiter.limit),
-        'X-RateLimit-Remaining': String(limit.remaining),
-      },
+      result.body,
+      { 'Cache-Control': 'no-store', ...rateHeaders, ...result.headers },
       false,
+      operation.status,
     );
   } catch (error) {
     if (!(await databaseReachable(deps.db))) {
