@@ -8,6 +8,7 @@
   import PendingBlock from './PendingBlock.svelte';
   import PostsBlock from './PostsBlock.svelte';
   import RichText from './RichText.svelte';
+  import ServiceNetwork from './ServiceNetwork.svelte';
   import Stats from './Stats.svelte';
   import Steps from './Steps.svelte';
   import TextMedia from './TextMedia.svelte';
@@ -36,7 +37,9 @@
     <ContactCta {block} {ctx} />
   {:else if block?.type === 'rich-text'}
     <RichText {block} />
-  {:else if block?.type === 'category-entry' || block?.type === 'catalog-list' || block?.type === 'service-network'}
+  {:else if block?.type === 'service-network'}
+    <ServiceNetwork {block} {ctx} />
+  {:else if block?.type === 'category-entry' || block?.type === 'catalog-list'}
     <PendingBlock {block} />
   {/if}
 {/each}
