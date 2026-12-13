@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { registry } from '#lib/server/modules.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
-import { defaultEditor } from '#lib/server/testing.ts';
+import { adminMenu } from '#lib/server/menu.ts';
+import { defaultEditor, testUser } from '#lib/server/testing.ts';
 
 describe('default editor role', () => {
   const editor = defaultEditor();
@@ -34,11 +35,21 @@ describe('default editor role', () => {
   });
 
   it('sees only the content modules in the menu', () => {
-    const menu = registry
-      .all()
-      .flatMap((m) => m.menu ?? [])
-      .filter((item) => can(editor, item.permission))
-      .map((item) => item.href);
+    const menu = adminMenu(editor, registry.all()).map((item) => item.href);
     expect(menu).toEqual(['/media', '/pages', '/posts', '/catalog', '/seo']);
+  });
+
+  it('leads a role with part of the catalog to the section it may open', () => {
+    // One "目录" entry whatever the role holds: the items for editors, the categories for a role
+    // with only `catalog.categories`, the definitions for one with only `catalog.manage`.
+    const hrefs = (permissions: string[]) =>
+      adminMenu(testUser('custom', permissions), registry.all()).map((item) => item.href);
+    expect(hrefs(['catalog.categories'])).toEqual(['/catalog/categories']);
+    expect(hrefs(['catalog.manage'])).toEqual(['/catalog/types']);
+    expect(hrefs(['catalog.edit', 'catalog.categories', 'catalog.manage'])).toEqual(['/catalog']);
+    expect(hrefs(['catalog.publish'])).toEqual([]);
+    expect(adminMenu(testUser('admin', []), registry.all()).map((item) => item.label)).toSatisfy(
+      (labels: string[]) => new Set(labels).size === labels.length,
+    );
   });
 });

@@ -28,6 +28,7 @@
 
 <CatalogNav
   current="/catalog/specs"
+  items={data.catalogNav.items}
   categories={data.catalogNav.categories}
   manage={data.catalogNav.manage}
 />

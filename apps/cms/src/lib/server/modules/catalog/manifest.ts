@@ -29,5 +29,11 @@ export const catalogModule = defineModule({
     { name: CATALOG_CATEGORIES, kind: 'content' },
     { name: CATALOG_MANAGE, kind: 'settings' },
   ],
-  menu: [{ label: 'nav_catalog', href: '/catalog', permission: CATALOG_EDIT }],
+  // One entry "目录": it opens the first section the user may use (see adminMenu), so a role
+  // with only the categories, or only the definitions, still finds its pages.
+  menu: [
+    { label: 'nav_catalog', href: '/catalog', permission: CATALOG_EDIT },
+    { label: 'nav_catalog', href: '/catalog/categories', permission: CATALOG_CATEGORIES },
+    { label: 'nav_catalog', href: '/catalog/types', permission: CATALOG_MANAGE },
+  ],
 });
