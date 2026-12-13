@@ -310,7 +310,10 @@ Once the test passed, click "Enable mirroring" on the same card:
   are retried once a day (except when the local file is missing), or right away with "Retry
   failed items" under "Storage status".
 - Objects on R2 carry `Cache-Control` from the cache lifetime; after a change the worker rewrites
-  the headers of the existing objects. SVG files carry `Content-Disposition: attachment`, so
+  the headers of the existing objects. Copies Cloudflare's edge and browsers already hold keep
+  the old lifetime: to have the edge use the new headers now, purge the domain's cache on
+  Cloudflare (Caching → Configuration → Purge Cache); browsers keep theirs until it runs out.
+  SVG files carry `Content-Disposition: attachment`, so
   opening an SVG address on R2 downloads it instead of showing it; uploads also lose scripts,
   event handlers and external references. Optionally add another response header transform rule
   for the R2 domain that sets
@@ -383,6 +386,10 @@ worker job reads frontend pages, takes the media addresses from them and sends e
 - Addresses on other domains are listed but not judged. When the frontend or a CDN proxies this
   server's files, their answers carry `X-BluePax-Origin: local` and count as "this server (via a
   proxy)".
+- The report keeps some response headers of each address (such as `server`, `cache-control` and
+  `cf-cache-status`). Cloudflare answers every `HEAD` with `cf-cache-status: DYNAMIC`, even for a
+  file its edge has cached (a `GET` shows `HIT`): the header tells that the address goes through
+  Cloudflare, not whether it was a cache hit.
 - Requests go out with the same protections as webhooks. If the frontend, the CMS or R2 is on this
   machine or a private network (typical for testing), turn on "Allow private addresses" on the
   Webhook card under Integration & API.
