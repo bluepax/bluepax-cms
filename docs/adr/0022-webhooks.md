@@ -200,7 +200,7 @@ pg-boss（[ADR 0019](0019-jobs-and-daily-backups.md)），`content.*` 挂在第 
 - `media.origin_changed`：M3（R2 分发源切换，已实现，见 [ADR 0030](0030-media-origin.md)）；`redirects.updated`：第 5 项 seo（已实现，见 [ADR 0023](0023-seo.md)）；`inquiry.created` 与询盘通知模板：M4。
 - `system/status` 中的 Webhook 成败数：第 7 项（读 `webhook_deliveries`；已实现，见
   [ADR 0025](0025-management-api-and-system-status.md)）。
-- 模块开关的 `site.updated`：开关有后台入口时。
+- 模块开关的 `site.updated`：开关有后台入口时（已做，M4 第 1 项，见 [ADR 0035](0035-module-switches-and-tracking.md)）。
 - 更换密钥的过渡期（新旧密钥同时签名）、按事件订阅、多个地址：规范只有一个前台、一个地址，不做。
 
 ## 影响
