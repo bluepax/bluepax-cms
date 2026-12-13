@@ -9,7 +9,7 @@ import {
   CATALOG_SPECS_MAX,
   CATALOG_UNIT_MAX_LENGTH,
 } from '@bluepax/presets';
-import { and, asc, count, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import { all, checked, integer, localizedText, text } from '../site/forms.ts';
@@ -252,13 +252,39 @@ export async function createSpec(db: Database, input: SpecInput, actor: Actor): 
   });
 }
 
-/** Items that hold more than one option of a spec, live or in a working copy. */
+const sharedCopies = and(
+  eq(schema.drafts.entityType, 'catalog_item'),
+  eq(schema.drafts.locale, ''),
+);
+
+// Only values an item shows count as use (docs/adr/0038): a value stays stored when its spec
+// stops applying to the item (the item changed category, or the spec its scope), and nobody
+// can find or remove it in the admin while it is hidden.
+
+/** Whether a spec applies to the category whose ID (as text) the expression gives. */
+const appliesTo = (specId: string, categoryId: SQL) => sql`exists (
+  select 1 from ${schema.specScopes} s
+  join ${schema.categories} c on c.id::text = ${categoryId}
+  where s.spec_id = ${specId}::uuid
+    and (s.category_id = c.id or s.catalog_type_id = c.catalog_type_id))`;
+
+/** A live value of the spec belongs to an item that shows it. */
+const liveApplies = (specId: string) => sql`exists (
+  select 1 from ${schema.catalogItems} i
+  where i.id = ${schema.catalogItemSpecs.itemId}
+    and ${appliesTo(specId, sql`i.category_id::text`)})`;
+
+/** A working copy of the shared fields is of a category the spec applies to. */
+const copyApplies = (specId: string) =>
+  appliesTo(specId, sql`${schema.drafts.content} ->> 'categoryId'`);
+
+/** Items that show more than one option of a spec, live or in a working copy. */
 async function multiOptionItems(tx: Executor, specId: string): Promise<number> {
   const t = schema.catalogItemSpecs;
   const live = await tx
     .select({ id: t.itemId })
     .from(t)
-    .where(and(eq(t.specId, specId), isNotNull(t.optionId)))
+    .where(and(eq(t.specId, specId), isNotNull(t.optionId), liveApplies(specId)))
     .groupBy(t.itemId)
     .having(gt(count(), 1));
   const options = sql`${schema.drafts.content} -> 'specs' -> ${specId}::text -> 'options'`;
@@ -267,12 +293,29 @@ async function multiOptionItems(tx: Executor, specId: string): Promise<number> {
     .from(schema.drafts)
     .where(
       and(
-        eq(schema.drafts.entityType, 'catalog_item'),
-        eq(schema.drafts.locale, ''),
+        sharedCopies,
+        copyApplies(specId),
         sql`case when jsonb_typeof(${options}) = 'array' then jsonb_array_length(${options}) > 1 else false end`,
       ),
     );
   return new Set([...live, ...copies].map((row) => row.id)).size;
+}
+
+/**
+ * Removes the stored values of a spec that no item shows (see above); with an option, only the
+ * values of that option. Working copies need no cleaning: reading one leaves out what is gone.
+ */
+async function clearHiddenValues(tx: Executor, specId: string, optionId?: string): Promise<void> {
+  const t = schema.catalogItemSpecs;
+  await tx
+    .delete(t)
+    .where(
+      and(
+        eq(t.specId, specId),
+        optionId ? eq(t.optionId, optionId) : undefined,
+        sql`not ${liveApplies(specId)}`,
+      ),
+    );
 }
 
 /**
@@ -300,6 +343,8 @@ export async function updateSpec(
     if (before.multiple && !multiple) {
       const items = await multiOptionItems(tx, id);
       if (items > 0) throw new CatalogError('in_use', { fields: ['multiple'], count: items });
+      // Hidden values may still hold several options: they go, so none comes back later.
+      await clearHiddenValues(tx, id);
     }
     await tx
       .update(schema.specDefinitions)
@@ -322,44 +367,47 @@ export async function updateSpec(
   });
 }
 
-const sharedCopies = and(
-  eq(schema.drafts.entityType, 'catalog_item'),
-  eq(schema.drafts.locale, ''),
-);
-
 /**
- * How many catalog items have a value for a spec: live ones and those whose working copy of the
- * shared fields holds one (docs/adr/0020). Version snapshots do not count.
+ * How many catalog items show a value for a spec: live ones and those whose working copy of the
+ * shared fields holds one (docs/adr/0020). Version snapshots and hidden values do not count.
  */
 export async function specUses(db: Executor, id: string): Promise<number> {
   const live = await db
     .selectDistinct({ id: schema.catalogItemSpecs.itemId })
     .from(schema.catalogItemSpecs)
-    .where(eq(schema.catalogItemSpecs.specId, id));
+    .where(and(eq(schema.catalogItemSpecs.specId, id), liveApplies(id)));
   const copies = await db
     .select({ id: schema.drafts.entityId })
     .from(schema.drafts)
-    .where(and(sharedCopies, sql`jsonb_exists(${schema.drafts.content} -> 'specs', ${id}::text)`));
+    .where(
+      and(
+        sharedCopies,
+        copyApplies(id),
+        sql`jsonb_exists(${schema.drafts.content} -> 'specs', ${id}::text)`,
+      ),
+    );
   return new Set([...live, ...copies].map((row) => row.id)).size;
 }
 
-/** How many catalog items have an option ticked, live or in a working copy. */
+/** How many catalog items show an option as ticked, live or in a working copy. */
 export async function optionUses(db: Executor, specId: string, optionId: string): Promise<number> {
   const live = await db
     .selectDistinct({ id: schema.catalogItemSpecs.itemId })
     .from(schema.catalogItemSpecs)
-    .where(eq(schema.catalogItemSpecs.optionId, optionId));
+    .where(and(eq(schema.catalogItemSpecs.optionId, optionId), liveApplies(specId)));
   const options = sql`${schema.drafts.content} -> 'specs' -> ${specId}::text -> 'options'`;
   const copies = await db
     .select({ id: schema.drafts.entityId })
     .from(schema.drafts)
-    .where(and(sharedCopies, sql`jsonb_exists(${options}, ${optionId}::text)`));
+    .where(
+      and(sharedCopies, copyApplies(specId), sql`jsonb_exists(${options}, ${optionId}::text)`),
+    );
   return new Set([...live, ...copies].map((row) => row.id)).size;
 }
 
 /**
- * Deletes a spec with its options and scopes. Refused while catalog items have a value for it
- * (`in_use` with their number).
+ * Deletes a spec with its options and scopes. Refused while catalog items show a value for it
+ * (`in_use` with their number); values that no item shows go with it.
  */
 export async function deleteSpec(db: Database, id: string, actor: Actor): Promise<void> {
   requireId(id);
@@ -373,6 +421,7 @@ export async function deleteSpec(db: Database, id: string, actor: Actor): Promis
     if (!before) throw new CatalogError('not_found');
     const used = await specUses(tx, id);
     if (used > 0) throw new CatalogError('in_use', { count: used });
+    await clearHiddenValues(tx, id);
     await tx.delete(schema.specDefinitions).where(eq(schema.specDefinitions.id, id));
     await audit(tx, {
       action: 'catalog.spec_delete',
@@ -477,13 +526,17 @@ export async function updateOption(
   });
 }
 
-/** Deletes an option. Refused while catalog items have it ticked (`in_use` with their number). */
+/**
+ * Deletes an option. Refused while catalog items show it as ticked (`in_use` with their number);
+ * hidden values of it go with it.
+ */
 export async function deleteOption(db: Database, optionId: string, actor: Actor): Promise<void> {
   requireId(optionId);
   await db.transaction(async (tx) => {
     const { option, specKey } = await lockOption(tx, optionId);
     const used = await optionUses(tx, option.specId, optionId);
     if (used > 0) throw new CatalogError('in_use', { count: used });
+    await clearHiddenValues(tx, option.specId, optionId);
     await tx.delete(schema.specOptions).where(eq(schema.specOptions.id, optionId));
     await audit(tx, {
       action: 'catalog.spec_update',
