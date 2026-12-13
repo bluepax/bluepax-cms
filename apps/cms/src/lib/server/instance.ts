@@ -15,6 +15,7 @@ import {
   type SiteType,
 } from '@bluepax/presets';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { catalogSeeds, seedCatalog } from './modules/catalog/seeds.ts';
 import { postCategorySeeds, seedPostCategories } from './modules/posts/seeds.ts';
 import { createUser, seedDefaultRoles, type NewUser } from './modules/users/accounts.ts';
 import { ADMIN_ROLE, EDITOR_ROLE } from './modules/users/auth.ts';
@@ -22,6 +23,8 @@ import { ADMIN_ROLE, EDITOR_ROLE } from './modules/users/auth.ts';
 /**
  * Settings rows that hold the configuration sections (one row per section). The `posts`
  * section is not a row: it is read from the post categories and seeds them (docs/adr/0010).
+ * Neither is the `catalog` section: it is read from the catalog's types, categories, spec and
+ * brand dictionaries and seeds them (docs/adr/0037).
  */
 const SECTIONS = [
   'site',
@@ -132,6 +135,8 @@ export async function initializeInstance(
     await grantEditorPermissions(tx, options.registry);
     // The post categories of the configuration; the blog preset brings a default one.
     await seedPostCategories(tx, config.posts.categories);
+    // The catalog types, categories, specs and brands of the configuration (both presets: none).
+    await seedCatalog(tx, config.catalog);
     // Further preset seeds (the default inquiry routing rule) are added with the modules that
     // own them.
 
@@ -237,7 +242,11 @@ export async function exportInstanceConfig(db: Executor): Promise<InstanceConfig
   });
   // Built from the categories of the current content languages, so it is always valid.
   const codes = config.languages.content.map((l) => l.code);
-  return { ...config, posts: { categories: await postCategorySeeds(db, codes) } };
+  return {
+    ...config,
+    posts: { categories: await postCategorySeeds(db, codes) },
+    catalog: await catalogSeeds(db, codes),
+  };
 }
 
 export type ConfigSection = (typeof SECTIONS)[number];
@@ -248,7 +257,9 @@ export type ConfigSection = (typeof SECTIONS)[number];
  * produce a configuration that a config file could not express. Returns the configuration
  * before and after; only the sections that changed are written. The `posts` section is
  * edited on the post categories pages, not here; a change that drops content languages must
- * drop their category names too, so the configuration stays valid.
+ * drop their category names too, so the configuration stays valid. The `catalog` section is
+ * edited on the catalog pages and never through `change`: it is read from its tables again for
+ * the content languages of the result.
  */
 export async function updateInstanceConfig(
   db: Executor,
@@ -257,7 +268,17 @@ export async function updateInstanceConfig(
   // Serialise concurrent changes so one never validates against a stale configuration.
   await db.execute(sql`select pg_advisory_xact_lock(hashtext('bluepax:instance-config'))`);
   const before = await exportInstanceConfig(db);
-  const after = validateConfig(change(structuredClone(before)));
+  const wanted = change(structuredClone(before));
+  const checked = validateConfig(
+    typeof wanted === 'object' && wanted !== null ? { ...wanted, catalog: undefined } : wanted,
+  );
+  const after = {
+    ...checked,
+    catalog: await catalogSeeds(
+      db,
+      checked.languages.content.map((l) => l.code),
+    ),
+  };
   if (after.modules.enabled.join() !== before.modules.enabled.join()) {
     throw new Error('module switches are not changed through updateInstanceConfig');
   }

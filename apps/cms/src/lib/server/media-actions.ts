@@ -4,6 +4,7 @@ import { error, fail, type RequestEvent } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { requirePermission } from './guard.ts';
 import { clientIp } from './http.ts';
+import { CATALOG_CATEGORIES, CATALOG_EDIT, CATALOG_MANAGE } from './modules/catalog/manifest.ts';
 import { MediaError } from './modules/media/errors.ts';
 import type { Actor, MediaContext } from './modules/media/library.ts';
 import { MEDIA_PERMISSION } from './modules/media/manifest.ts';
@@ -28,6 +29,9 @@ export const PICKER_PERMISSIONS = [
   POSTS_TAXONOMY,
   POSTS_AUTHORS,
   REGIONS_PERMISSION,
+  CATALOG_EDIT,
+  CATALOG_CATEGORIES,
+  CATALOG_MANAGE,
 ] as const;
 
 export function mediaContext(): MediaContext {

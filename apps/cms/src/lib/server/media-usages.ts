@@ -66,6 +66,31 @@ function regionsUsage(usage: MediaUsage): { label: string; href: string } | unde
   return { label: 'media_usage_office_logo', href: `/regions/offices/${usage.targetId}` };
 }
 
+/**
+ * Catalog module usages (docs/adr/0037): an item's gallery, downloads, an image in its
+ * description or its OG image; a category's cover or OG image; a brand's logo.
+ */
+function catalogUsage(usage: MediaUsage): { label: string; href: string } | undefined {
+  const query = usage.locale ? `?locale=${encodeURIComponent(usage.locale)}` : '';
+  const field = usage.field === 'seo.ogImage' ? 'og' : usage.field;
+  if (usage.targetType === 'catalog_item') {
+    return {
+      label: `media_usage_catalog_item_${field}`,
+      href: `/catalog/${usage.targetId}${query}`,
+    };
+  }
+  if (usage.targetType === 'catalog_category') {
+    return {
+      label: `media_usage_catalog_category_${field}`,
+      href: `/catalog/categories/${usage.targetId}${query}`,
+    };
+  }
+  if (usage.targetType === 'brand' && usage.field === 'logo') {
+    return { label: 'media_usage_brand_logo', href: `/catalog/brands/${usage.targetId}` };
+  }
+  return undefined;
+}
+
 export function describeUsage(usage: MediaUsage): UsageLink {
   const known =
     usage.module === 'pages' && usage.targetType === 'page'
@@ -74,7 +99,9 @@ export function describeUsage(usage: MediaUsage): UsageLink {
         ? postsUsage(usage)
         : usage.module === 'regions'
           ? regionsUsage(usage)
-          : KNOWN[`${usage.module}/${usage.targetType}/${usage.targetId}/${usage.field}`];
+          : usage.module === 'catalog'
+            ? catalogUsage(usage)
+            : KNOWN[`${usage.module}/${usage.targetType}/${usage.targetId}/${usage.field}`];
   return {
     label: known?.label ?? null,
     fallback: `${usage.module} · ${usage.targetType} ${usage.targetId} · ${usage.field}`,
@@ -109,6 +136,16 @@ const NAMED = {
     table: schema.authorsTranslations,
     id: schema.authorsTranslations.entityId,
     name: schema.authorsTranslations.name,
+  },
+  'catalog/catalog_item': {
+    table: schema.catalogItemsTranslations,
+    id: schema.catalogItemsTranslations.entityId,
+    name: schema.catalogItemsTranslations.name,
+  },
+  'catalog/catalog_category': {
+    table: schema.categoriesTranslations,
+    id: schema.categoriesTranslations.entityId,
+    name: schema.categoriesTranslations.name,
   },
 } as const;
 
@@ -158,6 +195,24 @@ export async function describeUsages(
     for (const row of rows) {
       const name = row.name[primary] ?? Object.values(row.name)[0];
       if (name) names.set(`regions/office ${row.id} `, name);
+    }
+  }
+  // So do brands.
+  const brandIds = [
+    ...new Set(
+      usages
+        .filter((u) => u.module === 'catalog' && u.targetType === 'brand')
+        .map((u) => u.targetId),
+    ),
+  ];
+  if (brandIds.length > 0) {
+    const rows = await db
+      .select({ id: schema.brands.id, name: schema.brands.name })
+      .from(schema.brands)
+      .where(inArray(schema.brands.id, brandIds));
+    for (const row of rows) {
+      const name = row.name[primary] ?? Object.values(row.name)[0];
+      if (name) names.set(`catalog/brand ${row.id} `, name);
     }
   }
   return usages.map((usage) => {

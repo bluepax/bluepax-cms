@@ -11,7 +11,7 @@ import { removeSchedules } from './schedules.ts';
 import { isUuid } from './status.ts';
 
 /** Kinds of content with working copies. */
-export type CopyType = 'page' | 'post';
+export type CopyType = 'page' | 'post' | 'catalog_item';
 
 /** `locale` of the part that holds the fields shared by all languages. */
 export const SHARED = '';
@@ -187,7 +187,8 @@ export interface RevisionSummary {
   slug: string;
 }
 
-const titleOf = sql<string>`coalesce(${r.snapshot} -> 'content' ->> 'title', '')`;
+// Pages and posts have a `title`, catalog items a `name`.
+const titleOf = sql<string>`coalesce(${r.snapshot} -> 'content' ->> 'title', ${r.snapshot} -> 'content' ->> 'name', '')`;
 const slugOf = sql<string>`coalesce(${r.snapshot} -> 'content' ->> 'slug', '')`;
 
 /**
@@ -319,7 +320,10 @@ export async function copiesWithSlug(
   exceptId?: string,
 ): Promise<{ id: string; title: string }[]> {
   return db
-    .select({ id: d.entityId, title: sql<string>`coalesce(${d.content} ->> 'title', '')` })
+    .select({
+      id: d.entityId,
+      title: sql<string>`coalesce(${d.content} ->> 'title', ${d.content} ->> 'name', '')`,
+    })
     .from(d)
     .where(
       and(
@@ -343,7 +347,7 @@ export async function copiesUsingSlugs(
       id: d.entityId,
       locale: d.locale,
       slug: sql<string>`${d.content} ->> 'slug'`,
-      title: sql<string>`coalesce(${d.content} ->> 'title', '')`,
+      title: sql<string>`coalesce(${d.content} ->> 'title', ${d.content} ->> 'name', '')`,
     })
     .from(d)
     .where(

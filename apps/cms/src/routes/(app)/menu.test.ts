@@ -9,8 +9,12 @@ import { defaultEditor } from '#lib/server/testing.ts';
 describe('default editor role', () => {
   const editor = defaultEditor();
 
-  it('holds the content permissions of the core modules and nothing else', () => {
+  it('holds the content permissions of the content modules and nothing else', () => {
     expect([...editor.permissions]).toEqual([
+      'catalog.categories',
+      'catalog.delete',
+      'catalog.edit',
+      'catalog.publish',
       'media.edit',
       'pages.delete',
       'pages.edit',
@@ -35,6 +39,6 @@ describe('default editor role', () => {
       .flatMap((m) => m.menu ?? [])
       .filter((item) => can(editor, item.permission))
       .map((item) => item.href);
-    expect(menu).toEqual(['/media', '/pages', '/posts', '/seo']);
+    expect(menu).toEqual(['/media', '/pages', '/posts', '/catalog', '/seo']);
   });
 });
