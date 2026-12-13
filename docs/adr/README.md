@@ -42,3 +42,4 @@
 | [0033](0033-m3-acceptance-on-real-r2.md)             | 在真实 R2 上验收 M3 时的修正                                       | 已采纳            |
 | [0034](0034-m4-order.md)                             | M4 的实施顺序                                                      | 已采纳            |
 | [0035](0035-module-switches-and-tracking.md)         | 模块开关与 tracking 模块                                           | 已采纳            |
+| [0036](0036-regions-and-service-network.md)          | 区域与分部、服务网络区块                                           | 已采纳            |
