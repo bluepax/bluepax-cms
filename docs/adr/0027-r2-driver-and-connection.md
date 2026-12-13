@@ -93,7 +93,7 @@ M3 的其余各项（镜像、分发源、源站检查、异地备份）都要�
 
 - 启用 / 停用镜像、同步、回填、存储状态、移除时检查镜像：第 3 项。已完成，见 [0029](0029-r2-mirror.md)（镜像开启时
   还不能改 Account ID、管辖区与 Bucket）。
-- 用真实的 R2 核对路径式地址、`x-amz-meta-*`、CopyObject 改元数据与响应头转换规则：第 7 项（M3 验收）。Cloudflare
+- 用真实的 R2 核对路径式地址、`x-amz-meta-*`、CopyObject 改元数据与响应头转换规则：第 7 项（M3 验收；已核对，见 [ADR 0033](0033-m3-acceptance-on-real-r2.md)）。Cloudflare
   文档确认了区域 `auto`、欧盟端点与 CopyObject 的 `x-amz-metadata-directive`，其余以真实账号为准；读不到
   `x-amz-meta-sha256` 时驱动照常工作。
 - 异地备份用独立的私有 bucket（可能另有一套 Token）：第 6 项。已完成，见 [0032](0032-offsite-backup.md)：单独一套

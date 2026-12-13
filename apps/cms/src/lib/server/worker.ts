@@ -117,9 +117,11 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   );
 
   // Derived files of media (docs/adr/0028): pending items are handed to the queue here; how many
-  // jobs run at once is this process's BLUEPAX_IMAGE_CONCURRENCY.
+  // jobs run at once is this process's BLUEPAX_IMAGE_CONCURRENCY. A backlog (a bulk upload) is
+  // worked through without waiting for each poll (docs/adr/0033).
   await jobs.work('image', (job) => runImageJob({ db, storage: options.storage }, job), {
     concurrency: options.imageConcurrency,
+    burst: true,
   });
   await every(IMAGE_RELAY_INTERVAL_MS, 'could not hand media to the image queue', () =>
     relayImageJobs(db, jobs),
@@ -128,8 +130,10 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   // The R2 mirror (docs/adr/0029): missing uploads, header rewrites and deletions are handed to
   // the queue here; each job reads the R2 settings afresh, so changed keys apply at once.
   const r2 = () => r2Driver(db, { key: options.encryptionKey, endpoint: options.r2Endpoint });
+  // A backfill or a header rewrite hands over every object at once (docs/adr/0033).
   await jobs.work('mirror', (job) => runMirrorJob({ db, storage: options.storage, r2 }, job), {
     concurrency: MIRROR_CONCURRENCY,
+    burst: true,
   });
   await every(
     MIRROR_RELAY_INTERVAL_MS,

@@ -257,7 +257,9 @@ Access Key ID 与 Secret 用 `ENCRYPTION_KEY` 加密保存（这个密钥要和�
   Management API）的“存储同步”一项报告暂停、失败与长时间没有进展。
 - R2 暂时不可用时上传照常成功（本地是主副本）。同步按退避重试约 3 小时，之后记为失败；失败项每天自动重试一次
   （本地文件缺失的除外），也可以在“存储状态”里点“重试失败项”。
-- R2 上的对象带 `Cache-Control`（按缓存天数；改了天数后 worker 会重写已有对象的响应头）。SVG 带
+- R2 上的对象带 `Cache-Control`（按缓存天数；改了天数后 worker 会重写已有对象的响应头）。已经缓存在 Cloudflare
+  边缘与浏览器里的副本仍按旧的天数到期；要让边缘马上用新的响应头，请在 Cloudflare 清除这个域名的缓存（“缓存 →
+  配置 → 清除缓存”），浏览器里的副本只能等它到期。SVG 带
   `Content-Disposition: attachment`，直接打开 R2 上的 SVG 地址时会下载而不是显示；上传时还会去掉脚本、事件与外部
   引用。可选：为 R2 域名再加一条响应头转换规则，当 URI 路径以 `.svg` 结尾时设置
   `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`，与本地文件路由
@@ -311,6 +313,9 @@ Access Key ID 与 Secret 用 `ENCRYPTION_KEY` 加密保存（这个密钥要和�
   文件；“无法访问”表示响应不是 2xx（跳转也算）、超时或连接被拒。
 - 其他域名的地址只列出，不判断。前台或 CDN 代理本服务器的文件时，响应带 `X-BluePax-Origin: local`，计为“本服务器
   （经代理）”。
+- 报告里记下每个地址的部分响应头（如 `server`、`cache-control`、`cf-cache-status`）。Cloudflare 对 `HEAD` 一律
+  回答 `cf-cache-status: DYNAMIC`，文件已在边缘缓存时也一样（`GET` 才显示 `HIT`）：这个头只能说明地址经过
+  Cloudflare，不能说明是否命中缓存。
 - 出站请求与 Webhook 用同样的防护。前台、CMS 或 R2 在本机或内网时（测试时常见），要在“接入与 API”的 Webhook
   卡片打开“允许内网地址”。
 - 同一时间只有一次；在后台手动开始，或经 Management API（`POST /api/manage/v1/storage/check`，范围

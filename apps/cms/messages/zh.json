@@ -468,7 +468,7 @@
   "media_mirror_error_size_mismatch": "R2 上的大小与本地文件不一致",
   "media_mirror_error_error": "未知错误，详情见服务器日志",
   "media_cache_and_limits": "缓存与上传上限",
-  "media_cache_hint": "媒体响应带 Cache-Control: public, max-age=<天数 × 86400>, immutable，修改后立即生效；镜像开启时，R2 上的文件在后台逐个改写。",
+  "media_cache_hint": "媒体响应带 Cache-Control: public, max-age=<天数 × 86400>, immutable。新的天数立即用于本服务器的响应；镜像开启时，R2 上的文件在后台逐个改写。已缓存在浏览器或 CDN（如 Cloudflare）里的副本仍按旧的天数到期，CDN 上的可以在那里清除缓存。",
   "media_cache_days": "缓存时长（天）",
   "media_limits": "上传上限（MB）",
   "media_limits_hint": "对新上传与替换的文件生效。",

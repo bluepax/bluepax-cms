@@ -128,7 +128,7 @@ CMS 拉取前台页面、提取其中的媒体地址并逐个 `HEAD`，报告来
 
 - 定时自动检查、切换后自动检查：有需求时再做（可用外部定时任务调 Management API）。
 - 部分页面取不到时的警告、自定义 `HEAD` 并发与超时：有需求时再做。
-- 第 7 项：在真实的 R2 公开域名与 Cloudflare 上复核来源判断与记录的响应头（`cf-cache-status`）。
+- 第 7 项：在真实的 R2 公开域名与 Cloudflare 上复核来源判断与记录的响应头（`cf-cache-status`；已复核，见 [ADR 0033](0033-m3-acceptance-on-real-r2.md)）。
 
 ## 影响
 

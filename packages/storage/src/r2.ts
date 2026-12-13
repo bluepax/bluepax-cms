@@ -147,12 +147,18 @@ export class S3Connection {
         cache: this.#cache,
       });
       const signed = await signer.sign();
+      // Cloudflare compresses some types (SVG, ICO, text) for a client that accepts gzip, and
+      // `fetch` accepts it unless told otherwise: a HEAD then has no Content-Length, so a size
+      // check fails (found on real R2, docs/adr/0033). Ask for the stored bytes. The header stays
+      // out of the signature: a proxy may rewrite it.
+      const sent = new Headers(signed.headers);
+      sent.set('accept-encoding', 'identity');
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const response = await this.#fetch(signed.url, {
           method,
-          headers: signed.headers,
+          headers: sent,
           body: (body as RequestInit['body']) ?? null,
           signal: controller.signal,
           ...(stream ? { duplex: 'half' } : {}),
