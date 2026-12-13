@@ -22,7 +22,8 @@ function field(name: string): string {
       ? `bluepax_search_join("seo"->'keywords')`
       : `coalesce("seo"->>'${key}', '')`;
   }
-  if (name === 'key_takeaways') return `bluepax_search_join("key_takeaways")`;
+  // JSONB arrays of short texts.
+  if (name === 'key_takeaways' || name === 'applications') return `bluepax_search_join("${name}")`;
   return `coalesce("${name}", '')`;
 }
 

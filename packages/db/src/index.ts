@@ -1,6 +1,7 @@
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import * as api from './schema/api.ts';
+import * as catalog from './schema/catalog.ts';
 import * as core from './schema/core.ts';
 import * as media from './schema/media.ts';
 import * as pages from './schema/pages.ts';
@@ -22,6 +23,7 @@ export {
   type TokenKind,
 } from './schema/api.ts';
 export type { WebhookAttempt, WebhookDeliveryStatus } from './schema/api.ts';
+export { SPEC_TYPES, type ItemDownload, type SpecType } from './schema/catalog.ts';
 export type { DraftStatus, ScheduleStatus } from './schema/core.ts';
 export type {
   StorageCheckAddress,
@@ -53,6 +55,7 @@ export const fullSchema = {
   ...seo,
   ...api,
   ...regions,
+  ...catalog,
 };
 export type Database = NodePgDatabase<typeof fullSchema>;
 /** A database or a transaction on it; functions that write take this so callers can group writes. */
