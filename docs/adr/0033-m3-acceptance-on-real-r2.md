@@ -29,7 +29,8 @@
 
 其余都与模拟服务一致：路径式地址与 SigV4（`auto` 区域）、`x-amz-meta-sha256`、CopyObject `REPLACE`、列表的
 `continuation-token` 分页（1294 个对象分两页）、只授权一个桶的 Token 对其他桶 `AccessDenied`、桶锁定规则下删除被
-拒（`409`）。
+拒（`ObjectLockedByBucketPolicy`，异地同步只记警告），以及从异地备份在全新环境恢复、经全量校验取回全部媒体。验收
+记录见 [docs/acceptance/m3.md](../acceptance/m3.md) 第 7 项。
 
 ## 决定
 
