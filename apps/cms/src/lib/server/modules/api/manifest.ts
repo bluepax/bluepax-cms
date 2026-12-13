@@ -21,4 +21,6 @@ export const apiModule = defineModule({
     { method: 'GET', path: '/delivery/v1/preview/{token}' },
     { method: 'GET', path: '/delivery/v1/openapi.json' },
   ],
+  // A visitor searching the site through `GET /search` (docs/adr/0024, 0035).
+  conversionEvents: [{ key: 'search', label: 'tracking_event_search' }],
 });

@@ -2,13 +2,15 @@
 // language. Texts per language come in the requested language only (empty when not filled in);
 // menu items that point at content carry that content's address in the language, or null when
 // it has none there. Sections of modules that are not built yet (catalog types, business types,
-// the inquiry form schema, tracking) are added with those modules.
+// the inquiry form schema) are added with those modules; `tracking` is null while its module is
+// off (docs/adr/0035).
 import { schema } from '@bluepax/db';
 import { asc, max } from 'drizzle-orm';
 import { addressesOf, type RoutableType } from '../content/routes.ts';
 import { UPLOADS_PATH } from '../modules/media/files.ts';
 import { listNav, type NavNode } from '../modules/site/navigation.ts';
 import { readSeoData, verificationTags } from '../modules/seo/settings.ts';
+import { siteTracking } from '../modules/tracking/settings.ts';
 import { readSiteData } from '../modules/site/settings.ts';
 import type { NavItem, Site } from '@bluepax/cms-client/contract';
 import { requestLocale, type DeliveryContext } from './context.ts';
@@ -153,6 +155,10 @@ export async function getSite(ctx: DeliveryContext, params: URLSearchParams) {
     mediaOrigin: mediaOrigin(ctx),
     // The site verification tags of the seo module (admins set them, docs/adr/0023).
     verification: verificationTags(await readSeoData(ctx.db, 'seo.verification')),
+    // The tracking module's settings; null while it is off, the settings stay (docs/adr/0035).
+    tracking: ctx.active.has('tracking')
+      ? siteTracking(config.tracking, ctx.registry, ctx.active)
+      : null,
   };
   const [settings] = await ctx.db
     .select({ latest: max(schema.settings.updatedAt) })
