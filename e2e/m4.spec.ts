@@ -1,10 +1,9 @@
 // End-to-end tests of the M4 items (chapter 12, docs/adr/0034 and later), against the same
 // instance as the earlier spec files: the blog preset, so `tracking` is on and `catalog`,
-// `inquiries` and `regions` are off; the regions tests switch `regions` on.
+// `inquiries` and `regions` are off; the regions and catalog tests switch theirs on.
 import { spawn } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { pageSchema, regionListSchema, siteSchema } from '../packages/cms-client/src/contract.ts';
-import { createPool } from '../packages/db/src/index.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
 
@@ -290,9 +289,12 @@ test('switching tracking off removes it everywhere, and switching it on brings i
   await expect(page.locator('li[data-module]')).toHaveCount(6);
   await expect(row('tracking').getByText('On', { exact: true })).toBeVisible();
   // Modules this version has no code for are listed and cannot be switched.
-  await expect(row('catalog').getByText('Not available yet')).toBeVisible();
-  await expect(row('catalog').getByRole('button')).toHaveCount(0);
-  const refused = await post(page, '/settings/modules?/switch', { id: 'catalog', enabled: 'true' });
+  await expect(row('inquiries').getByText('Not available yet')).toBeVisible();
+  await expect(row('inquiries').getByRole('button')).toHaveCount(0);
+  const refused = await post(page, '/settings/modules?/switch', {
+    id: 'inquiries',
+    enabled: 'true',
+  });
   expect(refused.status()).toBe(400);
   await page.goto('/users/roles');
   await expect(
@@ -374,25 +376,6 @@ test('switching tracking off removes it everywhere, and switching it on brings i
 const fromApi = (page: Page, path: string) =>
   page.request.get(`/api/delivery/v1${path}`, { headers: { authorization: `Bearer ${token}` } });
 
-/**
- * Puts block 10 among the instance's available blocks, as a corporate site's configuration has
- * it: the blog preset leaves it out and the admin has no page that changes the list.
- */
-async function offerServiceNetwork(): Promise<void> {
-  const url = new URL(process.env.TEST_DATABASE_URL!);
-  url.pathname = `${url.pathname}_e2e`;
-  const pool = createPool(url.toString(), 1);
-  try {
-    await pool.query(
-      `update settings
-          set value = jsonb_set(value, '{available}', value -> 'available' || '["service-network"]')
-        where key = 'blocks' and not value -> 'available' ? 'service-network'`,
-    );
-  } finally {
-    await pool.end();
-  }
-}
-
 const moduleRow = (page: Page, id: string) => page.locator(`li[data-module="${id}"]`);
 
 test('the admin enters regions and offices, and the example frontend shows the service network', async ({
@@ -408,8 +391,11 @@ test('the admin enters regions and offices, and the example frontend shows the s
   expect((await fromApi(page, '/regions')).status()).toBe(404);
   await page.goto('/settings/modules');
   await moduleRow(page, 'regions').getByRole('button', { name: 'Switch on Regions' }).click();
-  await expect(page.getByRole('status')).toHaveText('The module is on.');
-  await offerServiceNetwork();
+  // A blog does not offer block 10; the first switch-on adds it to the available blocks.
+  await expect(page.getByRole('status')).toContainText('The module is on.');
+  await expect(page.getByRole('status')).toContainText(
+    'These blocks were added to the available blocks: Service network',
+  );
   expect(regionListSchema.parse(await (await fromApi(page, '/regions')).json())).toEqual({
     locale: 'en',
     regions: [],
@@ -665,4 +651,369 @@ test('switching regions off asks about the content in use, hides it, and keeps t
   } finally {
     site.stop();
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Available blocks (chapter 2, "区块"; docs/adr/0037)
+
+// Unticking a block that pages use asks first; unticked, the API no longer gives it out and the
+// content keeps it; ticking it again brings it back.
+test('the admin unticks an available block in use and ticks it again', async ({ page }) => {
+  await logIn(page, E2E.admin);
+  const blocksOf = async () =>
+    pageSchema.parse(await (await fromApi(page, '/pages/network')).json()).blocks;
+  expect(await blocksOf()).toHaveLength(1);
+
+  await page.goto('/settings/modules');
+  const block = page.locator('li[data-block="service-network"]').getByRole('checkbox');
+  await expect(block).toBeChecked();
+  // Blocks of modules this version has no code for are listed, and ticking them does nothing yet.
+  await expect(page.locator('li[data-block="catalog-list"]')).toContainText('Not available yet');
+  await block.uncheck();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const question = page.getByRole('alert');
+  await expect(question).toContainText('Content uses blocks you unticked');
+  await expect(question).toContainText('(working copies included): 1.');
+  // Not saved yet.
+  expect(await blocksOf()).toHaveLength(1);
+
+  await page.getByRole('button', { name: 'Save anyway' }).click();
+  await expect(page.getByRole('status')).toContainText('The available blocks are saved.');
+  await expect(block).not.toBeChecked();
+  expect(await blocksOf()).toEqual([]);
+  await page.goto('/pages');
+  await page.getByRole('link', { name: 'Network', exact: true }).click();
+  await expect(page.getByText('This instance does not offer this block type')).toBeVisible();
+
+  await page.goto('/settings/modules');
+  await block.check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('The available blocks are saved.');
+  expect(await blocksOf()).toHaveLength(1);
+  // The last block cannot go.
+  const none = await post(page, '/settings/modules?/blocks', {});
+  expect(none.status()).toBe(400);
+  expect(await blocksOf()).toHaveLength(1);
+
+  await page.goto('/users/audit');
+  await expect(page.getByText('site.blocks_update').first()).toBeVisible();
+});
+
+// ---------------------------------------------------------------------------------------------
+// Catalog: data and admin (chapter 4, "目录"; docs/adr/0037). Its delivery (routes, endpoints,
+// blocks 7 and 8) follows in an item of its own, so these tests stay in the admin.
+
+/** The catalog item the tests below work on, and its brand. */
+let itemUrl = '';
+let brandUrl = '';
+
+test('the admin switches the catalog on and defines types, categories, specs and brands', async ({
+  page,
+}) => {
+  await logIn(page, E2E.admin);
+
+  // Off in a blog: no menu, no pages.
+  await expect(page.locator('nav a[href="/catalog"]')).toHaveCount(0);
+  expect((await page.goto('/catalog'))?.status()).toBe(404);
+  expect((await page.goto('/catalog/types'))?.status()).toBe(404);
+  await page.goto('/settings/modules');
+  await moduleRow(page, 'catalog').getByRole('button', { name: 'Switch on Catalog' }).click();
+  await expect(page.getByRole('status')).toContainText('The module is on.');
+  // The editor role gets the content permissions, not the definitions.
+  await expect(page.getByRole('status')).toContainText(
+    'The Editor role got these permissions: catalog.categories, catalog.delete, catalog.edit, catalog.publish',
+  );
+
+  // Nothing to put items in yet: the list says what comes first.
+  await page.locator('nav a[href="/catalog"]').first().click();
+  await expect(page.getByText('There are no categories to put items in yet.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'New item' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Create a catalog type' }).click();
+
+  // A catalog type.
+  await page.getByRole('link', { name: 'New catalog type' }).click();
+  await page.locator('#key').fill('products');
+  await page.locator('#name-en').fill('Products');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('status')).toHaveText('Catalog type created.');
+  // Its key is taken now.
+  const again = await post(page, '/catalog/types/new', { key: 'products', 'name.en': 'Again' });
+  expect(again.status()).toBe(409);
+
+  // A category in it.
+  await page.goto('/catalog/categories');
+  const create = page.locator('form[action="?/create"]');
+  await create.locator('input[name=name]').fill('Pumps');
+  await create.locator('input[name=slug]').fill('pumps');
+  await create.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('heading', { name: 'Pumps', level: 2 })).toBeVisible();
+  await expect(page.getByText('Catalog type: Products')).toBeVisible();
+
+  // A number spec for the whole type, and an option spec for the category.
+  await page.goto('/catalog/specs/new');
+  await page.locator('#key').fill('flow');
+  await page.locator('#name-en').fill('Flow');
+  await page.locator('#unit').fill('m³/h');
+  await page.locator('input[name=scopeType]').check();
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('status')).toHaveText('Spec created.');
+  await page.goto('/catalog/specs/new');
+  await page.locator('#key').fill('material');
+  await page.locator('#name-en').fill('Material');
+  await page.locator('#type').selectOption('enum');
+  await page.locator('input[name=scopeCategory]').check();
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('status')).toHaveText('Spec created.');
+  for (const [key, label] of [
+    ['steel', 'Steel'],
+    ['brass', 'Brass'],
+  ]) {
+    await page.locator('#key-new').fill(key!);
+    await page.locator('#label-new-en').fill(label!);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByRole('status')).toHaveText('Option added.');
+  }
+
+  // A brand.
+  await page.goto('/catalog/brands/new');
+  await page.locator('#key').fill('acme');
+  await page.locator('#name-en').fill('Acme');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('status')).toHaveText('Brand created.');
+  brandUrl = new URL(page.url()).pathname;
+
+  await page.goto('/users/audit');
+  for (const action of [
+    'catalog.type_create',
+    'catalog.category_create',
+    'catalog.spec_create',
+    'catalog.brand_create',
+  ]) {
+    await expect(page.getByText(action).first()).toBeVisible();
+  }
+});
+
+// Chapter 3, "工作副本与版本", for catalog items: the same mechanism as pages and posts.
+test('an editor writes, publishes, revises, copies and deletes a catalog item', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await logIn(page, E2E.editor);
+
+  // Editors fill the catalog; its definitions are the administrator's.
+  await page.locator('nav a[href="/catalog"]').first().click();
+  const tabs = page.getByRole('navigation', { name: 'Catalog' });
+  await expect(tabs.getByRole('link', { name: 'Categories' })).toBeVisible();
+  await expect(tabs.getByRole('link', { name: 'Catalog types' })).toHaveCount(0);
+  for (const path of ['/catalog/types', '/catalog/specs', '/catalog/brands', brandUrl]) {
+    expect((await page.goto(path))?.status(), path).toBe(403);
+  }
+  const taken = await post(page, '/catalog/types/new', { key: 'mine', 'name.en': 'Mine' });
+  expect(taken.status()).toBe(403);
+
+  // A new item is a draft.
+  await page.goto('/catalog');
+  await page.getByRole('link', { name: 'New item' }).click();
+  await page.locator('#categoryId').selectOption({ label: 'Pumps' });
+  await page.locator('input[name=name]').fill('Pump A100');
+  await page.locator('input[name=slug]').fill('pump-a100');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page).toHaveURL(/\/catalog\/[0-9a-f-]{36}\?locale=en$/);
+  itemUrl = new URL(page.url()).pathname;
+  const bar = page.locator('form[action^="?/save"] .bg-card').first();
+  await expect(bar.getByText('Draft', { exact: true })).toBeVisible();
+
+  // The specs of its category, its brand and its other fields.
+  await page.locator('#item-model').fill('A100');
+  await page.locator('#item-brand').selectOption({ label: 'Acme' });
+  await page.locator('[data-spec=flow] input').fill('12.5');
+  await page.locator('[data-spec=material] select').selectOption({ label: 'Steel' });
+  await page.locator('textarea[name=applications]').fill('Water supply\nCooling loops');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Saved.');
+  await page.reload();
+  await expect(page.locator('#item-model')).toHaveValue('A100');
+  await expect(page.locator('[data-spec=flow] input')).toHaveValue('12.5');
+  await expect(page.locator('[data-spec=material] select option:checked')).toHaveText('Steel');
+  await expect(page.locator('textarea[name=applications]')).toHaveValue(
+    'Water supply\nCooling loops',
+  );
+
+  // Shared fields that make no sense are refused.
+  const refused = await post(page, `${itemUrl}?/save&locale=en`, {
+    locale: 'en',
+    name: 'Pump A100',
+    slug: 'pump-a100',
+    description: '{"type":"doc"}',
+    shared: JSON.stringify({ categoryId: 'nope' }),
+  });
+  expect(refused.status()).toBe(400);
+
+  // Published; from now on edits go into the working copy.
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  await page.locator('input[name=name]').fill('Pump A100 Pro');
+  await page.locator('#item-model').fill('A100-PRO');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').first()).toContainText('Saved as unpublished changes');
+  await expect(page.getByText('The shared fields have unpublished changes')).toBeVisible();
+  await page.goto('/catalog');
+  const row = page.getByRole('row', { name: /pump-a100/ });
+  await expect(row.getByRole('link', { name: 'Pump A100', exact: true })).toBeVisible();
+  await expect(row).toContainText('A100');
+  await expect(row).not.toContainText('A100-PRO');
+  await expect(row.getByText('Unpublished changes')).toBeVisible();
+  // The list finds it by model number, and by status.
+  await page.goto('/catalog?q=a100&status=published');
+  await expect(page.getByRole('row', { name: /pump-a100/ })).toBeVisible();
+  await page.goto('/catalog?status=draft');
+  await expect(page.getByText('No items match.')).toBeVisible();
+
+  await page.goto(`${itemUrl}?locale=en`);
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  await page.goto('/catalog');
+  await expect(page.getByRole('row', { name: /pump-a100/ })).toContainText('A100-PRO');
+
+  // Two snapshots; the older one goes back into the working copy, which is then discarded.
+  await page.goto(`${itemUrl}?locale=en`);
+  const views = page.getByRole('link', { name: 'View', exact: true });
+  await expect(views).toHaveCount(2);
+  await views.nth(1).click();
+  await expect(page.getByRole('status')).toHaveText(
+    'Differs from what you edit now in: Name, Item / model number.',
+  );
+  await expect(page.getByText('Flow: 12.5 m³/h')).toBeVisible();
+  await expect(page.getByText('Material: Steel')).toBeVisible();
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.getByRole('button', { name: 'Load into working copy' }).click();
+  await expect(page).toHaveURL(/\/revisions\//);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Load into working copy' }).click();
+  await expect(page.getByRole('status').first()).toContainText(
+    'The version was loaded into the working copy.',
+  );
+  await expect(page.locator('input[name=name]')).toHaveValue('Pump A100');
+  await expect(page.locator('#item-model')).toHaveValue('A100');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.getByRole('status').first()).toContainText('Changes discarded');
+  await expect(page.locator('input[name=name]')).toHaveValue('Pump A100 Pro');
+  await expect(page.locator('#item-model')).toHaveValue('A100-PRO');
+
+  // A second language shares the model, brand and specs; a change of them made there reaches
+  // the live English version, so publishing asks first.
+  await page.goto(`${itemUrl}?locale=zh-CN`);
+  await page.locator('input[name=name]').fill('水泵 A100');
+  await page.locator('input[name=slug]').fill('pump-a100');
+  await page.getByRole('button', { name: 'Create language version' }).click();
+  await expect(page.locator('#item-model')).toHaveValue('A100-PRO');
+  await page.locator('[data-spec=flow] input').fill('14');
+  let asked = '';
+  page.once('dialog', (dialog) => {
+    asked = dialog.message();
+    void dialog.dismiss();
+  });
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect.poll(() => asked).toContain('will go live in en too');
+  await page.reload();
+  await expect(bar.getByText('Draft', { exact: true })).toBeVisible();
+  await expect(page.locator('[data-spec=flow] input')).toHaveValue('12.5');
+  await page.locator('[data-spec=flow] input').fill('14');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  await page.goto(`${itemUrl}?locale=en`);
+  await expect(page.locator('[data-spec=flow] input')).toHaveValue('14');
+  await expect(page.getByText('The shared fields have unpublished changes')).toHaveCount(0);
+
+  // A copy is a new item, every language a draft.
+  await page.getByText('Copy to another category').click();
+  await page.getByRole('button', { name: 'Copy', exact: true }).click();
+  await expect(page.getByRole('status').first()).toContainText('Copied: this is the new item');
+  const copyUrl = new URL(page.url()).pathname;
+  expect(copyUrl).not.toBe(itemUrl);
+  await expect(bar.getByText('Draft', { exact: true })).toBeVisible();
+  await expect(page.locator('#item-model')).toHaveValue('A100-PRO');
+  await expect(page.locator('[data-spec=flow] input')).toHaveValue('14');
+  await page.goto('/catalog?status=draft');
+  await expect(page.getByRole('row', { name: /Pump A100 Pro/ })).toHaveCount(1);
+
+  // Deleting asks first: cancelled, nothing happens; confirmed, the copy is gone.
+  await page.goto(`${copyUrl}?locale=en`);
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.getByRole('button', { name: 'Delete item' }).click();
+  await expect(page).toHaveURL(new RegExp(`${copyUrl}\\?locale=en$`));
+  expect((await page.goto(`${copyUrl}?locale=en`))?.status()).toBe(200);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Delete item' }).click();
+  await expect(page.getByRole('status')).toHaveText('The item was deleted.');
+  expect((await page.goto(`${copyUrl}?locale=en`))?.status()).toBe(404);
+  expect((await page.goto(`${itemUrl}?locale=en`))?.status()).toBe(200);
+});
+
+test('definitions in use stay, the brand switch hides the field, and switching the catalog off keeps the data', async ({
+  page,
+}) => {
+  await logIn(page, E2E.admin);
+
+  // A brand that items use cannot be deleted.
+  await page.goto(brandUrl);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Delete brand' }).click();
+  await expect(page.getByText('Items still use it, so it cannot be deleted.')).toBeVisible();
+
+  // The brand dictionary off: items have no brand field; on again: the brand is still chosen.
+  await page.goto('/catalog/brands');
+  await page.getByLabel('Catalog items have a brand').uncheck();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('The brand dictionary is off')).toBeVisible();
+  await page.goto(`${itemUrl}?locale=en`);
+  await expect(page.locator('#item-model')).toHaveValue('A100-PRO');
+  await expect(page.locator('#item-brand')).toHaveCount(0);
+  await page.goto('/catalog/brands');
+  await page.getByLabel('Catalog items have a brand').check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('The brand dictionary is off')).toHaveCount(0);
+  await page.goto(`${itemUrl}?locale=en`);
+  await expect(page.locator('#item-brand option:checked')).toHaveText('Acme');
+
+  // The definitions are part of the exported configuration; items are not.
+  const config = await (await page.request.get('/settings/config/download')).text();
+  expect(config).toContain('catalog:\n');
+  expect(config).toContain('key: products');
+  expect(config).toContain('key: material');
+  expect(config).toContain('key: acme');
+  expect(config).not.toContain('pump-a100');
+
+  // The audit log has the item's history.
+  await page.goto('/users/audit');
+  for (const action of [
+    'catalog.item_create',
+    'catalog.item_publish',
+    'catalog.item_rollback',
+    'catalog.item_discard',
+    'catalog.item_copy',
+    'catalog.item_delete',
+  ]) {
+    await expect(page.getByText(action).first()).toBeVisible();
+  }
+
+  // Off: no menu, page or permission; on again: nothing was lost.
+  await page.goto('/settings/modules');
+  await moduleRow(page, 'catalog').getByRole('button', { name: 'Switch off Catalog' }).click();
+  await expect(page.getByRole('status')).toHaveText('The module is off. Its data is kept.');
+  await expect(page.locator('nav a[href="/catalog"]')).toHaveCount(0);
+  expect((await page.goto(`${itemUrl}?locale=en`))?.status()).toBe(404);
+  expect((await page.goto('/catalog/types'))?.status()).toBe(404);
+  const whileOff = await post(page, `${itemUrl}?/unpublish&locale=en`, { locale: 'en' });
+  expect(whileOff.status()).toBe(404);
+  await page.goto('/users/roles');
+  await expect(page.locator('input[name=permission][value="catalog.edit"]')).toHaveCount(0);
+  await page.goto('/settings/modules');
+  await moduleRow(page, 'catalog').getByRole('button', { name: 'Switch on Catalog' }).click();
+  await expect(page.getByRole('status')).toHaveText('The module is on.');
+  await page.goto(`${itemUrl}?locale=en`);
+  await expect(page.locator('input[name=name]')).toHaveValue('Pump A100 Pro');
+  await expect(page.locator('[data-spec=material] select option:checked')).toHaveText('Steel');
 });
