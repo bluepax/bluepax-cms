@@ -1,5 +1,5 @@
 import { requirePermission } from '#lib/server/guard.ts';
-import { exportInstanceConfig } from '#lib/server/instance.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
 import { getMediaViews } from '#lib/server/modules/media/library.ts';
 import {
@@ -18,7 +18,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   const { db, storage } = mediaContext();
   const [defaults, config] = await Promise.all([
     readSeoData(db, 'seo.defaults'),
-    exportInstanceConfig(db),
+    instanceSettings(db),
   ]);
   const [image] = defaults.image ? await getMediaViews(db, storage, [defaults.image]) : [];
   return {
@@ -33,7 +33,7 @@ export const actions: Actions = {
   defaults: (event) =>
     seoAction(event, SEO_EDIT, 'defaults', async (form, actor) => {
       const media = mediaContext();
-      const { languages } = await exportInstanceConfig(media.db);
+      const { languages } = await instanceSettings(media.db);
       await saveSeoDefaults(
         media,
         {

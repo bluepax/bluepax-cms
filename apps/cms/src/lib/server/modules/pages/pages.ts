@@ -58,7 +58,7 @@ import {
   type CopyRow,
   type RevisionSummary,
 } from '../../content/working-copies.ts';
-import { exportInstanceConfig } from '../../instance.ts';
+import { instanceSettings } from '../../instance.ts';
 import { log } from '../../log.ts';
 import { trackContent } from '../../webhooks/outbox.ts';
 import { MediaError } from '../media/errors.ts';
@@ -134,7 +134,7 @@ export async function pagesSetup(
   registry: ModuleRegistry,
   active: ReadonlySet<ModuleId>,
 ): Promise<PagesSetup> {
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   return {
     languages: config.languages.content.map((l) => ({ code: l.code, dir: l.dir })),
     primary: config.languages.primary,
@@ -150,7 +150,7 @@ export async function pagesSetup(
 }
 
 async function requireLanguage(db: Executor, locale: string): Promise<void> {
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   if (!config.languages.content.some((l) => l.code === locale)) {
     throw new PageError('invalid', { fields: ['locale'] });
   }
@@ -1526,7 +1526,7 @@ async function navigationLinks(tx: Executor, pageId: string): Promise<string[]> 
     .select({ menu: schema.navItems.menu, label: schema.navItems.label })
     .from(schema.navItems)
     .where(eq(schema.navItems.pageId, pageId));
-  const { primary } = (await exportInstanceConfig(tx)).languages;
+  const { primary } = (await instanceSettings(tx)).languages;
   return rows.map((r) => `${r.menu}: ${r.label[primary] ?? Object.values(r.label)[0] ?? ''}`);
 }
 

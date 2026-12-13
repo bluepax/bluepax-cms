@@ -16,7 +16,7 @@ import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import { addressChanges, routingSetup } from '../../content/routes.ts';
-import { exportInstanceConfig, updateInstanceConfig, type ConfigSection } from '../../instance.ts';
+import { instanceSettings, updateInstanceConfig, type ConfigSection } from '../../instance.ts';
 import { decrypt, encrypt } from '../../security/crypto.ts';
 import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import { MediaError } from '../media/errors.ts';
@@ -60,7 +60,7 @@ function changedFields(before: object | null, after: object | null): string[] {
 export async function contentLanguages(
   db: Executor,
 ): Promise<{ codes: string[]; primary: string }> {
-  const { languages } = await exportInstanceConfig(db);
+  const { languages } = await instanceSettings(db);
   return { codes: languages.content.map((l) => l.code), primary: languages.primary };
 }
 

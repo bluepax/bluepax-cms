@@ -67,3 +67,25 @@ export function refuseOverlappingQueries(): void {
   };
   proto[installed] = true;
 }
+
+/**
+ * Runs `run` and returns the text of every query sent meanwhile, on any client of this process
+ * (a pool query and a query inside a transaction both count once). For tests that pin how much
+ * a hot path reads; nothing else may query at the same time.
+ */
+export async function recordQueries(run: () => Promise<unknown>): Promise<string[]> {
+  const proto = pg.Client.prototype as unknown as Record<PropertyKey, unknown>;
+  const query = proto['query'] as (this: unknown, ...args: unknown[]) => unknown;
+  const texts: string[] = [];
+  proto['query'] = function (this: unknown, ...args: unknown[]) {
+    const [config] = args;
+    texts.push(String(typeof config === 'string' ? config : (config as { text?: unknown })?.text));
+    return query.apply(this, args);
+  };
+  try {
+    await run();
+  } finally {
+    proto['query'] = query;
+  }
+  return texts;
+}

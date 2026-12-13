@@ -6,12 +6,12 @@ import { schema, type Executor } from '@bluepax/db';
 import { routeFixedSegments } from '@bluepax/presets';
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import { copiesUsingSlugs, copiesWithSlug } from '../../content/working-copies.ts';
-import { exportInstanceConfig } from '../../instance.ts';
+import { instanceSettings } from '../../instance.ts';
 import { PageError } from './errors.ts';
 
 /** Reserved slugs: the configured ones (frontend section) and the route templates' segments. */
 export async function reservedSlugs(db: Executor): Promise<Set<string>> {
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   return new Set([...config.frontend.reservedSlugs, ...routeFixedSegments(config.frontend.routes)]);
 }
 

@@ -7,7 +7,7 @@ import {
   runMigrations,
   type Database,
 } from '@bluepax/db';
-import { freshTestDatabase } from '@bluepax/db/testing';
+import { freshTestDatabase, recordQueries } from '@bluepax/db/testing';
 import {
   configFromPreset,
   parseConfigYaml,
@@ -21,9 +21,11 @@ import {
   enabledOptionalModules,
   exportInstanceConfig,
   initializeInstance,
+  instanceSettings,
   instanceState,
 } from './instance.ts';
 import { migrationSetNames } from './modules.ts';
+import { catalogSetup } from './modules/catalog/common.ts';
 import { listRoles } from './modules/users/accounts.ts';
 
 // Integration test: needs a PostgreSQL server (TEST_DATABASE_URL).
@@ -240,6 +242,23 @@ describe.skipIf(!baseUrl)('instance initialisation', { timeout: 30_000 }, () => 
       source: 'config-file',
     });
     expect(await exportInstanceConfig(target)).toEqual(exported);
+
+    // What every request and every catalog save reads is the settings: two queries (the
+    // sections and the module switches), and one more for the brand switch — never the post
+    // categories or the catalog's types, categories, specs, options and brands, however many
+    // there are. Only the export reads those.
+    const tables = /"(post_categories|catalog_types|categories|spec_\w+|brands)"/;
+    const settings = await recordQueries(() => instanceSettings(source));
+    expect(settings).toHaveLength(2);
+    expect(settings.filter((text) => tables.test(text))).toEqual([]);
+    expect(await instanceSettings(source)).not.toHaveProperty('catalog');
+    expect(await instanceSettings(source)).not.toHaveProperty('posts');
+    const setup = await recordQueries(() => catalogSetup(source));
+    expect(setup).toHaveLength(3);
+    expect(setup.filter((text) => tables.test(text))).toEqual([]);
+    expect(await catalogSetup(source)).toMatchObject({ brandsEnabled: false, primary: 'zh-Hans' });
+    const whole = await recordQueries(() => exportInstanceConfig(source));
+    expect(whole.filter((text) => tables.test(text)).length).toBeGreaterThan(4);
   });
 
   it('starts local only, even from the export of a mirrored instance (docs/adr/0029, 0030)', async () => {

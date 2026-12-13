@@ -1,6 +1,6 @@
-import { CATALOG_CATEGORIES, CATALOG_MANAGE } from '#lib/server/catalog-actions.ts';
+import { CATALOG_CATEGORIES, CATALOG_EDIT, CATALOG_MANAGE } from '#lib/server/catalog-actions.ts';
 import { requireUser } from '#lib/server/guard.ts';
-import { exportInstanceConfig } from '#lib/server/instance.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
 import { getDatabase } from '#lib/server/runtime.ts';
 import type { LayoutServerLoad } from './$types';
@@ -10,11 +10,12 @@ import type { LayoutServerLoad } from './$types';
 // which also answers 404 while the module is off.
 export const load: LayoutServerLoad = async ({ locals }) => {
   const user = requireUser(locals);
-  const { languages } = await exportInstanceConfig(getDatabase());
+  const { languages } = await instanceSettings(getDatabase());
   return {
     languages: languages.content,
     primaryLanguage: languages.primary,
     catalogNav: {
+      items: can(user, CATALOG_EDIT),
       categories: can(user, CATALOG_CATEGORIES),
       manage: can(user, CATALOG_MANAGE),
     },

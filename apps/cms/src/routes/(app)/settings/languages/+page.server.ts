@@ -1,5 +1,5 @@
 import { requirePermission } from '#lib/server/guard.ts';
-import { exportInstanceConfig } from '#lib/server/instance.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import { languagesInput } from '#lib/server/modules/site/forms.ts';
 import { saveLanguages } from '#lib/server/modules/site/settings.ts';
 import { getDatabase } from '#lib/server/runtime.ts';
@@ -8,7 +8,7 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
   requirePermission(locals, SITE_PERMISSION);
-  const { languages } = await exportInstanceConfig(getDatabase());
+  const { languages } = await instanceSettings(getDatabase());
   return { admin: languages.admin };
 };
 

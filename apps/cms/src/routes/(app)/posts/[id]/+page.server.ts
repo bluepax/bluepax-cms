@@ -1,7 +1,7 @@
 import { richTextMedia } from '@bluepax/cms-blocks';
 import { redirect } from '@sveltejs/kit';
 import { field, requirePermission } from '#lib/server/guard.ts';
-import { exportInstanceConfig } from '#lib/server/instance.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
 import { getMediaViews } from '#lib/server/modules/media/library.ts';
 import { authorOptions } from '#lib/server/modules/posts/authors.ts';
@@ -61,7 +61,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     termOptions(db, 'category'),
     termOptions(db, 'tag'),
     authorOptions(db),
-    exportInstanceConfig(db),
+    instanceSettings(db),
     translation ? postRevisions(db, post.id, locale) : [],
   ]);
   return {

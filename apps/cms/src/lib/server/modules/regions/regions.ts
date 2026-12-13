@@ -13,7 +13,7 @@ import { canonicalLocale, type RelationType } from '@bluepax/presets';
 import { asc, count, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
-import { exportInstanceConfig, updateInstanceConfig } from '../../instance.ts';
+import { instanceSettings, updateInstanceConfig } from '../../instance.ts';
 import { emitRegionsUpdated } from '../../webhooks/outbox.ts';
 import { MediaError } from '../media/errors.ts';
 import {
@@ -415,7 +415,7 @@ export async function deleteOffice(db: Database, id: string, actor: Actor): Prom
 // Relation types (the `regions` section of the instance configuration)
 
 export async function readRelationTypes(db: Executor): Promise<RelationType[]> {
-  return (await exportInstanceConfig(db)).regions.relationTypes;
+  return (await instanceSettings(db)).regions.relationTypes;
 }
 
 export interface RelationTypeInput {

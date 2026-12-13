@@ -65,7 +65,7 @@ import {
   type CopyRow,
   type RevisionSummary,
 } from '../../content/working-copies.ts';
-import { exportInstanceConfig } from '../../instance.ts';
+import { instanceSettings } from '../../instance.ts';
 import { log } from '../../log.ts';
 import { trackContent } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
@@ -125,7 +125,7 @@ export interface PostsSetup {
 }
 
 export async function postsSetup(db: Executor): Promise<PostsSetup> {
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   return {
     languages: config.languages.content.map((l) => ({ code: l.code, dir: l.dir })),
     primary: config.languages.primary,

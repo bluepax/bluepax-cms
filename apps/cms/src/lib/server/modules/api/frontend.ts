@@ -6,7 +6,7 @@ import { schema, type Database, type Executor } from '@bluepax/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
-import { exportInstanceConfig, updateInstanceConfig } from '../../instance.ts';
+import { instanceSettings, updateInstanceConfig } from '../../instance.ts';
 import { decrypt, encrypt, randomToken } from '../../security/crypto.ts';
 import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import { configInputError, InvalidInputError } from '../site/values.ts';
@@ -32,7 +32,7 @@ async function frontendRow(db: Executor) {
 }
 
 export async function frontendState(db: Executor): Promise<FrontendState> {
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   const row = await frontendRow(db);
   return {
     baseUrl: config.frontend.baseUrl,
@@ -137,7 +137,7 @@ export async function createPreviewLink(
   if (!row) return null;
   const secret = await previewSecret(db, key);
   if (!secret) throw new PreviewUnavailableError('no preview secret');
-  const { baseUrl } = (await exportInstanceConfig(db)).frontend;
+  const { baseUrl } = (await instanceSettings(db)).frontend;
   const { token, expiresAt } = createPreviewToken(secret, target, now);
   return { url: previewUrl(baseUrl, token), expiresAt };
 }

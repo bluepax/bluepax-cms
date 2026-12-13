@@ -16,7 +16,7 @@ import {
 } from '@bluepax/presets';
 import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
-import { exportInstanceConfig } from '../instance.ts';
+import { instanceSettings } from '../instance.ts';
 import { locationOf, normalizeSource } from '../modules/seo/paths.ts';
 
 /**
@@ -51,7 +51,7 @@ export interface RoutingSetup {
   primary: string;
 }
 
-export function routingSetup(config: InstanceConfig): RoutingSetup {
+export function routingSetup(config: Pick<InstanceConfig, 'frontend' | 'languages'>): RoutingSetup {
   return {
     templates: config.frontend.routes,
     languages: config.languages.content.map((l) => l.code),
@@ -60,7 +60,7 @@ export function routingSetup(config: InstanceConfig): RoutingSetup {
 }
 
 export async function currentRouting(db: Executor): Promise<RoutingSetup> {
-  return routingSetup(await exportInstanceConfig(db));
+  return routingSetup(await instanceSettings(db));
 }
 
 export function entryPath(templates: RouteTemplates, entry: RouteEntry): string {

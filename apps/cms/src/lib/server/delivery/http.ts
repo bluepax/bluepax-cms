@@ -12,7 +12,7 @@ import type { ModuleRegistry } from '@bluepax/core';
 import type { Database } from '@bluepax/db';
 import type { StorageDriver } from '@bluepax/storage';
 import { bearer, errorResponse, jsonResponse as json, rateLimited } from '../api-http.ts';
-import { exportInstanceConfig } from '../instance.ts';
+import { instanceSettings } from '../instance.ts';
 import { log } from '../log.ts';
 import { authenticateDeliveryToken } from '../modules/api/tokens.ts';
 import { SlidingWindowLimiter } from '../security/rate-limit.ts';
@@ -53,7 +53,7 @@ const ALLOWED_HEADERS = 'Authorization, Content-Type, If-None-Match';
 
 /** Origins a browser may call from: the frontend's and the CMS's own (chapter 6, "CORS 白名单"). */
 async function allowedOrigins(db: Database, own: string): Promise<Set<string>> {
-  const { frontend } = await exportInstanceConfig(db);
+  const { frontend } = await instanceSettings(db);
   return new Set([new URL(frontend.baseUrl).origin, own]);
 }
 

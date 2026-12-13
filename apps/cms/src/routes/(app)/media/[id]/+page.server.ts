@@ -2,7 +2,7 @@ import { error, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { m } from '#lib/paraglide/messages.js';
 import { requirePermission } from '#lib/server/guard.ts';
-import { exportInstanceConfig } from '#lib/server/instance.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import {
   MEDIA_PERMISSION,
   mediaAction,
@@ -38,7 +38,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     if (err instanceof MediaError && err.code === 'not_found') error(404, m.error_not_found());
     throw err;
   }
-  const [folders, config] = await Promise.all([listAllFolders(db), exportInstanceConfig(db)]);
+  const [folders, config] = await Promise.all([listAllFolders(db), instanceSettings(db)]);
   const { processing } = detail.view;
   return {
     media: detail,

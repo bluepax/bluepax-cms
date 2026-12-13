@@ -11,7 +11,7 @@ import type { Database } from '@bluepax/db';
 import { offsiteKey, runBackup, runOffsiteSync, type Jobs } from '@bluepax/jobs';
 import type { StorageDriver } from '@bluepax/storage';
 import { readBackupSettings, retentionPolicy, syncBackupSchedule } from './backups.ts';
-import { exportInstanceConfig } from './instance.ts';
+import { instanceSettings } from './instance.ts';
 import { log } from './log.ts';
 import {
   IMAGE_RELAY_INTERVAL_MS,
@@ -151,7 +151,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   // tried once more (docs/adr/0029).
   await jobs.work('cleanup', async () => {
     const webhookDeliveries = await cleanupWebhookDeliveries(db);
-    const { logs } = await exportInstanceConfig(db);
+    const { logs } = await instanceSettings(db);
     const removed = await cleanupLogs(db, logs);
     const retried = await retryMirrorFailures(db, { daily: true });
     log('info', 'cleaned up', {

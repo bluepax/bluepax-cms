@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { seoSchema } from '../../content/seo.ts';
 import { pgError } from '../../content/status.ts';
 import { copiesWithSlug } from '../../content/working-copies.ts';
-import { exportInstanceConfig } from '../../instance.ts';
+import { instanceSettings } from '../../instance.ts';
 import { MediaError } from '../media/errors.ts';
 import {
   prepareMediaUse,
@@ -19,6 +19,7 @@ import {
 } from '../media/library.ts';
 import { sameJson } from '../pages/blocks.ts';
 import { CatalogError } from './errors.ts';
+import { CATALOG_SETTINGS_KEY } from './seeds.ts';
 
 export interface Actor {
   id: string;
@@ -40,21 +41,37 @@ export interface CatalogSetup {
   frontendBaseUrl: string;
 }
 
-/** Content languages, the primary language, the time zone and the brand switch. */
+/**
+ * Whether catalog items have a brand; on until someone switches the dictionary off. It is the
+ * one part of the `catalog` configuration section that is a setting (docs/adr/0037); the rest is
+ * read from the tables, for exports only.
+ */
+export async function brandsEnabled(db: Executor): Promise<boolean> {
+  const [row] = await db
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(eq(schema.settings.key, CATALOG_SETTINGS_KEY));
+  return (row?.value as { brandsEnabled?: unknown } | undefined)?.brandsEnabled !== false;
+}
+
+/**
+ * Content languages, the primary language, the time zone and the brand switch. It runs on every
+ * save and page of the catalog, so it reads the settings only, never the dictionaries.
+ */
 export async function catalogSetup(db: Executor): Promise<CatalogSetup> {
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   return {
     languages: config.languages.content.map((l) => ({ code: l.code, dir: l.dir })),
     primary: config.languages.primary,
     timeZone: config.site.timezone,
-    brandsEnabled: config.catalog.brandsEnabled,
+    brandsEnabled: await brandsEnabled(db),
     frontendBaseUrl: config.frontend.baseUrl,
   };
 }
 
 export async function requireLanguage(db: Executor, locale: string): Promise<void> {
-  const { languages } = await catalogSetup(db);
-  if (!languages.some((l) => l.code === locale)) {
+  const { languages } = await instanceSettings(db);
+  if (!languages.content.some((l) => l.code === locale)) {
     throw new CatalogError('invalid', { fields: ['locale'] });
   }
 }

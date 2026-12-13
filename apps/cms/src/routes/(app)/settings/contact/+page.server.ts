@@ -1,5 +1,5 @@
 import { requirePermission } from '#lib/server/guard.ts';
-import { exportInstanceConfig } from '#lib/server/instance.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import { instantMessagingInput, socialInput, text } from '#lib/server/modules/site/forms.ts';
 import {
   contentLanguages,
@@ -16,7 +16,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   requirePermission(locals, SITE_PERMISSION);
   const db = getDatabase();
   const [config, contact, social] = await Promise.all([
-    exportInstanceConfig(db),
+    instanceSettings(db),
     readSiteData(db, 'site.contact'),
     readSiteData(db, 'site.social'),
   ]);
