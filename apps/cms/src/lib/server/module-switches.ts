@@ -11,9 +11,14 @@ import {
   type OptionalModuleId,
 } from '@bluepax/core';
 import { schema, type Database, type Executor } from '@bluepax/db';
+import { BLOCK_KEYS, type BlockKey } from '@bluepax/presets';
 import { sql } from 'drizzle-orm';
 import { audit } from './audit.ts';
-import { enabledOptionalModules, grantEditorPermissions } from './instance.ts';
+import {
+  enabledOptionalModules,
+  grantEditorPermissions,
+  updateInstanceConfig,
+} from './instance.ts';
 import { blockUsage } from './modules/pages/block-usage.ts';
 import { emitSiteUpdated } from './webhooks/outbox.ts';
 
@@ -93,6 +98,8 @@ export interface SwitchResult {
   changed: boolean;
   /** Content permissions the editor role got with this switch (first time on only). */
   granted: string[];
+  /** Blocks that joined the available blocks with this switch (first time on only). */
+  blocksAdded: string[];
 }
 
 /**
@@ -116,7 +123,9 @@ export async function switchModule(
     // The lock of the configuration: an export or a settings change never sees half a switch.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('bluepax:instance-config'))`);
     const switchedOn = await enabledOptionalModules(tx);
-    if (switchedOn.includes(id) === enabled) return { changed: false, granted: [] };
+    if (switchedOn.includes(id) === enabled) {
+      return { changed: false, granted: [], blocksAdded: [] };
+    }
     const active = registry.resolveEnabled(switchedOn);
 
     let usage = 0;
@@ -145,20 +154,44 @@ export async function switchModule(
         target: schema.instanceModules.moduleId,
         set: { enabled, updatedAt: sql`now()` },
       });
-    const granted = enabled
-      ? (await grantEditorPermissions(tx, registry)).flatMap((grant) => grant.permissions)
-      : [];
+    // Modules that are active for the first time through this switch: the editor role gets
+    // their content permissions and their blocks join the available blocks. Both happen once;
+    // later switches leave the role and the list to the admin (docs/adr/0037).
+    const grants = enabled ? await grantEditorPermissions(tx, registry) : [];
+    const granted = grants.flatMap((grant) => grant.permissions);
+    const blocksAdded = await offerBlocksOf(
+      tx,
+      registry,
+      grants.map((grant) => grant.module),
+    );
     await audit(tx, {
       action: enabled ? 'site.module_enable' : 'site.module_disable',
       actorId: actor.id,
       targetType: 'module',
       targetId: id,
-      details: enabled ? { editorPermissions: granted } : { pagesUsingBlocks: usage },
+      details: enabled ? { editorPermissions: granted, blocksAdded } : { pagesUsingBlocks: usage },
       ip: actor.ip,
     });
     await emitSiteUpdated(tx);
-    return { changed: true, granted };
+    return { changed: true, granted, blocksAdded };
   });
+}
+
+/** Adds the blocks of the given modules to the available blocks; returns those that were new. */
+async function offerBlocksOf(
+  tx: Executor,
+  registry: ModuleRegistry,
+  modules: readonly ModuleId[],
+): Promise<BlockKey[]> {
+  const provided = new Set(modules.flatMap((module) => registry.get(module)?.blocks ?? []));
+  if (provided.size === 0) return [];
+  const { before, after } = await updateInstanceConfig(tx, (config) => {
+    config.blocks.available = BLOCK_KEYS.filter(
+      (key) => config.blocks.available.includes(key) || provided.has(key),
+    );
+    return config;
+  });
+  return after.blocks.available.filter((key) => !before.blocks.available.includes(key));
 }
 
 /**

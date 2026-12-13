@@ -4,6 +4,7 @@
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
+  import { blockName } from '#lib/pages.ts';
   import { m } from '#lib/paraglide/messages.js';
   import type { PageProps } from './$types';
 
@@ -13,10 +14,27 @@
   const name = (id: string) => messages[`module_${id}`]?.() ?? id;
   const names = (ids: readonly string[]) => ids.map(name).join(', ');
 
-  const failure = $derived(form && 'failed' in form ? form : null);
+  const failed = $derived(form && 'failed' in form ? form : null);
+  const failure = $derived(failed?.failed === 'modules' ? failed : null);
   // The question before switching off a module whose blocks are in use.
   const question = $derived(failure?.error === 'confirm_required' ? failure : null);
+  // The available blocks: a refused save, and the question before unticking blocks in use.
+  const blocksFailure = $derived(failed?.failed === 'blocks' ? failed : null);
+  const blocksQuestion = $derived(
+    blocksFailure?.error === 'confirm_required' ? blocksFailure : null,
+  );
+  // After a refused save the form shows what was ticked, not what is stored.
+  const ticked = $derived(
+    blocksFailure
+      ? blocksFailure.blocks
+      : data.blocks.filter((block) => block.available).map((block) => block.key as string),
+  );
   const errorText = $derived.by(() => {
+    if (blocksFailure && !blocksQuestion) {
+      return blocksFailure.error === 'empty'
+        ? m.modules_blocks_error_empty()
+        : m.modules_blocks_error_unknown_block();
+    }
     if (!failure || question) return null;
     if (failure.error === 'module_dependencies') {
       return m.modules_error_module_dependencies({ modules: names(failure.modules) });
@@ -29,6 +47,7 @@
   });
   const saved = $derived(form && 'saved' in form ? form : null);
   const granted = $derived(saved?.granted ?? []);
+  const blocksAdded = $derived(saved?.blocksAdded ?? []);
 </script>
 
 <svelte:head>
@@ -43,9 +62,18 @@
 {#if saved}
   <Alert.Root class="mb-6 max-w-3xl" role="status">
     <Alert.Description>
-      {saved.saved === 'enabled' ? m.modules_enabled_notice() : m.modules_disabled_notice()}
+      {#if saved.saved === 'blocks'}
+        {m.modules_blocks_saved()}
+      {:else if saved.saved === 'blocks_unchanged'}
+        {m.modules_blocks_unchanged()}
+      {:else}
+        {saved.saved === 'enabled' ? m.modules_enabled_notice() : m.modules_disabled_notice()}
+      {/if}
       {#if granted.length > 0}
         {m.modules_granted({ permissions: granted.join(', ') })}
+      {/if}
+      {#if blocksAdded.length > 0}
+        {m.modules_blocks_added({ blocks: blocksAdded.map(blockName).join(', ') })}
       {/if}
     </Alert.Description>
   </Alert.Root>
@@ -126,5 +154,50 @@
         </li>
       {/each}
     </ul>
+  </Card.Content>
+</Card.Root>
+
+<Card.Root class="mt-6 max-w-3xl">
+  <Card.Header>
+    <Card.Title>{m.modules_blocks_title()}</Card.Title>
+    <Card.Description>{m.modules_blocks_hint()}</Card.Description>
+  </Card.Header>
+  <Card.Content>
+    <form method="POST" action="?/blocks" use:enhance class="grid gap-4">
+      <ul class="grid gap-2 sm:grid-cols-2">
+        {#each data.blocks as block (block.key)}
+          <li data-block={block.key}>
+            <label class="flex flex-wrap items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="blocks"
+                value={block.key}
+                checked={ticked.includes(block.key)}
+              />
+              <span>{blockName(block.key)}</span>
+              {#if block.module === null}
+                <Badge variant="outline">{m.modules_blocks_no_module()}</Badge>
+              {:else if !block.moduleActive}
+                <Badge variant="outline">{m.modules_blocks_module_off()}</Badge>
+              {/if}
+            </label>
+          </li>
+        {/each}
+      </ul>
+      {#if blocksQuestion}
+        <Alert.Root role="alert">
+          <Alert.Title>{m.modules_blocks_confirm_title()}</Alert.Title>
+          <Alert.Description>
+            <p>{m.modules_blocks_confirm_text({ count: blocksQuestion.count })}</p>
+            <input type="hidden" name="confirm" value={blocksQuestion.count} />
+          </Alert.Description>
+        </Alert.Root>
+      {/if}
+      <div>
+        <Button type="submit" variant={blocksQuestion ? 'destructive' : 'default'}>
+          {blocksQuestion ? m.modules_blocks_confirm_button() : m.save()}
+        </Button>
+      </div>
+    </form>
   </Card.Content>
 </Card.Root>
