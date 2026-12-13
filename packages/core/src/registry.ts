@@ -1,10 +1,13 @@
-import type { ModuleManifest } from './manifest.ts';
+import type { ConversionEventDeclaration, ModuleManifest } from './manifest.ts';
 import { isCoreModule, isModuleId, MODULE_TABLE, type ModuleId } from './modules.ts';
 
 const NAME = '[a-z][a-z0-9_]*';
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 // Webhook events are `<object>.<event>`, as in the event table of chapter 6 (e.g. `content.published`).
 const WEBHOOK_EVENT = new RegExp(`^${NAME}\\.${NAME}$`);
+
+/** Conversion event keys, e.g. `im_click`; also checked by the instance configuration. */
+const EVENT_KEY = new RegExp(`^${NAME}$`);
 
 export class ModuleRegistryError extends Error {
   override name = 'ModuleRegistryError';
@@ -21,6 +24,14 @@ export class ModuleRegistry {
       throw new ModuleRegistryError(`module "${manifest.id}" is registered twice`);
     }
     validateManifest(manifest);
+    for (const event of manifest.conversionEvents ?? []) {
+      const owner = this.all().find((m) => m.conversionEvents?.some((e) => e.key === event.key));
+      if (owner) {
+        throw new ModuleRegistryError(
+          `module "${manifest.id}": conversion event "${event.key}" is already declared by "${owner.id}"`,
+        );
+      }
+    }
     this.#modules.set(manifest.id, manifest);
     return this;
   }
@@ -76,6 +87,31 @@ export class ModuleRegistry {
     return enabled;
   }
 
+  /** Registered modules that depend on the given one directly. */
+  dependents(id: ModuleId): ModuleId[] {
+    return this.all()
+      .filter((m) => m.dependsOn?.includes(id))
+      .map((m) => m.id)
+      .sort();
+  }
+
+  /**
+   * The module a permission point belongs to (`<moduleId>.<action>`); undefined for a name
+   * that no registered module could have declared.
+   */
+  moduleOfPermission(permission: string): ModuleId | undefined {
+    const id = permission.slice(0, Math.max(permission.indexOf('.'), 0));
+    return isModuleId(id) && this.#modules.has(id) ? id : undefined;
+  }
+
+  /** Conversion events of the given modules, in registration order. */
+  conversionEvents(ids: Iterable<ModuleId>): ConversionEventDeclaration[] {
+    const wanted = new Set(ids);
+    return this.all()
+      .filter((m) => wanted.has(m.id))
+      .flatMap((m) => [...(m.conversionEvents ?? [])]);
+  }
+
   /** All permission points of the given modules. */
   permissions(ids: Iterable<ModuleId>): string[] {
     const result: string[] = [];
@@ -129,6 +165,13 @@ function validateManifest(m: ModuleManifest): void {
 
   for (const e of m.webhookEvents ?? []) {
     if (!WEBHOOK_EVENT.test(e)) fail(`invalid webhook event "${e}", expected "<object>.<event>"`);
+  }
+
+  const events = new Set<string>();
+  for (const e of m.conversionEvents ?? []) {
+    if (!EVENT_KEY.test(e.key)) fail(`invalid conversion event key "${e.key}"`);
+    if (events.has(e.key)) fail(`conversion event "${e.key}" is declared twice`);
+    events.add(e.key);
   }
 
   for (const e of m.endpoints ?? []) {
