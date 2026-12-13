@@ -80,6 +80,7 @@ import {
   type BlockOffer,
 } from './blocks.ts';
 import { unknownBlockReferences } from '../posts/references.ts';
+import { unknownNetworkReferences } from '../regions/references.ts';
 import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
 import { pageBodyText } from '../../search/text.ts';
 import { containsFolded } from '../../search/admin.ts';
@@ -942,6 +943,14 @@ async function usesOf(db: Executor, content: PageContent): Promise<MediaUse[]> {
   return withOgFallback(db, contentMediaUses(content), content.seo.ogImage);
 }
 
+/** Form fields of blocks that name a record that does not exist (posts, regions, entities). */
+async function unknownReferences(tx: Executor, blocks: readonly Block[]): Promise<string[]> {
+  return [
+    ...(await unknownBlockReferences(tx, blocks)),
+    ...(await unknownNetworkReferences(tx, blocks)),
+  ];
+}
+
 /**
  * Stores edited content of a language: into its working copy when the language is live (or has
  * a working copy already), else into the language version itself, which is not online. Content
@@ -961,8 +970,9 @@ async function storeContent(
   const own = await rowContent(tx, row);
   const before = copy ? readContent(copy.content) : own;
   if (content.slug !== row.slug) await checkSlug(tx, locale, content.slug, pageId);
-  // Featured-posts and latest-posts blocks may only name posts and categories that exist.
-  const unknown = await unknownBlockReferences(tx, content.blocks);
+  // Featured-posts and latest-posts blocks may only name posts and categories that exist, the
+  // service network block only regions and legal entities that exist.
+  const unknown = await unknownReferences(tx, content.blocks);
   if (unknown.length > 0) throw new PageError('invalid', { fields: unknown });
   const intoCopy = row.status === 'published' || copy !== undefined;
   if (intoCopy) {
@@ -1038,7 +1048,7 @@ async function publishLocked(
   if (content.slug !== row.slug) {
     await checkSlug(tx, locale, content.slug, pageId, { copies: false });
   }
-  const unknown = await unknownBlockReferences(tx, content.blocks);
+  const unknown = await unknownReferences(tx, content.blocks);
   if (unknown.length > 0) throw new PageError('invalid', { fields: unknown });
   const webhook = await trackContent(tx, { type: 'page', id: pageId });
 

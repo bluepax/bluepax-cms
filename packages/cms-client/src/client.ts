@@ -17,6 +17,7 @@ import type {
   PostList,
   Preview,
   RedirectList,
+  RegionList,
   Resolution,
   SearchResults,
   Robots,
@@ -230,6 +231,14 @@ export class CmsClient {
   /** `GET /authors/{slug}`: an author with a public author page. */
   getAuthor(slug: string, query: LocaleQuery = {}, options?: RequestOptions): Promise<Author> {
     return this.#call('getAuthor', { slug }, { ...query }, options);
+  }
+
+  /**
+   * `GET /regions`: the regions with their offices and the relation types, in one language.
+   * 404 while the regions module is off.
+   */
+  listRegions(query: LocaleQuery = {}, options?: RequestOptions): Promise<RegionList> {
+    return this.#call('listRegions', {}, { ...query }, options);
   }
 
   /** `GET /schema/blocks`: JSON Schemas of the blocks this instance offers and of rich text. */

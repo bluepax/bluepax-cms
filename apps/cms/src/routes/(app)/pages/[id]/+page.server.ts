@@ -34,6 +34,7 @@ import {
 } from '#lib/server/pages-actions.ts';
 import { getDatabase, getJobs } from '#lib/server/runtime.ts';
 import { parseZonedInput } from '#lib/time.ts';
+import { networkOptions } from '#lib/server/modules/regions/references.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
@@ -67,12 +68,16 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
         block.type === 'featured-posts' ? block.data.postIds : [],
       )
     : [];
-  const [views, { site }, postCategories, posts, revisions] = await Promise.all([
+  const [views, { site }, postCategories, posts, revisions, network] = await Promise.all([
     getMediaViews(db, storage, mediaIds),
     exportInstanceConfig(db),
     termOptions(db, 'category'),
     postIds.length > 0 ? pickPosts(db, { locale, ids: [...new Set(postIds)] }) : [],
     translation ? pageRevisions(db, page.id, locale) : [],
+    // What the service network block can pick; nothing while the block is not offered.
+    setup.offer.blocks.includes('service-network')
+      ? networkOptions(db)
+      : { entities: [], regions: [] },
   ]);
   return {
     page,
@@ -104,6 +109,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     routes: setup.routes,
     site: { name: site.name, publisher: site.publisher },
     postCategories,
+    network,
     posts: Object.fromEntries(posts.map((p) => [p.id, p])),
     revisions,
     /** Set after a rollback, which redirects back here. */

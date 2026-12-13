@@ -22,6 +22,9 @@ const WEBHOOKS: Record<string, string> = {
     'paths of the pages using it',
   'redirects.updated':
     'Entries of the redirect table changed (301 or 410); `paths` are their source paths',
+  'regions.updated':
+    'Regions, offices or relation types changed; `paths` are the pages with the service ' +
+    'network block',
   'webhook.test': 'Sent from "接入与 API" to check the setup; `paths` is empty',
 };
 

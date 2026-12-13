@@ -1,6 +1,7 @@
 // `GET /pages/{slug}` (docs/spec/README.md chapter 6; docs/adr/0009, 0012): a published block page
 // in one language. Block `data` stays exactly as the block JSON Schema describes it; what the CMS
-// derives sits next to it: the safe HTML of rich text fields and the posts of post blocks. Media
+// derives sits next to it: the safe HTML of rich text fields, the posts of post blocks and the
+// legal entities and regions of the service network block (office logos come inside them). Media
 // referenced by blocks and rich text come once, in `media`, by ID. Blocks this instance no longer
 // offers are left out, features of switched-off modules get their "off" value (chapter 3).
 import {
@@ -21,6 +22,7 @@ import type { DeliveredBlock, Page } from '@bluepax/cms-client/contract';
 import { iso, notFound, requestLocale, type DeliveryContext } from './context.ts';
 import { richTextHtml } from './html.ts';
 import { compact, publishedPostSummaries } from './posts.ts';
+import { serviceNetwork } from './regions.ts';
 import { buildSeo, firstImage, PublisherCache, websiteNode } from './seo.ts';
 
 const t = schema.pagesTranslations;
@@ -132,6 +134,12 @@ async function deliverBlock(
         limit: block.data.limit,
       });
       break;
+    case 'service-network': {
+      const network = await serviceNetwork(ctx, locale, block.data);
+      delivered.legalEntities = network.legalEntities;
+      delivered.regions = network.regions;
+      break;
+    }
     default:
       break;
   }

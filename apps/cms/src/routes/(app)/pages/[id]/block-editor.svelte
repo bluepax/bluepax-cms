@@ -6,6 +6,12 @@
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- edited through typed fields below
     data: any;
   }
+
+  /** What the service network block can pick: legal entities and regions with their names. */
+  export interface NetworkOptions {
+    entities: { id: string; names: Record<string, string> }[];
+    regions: { id: string; names: Record<string, string> }[];
+  }
 </script>
 
 <script lang="ts">
@@ -37,6 +43,7 @@
     lang,
     primary,
     postCategories,
+    network,
     posts = $bindable(),
     invalid,
     onchange,
@@ -47,6 +54,7 @@
     primary: string;
     /** Post categories with their names, for the featured-posts and latest-posts blocks. */
     postCategories: { id: string; names: Record<string, string> }[];
+    network: NetworkOptions;
     /** Posts shown in featured-posts blocks, by ID; the post picker adds to it. */
     posts: Record<string, PickedPost>;
     offered: string[];
@@ -265,6 +273,76 @@
     </select>
     <span class="text-muted-foreground text-xs">{hint}</span>
   </label>
+{/snippet}
+
+{#snippet picked(
+  owner: Record<string, string[]>,
+  key: string,
+  options: NetworkOptions['regions'],
+  label: string,
+  path: string,
+)}
+  {@const ids = owner[key] ?? []}
+  <div class="grid gap-2 text-sm">
+    <span class="font-medium">{label}</span>
+    {#each ids as id, n (id)}
+      {@const option = options.find((o) => o.id === id)}
+      <div class="flex items-center gap-1">
+        <span
+          class="flex-1 truncate rounded-md border px-3 py-1.5"
+          class:border-destructive={invalid(`${path}.${n}`)}
+        >
+          {option ? labelIn(option.names, lang, primary) : m.blocks_network_missing()}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          disabled={n === 0}
+          aria-label={m.blocks_move_up()}
+          onclick={() => move(ids, n, -1)}
+        >
+          <ArrowUpIcon class="size-4" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          disabled={n === ids.length - 1}
+          aria-label={m.blocks_move_down()}
+          onclick={() => move(ids, n, 1)}
+        >
+          <ArrowDownIcon class="size-4" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={m.blocks_remove()}
+          onclick={() => remove(ids, n)}
+        >
+          <Trash2Icon class="size-4" />
+        </Button>
+      </div>
+    {/each}
+    <select
+      class={selectClass}
+      aria-label={label}
+      value=""
+      onchange={(event) => {
+        const id = event.currentTarget.value;
+        event.currentTarget.value = '';
+        if (!id) return;
+        owner[key] = [...ids, id];
+        onchange();
+      }}
+    >
+      <option value="">{ids.length === 0 ? m.blocks_network_all() : m.blocks_network_add()}</option>
+      {#each options.filter((o) => !ids.includes(o.id)) as option (option.id)}
+        <option value={option.id}>{labelIn(option.names, lang, primary)}</option>
+      {/each}
+    </select>
+  </div>
 {/snippet}
 
 {#snippet addItem(list: unknown[], max: number, item: () => unknown)}
@@ -553,6 +631,41 @@
               />
             </label>
             {@render categoryField(d, field(i, 'categoryId'), m.blocks_posts_category_latest())}
+          </div>
+        {:else if block.type === 'service-network'}
+          {@render text(d, 'title', m.blocks_title_field(), field(i, 'title'), 200)}
+          <p class="text-muted-foreground text-xs">{m.blocks_network_hint()}</p>
+          <div class="grid items-start gap-4">
+            <div class="grid gap-3">
+              <label class="flex items-center gap-2 text-sm">
+                <input type="checkbox" bind:checked={d.showLegalEntities} {onchange} />
+                {m.blocks_network_entities()}
+              </label>
+              {#if d.showLegalEntities}
+                {@render picked(
+                  d,
+                  'legalEntityIds',
+                  network.entities,
+                  m.blocks_network_entities_pick(),
+                  field(i, 'legalEntityIds'),
+                )}
+              {/if}
+            </div>
+            <div class="grid gap-3">
+              <label class="flex items-center gap-2 text-sm">
+                <input type="checkbox" bind:checked={d.showRegions} {onchange} />
+                {m.blocks_network_regions()}
+              </label>
+              {#if d.showRegions}
+                {@render picked(
+                  d,
+                  'regionIds',
+                  network.regions,
+                  m.blocks_network_regions_pick(),
+                  field(i, 'regionIds'),
+                )}
+              {/if}
+            </div>
           </div>
         {:else if block.type === 'contact-cta'}
           {@render text(d, 'title', m.blocks_title_field(), field(i, 'title'), 200)}

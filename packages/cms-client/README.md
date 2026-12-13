@@ -82,6 +82,7 @@ if (route.status === 200 && route.type === 'post') {
 | `listTags({ locale, page, pageSize, slug })`                   | `GET /tags`                                                             |
 | `listAuthors({ locale, page, pageSize })`                      | `GET /authors`                                                          |
 | `getAuthor(slug, { locale })`                                  | `GET /authors/{slug}`                                                   |
+| `listRegions({ locale })`                                      | `GET /regions` (regions module; 404 while it is off)                    |
 | `getBlockSchemas()`                                            | `GET /schema/blocks`                                                    |
 | `getPreview(token)`                                            | `GET /preview/{token}` (never cached)                                   |
 | `getSitemapIndex()`                                            | `GET /seo/sitemap`                                                      |
@@ -187,7 +188,8 @@ limit of 600 requests a minute per token. Serve the results page with `noindex` 
 ### Webhooks
 
 The CMS posts its events (`content.published`, `content.unpublished`, `content.deleted`,
-`content.slug_changed`, `site.updated`, `media.replaced`, `media.processed`, `webhook.test`…) to the
+`content.slug_changed`, `site.updated`, `regions.updated`, `media.replaced`, `media.processed`,
+`webhook.test`…) to the
 webhook URL set on "接入与 API", as JSON (`WebhookPayload`: `event`, `occurredAt`, `contentType`,
 `contentId`, `locale`, the affected frontend `paths`, `allPaths`, `pathChange`) signed with the
 webhook secret.

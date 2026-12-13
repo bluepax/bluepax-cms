@@ -29,7 +29,10 @@ robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
   The layout adds the search engines' site verification tags from `/site` (`verification`).
 - **Blocks**: the standard blocks (`src/lib/components/blocks/`); rich text is the API's safe HTML.
   `{@html}` is only used for the API's `html` fields and for JSON-LD. Unknown block types are skipped
-  and logged. Blocks 7, 8 and 10 wait for the catalog and regions endpoints (M4).
+  and logged. Block 10 (service network) shows the
+  legal entities and the offices by region that the CMS resolves into the block; an office's
+  "contact this office" link shows its e-mail address and phone number until the inquiry form
+  exists. Blocks 7 and 8 wait for the catalog endpoints (M4).
 - **Search** at `/search?q=…&locale=…` (`search` + `snippetParts`): a plain GET form in the header
   of every page searches the shown language, no JavaScript needed. Results show their type, title,
   and snippet with the matched words in `<mark>`, ten per page. `maxlength` on the form stops most
@@ -98,4 +101,4 @@ up to 10 seconds; those still queued when it stops are lost.
 
 ## Not included yet
 
-Inquiry forms, catalog, regions and tracking (M4); AI crawler reports through the Event API (1.1).
+Inquiry forms and catalog (M4); AI crawler reports through the Event API (1.1).

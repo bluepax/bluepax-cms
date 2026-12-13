@@ -5,6 +5,7 @@ import * as core from './schema/core.ts';
 import * as media from './schema/media.ts';
 import * as pages from './schema/pages.ts';
 import * as posts from './schema/posts.ts';
+import * as regions from './schema/regions.ts';
 import * as seo from './schema/seo.ts';
 import * as site from './schema/site.ts';
 
@@ -34,6 +35,7 @@ export type {
 } from './schema/media.ts';
 export type { ContentStatus, SeoFields } from './schema/pages.ts';
 export type { PostSource, RichTextJson } from './schema/posts.ts';
+export { OFFICE_LINK_TYPES, type OfficeLinkType } from './schema/regions.ts';
 export {
   REDIRECT_SOURCES,
   REDIRECT_STATUSES,
@@ -42,7 +44,16 @@ export {
 } from './schema/seo.ts';
 export type { AddressLines, Localized } from './schema/site.ts';
 
-export const fullSchema = { ...core, ...site, ...media, ...pages, ...posts, ...seo, ...api };
+export const fullSchema = {
+  ...core,
+  ...site,
+  ...media,
+  ...pages,
+  ...posts,
+  ...seo,
+  ...api,
+  ...regions,
+};
 export type Database = NodePgDatabase<typeof fullSchema>;
 /** A database or a transaction on it; functions that write take this so callers can group writes. */
 export type Executor = Database | Parameters<Parameters<Database['transaction']>[0]>[0];

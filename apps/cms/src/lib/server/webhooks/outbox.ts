@@ -8,7 +8,14 @@ import type { WebhookContentType, WebhookEvent, WebhookPayload } from '@bluepax/
 import { schema, type Executor } from '@bluepax/db';
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { currentRouting, type ContentRef } from '../content/routes.ts';
-import { pathUnion, snapshotPaths, USAGE_CONTENT, type PathSnapshot } from './paths.ts';
+import {
+  pagesWithBlocks,
+  pathUnion,
+  SERVICE_NETWORK_BLOCK,
+  snapshotPaths,
+  USAGE_CONTENT,
+  type PathSnapshot,
+} from './paths.ts';
 
 /** More affected paths than this become `allPaths` (refresh everything). */
 export const MAX_PATHS = 500;
@@ -143,6 +150,33 @@ export async function emitRedirectsUpdated(
     .where(eq(d.id, already.id));
 }
 
+/**
+ * `regions.updated` (docs/adr/0036): regions, offices or relation types changed. `paths` are the
+ * published pages with the service network block; a frontend with a page of its own for the
+ * network refreshes that one by the event's name. Written once per transaction.
+ */
+export async function emitRegionsUpdated(tx: Executor): Promise<void> {
+  if (!(await webhooksEnabled(tx))) return;
+  const d = schema.webhookDeliveries;
+  const [already] = await tx
+    .select({ id: d.id })
+    .from(d)
+    .where(and(eq(d.event, 'regions.updated'), eq(d.createdAt, sql`now()`)));
+  if (already) return;
+  const paths = await pagesWithBlocks(tx, await currentRouting(tx), [SERVICE_NETWORK_BLOCK]);
+  await writeDelivery(
+    tx,
+    webhookPayload('regions.updated', {
+      contentType: null,
+      contentId: null,
+      locale: null,
+      paths,
+      allPaths: false,
+      pathChange: null,
+    }),
+  );
+}
+
 /** Content events a tracker writes. */
 export type ContentEvent = 'content.published' | 'content.unpublished' | 'content.deleted';
 
@@ -261,6 +295,13 @@ async function mediaFields(tx: Executor, mediaId: string) {
     for (const usage of usages) {
       const type = USAGE_CONTENT[`${usage.module}/${usage.targetType}`];
       if (type) snapshots.push(await snapshotPaths(tx, setup, { type, id: usage.targetId }));
+    }
+    // An office's logo shows on the pages with the service network block (docs/adr/0036).
+    if (usages.some((usage) => usage.module === 'regions')) {
+      snapshots.push({
+        own: {},
+        related: await pagesWithBlocks(tx, setup, [SERVICE_NETWORK_BLOCK]),
+      });
     }
   }
   return {

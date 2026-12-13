@@ -39,6 +39,8 @@ const en = {
   next: 'Next',
   pageOf: (page: number, pages: number) => `Page ${page} of ${pages}`,
   contact: 'Contact',
+  contactOffice: 'Contact this office',
+  visitWebsite: 'Website',
   search: 'Search',
   searchLabel: 'Search this site',
   searchTitle: (q: string) => `Search: ${q}`,
@@ -89,6 +91,8 @@ const zh: Messages = {
   next: '下一页',
   pageOf: (page: number, pages: number) => `第 ${page} / ${pages} 页`,
   contact: '联系',
+  contactOffice: '联系该分部',
+  visitWebsite: '访问网站',
   search: '搜索',
   searchLabel: '搜索本站',
   searchTitle: (q: string) => `搜索：${q}`,
@@ -107,6 +111,16 @@ export function messages(locale: string | undefined): Messages {
 export function languageName(code: string): string {
   try {
     return new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** The name of a country or region in a language, e.g. `DE` → Germany; the code if unknown. */
+export function countryName(code: string, locale: string): string {
+  if (!code) return '';
+  try {
+    return new Intl.DisplayNames([locale], { type: 'region' }).of(code) ?? code;
   } catch {
     return code;
   }

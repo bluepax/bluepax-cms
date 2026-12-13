@@ -58,7 +58,11 @@ async function navigation(ctx: DeliveryContext, locale: string, menu: 'header' |
   return roots;
 }
 
-async function legalEntities(ctx: DeliveryContext, locale: string): Promise<Site['legalEntities']> {
+/** The legal entities with their locations in one language; also shown by block 10. */
+export async function legalEntities(
+  ctx: DeliveryContext,
+  locale: string,
+): Promise<Site['legalEntities']> {
   const entities = await ctx.db
     .select()
     .from(schema.legalEntities)

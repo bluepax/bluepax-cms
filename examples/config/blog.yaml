@@ -88,3 +88,6 @@ tracking:
   bodyCode: ''
   disabledEvents: []
   cspDomains: []
+regions:
+  # Relation types of the regions module's offices; unused while the module is off.
+  relationTypes: []

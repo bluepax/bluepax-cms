@@ -22,6 +22,21 @@ describe('blocks', () => {
     expect(MODULE_BLOCKS.catalog).toEqual(['category-entry', 'catalog-list']);
   });
 
+  it('lets the service network block show everything or a selection', () => {
+    const network = blockSchemas['service-network'];
+    expect(emptyBlockData('service-network')).toEqual({
+      title: '',
+      showLegalEntities: true,
+      showRegions: true,
+      legalEntityIds: [],
+      regionIds: [],
+    });
+    const id = '0b0e7a3e-6f0c-4f0e-9a43-2f6f2f1f6a01';
+    expect(network.safeParse({ showRegions: false, legalEntityIds: [id] }).success).toBe(true);
+    expect(network.safeParse({ regionIds: ['europe'] }).success).toBe(false);
+    expect(network.safeParse({ offices: [id] }).success).toBe(false);
+  });
+
   it('limits buttons, columns and unknown fields', () => {
     const hero = blockSchemas.hero;
     const button = { label: 'Go', url: '/en/start' };

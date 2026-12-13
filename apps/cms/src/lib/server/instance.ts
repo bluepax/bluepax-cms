@@ -32,6 +32,7 @@ const SECTIONS = [
   'backups',
   'logs',
   'tracking',
+  'regions',
 ] as const;
 const INSTANCE_KEY = 'instance';
 

@@ -116,6 +116,79 @@ export const postSummarySchema = z
   })
   .meta({ id: 'PostSummary' });
 
+export const legalEntitySchema = z
+  .object({
+    id: z.uuid(),
+    legalName: z.string(),
+    role: z.string(),
+    registrationNumber: z.string().nullable().describe('Null unless public'),
+    taxId: z.string().nullable().describe('Null unless public'),
+    email: z.string(),
+    phone: z.string(),
+    locations: z.array(
+      z.object({
+        id: z.uuid(),
+        name: z.string(),
+        address: z.object({ street: z.string(), locality: z.string(), region: z.string() }),
+        postalCode: z.string(),
+        country: z.string(),
+        phone: z.string(),
+        email: z.string(),
+        latitude: z.number().nullable(),
+        longitude: z.number().nullable(),
+        openingHours: z.string(),
+      }),
+    ),
+  })
+  .meta({ id: 'LegalEntity' });
+
+export const relationTypeSchema = z
+  .object({
+    key: z.string(),
+    label: z.string().describe('Empty when the type has no name in the language'),
+  })
+  .meta({ id: 'RelationType' });
+
+export const regionalOfficeSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    company: z.string(),
+    country: z.string().describe('ISO 3166-1 alpha-2, or empty'),
+    city: z.string(),
+    relationType: relationTypeSchema.nullable(),
+    tags: z.array(z.string()),
+    coverage: z.string(),
+    address: z.string(),
+    phone: z.string(),
+    email: z.string(),
+    logo: mediaSchema.nullable(),
+    link: z
+      .object({
+        type: z.enum(['none', 'external', 'contact']),
+        url: z.url().nullable().describe('The address of an `external` link, else null'),
+      })
+      .describe(
+        '`contact`: lead the visitor to the inquiry form with this office (while the inquiries ' +
+          "module is off, show the office's contact details instead); `none`: display only",
+      ),
+  })
+  .meta({ id: 'RegionalOffice' });
+
+export const regionSchema = z
+  .object({ id: z.uuid(), name: z.string(), offices: z.array(regionalOfficeSchema) })
+  .meta({ id: 'Region' });
+
+export const regionListSchema = z
+  .object({
+    locale: z.string(),
+    regions: z
+      .array(regionSchema)
+      .describe('Regions that have a name and at least one office in the language, in order'),
+    relationTypes: z.array(relationTypeSchema),
+  })
+  .meta({ id: 'RegionList' });
+
 export const blockSchema = z
   .object({
     id: z.uuid(),
@@ -128,6 +201,14 @@ export const blockSchema = z
       .array(postSummarySchema)
       .optional()
       .describe('Posts a featured-posts or latest-posts block shows'),
+    legalEntities: z
+      .array(legalEntitySchema)
+      .optional()
+      .describe('Legal entities a service-network block shows'),
+    regions: z
+      .array(regionSchema)
+      .optional()
+      .describe('Regions with their offices a service-network block shows'),
   })
   .meta({ id: 'Block' });
 
@@ -287,31 +368,7 @@ export const siteSchema = z
       primary: z.string(),
     }),
     publisher: publisherSchema,
-    legalEntities: z.array(
-      z.object({
-        id: z.uuid(),
-        legalName: z.string(),
-        role: z.string(),
-        registrationNumber: z.string().nullable().describe('Null unless public'),
-        taxId: z.string().nullable().describe('Null unless public'),
-        email: z.string(),
-        phone: z.string(),
-        locations: z.array(
-          z.object({
-            id: z.uuid(),
-            name: z.string(),
-            address: z.object({ street: z.string(), locality: z.string(), region: z.string() }),
-            postalCode: z.string(),
-            country: z.string(),
-            phone: z.string(),
-            email: z.string(),
-            latitude: z.number().nullable(),
-            longitude: z.number().nullable(),
-            openingHours: z.string(),
-          }),
-        ),
-      }),
-    ),
+    legalEntities: z.array(legalEntitySchema),
     contact: z.object({ email: z.string(), phone: z.string() }),
     social: z.array(z.object({ network: z.string(), url: z.url() })),
     im: z.object({ channel: z.string(), number: z.string(), text: z.string() }).nullable(),
@@ -602,6 +659,11 @@ export type Term = z.infer<typeof termSchema>;
 export type Author = z.infer<typeof authorSchema>;
 export type Publisher = z.infer<typeof publisherSchema>;
 export type Site = z.infer<typeof siteSchema>;
+export type LegalEntity = z.infer<typeof legalEntitySchema>;
+export type RelationTypeOption = z.infer<typeof relationTypeSchema>;
+export type RegionalOffice = z.infer<typeof regionalOfficeSchema>;
+export type Region = z.infer<typeof regionSchema>;
+export type RegionList = z.infer<typeof regionListSchema>;
 export type Resolution = z.infer<typeof resolutionSchema>;
 export type Preview = z.infer<typeof previewSchema>;
 export type BlockSchemas = z.infer<typeof blockSchemasSchema>;

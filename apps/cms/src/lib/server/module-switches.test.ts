@@ -170,8 +170,9 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
       'insights',
       'ai',
     ]);
-    // This version only has the code of `tracking`; the others keep what the preset stored.
-    expect(list.filter((m) => m.available).map((m) => m.id)).toEqual(['tracking']);
+    // This version has the code of `regions` and `tracking`; the others keep what the preset
+    // stored.
+    expect(list.filter((m) => m.available).map((m) => m.id)).toEqual(['regions', 'tracking']);
     expect(list.find((m) => m.id === 'tracking')).toMatchObject({ enabled: true, active: true });
     expect(list.find((m) => m.id === 'catalog')).toMatchObject({
       available: false,
@@ -212,14 +213,15 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
     await rotateWebhookSecret(db, Buffer.alloc(32, 3), actor);
     const before = await siteUpdates(db);
     expect((await activeModules(db, appRegistry)).has('tracking')).toBe(true);
-    expect(await inactiveModules(db, appRegistry)).toEqual(new Set());
+    // A blog does not enable `regions`, the other optional module this version has.
+    expect(await inactiveModules(db, appRegistry)).toEqual(new Set(['regions']));
 
     expect(await switchModule(db, appRegistry, { id: 'tracking', enabled: false }, actor)).toEqual({
       changed: true,
       granted: [],
     });
     expect((await activeModules(db, appRegistry)).has('tracking')).toBe(false);
-    expect(await inactiveModules(db, appRegistry)).toEqual(new Set(['tracking']));
+    expect(await inactiveModules(db, appRegistry)).toEqual(new Set(['regions', 'tracking']));
     const exported = await exportInstanceConfig(db);
     expect(exported.modules.enabled).toEqual(['ai', 'insights']);
     // The section stays in the configuration while the module is off.

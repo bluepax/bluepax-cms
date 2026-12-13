@@ -49,7 +49,7 @@ if (route.status === 200 && route.type === 'post') {
 
 方法与端点一一对应（见英文说明中的表格）：`getSite`、`resolveRoute`（总是返回结果，看 `status` 200 / 301 / 410 / 404）、
 `getPage`、`listPosts`（可按 `category` / `tag` / `author` 过滤）、`getPost`、`listPostCategories`、`listTags`、
-`listAuthors`、`getAuthor`、`getBlockSchemas`、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
+`listAuthors`、`getAuthor`、`listRegions`（regions 模块，关闭时 404）、`getBlockSchemas`、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
 `getRobots`、`getLlms`、`listRedirects`、`getFeed`、`search`（站内搜索，不进响应缓存）、`reportEvents` / `reportNotFound`
 （Event API，需要 `events:write`，从不缓存或重试）、`getOpenApi`（不需要 Token）。
 
@@ -101,7 +101,7 @@ CMS 提供数据，前台输出文件（`docs/adr/0023`）：
 ### Webhook
 
 CMS 把事件（`content.published`、`content.unpublished`、`content.deleted`、`content.slug_changed`、`site.updated`、
-`media.replaced`、`media.processed`、`webhook.test` 等）以 JSON（`WebhookPayload`：`event`、`occurredAt`、
+`regions.updated`、`media.replaced`、`media.processed`、`webhook.test` 等）以 JSON（`WebhookPayload`：`event`、`occurredAt`、
 `contentType`、`contentId`、`locale`、受影响的前台路径 `paths`、`allPaths`、`pathChange`）POST 到“接入与 API”里
 设置的 Webhook 地址，并用 Webhook 密钥签名。`verifyWebhook()` 以常量时间校验签名，拒绝与本机相差超过 5 分钟的时间戳，并识别 24 小时内见过的
 投递 ID（重试或重复投递）：

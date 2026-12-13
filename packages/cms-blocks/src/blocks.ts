@@ -108,7 +108,12 @@ export const blockSchemas = {
     limit: z.int().min(1).max(12).default(3),
   }),
   'service-network': z.strictObject({
-    /** Legal entities and regions to show; empty shows all. */
+    title: text(200),
+    /** Shows the legal entities of the site settings. */
+    showLegalEntities: z.boolean().default(true),
+    /** Shows the regions with their offices. */
+    showRegions: z.boolean().default(true),
+    /** Legal entities and regions to show, in this order; empty shows all in their own order. */
     legalEntityIds: ids(50),
     regionIds: ids(50),
   }),

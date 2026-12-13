@@ -379,6 +379,56 @@ main {
   width: auto;
 }
 
+.service-network .entities,
+.service-network .offices {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1.5rem;
+}
+
+.service-network .entities > li,
+.service-network .offices > li {
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 1rem;
+}
+
+.service-network .offices img {
+  max-height: 3rem;
+  width: auto;
+}
+
+.service-network h4,
+.service-network p {
+  margin-block: 0.25rem;
+}
+
+.service-network .address {
+  white-space: pre-line;
+}
+
+.service-network .tags {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+}
+
+.service-network .tags li {
+  background: var(--soft);
+  border-radius: 999px;
+  padding: 0.125rem 0.625rem;
+}
+
+.service-network .contact {
+  display: grid;
+  gap: 0.125rem;
+}
+
 .contact-cta {
   padding-block: 3rem;
   background: var(--soft);

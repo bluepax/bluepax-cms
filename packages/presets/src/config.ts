@@ -12,6 +12,7 @@ import {
   ROUTE_TEMPLATE_MAX_LENGTH,
   routeTemplateIssues,
 } from './routes.ts';
+import { regionsConfigSchema, type RelationType } from './regions.ts';
 import { trackingConfigSchema } from './tracking.ts';
 
 export const CONFIG_VERSION = 1;
@@ -336,6 +337,8 @@ export const instanceConfigSchema = z
     logs: logsConfigSchema,
     /** Chapter 2, "运营：追踪"; kept while the tracking module is off. */
     tracking: trackingConfigSchema,
+    /** Chapter 2, "区域"; kept while the regions module is off (docs/adr/0036). */
+    regions: regionsConfigSchema,
   })
   .transform((config, ctx) => {
     const codes = config.languages.content.map((l) => l.code);
@@ -375,6 +378,7 @@ export const instanceConfigSchema = z
       im = { ...im, text };
     }
     const categories = postCategories(config.posts.categories, codes, ctx);
+    const relationTypes = relationTypeList(config.regions.relationTypes, codes, ctx);
     return {
       ...config,
       site: {
@@ -393,8 +397,46 @@ export const instanceConfigSchema = z
       modules: { enabled: [...new Set(config.modules.enabled)].sort() as OptionalModuleId[] },
       blocks: { available: BLOCK_KEYS.filter((k) => config.blocks.available.includes(k)) },
       posts: { categories },
+      regions: { relationTypes },
     };
   });
+
+/**
+ * Checks the relation types against the content languages: keys are unique, names only in
+ * content languages. A type may have no name in a language; the frontend then shows nothing.
+ */
+function relationTypeList(
+  input: readonly { key: string; label: Record<string, string> }[],
+  codes: readonly string[],
+  ctx: z.RefinementCtx,
+): RelationType[] {
+  const keys = new Set<string>();
+  return input.map((type, index) => {
+    const path = ['regions', 'relationTypes', index];
+    if (keys.has(type.key)) {
+      ctx.addIssue({ code: 'custom', path: [...path, 'key'], message: 'is used twice' });
+    }
+    keys.add(type.key);
+    const given = new Map<string, string>();
+    for (const [key, value] of Object.entries(type.label)) {
+      const code = canonicalLocale(key);
+      if (!code || !codes.includes(code)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...path, 'label', key],
+          message: 'must be one of the content languages',
+        });
+      } else if (value) given.set(code, value);
+    }
+    // Keys follow the order of the content languages so exports are stable.
+    const label: Record<string, string> = {};
+    for (const code of codes) {
+      const value = given.get(code);
+      if (value) label[code] = value;
+    }
+    return { key: type.key, label };
+  });
+}
 
 /**
  * Checks the post categories against the content languages: every named language needs a

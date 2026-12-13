@@ -14,12 +14,22 @@ export const SITE_PERMISSION = 'site.manage';
  * failing fields, a missing record as 404; `run` may redirect. The name tells the page which
  * of its forms the result belongs to; it may depend on the form, e.g. `location:<id>`.
  */
-export async function siteAction(
+export function siteAction(
   event: RequestEvent,
   formName: string | ((form: FormData) => string),
   run: (form: FormData, actor: Actor) => Promise<unknown>,
 ) {
-  const user = requirePermission(event.locals, SITE_PERMISSION);
+  return settingsAction(event, SITE_PERMISSION, formName, run);
+}
+
+/** siteAction for the settings-like forms of another module, under that module's permission. */
+export async function settingsAction(
+  event: RequestEvent,
+  permission: string,
+  formName: string | ((form: FormData) => string),
+  run: (form: FormData, actor: Actor) => Promise<unknown>,
+) {
+  const user = requirePermission(event.locals, permission);
   const form = await event.request.formData();
   const name = typeof formName === 'string' ? formName : formName(form);
   try {

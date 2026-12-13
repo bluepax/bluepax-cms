@@ -1,6 +1,6 @@
 // The operations of the Delivery API v1 (docs/spec/README.md chapter 6, docs/adr/0012, 0023,
 // 0024). One table drives the router, the OpenAPI document and the admin's API console.
-// Endpoints that are not built yet (catalog, regions) are not listed, so they answer 404 like the
+// Endpoints that are not built yet (catalog) are not listed, so they answer 404 like the
 // endpoints of a switched-off module.
 import { blockJsonSchemas } from '@bluepax/cms-blocks';
 import type { ModuleId } from '@bluepax/core';
@@ -21,6 +21,7 @@ import {
   postSchema,
   previewSchema,
   redirectListSchema,
+  regionListSchema,
   resolutionSchema,
   robotsSchema,
   searchResultsSchema,
@@ -40,6 +41,7 @@ import { recordNotFound } from '../modules/seo/not-found.ts';
 import { DeliveryError, notFound, type DeliveryContext } from './context.ts';
 import { getPage, pageForPreview } from './pages.ts';
 import { getAuthor, getPost, listAuthors, listPosts, listTerms, postForPreview } from './posts.ts';
+import { getRegions } from './regions.ts';
 import { search } from './search.ts';
 import { feed, llms, redirectList, robots, sitemapIndex, sitemapSegment } from './seo-data.ts';
 import { getSite } from './site.ts';
@@ -311,6 +313,17 @@ export const OPERATIONS: readonly Operation[] = [
     response: authorSchema,
     cache: 'revalidate',
     handler: (ctx, { path, query }) => getAuthor(ctx, path.slug!, query),
+  },
+  {
+    operationId: 'listRegions',
+    method: 'GET',
+    path: '/regions',
+    module: 'regions',
+    summary: 'Regions with their offices, and the relation types of offices',
+    params: [locale],
+    response: regionListSchema,
+    cache: 'revalidate',
+    handler: (ctx, { query }) => getRegions(ctx, query),
   },
   {
     operationId: 'getBlockSchemas',
