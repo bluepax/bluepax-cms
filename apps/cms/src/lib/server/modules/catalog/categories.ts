@@ -29,6 +29,7 @@ import {
   type MediaUse,
 } from './common.ts';
 import { CatalogError } from './errors.ts';
+import { lockDefinitions } from './types.ts';
 
 export const CATEGORY_DESCRIPTION_MAX_LENGTH = 2000;
 
@@ -302,7 +303,9 @@ export async function createCategory(
   try {
     return await db.transaction(async (tx) => {
       await requireLanguage(tx, input.locale);
-      // The lock keeps the type from being deleted or counted past the limit meanwhile.
+      // One creation at a time, so the limit holds between the count and the insert; the row
+      // lock keeps the type from being deleted meanwhile.
+      await lockDefinitions(tx, 'categories');
       const [type] = await tx
         .select({ id: schema.catalogTypes.id, enabled: schema.catalogTypes.enabled })
         .from(schema.catalogTypes)
@@ -482,7 +485,13 @@ export async function saveCategory(
   }
 }
 
-/** Deletes one language version of a category; the last one is refused (delete the category). */
+/**
+ * Deletes one language version of a category; the last one is refused (delete the category).
+ * So is one that published items need: an item's address has its category's slug in it, so a
+ * language of the category stays while items of the category are live in it (`has_live_items`
+ * with their number; chapter 4, docs/adr/0038). The row lock holds back a publication that is
+ * checking the category (items.ts requireCategoryLanguages).
+ */
 export async function deleteCategoryTranslation(
   db: Database,
   id: string,
@@ -503,6 +512,19 @@ export async function deleteCategoryTranslation(
       .from(t)
       .where(and(eq(t.entityId, id), ne(t.id, row.id)));
     if ((others?.n ?? 0) === 0) throw new CatalogError('last_translation');
+    const it = schema.catalogItemsTranslations;
+    const [live] = await tx
+      .select({ n: count() })
+      .from(it)
+      .innerJoin(schema.catalogItems, eq(schema.catalogItems.id, it.entityId))
+      .where(
+        and(
+          eq(schema.catalogItems.categoryId, id),
+          eq(it.locale, locale),
+          eq(it.status, 'published'),
+        ),
+      );
+    if ((live?.n ?? 0) > 0) throw new CatalogError('has_live_items', { count: live!.n });
     await tx.delete(t).where(eq(t.id, row.id));
     await tx
       .update(c)

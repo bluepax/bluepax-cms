@@ -18,6 +18,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listAudit } from '../../audit.ts';
 import type { PublishQueue } from '../../content/schedules.ts';
+import { emptySeo } from '../../content/seo.ts';
 import { revisionCounts } from '../../content/working-copies.ts';
 import { initializeInstance } from '../../instance.ts';
 import { migrationSetNames, registry } from '../../modules.ts';
@@ -25,7 +26,7 @@ import { runScheduledPublication } from '../../scheduled-publishing.ts';
 import { uploadMedia, usagesOf, type MediaContext } from '../media/library.ts';
 import { createRole, createUser } from '../users/accounts.ts';
 import { setBrandsEnabled } from './brands.ts';
-import { createCategory } from './categories.ts';
+import { createCategory, deleteCategoryTranslation } from './categories.ts';
 import { CatalogError, type CatalogErrorCode, type CatalogErrorDetails } from './errors.ts';
 import {
   changeItemStatus,
@@ -40,7 +41,10 @@ import {
   getItemTranslation,
   itemRevisions,
   listItems,
+  MAX_APPLICATIONS,
+  MAX_DOWNLOADS,
   MAX_GALLERY,
+  MAX_RELATED,
   pickItems,
   publishItem,
   rollbackItem,
@@ -270,6 +274,11 @@ describe.skipIf(!baseUrl)('catalog items', { timeout: 60_000 }, () => {
     ids.pumps = await category(ids.products!, 'Pumps', 'pumps');
     ids.valves = await category(ids.products!, 'Valves', 'valves');
     ids.repairs = await category(ids.services!, 'Repairs', 'repairs');
+    // Pumps and repairs exist in Chinese too; valves in English only.
+    await db.insert(schema.categoriesTranslations).values([
+      { entityId: ids.pumps!, locale: 'zh-CN', name: '泵', slug: 'pumps', seo: emptySeo() },
+      { entityId: ids.repairs!, locale: 'zh-CN', name: '维修', slug: 'repairs', seo: emptySeo() },
+    ]);
     // A category of a type that was switched off after the category was made.
     const [old] = await db
       .insert(schema.categories)
@@ -525,6 +534,124 @@ describe.skipIf(!baseUrl)('catalog items', { timeout: 60_000 }, () => {
         code: 'media',
         details: { fields: ['gallery'] },
       });
+      // The other limits of chapter 4: downloads, related items, applications per language.
+      const download = { mediaId: pdfId, title: {} };
+      expect(
+        (await save({}, { downloads: Array.from({ length: MAX_DOWNLOADS + 1 }, () => download) }))
+          .details.fields,
+      ).toEqual(['downloads']);
+      expect(
+        (
+          await save(
+            {},
+            { relatedIds: Array.from({ length: MAX_RELATED + 1 }, () => crypto.randomUUID()) },
+          )
+        ).details.fields,
+      ).toEqual(['relatedIds']);
+      const applications = Array.from({ length: MAX_APPLICATIONS + 1 }, (_, n) => `Use ${n}`);
+      expect(
+        (
+          await refused(
+            saveItem(ctx, item.id, 'en', content({ slug: item.slug, applications }), actor),
+          )
+        ).details.fields,
+      ).toEqual(['applications']);
+      await saveItem(
+        ctx,
+        item.id,
+        'en',
+        content({ slug: item.slug, applications: applications.slice(1) }),
+        actor,
+      );
+    });
+
+    it('takes the texts of a text spec for the content languages only', async () => {
+      const item = await draft();
+      const save = (text: Record<string, string>) =>
+        saveItem(
+          ctx,
+          item.id,
+          'en',
+          content({ slug: item.slug, shared: shared({ specs: { [ids.note!]: { text } } }) }),
+          actor,
+        );
+      // Not a language at all, and a language the site does not have.
+      for (const key of ['not a language!!', 'fr']) {
+        expect((await refused(save({ en: 'Quiet', [key]: 'x' }))).details.fields).toEqual([
+          `specs.${ids.note}`,
+        ]);
+      }
+      expect(await liveSpecs(item.id)).toEqual([]);
+      await save({ en: 'Quiet', 'zh-CN': '安静' });
+      expect(await liveSpecs(item.id)).toEqual(['note en Quiet', 'note zh-CN 安静']);
+    });
+
+    it('registers the images of the description and the share image as used', async () => {
+      const item = await draft();
+      const description = {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'See the drawing.' }] },
+          { type: 'image', attrs: { mediaId: otherImageId } },
+        ],
+      };
+      const own = async (mediaId: string) =>
+        (await usagesOf(db, mediaId))
+          .filter((u) => u.targetId === item.id)
+          .map((u) => `${u.field} ${u.locale} ${u.purpose}`);
+      await saveItem(
+        ctx,
+        item.id,
+        'en',
+        content({ slug: item.slug, description, seo: { ogImage: imageId } }),
+        actor,
+      );
+      expect(await own(otherImageId)).toEqual(['description en default']);
+      expect(await own(imageId)).toEqual(['seo.ogImage en og']);
+      // A document is no share image, and neither is a picture in the text.
+      expect(
+        await refused(
+          saveItem(
+            ctx,
+            item.id,
+            'en',
+            content({ slug: item.slug, seo: { ogImage: pdfId } }),
+            actor,
+          ),
+        ),
+      ).toMatchObject({ code: 'media', details: { fields: ['seo.ogImage'] } });
+      // Taken out again: the media items are free.
+      await saveItem(ctx, item.id, 'en', content({ slug: item.slug }), actor);
+      expect(await own(otherImageId)).toEqual([]);
+      expect(await own(imageId)).toEqual([]);
+    });
+
+    it('does not wait for another item that is being saved with it as a related item', async () => {
+      // Two items that list each other, saved at the same moment, must not wait for each other
+      // (one would end as a deadlock): a save holds its own item for editing only, which leaves
+      // room for the key-share lock the other save takes on it as its related item.
+      const a = await draft();
+      const b = await draft();
+      await db.transaction(async (tx) => {
+        // What a save of `a` holds on `b` while it lists `b`.
+        await tx
+          .select({ id: schema.catalogItems.id })
+          .from(schema.catalogItems)
+          .where(eq(schema.catalogItems.id, b.id))
+          .for('key share');
+        const save = saveItem(
+          ctx,
+          b.id,
+          'en',
+          content({ slug: b.slug, shared: shared({ relatedIds: [a.id] }) }),
+          actor,
+        ).then(() => 'saved');
+        const waiting = new Promise<string>((resolve) => {
+          setTimeout(() => resolve('waiting'), 3000);
+        });
+        expect(await Promise.race([save, waiting])).toBe('saved');
+      });
+      expect((await getItem(db, b.id)).relatedIds).toEqual([a.id]);
     });
 
     it('ignores values for specs that do not apply, and keeps stale ones out of sight', async () => {
@@ -768,6 +895,149 @@ describe.skipIf(!baseUrl)('catalog items', { timeout: 60_000 }, () => {
       expect(await changeItemStatus(db, item.id, 'en', 'publish', actor)).toBe('published');
     });
 
+    it('publishes a language only while the category exists in it', async () => {
+      // An item's address has the category's slug of the language in it (chapter 6).
+      const gaskets = await createCategory(
+        db,
+        { typeId: ids.products!, locale: 'en', name: 'Gaskets', slug: 'gaskets' },
+        actor,
+      );
+      const item = await draft('Gasket', gaskets);
+      await createItemTranslation(
+        ctx,
+        item.id,
+        { locale: 'zh-CN', name: '垫片', slug: item.slug },
+        actor,
+      );
+      const missing = { code: 'category_language', details: { locales: ['zh-CN'] } };
+      expect(await refused(publishItem(db, item.id, 'zh-CN', actor))).toMatchObject({
+        ...missing,
+        details: { fields: ['categoryId'], locales: ['zh-CN'] },
+      });
+      expect((await live(item.id, 'zh-CN')).status).toBe('draft');
+      // Scheduling is refused at once, not only at its time.
+      const q = recordingQueue();
+      expect(
+        await refused(
+          saveItem(ctx, item.id, 'zh-CN', content({ name: '垫片', slug: item.slug }), actor, {
+            schedule: { at: inMinutes(10), queue: q.queue },
+          }),
+        ),
+      ).toMatchObject(missing);
+      expect(q.sent).toEqual([]);
+      // English is there.
+      await publishItem(db, item.id, 'en', actor);
+
+      // A publication cannot move a live item into a category that lacks one of its languages.
+      const both = await published({}, true);
+      await saveItem(
+        ctx,
+        both.id,
+        'en',
+        content({ name: 'Live', slug: both.slug, shared: shared({ categoryId: gaskets }) }),
+        actor,
+      );
+      expect(
+        await refused(publishItem(db, both.id, 'en', actor, { confirmShared: 'all' })),
+      ).toMatchObject(missing);
+      expect((await liveItem(both.id)).categoryId).toBe(ids.pumps);
+
+      // Once the category has the language, both publications go through…
+      await db.insert(schema.categoriesTranslations).values({
+        entityId: gaskets,
+        locale: 'zh-CN',
+        name: '垫片',
+        slug: 'gaskets',
+        seo: emptySeo(),
+      });
+      await publishItem(db, item.id, 'zh-CN', actor);
+      await publishItem(db, both.id, 'en', actor, { confirmShared: 'all' });
+      expect((await liveItem(both.id)).categoryId).toBe(gaskets);
+      // …and the category keeps the language while items are live in it.
+      expect(await refused(deleteCategoryTranslation(db, gaskets, 'zh-CN', actor))).toMatchObject({
+        code: 'has_live_items',
+        details: { count: 2 },
+      });
+      await changeItemStatus(db, item.id, 'zh-CN', 'unpublish', actor);
+      await changeItemStatus(db, both.id, 'zh-CN', 'unpublish', actor);
+      await deleteCategoryTranslation(db, gaskets, 'zh-CN', actor);
+      // Offline languages do not hold it; they cannot come back until it is there again.
+      expect(await refused(changeItemStatus(db, item.id, 'zh-CN', 'publish', actor))).toMatchObject(
+        missing,
+      );
+    });
+
+    it('refuses stale saves, discards and rollbacks of a working copy, and withdraws a review', async () => {
+      const item = await published();
+      const [revision] = await itemRevisions(db, item.id, 'en');
+      await saveItem(ctx, item.id, 'en', content({ name: 'One', slug: item.slug }), actor);
+      const opened = await getItemTranslation(db, item.id, 'en');
+      const openedShared = await getItem(db, item.id);
+      // Someone else saves the language and the shared fields.
+      await saveItem(
+        ctx,
+        item.id,
+        'en',
+        content({ name: 'Two', slug: item.slug, shared: shared({ model: 'M-2' }) }),
+        actor,
+      );
+      const version = opened.updatedAt.toISOString();
+      const sharedVersion = openedShared.updatedAt.toISOString();
+      const conflict = { code: 'edit_conflict' };
+      expect(
+        await refused(
+          saveItem(ctx, item.id, 'en', content({ name: 'Mine', slug: item.slug }), actor, {
+            version,
+          }),
+        ),
+      ).toMatchObject(conflict);
+      expect(await refused(discardItemCopy(db, item.id, 'en', actor, { version }))).toMatchObject(
+        conflict,
+      );
+      expect(
+        await refused(discardItemCopy(db, item.id, 'en', actor, { sharedVersion })),
+      ).toMatchObject(conflict);
+      expect(
+        await refused(rollbackItem(ctx, item.id, 'en', revision!.id, actor, { version })),
+      ).toMatchObject(conflict);
+      expect(
+        await refused(rollbackItem(ctx, item.id, 'en', revision!.id, actor, { sharedVersion })),
+      ).toMatchObject(conflict);
+      // Nothing of it happened.
+      expect(await getItemTranslation(db, item.id, 'en')).toMatchObject({ name: 'Two' });
+      expect(await getItem(db, item.id)).toMatchObject({ model: 'M-2' });
+
+      // A review of the working copies can be taken back.
+      await changeItemStatus(db, item.id, 'en', 'submit', actor);
+      expect(await changeItemStatus(db, item.id, 'en', 'withdraw', actor)).toBe('published');
+      expect(await getItem(db, item.id)).toMatchObject({
+        sharedCopy: { status: 'draft' },
+        translations: [{ copy: 'draft' }],
+      });
+      expect((await audits('catalog.item_status', item.id))[0]?.details).toMatchObject({
+        from: 'in_review',
+        to: 'draft',
+        workingCopy: true,
+      });
+      expect(await refused(changeItemStatus(db, item.id, 'en', 'withdraw', actor))).toMatchObject({
+        code: 'invalid_status',
+      });
+    });
+
+    it('checks the slug again when a working copy is published', async () => {
+      const item = await published();
+      const wanted = `${item.slug}-moved`;
+      await saveItem(ctx, item.id, 'en', content({ name: 'Live', slug: wanted }), actor);
+      // Another item got the slug meanwhile (saves refuse this; a race or an import can not).
+      const other = await draft();
+      const t = schema.catalogItemsTranslations;
+      await db.update(t).set({ slug: wanted }).where(eq(t.entityId, other.id));
+      expect(await refused(publishItem(db, item.id, 'en', actor))).toMatchObject({
+        code: 'slug_taken',
+      });
+      expect((await live(item.id)).slug).toBe(item.slug);
+    });
+
     it('leaves out what was deleted since the working copy was saved', async () => {
       const item = await published();
       const related = await draft('Related');
@@ -846,6 +1116,76 @@ describe.skipIf(!baseUrl)('catalog items', { timeout: 60_000 }, () => {
       expect(await refused(rollbackItem(ctx, item.id, 'en', actor.id, actor))).toMatchObject({
         code: 'revision_not_found',
       });
+    });
+  });
+
+  describe('versions of things deleted since', () => {
+    it('loads a snapshot without the brand, related item, spec and option deleted since', async () => {
+      const related = await draft('Related');
+      const [spec] = await db
+        .insert(schema.specDefinitions)
+        .values({ key: 'weight', name: { en: 'Weight' }, unit: 'kg', type: 'number' })
+        .returning({ id: schema.specDefinitions.id });
+      await db.insert(schema.specScopes).values({ specId: spec!.id, categoryId: ids.pumps! });
+      const [option] = await db
+        .insert(schema.specOptions)
+        .values({ specId: ids.ports!, key: 'vent', label: { en: 'Vent' } })
+        .returning({ id: schema.specOptions.id });
+      const [brand] = await db
+        .insert(schema.brands)
+        .values({ key: 'bygone', name: { en: 'Bygone' } })
+        .returning({ id: schema.brands.id });
+      const item = await published({
+        brandId: brand!.id,
+        relatedIds: [related.id],
+        specs: {
+          [ids.flow!]: { num: 1 },
+          [spec!.id]: { num: 5 },
+          [ids.ports!]: { options: [option!.id, ids.inlet!] },
+        },
+      });
+      const [first] = await itemRevisions(db, item.id, 'en');
+      // A second version without them, so nothing live uses them; then they are deleted.
+      await saveItem(
+        ctx,
+        item.id,
+        'en',
+        content({
+          name: 'Live',
+          slug: item.slug,
+          shared: shared({ specs: { [ids.flow!]: { num: 2 } } }),
+        }),
+        actor,
+        { status: 'publish' },
+      );
+      await deleteItem(db, related.id, actor);
+      await db.delete(schema.specOptions).where(eq(schema.specOptions.id, option!.id));
+      await db.delete(schema.specDefinitions).where(eq(schema.specDefinitions.id, spec!.id));
+      await db.delete(schema.brands).where(eq(schema.brands.id, brand!.id));
+
+      // The snapshot still names all four; the comparison shows it as stored.
+      expect((await getItemRevision(db, item.id, 'en', first!.id)).shared).toMatchObject({
+        brandId: brand!.id,
+        relatedIds: [related.id],
+      });
+      const result = await rollbackItem(ctx, item.id, 'en', first!.id, actor);
+      expect(result.workingCopy).toBe(true);
+      const loaded = await getItem(db, item.id);
+      expect(loaded).toMatchObject({
+        brandId: null,
+        relatedIds: [],
+        sharedCopy: { status: 'draft' },
+      });
+      // What still exists came back: the flow of then, and the option that is left.
+      expect(loaded.specs).toEqual({
+        [ids.flow!]: { num: 1 },
+        [ids.ports!]: { options: [ids.inlet] },
+      });
+      // The live version is untouched until the working copy is published.
+      expect(await liveSpecs(item.id)).toEqual(['flow  2']);
+      await publishItem(db, item.id, 'en', actor);
+      expect(await liveSpecs(item.id)).toEqual(['flow  1', 'ports  inlet option']);
+      expect(await liveItem(item.id)).toMatchObject({ brandId: null });
     });
   });
 
@@ -1001,9 +1341,27 @@ describe.skipIf(!baseUrl)('catalog items', { timeout: 60_000 }, () => {
         true,
       );
       // An unpublished edit: the copy takes what the editor shows.
-      await saveItem(ctx, item.id, 'en', content({ name: 'Edited', slug: item.slug }), actor);
+      await saveItem(
+        ctx,
+        item.id,
+        'en',
+        content({
+          name: 'Edited',
+          slug: item.slug,
+          seo: {
+            summary: 'The sturdy one.',
+            canonical: 'https://www.example.com/en/products/pumps/the-original',
+          },
+        }),
+        actor,
+      );
 
       const copyId = await copyItem(ctx, item.id, { categoryId: ids.repairs! }, actor);
+      // The SEO texts come along; the canonical URL does not: it would point at the original.
+      expect((await getItemTranslation(db, copyId, 'en')).seo).toMatchObject({
+        summary: 'The sturdy one.',
+        canonical: '',
+      });
       const copy = await getItem(db, copyId);
       expect(copy).toMatchObject({
         categoryId: ids.repairs,

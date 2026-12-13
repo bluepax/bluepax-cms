@@ -50,7 +50,7 @@ export function requireId(id: string): void {
  */
 export async function lockDefinitions(
   tx: Executor,
-  kind: 'types' | 'specs' | 'options' | 'brands',
+  kind: 'types' | 'categories' | 'specs' | 'options' | 'brands',
 ): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`bluepax:catalog:${kind}`}))`);
 }
