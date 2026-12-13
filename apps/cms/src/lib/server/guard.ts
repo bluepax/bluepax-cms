@@ -1,7 +1,7 @@
 // Permission checks for admin routes. UI and API refuse alike (chapter 12).
 import { error, redirect } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
-import { can, type AuthUser } from './modules/users/auth.ts';
+import { can, permissionModule, type AuthUser } from './modules/users/auth.ts';
 
 export function requireUser(locals: App.Locals): AuthUser {
   if (!locals.user) redirect(303, '/login');
@@ -10,6 +10,8 @@ export function requireUser(locals: App.Locals): AuthUser {
 
 export function requirePermission(locals: App.Locals, permission: string): AuthUser {
   const user = requireUser(locals);
+  // A module that is switched off has no pages and no actions (chapter 3, "模块开关").
+  if (user.inactiveModules?.has(permissionModule(permission))) error(404, m.error_not_found());
   if (!can(user, permission)) error(403, m.forbidden());
   return user;
 }
