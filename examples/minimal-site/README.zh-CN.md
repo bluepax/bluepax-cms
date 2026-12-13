@@ -28,6 +28,15 @@ robots.txt、llms.txt 与 RSS，并把 404 上报给 CMS。
   搜当前语言，不需要脚本。结果显示类型、标题与片段，命中词用 `<mark>` 标出，每页 10 条。表单的 `maxlength` 拦住大部分
   CMS 会拒绝的查询，CMS 的 `400 query_too_long` 显示为提示。该页 `noindex`、`Cache-Control: private, no-store`，切换
   语言时保留搜索词。
+- **追踪**（`/site` 的 `tracking`，由管理员在 CMS 的“追踪”里设置；模块关闭时为 `null`）：
+  `src/lib/server/tracking.ts` 把它变成 HTML，hooks.server.ts 写进 app.html——GTM 容器代码与自定义 head 代码放在
+  `</head>` 之前，GTM 的 `<noscript>` 框架与自定义 body 代码紧跟 `<body>`。自定义代码原样输出，CMS 不清洗，前台也
+  不清洗。每个响应生成一个新的 nonce：`script-src 'self' 'nonce-…'` 加上 CMS 里填的域名，`img-src`、`connect-src`、
+  `frame-src` 也加上这些域名。nonce 会加到容器代码和自定义代码的每个 `<script>` 标签上，所以不带 nonce 的内联脚本、
+  没填的域名仍然被拦——GTM 容器注入的标签，其域名要先在 CMS 里填上（内联的“自定义 HTML”代码会被拦）。CMS 里开着的
+  转化事件（`events`）由 `static/tracking.js` 推入 `dataLayer`：`im_click`、`phone_click`、`email_click`、`search`。
+  没有容器也没有自定义代码时，以及在预览页上，什么都不输出，策略保持 `script-src 'self'`。带追踪代码的页面不要让 CDN
+  缓存 HTML：缓存的页面会重复使用同一个 nonce。
 - **预览**：`/preview?token=…`（编辑器的“预览”按钮），响应带 `Cache-Control: no-store` 与
   `X-Robots-Tag: noindex, nofollow`。
 - **CMS 不可用时**：响应按 ETag 缓存；CMS 连不上时，已缓存的页面照常显示，其余请求返回 503 并带 `Retry-After`。

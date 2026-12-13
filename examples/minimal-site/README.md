@@ -35,6 +35,19 @@ robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
   and snippet with the matched words in `<mark>`, ten per page. `maxlength` on the form stops most
   queries the CMS would refuse; its `400 query_too_long` is shown as a notice. The page is
   `noindex` with `Cache-Control: private, no-store`, and the language switcher keeps the query.
+- **Tracking** (`tracking` of `/site`, set by admins under "追踪" in the CMS; `null` while the module
+  is off): `src/lib/server/tracking.ts` turns it into HTML and hooks.server.ts writes it into
+  app.html — the GTM container snippet and the custom head code before `</head>`, the GTM
+  `<noscript>` frame and the custom body code right after `<body>`. Custom code is output as it is;
+  the CMS does not sanitise it and neither does the site. Every response gets a fresh nonce:
+  `script-src 'self' 'nonce-…'` plus the hosts listed in the CMS, and the same hosts for `img-src`,
+  `connect-src` and `frame-src`. The nonce is put on the container snippet and on every `<script>` tag
+  of the custom code, so inline scripts without it and hosts that are not listed stay blocked — a tag
+  a GTM container injects needs its host listed in the CMS (inline "Custom HTML" tags are blocked).
+  The conversion events switched on in the CMS (`events`) are pushed to `dataLayer` by
+  `static/tracking.js`: `im_click`, `phone_click`, `email_click` and `search`. With no container and
+  no custom code, and on preview pages, nothing is output and the policy stays `script-src 'self'`.
+  Do not let a CDN cache the HTML of pages with tracking code: a cached page repeats its nonce.
 - **Preview** at `/preview?token=…` (the editors' "预览" button): `Cache-Control: no-store` and
   `X-Robots-Tag: noindex, nofollow`.
 - **CMS unavailable**: responses are cached with their ETags; while the CMS cannot be reached, cached

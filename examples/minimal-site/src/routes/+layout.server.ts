@@ -16,5 +16,6 @@ export const load: LayoutServerLoad = async ({ url, fetch, locals }) => {
   locals.mediaOrigins = [baseUrl, localBaseUrl, r2BaseUrl].flatMap((u) =>
     u ? [new URL(u).origin] : [],
   );
+  locals.tracking = site.tracking;
   return { site };
 };

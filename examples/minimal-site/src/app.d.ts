@@ -25,6 +25,8 @@ declare global {
       retryAfter?: number;
       /** Origins the media URLs start with (CMS and R2), for the Content-Security-Policy. */
       mediaOrigins?: string[];
+      /** `tracking` of the site as the layout loaded it; null while the module is off. */
+      tracking?: Site['tracking'];
     }
     interface PageData {
       site?: Site;
