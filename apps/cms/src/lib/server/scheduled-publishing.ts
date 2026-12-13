@@ -1,6 +1,6 @@
 // The job of a scheduled publication (docs/spec/README.md chapters 3 and 9; docs/adr/0021). A
 // job on the `publish` queue wakes up at the scheduled time and runs the module's own publish
-// function — publishPage / publishPost, the one publish path (docs/adr/0020) — in the name of the
+// function — publishPage / publishPost / publishItem, the one publish path (docs/adr/0020) — in the name of the
 // account that scheduled it. Registered by the worker; it only ever sees the job, never a request.
 // A job that is no longer the schedule's current one does nothing. A publication the module
 // refuses (slug taken, content deleted, unconfirmed languages…) is recorded on the schedule and
@@ -15,6 +15,9 @@ import {
   type ScheduleClaim,
 } from './content/schedules.ts';
 import { log } from './log.ts';
+import { CatalogError } from './modules/catalog/errors.ts';
+import { publishItem } from './modules/catalog/items.ts';
+import { CATALOG_PUBLISH } from './modules/catalog/manifest.ts';
 import { PageError } from './modules/pages/errors.ts';
 import { PAGES_PUBLISH } from './modules/pages/manifest.ts';
 import { publishPage } from './modules/pages/pages.ts';
@@ -66,6 +69,16 @@ export const PUBLISHERS: Readonly<Record<string, ScheduledPublisher>> = {
       publishPost(db, id, locale, actor, { confirmShared, schedule: claim }),
     refusal: (error) =>
       error instanceof PostError ? { code: error.code, details: { ...error.details } } : undefined,
+  },
+  catalog_item: {
+    module: 'catalog',
+    permission: CATALOG_PUBLISH,
+    publish: (db, id, locale, actor, claim, confirmShared) =>
+      publishItem(db, id, locale, actor, { confirmShared, schedule: claim }),
+    refusal: (error) =>
+      error instanceof CatalogError
+        ? { code: error.code, details: { ...error.details } }
+        : undefined,
   },
 };
 

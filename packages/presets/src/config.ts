@@ -1,12 +1,13 @@
 // Instance configuration (docs/spec/README.md chapter 2, "实例配置项"): the YAML file in a
 // site's deployment repository and the admin settings are the same data. A config file can
 // initialise an empty instance unattended, and an instance can export its settings back.
-// Sections for modules that are not built yet (catalog, inquiries, ...) are added together with
+// Sections for modules that are not built yet (inquiries, ...) are added together with
 // those modules; unknown keys are rejected so typos never pass silently.
 import { isSlug, OPTIONAL_MODULES, type OptionalModuleId } from '@bluepax/core';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { BLOCK_KEYS } from './blocks.ts';
+import { catalogConfigSchema, normalizeCatalog } from './catalog.ts';
 import {
   DEFAULT_ROUTE_TEMPLATES,
   ROUTE_TEMPLATE_MAX_LENGTH,
@@ -339,6 +340,8 @@ export const instanceConfigSchema = z
     tracking: trackingConfigSchema,
     /** Chapter 2, "区域"; kept while the regions module is off (docs/adr/0036). */
     regions: regionsConfigSchema,
+    /** Chapter 2, "目录"; kept while the catalog module is off (docs/adr/0037). */
+    catalog: catalogConfigSchema,
   })
   .transform((config, ctx) => {
     const codes = config.languages.content.map((l) => l.code);
@@ -379,6 +382,7 @@ export const instanceConfigSchema = z
     }
     const categories = postCategories(config.posts.categories, codes, ctx);
     const relationTypes = relationTypeList(config.regions.relationTypes, codes, ctx);
+    const catalog = normalizeCatalog(config.catalog, codes, ctx, canonicalLocale);
     return {
       ...config,
       site: {
@@ -398,6 +402,7 @@ export const instanceConfigSchema = z
       blocks: { available: BLOCK_KEYS.filter((k) => config.blocks.available.includes(k)) },
       posts: { categories },
       regions: { relationTypes },
+      catalog,
     };
   });
 

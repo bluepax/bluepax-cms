@@ -170,18 +170,23 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
       'insights',
       'ai',
     ]);
-    // This version has the code of `regions` and `tracking`; the others keep what the preset
-    // stored.
-    expect(list.filter((m) => m.available).map((m) => m.id)).toEqual(['regions', 'tracking']);
+    // This version has the code of `catalog`, `regions` and `tracking`; the others keep what the
+    // preset stored.
+    expect(list.filter((m) => m.available).map((m) => m.id)).toEqual([
+      'catalog',
+      'regions',
+      'tracking',
+    ]);
     expect(list.find((m) => m.id === 'tracking')).toMatchObject({ enabled: true, active: true });
-    expect(list.find((m) => m.id === 'catalog')).toMatchObject({
+    expect(list.find((m) => m.id === 'catalog')).toMatchObject({ enabled: true, active: true });
+    expect(list.find((m) => m.id === 'inquiries')).toMatchObject({
       available: false,
       enabled: true,
       active: false,
     });
 
     expect(
-      await refusal(switchModule(db, appRegistry, { id: 'catalog', enabled: false }, actor)),
+      await refusal(switchModule(db, appRegistry, { id: 'inquiries', enabled: false }, actor)),
     ).toEqual({ code: 'module_unavailable', details: {} });
     expect(
       await refusal(switchModule(db, appRegistry, { id: 'pages', enabled: false }, actor)),
@@ -213,15 +218,19 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
     await rotateWebhookSecret(db, Buffer.alloc(32, 3), actor);
     const before = await siteUpdates(db);
     expect((await activeModules(db, appRegistry)).has('tracking')).toBe(true);
-    // A blog does not enable `regions`, the other optional module this version has.
-    expect(await inactiveModules(db, appRegistry)).toEqual(new Set(['regions']));
+    // A blog does not enable `catalog` and `regions`, the other optional modules this version
+    // has.
+    expect(await inactiveModules(db, appRegistry)).toEqual(new Set(['catalog', 'regions']));
 
     expect(await switchModule(db, appRegistry, { id: 'tracking', enabled: false }, actor)).toEqual({
       changed: true,
       granted: [],
+      blocksAdded: [],
     });
     expect((await activeModules(db, appRegistry)).has('tracking')).toBe(false);
-    expect(await inactiveModules(db, appRegistry)).toEqual(new Set(['regions', 'tracking']));
+    expect(await inactiveModules(db, appRegistry)).toEqual(
+      new Set(['catalog', 'regions', 'tracking']),
+    );
     const exported = await exportInstanceConfig(db);
     expect(exported.modules.enabled).toEqual(['ai', 'insights']);
     // The section stays in the configuration while the module is off.
@@ -244,6 +253,7 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
     expect(await switchModule(db, appRegistry, { id: 'tracking', enabled: false }, actor)).toEqual({
       changed: false,
       granted: [],
+      blocksAdded: [],
     });
     expect(await siteUpdates(db)).toBe(before + 1);
 
@@ -253,7 +263,7 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
     expect((await listAudit(db, { limit: 1 }))[0]).toMatchObject({
       action: 'site.module_enable',
       targetId: 'tracking',
-      details: { editorPermissions: [] },
+      details: { editorPermissions: [], blocksAdded: [] },
     });
   });
 
@@ -346,13 +356,22 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
     expect(await switchModule(db, registry, { id: 'catalog', enabled: true }, actor)).toEqual({
       changed: true,
       granted: ['catalog.edit'],
+      // The blog preset has none of the module blocks: they come with the first switch.
+      blocksAdded: ['category-entry', 'catalog-list'],
     });
     expect(await editorPermissions(db)).toEqual(['catalog.edit', 'pages.edit']);
     // Settings permissions are never granted; a module without content permissions grants none.
     expect(await switchModule(db, registry, { id: 'regions', enabled: true }, actor)).toEqual({
       changed: true,
       granted: [],
+      blocksAdded: ['service-network'],
     });
+    expect((await exportInstanceConfig(db)).blocks.available.slice(6, 10)).toEqual([
+      'category-entry',
+      'catalog-list',
+      'featured-posts',
+      'service-network',
+    ]);
 
     // The admin takes the permission away; later switches leave the role alone.
     const editor = (await listRoles(db)).find((role) => role.key === 'editor')!;
@@ -361,6 +380,7 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
     expect(await switchModule(db, registry, { id: 'catalog', enabled: true }, actor)).toEqual({
       changed: true,
       granted: [],
+      blocksAdded: [],
     });
     expect(await editorPermissions(db)).toEqual(['pages.edit']);
 
@@ -374,6 +394,7 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
     expect(await switchModule(db, registry, { id: 'catalog', enabled: true }, actor)).toEqual({
       changed: true,
       granted: ['inquiries.edit'],
+      blocksAdded: [],
     });
   });
 
@@ -399,6 +420,47 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
     expect(logged.map((entry) => entry.targetId).sort()).toEqual(['catalog', 'inquiries']);
     // Only once.
     expect(await grantArrivedModules(db, registry)).toEqual([]);
+  });
+
+  it('adds no blocks at initialisation or at startup, only when an admin switches a module on', async () => {
+    // A blog that a config file gave `regions`, initialised by a version without its code.
+    const old = new ModuleRegistry().register(pagesOnly);
+    const pool = createPool(await freshTestDatabase(baseUrl!, 'switch_no_blocks'), 2);
+    pools.push(pool);
+    await runMigrations(pool, migrationSets(migrations, migrationSetNames()));
+    const db = createDatabase(pool);
+    const config = configFromPreset({ ...answers, type: 'blog' });
+    config.modules.enabled = [...config.modules.enabled, 'regions'];
+    const { adminId } = await initializeInstance(db, config, {
+      registry: old,
+      source: 'config-file',
+      admin,
+    });
+    const available = async () => (await exportInstanceConfig(db)).blocks.available;
+    const preset = configFromPreset({ ...answers, type: 'blog' }).blocks.available;
+    expect(preset).not.toContain('service-network');
+    expect(await available()).toEqual(preset);
+
+    // The code arrives: the editor grant happens at startup, the blocks stay the admin's.
+    const registry = future();
+    expect((await grantArrivedModules(db, registry)).map((grant) => grant.module)).toEqual([
+      'regions',
+    ]);
+    expect(await available()).toEqual(preset);
+
+    // The module has had its first time, so switching it off and on adds nothing either.
+    const actor = { id: adminId!, ip: null };
+    await switchModule(db, registry, { id: 'regions', enabled: false }, actor);
+    expect(await switchModule(db, registry, { id: 'regions', enabled: true }, actor)).toEqual({
+      changed: true,
+      granted: [],
+      blocksAdded: [],
+    });
+    expect(await available()).toEqual(preset);
+
+    // Initialised with the code and the module on: the preset's list is kept as it is.
+    const withCode = await instance('switch_init_blocks', 'blog', registry);
+    expect((await exportInstanceConfig(withCode.db)).blocks.available).toEqual(preset);
   });
 
   it('runs the jobs of a module only while it is on', async () => {

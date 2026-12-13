@@ -1,6 +1,7 @@
 // Every module registers its manifest here; the rest of the app only reads the registry.
 import { ModuleRegistry } from '@bluepax/core';
 import { apiModule } from './modules/api/manifest.ts';
+import { catalogModule } from './modules/catalog/manifest.ts';
 import { mediaModule } from './modules/media/manifest.ts';
 import { pagesModule } from './modules/pages/manifest.ts';
 import { postsModule } from './modules/posts/manifest.ts';
@@ -14,6 +15,7 @@ export const registry = new ModuleRegistry()
   .register(mediaModule)
   .register(pagesModule)
   .register(postsModule)
+  .register(catalogModule)
   // Before the settings in the admin menu.
   .register(seoModule)
   .register(regionsModule)
