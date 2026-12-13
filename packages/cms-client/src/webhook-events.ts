@@ -16,6 +16,7 @@ export const WEBHOOK_EVENTS = [
   'media.replaced',
   'media.processed',
   'redirects.updated',
+  'regions.updated',
   'webhook.test',
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];

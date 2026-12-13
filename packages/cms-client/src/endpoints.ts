@@ -18,6 +18,7 @@ export const DELIVERY_ENDPOINTS = {
   listTags: { path: '/tags', query: ['locale', 'page', 'pageSize', 'slug'] },
   listAuthors: { path: '/authors', query: ['locale', 'page', 'pageSize'] },
   getAuthor: { path: '/authors/{slug}', query: ['locale'] },
+  listRegions: { path: '/regions', query: ['locale'] },
   getBlockSchemas: { path: '/schema/blocks', query: [] },
   getPreview: { path: '/preview/{token}', query: [] },
   getSitemapIndex: { path: '/seo/sitemap', query: [] },
