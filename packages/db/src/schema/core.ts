@@ -34,6 +34,11 @@ export const settings = pgTable('settings', {
 export const instanceModules = pgTable('instance_modules', {
   moduleId: text('module_id').primaryKey(),
   enabled: boolean('enabled').notNull(),
+  /**
+   * When the built-in editor role got the module's content permissions: once, the first time
+   * the module is on with its code in place (docs/adr/0035). Later switches leave roles alone.
+   */
+  editorGrantedAt: timestamptz('editor_granted_at'),
   updatedAt: timestamptz('updated_at').notNull().defaultNow(),
 });
 

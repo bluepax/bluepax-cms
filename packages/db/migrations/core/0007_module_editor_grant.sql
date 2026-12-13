@@ -1,0 +1,1 @@
+ALTER TABLE "instance_modules" ADD COLUMN "editor_granted_at" timestamp with time zone;
