@@ -12,6 +12,7 @@ import {
   ROUTE_TEMPLATE_MAX_LENGTH,
   routeTemplateIssues,
 } from './routes.ts';
+import { trackingConfigSchema } from './tracking.ts';
 
 export const CONFIG_VERSION = 1;
 export const SITE_TYPES = ['corporate', 'blog'] as const;
@@ -333,6 +334,8 @@ export const instanceConfigSchema = z
     posts: postsConfigSchema,
     backups: backupsConfigSchema,
     logs: logsConfigSchema,
+    /** Chapter 2, "运营：追踪"; kept while the tracking module is off. */
+    tracking: trackingConfigSchema,
   })
   .transform((config, ctx) => {
     const codes = config.languages.content.map((l) => l.code);
