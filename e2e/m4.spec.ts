@@ -690,6 +690,26 @@ test('the admin unticks an available block in use and ticks it again', async ({ 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('The available blocks are saved.');
   expect(await blocksOf()).toHaveLength(1);
+  // Reached without a full page load the boxes have no state to fall back to: saving leaves
+  // every tick where it is (docs/adr/0038).
+  await page.goto('/settings');
+  await page.locator('a[href="/settings/modules"]').first().click();
+  const logos = page.locator('li[data-block="logos"]').getByRole('checkbox');
+  await logos.uncheck();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('The available blocks are saved.');
+  await expect(logos).not.toBeChecked();
+  await expect(block).toBeChecked();
+  await expect(page.locator('li[data-block="hero"]').getByRole('checkbox')).toBeChecked();
+  await logos.check();
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes('?/blocks')),
+    page.getByRole('button', { name: 'Save', exact: true }).click(),
+  ]);
+  await expect(logos).toBeChecked();
+  await page.reload();
+  await expect(logos).toBeChecked();
+  await expect(block).toBeChecked();
   // The last block cannot go.
   const none = await post(page, '/settings/modules?/blocks', {});
   expect(none.status()).toBe(400);
@@ -703,9 +723,10 @@ test('the admin unticks an available block in use and ticks it again', async ({ 
 // Catalog: data and admin (chapter 4, "目录"; docs/adr/0037). Its delivery (routes, endpoints,
 // blocks 7 and 8) follows in an item of its own, so these tests stay in the admin.
 
-/** The catalog item the tests below work on, and its brand. */
+/** The catalog item the tests below work on, its brand and its category. */
 let itemUrl = '';
 let brandUrl = '';
+let pumpsUrl = '';
 
 test('the admin switches the catalog on and defines types, categories, specs and brands', async ({
   page,
@@ -774,6 +795,17 @@ test('the admin switches the catalog on and defines types, categories, specs and
     await expect(page.getByRole('status')).toHaveText('Option added.');
   }
 
+  // A second category, after the specs: the option spec above belongs to the first only.
+  await page.goto('/catalog/categories');
+  await create.locator('input[name=name]').fill('Valves');
+  await create.locator('input[name=slug]').fill('valves');
+  await create.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('heading', { name: 'Valves', level: 2 })).toBeVisible();
+  await page.goto('/catalog/categories');
+  await page.getByRole('link', { name: 'Pumps', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Pumps', level: 2 })).toBeVisible();
+  pumpsUrl = new URL(page.url()).pathname;
+
   // A brand.
   await page.goto('/catalog/brands/new');
   await page.locator('#key').fill('acme');
@@ -829,9 +861,20 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
   await page.locator('[data-spec=flow] input').fill('12.5');
   await page.locator('[data-spec=material] select').selectOption({ label: 'Steel' });
   await page.locator('textarea[name=applications]').fill('Water supply\nCooling loops');
+  // The sort order is a number field: typing in it must not break saving (docs/adr/0038).
+  await page.locator('#item-sort-order').fill('5');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status').first()).toHaveText('Saved.');
   await page.reload();
+  await expect(page.locator('#item-sort-order')).toHaveValue('5');
+  // Searching for a related item is no edit of this one.
+  await page.getByRole('button', { name: 'Add item' }).click();
+  const search = page.getByRole('searchbox', { name: 'Search name, slug or model' });
+  await search.fill('nothing like it');
+  await search.blur();
+  await expect(page.getByText('No items found.')).toBeVisible();
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add item' }).click();
   await expect(page.locator('#item-model')).toHaveValue('A100');
   await expect(page.locator('[data-spec=flow] input')).toHaveValue('12.5');
   await expect(page.locator('[data-spec=material] select option:checked')).toHaveText('Steel');
@@ -908,6 +951,23 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
   await page.locator('input[name=slug]').fill('pump-a100');
   await page.getByRole('button', { name: 'Create language version' }).click();
   await expect(page.locator('#item-model')).toHaveValue('A100-PRO');
+  // Its category has no version in this language, so the item would have no address there:
+  // the editor says so and publishing is refused until the category has one (docs/adr/0038).
+  await expect(page.locator('[data-category-language]')).toContainText(
+    'The chosen category has no zh-CN version yet',
+  );
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByRole('alert').first()).toContainText(
+    'The category of this item has no version in zh-CN',
+  );
+  await page.goto(`${pumpsUrl}?locale=zh-CN`);
+  await page.locator('input[name=name]').fill('水泵');
+  await page.locator('input[name=slug]').fill('pumps');
+  await page.getByRole('button', { name: 'Add zh-CN version' }).click();
+  await expect(page.getByRole('button', { name: 'Delete the zh-CN version' })).toBeVisible();
+  await page.goto(`${itemUrl}?locale=zh-CN`);
+  await expect(bar.getByText('Draft', { exact: true })).toBeVisible();
+  await expect(page.locator('[data-category-language]')).toHaveCount(0);
   await page.locator('[data-spec=flow] input').fill('14');
   let asked = '';
   page.once('dialog', (dialog) => {
@@ -923,16 +983,31 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  // The live Chinese version needs the category's for its address, so that one stays.
+  await page.goto(`${pumpsUrl}?locale=zh-CN`);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Delete the zh-CN version' }).click();
+  await expect(page.getByRole('alert').first()).toContainText(
+    'Published items in this language need this language version of the category',
+  );
+  await page.reload();
+  await expect(page.locator('input[name=name]')).toHaveValue('水泵');
+
   await page.goto(`${itemUrl}?locale=en`);
   await expect(page.locator('[data-spec=flow] input')).toHaveValue('14');
   await expect(page.getByText('The shared fields have unpublished changes')).toHaveCount(0);
 
-  // A copy is a new item, every language a draft.
+  // A copy is a new item, every language a draft. Choosing where it goes is no edit of this
+  // item, so the button stays usable.
   await page.getByText('Copy to another category').click();
+  await page.getByLabel('Target category').selectOption({ label: 'Valves' });
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Copy', exact: true }).click();
   await expect(page.getByRole('status').first()).toContainText('Copied: this is the new item');
   const copyUrl = new URL(page.url()).pathname;
   expect(copyUrl).not.toBe(itemUrl);
+  await expect(page.locator('#item-category option:checked')).toContainText('Valves');
   await expect(bar.getByText('Draft', { exact: true })).toBeVisible();
   await expect(page.locator('#item-model')).toHaveValue('A100-PRO');
   await expect(page.locator('[data-spec=flow] input')).toHaveValue('14');
