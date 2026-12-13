@@ -40,6 +40,7 @@ import {
 import { parseBodySizeLimit } from './http.ts';
 import { initializeInstance, instanceState } from './instance.ts';
 import { log } from './log.ts';
+import { grantArrivedModules } from './module-switches.ts';
 import { migrationSetNames, registry } from './modules.ts';
 import { UPLOADS_PATH } from './modules/media/files.ts';
 import type { Role } from './roles.ts';
@@ -245,6 +246,11 @@ export async function startup(): Promise<void> {
     encryptionKey();
     await migrate();
     await initializeFromConfigFile();
+    // Modules that this version brings to an instance that had them switched on (docs/adr/0035).
+    const granted = (await grantArrivedModules(getDatabase(), registry)).filter(
+      (grant) => grant.permissions.length > 0,
+    );
+    if (granted.length > 0) log('info', 'editor role extended for new modules', { granted });
     // Moved addresses logged before the redirect table existed become its 301s, once.
     const replayed = await replayRedirectHistory(getDatabase());
     if (replayed !== null) log('info', 'redirect history replayed', { written: replayed });

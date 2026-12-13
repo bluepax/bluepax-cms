@@ -9,6 +9,8 @@ import {
   isPublicPath,
   isTokenPath,
 } from '#lib/server/http.ts';
+import { inactiveModules } from '#lib/server/module-switches.ts';
+import { registry } from '#lib/server/modules.ts';
 import { validateSession } from '#lib/server/modules/users/auth.ts';
 import { getDatabase, hasRole, isReady, startup } from '#lib/server/runtime.ts';
 import {
@@ -103,6 +105,8 @@ const session: Handle = async ({ event, resolve }) => {
   if (token) {
     const valid = await validateSession(getDatabase(), token, new Date());
     if (valid) {
+      // Permission points of modules that are switched off do not count (docs/adr/0035).
+      valid.user.inactiveModules = await inactiveModules(getDatabase(), registry);
       event.locals.user = valid.user;
       event.locals.sessionId = valid.id;
       if (valid.refreshed) setSessionCookie(event.cookies, token, valid.expiresAt);

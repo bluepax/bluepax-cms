@@ -28,6 +28,13 @@ export interface EndpointDeclaration {
   path: string;
 }
 
+export interface ConversionEventDeclaration {
+  /** Key sent to the frontend with `GET /site`, for example `im_click`; unique over all modules. */
+  key: string;
+  /** Message key of the label in the admin UI. */
+  label: string;
+}
+
 export interface ModuleManifest {
   id: ModuleId;
   /** Version of the module's own schema and behaviour (SemVer). */
@@ -46,6 +53,11 @@ export interface ModuleManifest {
   jobs?: readonly string[];
   /** Webhook events the module emits, `<object>.<event>` as listed in chapter 6 (e.g. `content.published`). */
   webhookEvents?: readonly string[];
+  /**
+   * Conversion events of the module that the tracking settings can switch (chapter 8, "追踪";
+   * docs/adr/0035). The frontend decides how an event is named and sent.
+   */
+  conversionEvents?: readonly ConversionEventDeclaration[];
   /** Settings and their default values. */
   settings?: Readonly<Record<string, unknown>>;
 }

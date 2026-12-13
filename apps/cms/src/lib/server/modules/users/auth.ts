@@ -27,10 +27,27 @@ export interface AuthUser {
   role: { id: string; key: string; name: string };
   permissions: ReadonlySet<string>;
   totpEnabled: boolean;
+  /**
+   * Optional modules that are switched off, set for each request (hooks.server.ts). Their
+   * permission points do not count for anyone, administrators included (chapter 3, "模块开关").
+   */
+  inactiveModules?: ReadonlySet<string>;
 }
 
-/** The admin role holds every permission, including those of modules added later. */
-export function can(user: Pick<AuthUser, 'role' | 'permissions'>, permission: string): boolean {
+/** The module ID in front of a permission point's dot (`<moduleId>.<action>`). */
+export function permissionModule(permission: string): string {
+  return permission.slice(0, Math.max(permission.indexOf('.'), 0));
+}
+
+/**
+ * The admin role holds every permission, including those of modules added later. Nobody holds
+ * the permissions of a module that is switched off; the role keeps them for when it is back.
+ */
+export function can(
+  user: Pick<AuthUser, 'role' | 'permissions' | 'inactiveModules'>,
+  permission: string,
+): boolean {
+  if (user.inactiveModules?.has(permissionModule(permission))) return false;
   return user.role.key === ADMIN_ROLE || user.permissions.has(permission);
 }
 

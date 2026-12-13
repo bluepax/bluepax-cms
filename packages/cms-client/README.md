@@ -154,6 +154,12 @@ rssXml(await cms.getFeed({ locale: 'en' }), { selfUrl: 'https://www.example.com/
   seconds). The CMS keeps them in its 404 log, totalled per path and day, without IP addresses.
 - `/site` carries the search engines' site verification tags in `verification`
   (`<meta name content>` for the `<head>`).
+- `/site` carries the tracking settings in `tracking` while the tracking module is on (`null` while
+  it is off): `gtmContainerId` (or `null`), `headCode` and `bodyCode` (custom code as the admin
+  entered it — output it as it is, the CMS never sanitises it), `events` (the conversion events that
+  are switched on, e.g. `im_click`, `phone_click`, `email_click`, `search`) and `cspDomains`
+  (`https://host` sources to allow in the frontend's Content-Security-Policy; GTM's own host is
+  among them once a container ID is set). Only the frontend outputs any of it.
 
 ### Site search
 

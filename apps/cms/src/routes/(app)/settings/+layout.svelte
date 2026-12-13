@@ -13,6 +13,7 @@
     { href: '/settings/entities', label: m.settings_entities() },
     { href: '/settings/navigation', label: m.settings_navigation() },
     { href: '/settings/frontend', label: m.settings_frontend() },
+    { href: '/settings/modules', label: m.settings_modules() },
     { href: '/settings/email', label: m.settings_email() },
     { href: '/settings/config', label: m.settings_config() },
     ...(data.canBackups ? [{ href: '/settings/backups', label: m.settings_backups() }] : []),

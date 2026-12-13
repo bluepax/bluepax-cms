@@ -78,3 +78,13 @@ logs:
   # Days the 404 log (reported by the frontend) and the audit log are kept.
   notFoundDays: 90
   auditDays: 365
+tracking:
+  # What the frontend outputs while the tracking module is on (sent with GET /site). The GTM
+  # container ID (GTM-XXXXXXX, '' for none), custom code for the head and the start of the body
+  # (20 KB each, stored as it is), conversion events switched off (all are on by default) and the
+  # https hosts the frontend's Content-Security-Policy may reach (*.example.com for subdomains).
+  gtmContainerId: ''
+  headCode: ''
+  bodyCode: ''
+  disabledEvents: []
+  cspDomains: []

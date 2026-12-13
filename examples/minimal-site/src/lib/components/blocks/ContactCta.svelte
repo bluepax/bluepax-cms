@@ -21,7 +21,14 @@
           primary
         />{/if}
       {#if im && imLink}
-        <a class="button" href={imLink} rel="noopener noreferrer" target="_blank">
+        <a
+          class="button"
+          href={imLink}
+          rel="noopener noreferrer"
+          target="_blank"
+          data-track="im_click"
+          data-channel={im.channel}
+        >
           {im.channel}
           {im.number}
         </a>

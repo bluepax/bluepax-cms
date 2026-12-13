@@ -162,3 +162,75 @@ describe('ModuleRegistry.permissions', () => {
     expect(registry.permissions(['site', 'pages'])).toEqual(['site.manage']);
   });
 });
+
+describe('ModuleRegistry conversion events', () => {
+  const withEvents = defineModule({
+    id: 'site',
+    version: '1.0.0',
+    conversionEvents: [
+      { key: 'im_click', label: 'event_im_click' },
+      { key: 'phone_click', label: 'event_phone_click' },
+    ],
+  });
+
+  it('lists the events of the given modules in registration order', () => {
+    const registry = new ModuleRegistry().register(withEvents).register(
+      defineModule({
+        id: 'inquiries',
+        version: '1.0.0',
+        conversionEvents: [{ key: 'inquiry_submit', label: 'event_inquiry_submit' }],
+      }),
+    );
+    expect(registry.conversionEvents(['site', 'inquiries']).map((e) => e.key)).toEqual([
+      'im_click',
+      'phone_click',
+      'inquiry_submit',
+    ]);
+    expect(registry.conversionEvents(['site']).map((e) => e.key)).toEqual([
+      'im_click',
+      'phone_click',
+    ]);
+  });
+
+  it('rejects a malformed key, a key declared twice and a key of another module', () => {
+    const bad = (conversionEvents: { key: string; label: string }[]) =>
+      defineModule({ id: 'pages', version: '1.0.0', conversionEvents });
+    expect(() => new ModuleRegistry().register(bad([{ key: 'Im-Click', label: 'x' }]))).toThrow(
+      /invalid conversion event key/,
+    );
+    expect(() =>
+      new ModuleRegistry().register(
+        bad([
+          { key: 'view', label: 'x' },
+          { key: 'view', label: 'y' },
+        ]),
+      ),
+    ).toThrow(/declared twice/);
+    expect(() =>
+      new ModuleRegistry().register(withEvents).register(bad([{ key: 'im_click', label: 'x' }])),
+    ).toThrow(/already declared by "site"/);
+  });
+});
+
+describe('ModuleRegistry.dependents and moduleOfPermission', () => {
+  const registry = new ModuleRegistry()
+    .register(site)
+    .register(pages)
+    .register(catalog)
+    .register(inquiries);
+
+  it('names the registered modules that depend on a module directly', () => {
+    expect(registry.dependents('catalog')).toEqual(['inquiries']);
+    expect(registry.dependents('site')).toEqual(['pages']);
+    expect(registry.dependents('inquiries')).toEqual([]);
+  });
+
+  it('finds the module of a permission point', () => {
+    expect(registry.moduleOfPermission('site.manage')).toBe('site');
+    expect(registry.moduleOfPermission('catalog.edit')).toBe('catalog');
+    // Not registered, not a module, not a permission name.
+    expect(registry.moduleOfPermission('tracking.manage')).toBeUndefined();
+    expect(registry.moduleOfPermission('shop.edit')).toBeUndefined();
+    expect(registry.moduleOfPermission('site')).toBeUndefined();
+  });
+});

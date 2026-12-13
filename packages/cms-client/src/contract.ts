@@ -344,6 +344,33 @@ export const siteSchema = z
     verification: z
       .array(z.object({ name: z.string(), content: z.string() }))
       .describe('Site verification tags of search engines: `<meta name content>` for the head'),
+    tracking: z
+      .object({
+        gtmContainerId: z
+          .string()
+          .nullable()
+          .describe('Google Tag Manager container ID (`GTM-XXXXXXX`), or null'),
+        headCode: z
+          .string()
+          .describe('Custom code for the end of `<head>`, as the admin entered it; may be empty'),
+        bodyCode: z
+          .string()
+          .describe('Custom code for the start of `<body>`, as the admin entered it; may be empty'),
+        events: z
+          .array(z.string())
+          .describe(
+            'Conversion events that are switched on, e.g. `im_click`, `phone_click`, `email_click`, `search`; how an event is named and sent is up to the frontend',
+          ),
+        cspDomains: z
+          .array(z.string())
+          .describe(
+            'Sources the Content-Security-Policy has to allow for this code, e.g. `https://www.googletagmanager.com`, `https://*.example.com`',
+          ),
+      })
+      .nullable()
+      .describe(
+        'What the frontend outputs as tracking code; null while the tracking module is off. Not for previews',
+      ),
   })
   .meta({ id: 'Site' });
 

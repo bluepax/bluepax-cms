@@ -84,6 +84,10 @@ CMS 提供数据，前台输出文件（`docs/adr/0023`）：
   Token 需要 `events:write` 权限；每个 Token 每分钟最多 120 次 Event API 请求，请合并上报（示例前台每 10 秒发一批）。
   CMS 按路径与日期汇总记入 404 日志，不记 IP。
 - `/site` 的 `verification` 是搜索引擎的站点验证标签（在 `<head>` 中输出 `<meta name content>`）。
+- `/site` 的 `tracking` 是追踪设置（追踪模块关闭时为 `null`）：`gtmContainerId`（或 `null`）、`headCode` 与
+  `bodyCode`（管理员填的自定义代码，原样输出，CMS 不清洗）、`events`（开着的转化事件，如 `im_click`、`phone_click`、
+  `email_click`、`search`）、`cspDomains`（前台内容安全策略要放行的 `https://host` 来源；设置了容器 ID 时含 GTM
+  自己的域名）。这些只由前台输出。
 
 ### 站内搜索
 

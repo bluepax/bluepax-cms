@@ -17,13 +17,22 @@ import {
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { postCategorySeeds, seedPostCategories } from './modules/posts/seeds.ts';
 import { createUser, seedDefaultRoles, type NewUser } from './modules/users/accounts.ts';
-import { ADMIN_ROLE } from './modules/users/auth.ts';
+import { ADMIN_ROLE, EDITOR_ROLE } from './modules/users/auth.ts';
 
 /**
  * Settings rows that hold the configuration sections (one row per section). The `posts`
  * section is not a row: it is read from the post categories and seeds them (docs/adr/0010).
  */
-const SECTIONS = ['site', 'languages', 'frontend', 'blocks', 'storage', 'backups', 'logs'] as const;
+const SECTIONS = [
+  'site',
+  'languages',
+  'frontend',
+  'blocks',
+  'storage',
+  'backups',
+  'logs',
+  'tracking',
+] as const;
 const INSTANCE_KEY = 'instance';
 
 export interface InstanceRecord {
@@ -118,6 +127,8 @@ export async function initializeInstance(
 
     const active = options.registry.resolveEnabled(config.modules.enabled);
     await seedDefaultRoles(tx, options.registry.editorPermissions(active));
+    // The optional modules among them have their grant now; switching them later adds nothing.
+    await grantEditorPermissions(tx, options.registry);
     // The post categories of the configuration; the blog preset brings a default one.
     await seedPostCategories(tx, config.posts.categories);
     // Further preset seeds (the default inquiry routing rule) are added with the modules that
@@ -125,6 +136,62 @@ export async function initializeInstance(
 
     return { adminId: options.admin ? await createFirstAdmin(tx, options.admin) : null };
   });
+}
+
+export interface EditorGrant {
+  module: OptionalModuleId;
+  permissions: string[];
+}
+
+/**
+ * Gives the built-in editor role the content permissions of every optional module that is
+ * active and never had its grant (chapter 3, "模块开关"; docs/adr/0035): once per module, the
+ * first time it is on with its code in place — at initialisation, when an admin switches it on,
+ * or at the first start of a version that brings the module's code to an instance whose preset
+ * had it on. Later switches change no role, so what an admin took away stays away. Returns
+ * the grants made now, also those of modules without content permissions for editors.
+ */
+export async function grantEditorPermissions(
+  db: Executor,
+  registry: ModuleRegistry,
+): Promise<EditorGrant[]> {
+  const rows = await db
+    .select({
+      id: schema.instanceModules.moduleId,
+      granted: schema.instanceModules.editorGrantedAt,
+    })
+    .from(schema.instanceModules)
+    .where(eq(schema.instanceModules.enabled, true))
+    .for('update');
+  const known = new Set<string>(OPTIONAL_MODULES);
+  const on = rows.map((r) => r.id).filter((id): id is OptionalModuleId => known.has(id));
+  const active = registry.resolveEnabled(on);
+  const due = rows
+    .filter((r) => r.granted === null)
+    .map((r) => r.id as OptionalModuleId)
+    .filter((id) => active.has(id))
+    .sort();
+  if (due.length === 0) return [];
+  const [editor] = await db
+    .select({ id: schema.roles.id })
+    .from(schema.roles)
+    .where(eq(schema.roles.key, EDITOR_ROLE));
+  const grants: EditorGrant[] = [];
+  for (const module of due) {
+    const permissions = registry.editorPermissions([module]);
+    if (editor && permissions.length > 0) {
+      await db
+        .insert(schema.rolePermissions)
+        .values(permissions.map((permission) => ({ roleId: editor.id, permission })))
+        .onConflictDoNothing();
+    }
+    grants.push({ module, permissions });
+  }
+  await db
+    .update(schema.instanceModules)
+    .set({ editorGrantedAt: sql`now()` })
+    .where(inArray(schema.instanceModules.moduleId, due));
+  return grants;
 }
 
 async function createFirstAdmin(db: Executor, admin: Omit<NewUser, 'roleId'>): Promise<string> {

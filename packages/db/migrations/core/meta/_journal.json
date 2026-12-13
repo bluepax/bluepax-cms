@@ -50,6 +50,13 @@
       "when": 1797107310932,
       "tag": "0006_backup_run_details",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797178834403,
+      "tag": "0007_module_editor_grant",
+      "breakpoints": true
     }
   ]
 }

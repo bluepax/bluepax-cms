@@ -29,7 +29,8 @@
       {data.problem === 'query_too_long' ? t.queryTooLong : t.queryInvalid}
     </p>
   {:else if results}
-    <p class="meta" role="status">{t.resultCount(results.total)}</p>
+    <!-- `data-track-search`: the "search" conversion event (static/tracking.js). -->
+    <p class="meta" role="status" data-track-search={data.q}>{t.resultCount(results.total)}</p>
     {#if results.items.length === 0}
       <p>{t.noResults}</p>
     {:else}
