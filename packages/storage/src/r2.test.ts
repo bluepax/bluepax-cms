@@ -144,6 +144,31 @@ describe('r2 driver requests', () => {
     );
   });
 
+  it('asks for the stored bytes, so a compressing proxy keeps the size', async () => {
+    // Cloudflare compresses SVG and ICO answers for a client that accepts gzip, and a HEAD then
+    // has no Content-Length: every full verification sent those files again (docs/adr/0033).
+    const calls: Call[] = [];
+    const compressing = (async (input: string | URL | Request, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      calls.push({ method: init?.method ?? 'GET', url: String(input), headers });
+      const plain = headers.get('accept-encoding') === 'identity';
+      return new Response(null, {
+        headers: {
+          'content-type': 'image/svg+xml',
+          'x-amz-meta-sha256': hash,
+          ...(plain ? { 'content-length': '275' } : { 'content-encoding': 'gzip' }),
+        },
+      });
+    }) as typeof fetch;
+    const driver = createR2Driver(options(compressing));
+    expect(await driver.stat(`2026/12/${hash}.svg`)).toMatchObject({ size: 275, sha256: hash });
+    await driver.get(`2026/12/${hash}.svg`);
+    expect(calls.map((c) => c.headers.get('accept-encoding'))).toEqual(['identity', 'identity']);
+    // Left out of the signature: a proxy on the way may rewrite it.
+    const signed = /SignedHeaders=([^,]+)/.exec(calls[0]!.headers.get('authorization')!)![1]!;
+    expect(signed.split(';')).not.toContain('accept-encoding');
+  });
+
   it('works without a public domain but cannot name a public URL then', async () => {
     const calls: Call[] = [];
     const driver = createR2Driver(
