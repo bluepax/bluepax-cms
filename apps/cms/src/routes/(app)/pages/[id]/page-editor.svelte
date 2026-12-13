@@ -15,7 +15,7 @@
   import { scheduleBadge, scheduleClass, type ScheduleDetails } from '#lib/schedules.ts';
   import { formatDate } from '#lib/ui.ts';
   import SeoPanel, { type SchemaBase, type SeoState } from '#lib/components/seo-panel.svelte';
-  import BlockEditor, { type EditedBlock } from './block-editor.svelte';
+  import BlockEditor, { type EditedBlock, type NetworkOptions } from './block-editor.svelte';
 
   // The editor of one language: title, blocks and the SEO panel in one form. The status
   // buttons save the form too, so nothing typed is lost. A published language keeps its live
@@ -52,6 +52,7 @@
     site,
     primary,
     postCategories,
+    network,
     posts: initialPosts,
     can,
     canDeleteTranslation,
@@ -72,6 +73,7 @@
     site: { name: string; publisher: { type: string; name: string } };
     primary: string;
     postCategories: { id: string; names: Record<string, string> }[];
+    network: NetworkOptions;
     posts: Record<string, PickedPost>;
     can: { publish: boolean; delete: boolean };
     canDeleteTranslation: boolean;
@@ -307,6 +309,7 @@
         bind:posts
         {primary}
         {postCategories}
+        {network}
         {offered}
         {templates}
         {hiddenFeatures}

@@ -149,6 +149,7 @@
       site={data.site}
       primary={data.primary}
       postCategories={data.postCategories}
+      network={data.network}
       posts={data.posts}
       can={data.can}
       canDeleteTranslation={data.page.translations.length > 1}

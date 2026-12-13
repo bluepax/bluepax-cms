@@ -9,6 +9,7 @@ import type { Actor, MediaContext } from './modules/media/library.ts';
 import { MEDIA_PERMISSION } from './modules/media/manifest.ts';
 import { PAGES_EDIT } from './modules/pages/manifest.ts';
 import { POSTS_AUTHORS, POSTS_EDIT, POSTS_TAXONOMY } from './modules/posts/manifest.ts';
+import { REGIONS_PERMISSION } from './modules/regions/manifest.ts';
 import { InvalidInputError } from './modules/site/values.ts';
 import { getDatabase, getStorage } from './runtime.ts';
 import { SITE_PERMISSION } from './site-actions.ts';
@@ -26,6 +27,7 @@ export const PICKER_PERMISSIONS = [
   POSTS_EDIT,
   POSTS_TAXONOMY,
   POSTS_AUTHORS,
+  REGIONS_PERMISSION,
 ] as const;
 
 export function mediaContext(): MediaContext {

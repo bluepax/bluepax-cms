@@ -85,7 +85,7 @@ describe('pages module (unit)', () => {
   });
 
   it('offers the configured blocks that an active module provides', () => {
-    // catalog and regions are not built yet, so their blocks are never on offer in M1.
+    // catalog is not built yet, so its blocks are never on offer; regions brings block 10.
     const offer = blockOffer(corporate, registry, registry.resolveEnabled(['catalog', 'regions']));
     expect(offer.blocks).toEqual([
       'hero',
@@ -95,6 +95,7 @@ describe('pages module (unit)', () => {
       'stats',
       'logos',
       'featured-posts',
+      'service-network',
       'latest-posts',
       'contact-cta',
       'rich-text',

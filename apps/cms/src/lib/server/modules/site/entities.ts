@@ -5,6 +5,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import { emitSiteUpdated } from '../../webhooks/outbox.ts';
+import { networkBlockUses } from '../regions/references.ts';
 import { contentLanguages, type Actor } from './settings.ts';
 import {
   InvalidInputError,
@@ -163,10 +164,23 @@ export async function updateEntity(db: Database, id: string, input: EntityInput,
   });
 }
 
-/** Deletes the entity with its locations. */
+/**
+ * Deletes the entity with its locations. Refused while a service network block of a page names
+ * it (docs/adr/0036).
+ */
 export async function deleteEntity(db: Database, id: string, actor: Actor): Promise<void> {
   checkId(id);
   await db.transaction(async (tx) => {
+    const [found] = await tx
+      .select({ id: schema.legalEntities.id })
+      .from(schema.legalEntities)
+      .where(eq(schema.legalEntities.id, id))
+      .for('update');
+    if (!found) notFound();
+    const pages = await networkBlockUses(tx, { legalEntityId: id });
+    if (pages.length > 0) {
+      throw new InvalidInputError(['form'], 'a block names the entity', 'in_blocks', { pages });
+    }
     const removed = await tx
       .delete(schema.legalEntities)
       .where(eq(schema.legalEntities.id, id))

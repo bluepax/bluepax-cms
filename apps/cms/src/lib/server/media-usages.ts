@@ -60,13 +60,21 @@ function postsUsage(usage: MediaUsage): { label: string; href: string } | undefi
   };
 }
 
+/** Regions module usages: the logo of an office. */
+function regionsUsage(usage: MediaUsage): { label: string; href: string } | undefined {
+  if (usage.targetType !== 'office' || usage.field !== 'logo') return undefined;
+  return { label: 'media_usage_office_logo', href: `/regions/offices/${usage.targetId}` };
+}
+
 export function describeUsage(usage: MediaUsage): UsageLink {
   const known =
     usage.module === 'pages' && usage.targetType === 'page'
       ? pageUsage(usage)
       : usage.module === 'posts'
         ? postsUsage(usage)
-        : KNOWN[`${usage.module}/${usage.targetType}/${usage.targetId}/${usage.field}`];
+        : usage.module === 'regions'
+          ? regionsUsage(usage)
+          : KNOWN[`${usage.module}/${usage.targetType}/${usage.targetId}/${usage.field}`];
   return {
     label: known?.label ?? null,
     fallback: `${usage.module} · ${usage.targetType} ${usage.targetId} · ${usage.field}`,
@@ -106,7 +114,7 @@ const NAMED = {
 
 /**
  * describeUsage for a list, with the names of the records (page and post titles, names of
- * categories, tags and authors) filled in: in the usage's language, or for a field shared by
+ * categories, tags, authors and offices) filled in: in the usage's language, or for a field shared by
  * all languages in the primary language (else any language the record has).
  */
 export async function describeUsages(
@@ -132,6 +140,24 @@ export async function describeUsages(
       if (row.locale === primary || !names.has(`${key} ${row.id} `)) {
         names.set(`${key} ${row.id} `, row.name);
       }
+    }
+  }
+  // Offices keep their names per language in one column.
+  const officeIds = [
+    ...new Set(
+      usages
+        .filter((u) => u.module === 'regions' && u.targetType === 'office')
+        .map((u) => u.targetId),
+    ),
+  ];
+  if (officeIds.length > 0) {
+    const rows = await db
+      .select({ id: schema.regionalOffices.id, name: schema.regionalOffices.name })
+      .from(schema.regionalOffices)
+      .where(inArray(schema.regionalOffices.id, officeIds));
+    for (const row of rows) {
+      const name = row.name[primary] ?? Object.values(row.name)[0];
+      if (name) names.set(`regions/office ${row.id} `, name);
     }
   }
   return usages.map((usage) => {

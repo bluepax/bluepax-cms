@@ -26,14 +26,21 @@ export const POST_LIST_BLOCKS = ['featured-posts', 'latest-posts'] as const;
 const values = (map: Map<string, Record<string, string>>) =>
   [...map.values()].flatMap((byLocale) => Object.values(byLocale));
 
-/** Published pages with a post list, in the languages they are published in. */
-async function postListPages(db: Executor, setup: RoutingSetup): Promise<string[]> {
+/** Block whose pages show regions and offices (docs/adr/0036). */
+export const SERVICE_NETWORK_BLOCK = 'service-network';
+
+/** Addresses of the published page languages that have one of the blocks. */
+export async function pagesWithBlocks(
+  db: Executor,
+  setup: RoutingSetup,
+  types: readonly string[],
+): Promise<string[]> {
   const t = schema.pagesTranslations;
   const rows = await db
     .selectDistinct({ id: t.entityId, locale: t.locale })
     .from(schema.pageBlocks)
     .innerJoin(t, eq(t.id, schema.pageBlocks.translationId))
-    .where(and(inArray(schema.pageBlocks.type, [...POST_LIST_BLOCKS]), eq(t.status, 'published')));
+    .where(and(inArray(schema.pageBlocks.type, [...types]), eq(t.status, 'published')));
   if (rows.length === 0) return [];
   const addresses = await addressesOf(
     db,
@@ -46,6 +53,10 @@ async function postListPages(db: Executor, setup: RoutingSetup): Promise<string[
     return path ? [path] : [];
   });
 }
+
+/** Published pages with a post list, in the languages they are published in. */
+const postListPages = (db: Executor, setup: RoutingSetup) =>
+  pagesWithBlocks(db, setup, POST_LIST_BLOCKS);
 
 /** IDs linked to a post: its categories, tags and authors. */
 async function linksOfPost(db: Executor, postId: string) {

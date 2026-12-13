@@ -203,7 +203,7 @@ export interface LanguagesInput {
 
 /**
  * Content languages, primary language and the default admin language. Instant messaging
- * texts of removed languages are dropped with it, since the configuration only allows texts
+ * texts and relation type names of removed languages are dropped with it, since the configuration only allows texts
  * for content languages; site data keeps them (see mergeLocalized).
  */
 export function saveLanguages(db: Database, input: LanguagesInput, actor: Actor) {
@@ -217,11 +217,17 @@ export function saveLanguages(db: Database, input: LanguagesInput, actor: Actor)
     const categories = c.posts.categories
       .map((category) => ({ name: keep(category.name), slug: keep(category.slug) }))
       .filter((category) => Object.keys(category.name).length > 0);
+    // Names of relation types go the same way as the instant messaging texts.
+    const relationTypes = c.regions.relationTypes.map((type) => ({
+      key: type.key,
+      label: keep(type.label),
+    }));
     return {
       ...c,
       languages: input,
       site: { ...c.site, im },
       posts: { ...c.posts, categories },
+      regions: { ...c.regions, relationTypes },
     };
   });
 }

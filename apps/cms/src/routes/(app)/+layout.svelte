@@ -7,6 +7,7 @@
   import ImageIcon from '@lucide/svelte/icons/image';
   import InfoIcon from '@lucide/svelte/icons/info';
   import LogOutIcon from '@lucide/svelte/icons/log-out';
+  import MapPinIcon from '@lucide/svelte/icons/map-pin';
   import NewspaperIcon from '@lucide/svelte/icons/newspaper';
   import PlugIcon from '@lucide/svelte/icons/plug';
   import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -25,6 +26,7 @@
     '/pages': FileTextIcon,
     '/posts': NewspaperIcon,
     '/seo': GlobeIcon,
+    '/regions': MapPinIcon,
     '/tracking': ActivityIcon,
     '/media': ImageIcon,
     '/settings': SettingsIcon,
