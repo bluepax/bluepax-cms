@@ -468,7 +468,7 @@
   "media_mirror_error_size_mismatch": "The size on R2 differs from the local file",
   "media_mirror_error_error": "Unknown error; see the server log",
   "media_cache_and_limits": "Caching and upload limits",
-  "media_cache_hint": "Media responses carry Cache-Control: public, max-age=<days × 86400>, immutable. Changes apply immediately; while mirroring is on, the files on R2 are updated in the background.",
+  "media_cache_hint": "Media responses carry Cache-Control: public, max-age=<days × 86400>, immutable. This server answers with the new lifetime at once; while mirroring is on, the files on R2 are updated in the background. Copies a browser or a CDN (such as Cloudflare) already holds keep the old lifetime; purge the CDN's cache to replace them there.",
   "media_cache_days": "Cache lifetime (days)",
   "media_limits": "Upload limits (MB)",
   "media_limits_hint": "Applies to new uploads and replacements.",
