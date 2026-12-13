@@ -6,6 +6,7 @@
   import * as Card from '#lib/components/ui/card/index.js';
   import { blockName } from '#lib/pages.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { keepValues } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
@@ -163,7 +164,9 @@
     <Card.Description>{m.modules_blocks_hint()}</Card.Description>
   </Card.Header>
   <Card.Content>
-    <form method="POST" action="?/blocks" use:enhance class="grid gap-4">
+    <!-- Kept after saving: a reset would untick what the first page load did not have ticked
+         (and tick what it had), while the stored list is what was just saved. -->
+    <form method="POST" action="?/blocks" use:enhance={keepValues} class="grid gap-4">
       <ul class="grid gap-2 sm:grid-cols-2">
         {#each data.blocks as block (block.key)}
           <li data-block={block.key}>
