@@ -27,6 +27,9 @@ describe('route templates', () => {
       postCategory: '/{locale}/blog/category/{slug}',
       tag: '/{locale}/blog/tag/{slug}',
       author: '/{locale}/authors/{slug}',
+      catalogType: '/{locale}/{type}',
+      catalogCategory: '/{locale}/{type}/{category}',
+      catalogItem: '/{locale}/{type}/{category}/{slug}',
     });
     expect(routeTemplateIssues(DEFAULT_ROUTE_TEMPLATES)).toEqual([]);
   });
@@ -103,9 +106,12 @@ describe('route templates', () => {
       'postCategory:overlap',
       'tag:overlap',
     ]);
+    // An author slug can also be a catalog type key: /en/products/about is a category too.
     expect(issues({ author: '/{locale}/{slug}/about', post: '/{locale}/{slug}/about' })).toEqual([
       'post:overlap',
       'author:overlap',
+      'author:overlap',
+      'catalogCategory:overlap',
     ]);
     const [overlap] = routeTemplateIssues(templates({ author: '/{locale}/blog/{slug}' }));
     expect(overlap).toMatchObject({ kind: 'post', other: 'author', example: '/en/blog/example' });
@@ -117,6 +123,32 @@ describe('route templates', () => {
     expect(issues({ page: '/{locale}/{slug}/x' })).toEqual([]);
     // A tag slug is not checked against reserved slugs: tag `authors` would be /en/authors/x,
     // the address of author `x`.
-    expect(issues({ tag: '/{locale}/{slug}/x' })).toEqual(['tag:overlap', 'author:overlap']);
+    // the address of author `x`; tag `products` would be /en/products/x, a catalog category.
+    expect(issues({ tag: '/{locale}/{slug}/x' })).toEqual([
+      'tag:overlap',
+      'author:overlap',
+      'tag:overlap',
+      'catalogCategory:overlap',
+    ]);
+  });
+
+  it('keeps the catalog templates apart from pages, posts and each other', () => {
+    // A type key is a reserved slug and never a fixed segment: it meets neither a page slug
+    // nor `blog`, `authors`, … of the defaults.
+    expect(issues({})).toEqual([]);
+    expect(issues({ catalogType: '/{locale}/c/{type}' })).toEqual([]);
+    // A post slug is never a type key, so a post below its slug does not meet the categories.
+    expect(issues({ post: '/{locale}/{slug}/p' })).toEqual([]);
+    expect(issues({ catalogItem: '/{locale}/{type}/{category}' })).toEqual([
+      'catalogItem:placeholders',
+    ]);
+    expect(issues({ catalogItem: '/{locale}/{type}/{slug}/{category}' })).toEqual([]);
+    // An author's slug is free, so `/en/authors/x` could be category `authors` of type `x`.
+    expect(issues({ catalogCategory: '/{locale}/{category}/{type}' })).toEqual([
+      'author:overlap',
+      'catalogCategory:overlap',
+    ]);
+    // A type key is never `category` or `tag`, the fixed segments of the post templates.
+    expect(issues({ catalogCategory: '/{locale}/blog/{type}/{category}' })).toEqual([]);
   });
 });

@@ -10,11 +10,20 @@ export const ROUTE_PLACEHOLDERS = ['{locale}', '{slug}', '{type}', '{category}']
 export type RoutePlaceholder = (typeof ROUTE_PLACEHOLDERS)[number];
 
 /**
- * Routable content with a template. Catalog types, categories and items (`/{locale}/{type}`,
- * `/{locale}/{type}/{category}`, `/{locale}/{type}/{category}/{slug}`) join with the catalog
- * module (M4): `{type}` and `{category}` are already known placeholders.
+ * Routable content with a template. The three catalog templates are shared by every catalog
+ * type (docs/adr/0039): `{type}` is the type's key, `{category}` the category's slug.
  */
-export const ROUTE_KINDS = ['home', 'page', 'post', 'postCategory', 'tag', 'author'] as const;
+export const ROUTE_KINDS = [
+  'home',
+  'page',
+  'post',
+  'postCategory',
+  'tag',
+  'author',
+  'catalogType',
+  'catalogCategory',
+  'catalogItem',
+] as const;
 export type RouteKind = (typeof ROUTE_KINDS)[number];
 export type RouteTemplates = Readonly<Record<RouteKind, string>>;
 
@@ -26,6 +35,9 @@ export const DEFAULT_ROUTE_TEMPLATES: RouteTemplates = {
   postCategory: '/{locale}/blog/category/{slug}',
   tag: '/{locale}/blog/tag/{slug}',
   author: '/{locale}/authors/{slug}',
+  catalogType: '/{locale}/{type}',
+  catalogCategory: '/{locale}/{type}/{category}',
+  catalogItem: '/{locale}/{type}/{category}/{slug}',
 };
 
 interface RouteKindRule {
@@ -45,6 +57,12 @@ export const ROUTE_KIND_RULES: Readonly<Record<RouteKind, RouteKindRule>> = {
   postCategory: { placeholders: ['{locale}', '{slug}'], reservedSlugs: false },
   tag: { placeholders: ['{locale}', '{slug}'], reservedSlugs: false },
   author: { placeholders: ['{locale}', '{slug}'], reservedSlugs: false },
+  catalogType: { placeholders: ['{locale}', '{type}'], reservedSlugs: false },
+  catalogCategory: { placeholders: ['{locale}', '{type}', '{category}'], reservedSlugs: false },
+  catalogItem: {
+    placeholders: ['{locale}', '{type}', '{category}', '{slug}'],
+    reservedSlugs: false,
+  },
 };
 
 export const ROUTE_TEMPLATE_MAX_LENGTH = 200;
@@ -123,32 +141,43 @@ function ownIssue(kind: RouteKind, template: string): RouteTemplateIssue | null 
   return null;
 }
 
-/** Whether a placeholder of a kind can stand for a fixed segment of another template. */
-function placeholderMayBe(placeholder: string, kind: RouteKind): boolean {
-  return !(placeholder === '{slug}' && ROUTE_KIND_RULES[kind].reservedSlugs);
+/**
+ * What a segment of a template can be: a fixed word, a value that is never a fixed word
+ * (`reserved`: the slug of a page or post, which is checked against the reserved slugs, and
+ * `type`: a catalog type key, which is itself a reserved slug and never a fixed segment or the
+ * slug of a page or post), or any value (other slugs, `{category}`, `{locale}`).
+ */
+type SegmentClass = 'fixed' | 'reserved' | 'type' | 'any';
+
+function classOf(segment: string, kind: RouteKind): SegmentClass {
+  if (!isPlaceholder(segment)) return 'fixed';
+  if (segment === '{type}') return 'type';
+  if (segment === '{slug}' && ROUTE_KIND_RULES[kind].reservedSlugs) return 'reserved';
+  return 'any';
+}
+
+/** Whether two segments at the same position can have the same value. */
+function mayBeEqual(x: string, cx: SegmentClass, y: string, cy: SegmentClass): boolean {
+  if (cx === 'fixed' && cy === 'fixed') return x === y;
+  if (cx === 'any' || cy === 'any') return true;
+  // A page or post slug and a type key are never a fixed segment, nor each other.
+  return cx === cy;
 }
 
 /**
  * An address both templates can produce, or null if there is none. Same number of segments,
- * and at every position equal fixed segments or a placeholder that can take the other's value.
+ * and at every position values that can be equal.
  */
 function sharedAddress(a: string[], ka: RouteKind, b: string[], kb: RouteKind): string | null {
   if (a.length !== b.length) return null;
   const example: string[] = [];
   for (let i = 0; i < a.length; i++) {
     const [x, y] = [a[i]!, b[i]!];
-    if (!isPlaceholder(x) && !isPlaceholder(y)) {
-      if (x !== y) return null;
-      example.push(x);
-    } else if (!isPlaceholder(x)) {
-      if (!placeholderMayBe(y, kb)) return null;
-      example.push(x);
-    } else if (!isPlaceholder(y)) {
-      if (!placeholderMayBe(x, ka)) return null;
-      example.push(y);
-    } else {
-      example.push(x === '{locale}' ? 'en' : 'example');
-    }
+    const [cx, cy] = [classOf(x, ka), classOf(y, kb)];
+    if (!mayBeEqual(x, cx, y, cy)) return null;
+    if (cx === 'fixed') example.push(x);
+    else if (cy === 'fixed') example.push(y);
+    else example.push(x === '{locale}' ? 'en' : 'example');
   }
   return `/${example.join('/')}`;
 }
@@ -157,7 +186,9 @@ function sharedAddress(a: string[], ka: RouteKind, b: string[], kb: RouteKind): 
  * Checks the templates (chapter 6): `{locale}` first, the placeholders the content has, fixed
  * segments that are slugs, and no two templates that can produce the same address. Fixed
  * segments are reserved slugs, so a page or post `{slug}` never takes one; categories, tags and
- * authors are not checked against reserved slugs, so their `{slug}` can.
+ * authors are not checked against reserved slugs, so their `{slug}` can. Catalog type keys are
+ * reserved slugs too and never a fixed segment, so `/{locale}/{type}` and `/{locale}/{slug}` do
+ * not meet; the slugs of catalog categories and items are free.
  */
 export function routeTemplateIssues(templates: RouteTemplates): RouteTemplateIssue[] {
   const issues: RouteTemplateIssue[] = [];
@@ -209,9 +240,12 @@ export function routeFixedSegments(templates: RouteTemplates = DEFAULT_ROUTE_TEM
 // lowercase).
 export { routePath, type RouteValues } from '@bluepax/cms-client/routes';
 
+/** Route kinds whose address needs only the language and a slug. */
+export type SlugRouteKind = Exclude<RouteKind, 'catalogType' | 'catalogCategory' | 'catalogItem'>;
+
 /** The frontend address of a content item in one language. */
 export function contentPath(
-  kind: RouteKind,
+  kind: SlugRouteKind,
   locale: string,
   slug: string,
   templates: RouteTemplates = DEFAULT_ROUTE_TEMPLATES,

@@ -11,6 +11,7 @@ import { catalogConfigSchema, normalizeCatalog } from './catalog.ts';
 import {
   DEFAULT_ROUTE_TEMPLATES,
   ROUTE_TEMPLATE_MAX_LENGTH,
+  routeFixedSegments,
   routeTemplateIssues,
 } from './routes.ts';
 import { regionsConfigSchema, type RelationType } from './regions.ts';
@@ -123,6 +124,9 @@ export const routeTemplatesSchema = z
     postCategory: routeTemplate(DEFAULT_ROUTE_TEMPLATES.postCategory),
     tag: routeTemplate(DEFAULT_ROUTE_TEMPLATES.tag),
     author: routeTemplate(DEFAULT_ROUTE_TEMPLATES.author),
+    catalogType: routeTemplate(DEFAULT_ROUTE_TEMPLATES.catalogType),
+    catalogCategory: routeTemplate(DEFAULT_ROUTE_TEMPLATES.catalogCategory),
+    catalogItem: routeTemplate(DEFAULT_ROUTE_TEMPLATES.catalogItem),
   })
   .prefault({})
   .superRefine((routes, ctx) => {
@@ -383,6 +387,20 @@ export const instanceConfigSchema = z
     const categories = postCategories(config.posts.categories, codes, ctx);
     const relationTypes = relationTypeList(config.regions.relationTypes, codes, ctx);
     const catalog = normalizeCatalog(config.catalog, codes, ctx, canonicalLocale);
+    // A type key is the first segment of the catalog's addresses (docs/adr/0039).
+    const taken = new Set([
+      ...config.frontend.reservedSlugs,
+      ...routeFixedSegments(config.frontend.routes),
+    ]);
+    catalog.types.forEach((type, index) => {
+      if (taken.has(type.key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['catalog', 'types', index, 'key'],
+          message: 'is a reserved slug or a fixed segment of a route template',
+        });
+      }
+    });
     return {
       ...config,
       site: {

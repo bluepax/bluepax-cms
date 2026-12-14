@@ -33,6 +33,8 @@ frontend:
   # Route templates (spec chapter 6): the CMS builds every frontend address from them and the
   # frontend implements the same routes. Placeholders {locale} (always first) and {slug}; the
   # other segments are fixed and reserved as slugs. Templates left out keep these defaults.
+  # The catalog's three templates also take {type} (the key of a catalog type, e.g. products)
+  # and {category} (the slug of a category); they are used while the catalog module is on.
   routes:
     home: /{locale}
     page: /{locale}/{slug}
@@ -40,6 +42,9 @@ frontend:
     postCategory: /{locale}/blog/category/{slug}
     tag: /{locale}/blog/tag/{slug}
     author: /{locale}/authors/{slug}
+    catalogType: /{locale}/{type}
+    catalogCategory: /{locale}/{type}/{category}
+    catalogItem: /{locale}/{type}/{category}/{slug}
   # Paths of fixed frontend sections that pages and posts may not use as slugs. The fixed
   # segments of the route templates (blog, authors, ...) are reserved on top.
   reservedSlugs: [search]
