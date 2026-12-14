@@ -1,9 +1,14 @@
 // What a frontend path shows (chapter 6, frontend checklist step 2): `/routes/resolve` says what
 // the path is, then the matching endpoint gives the content.
 import {
+  catalogListQuery,
   isCmsError,
   knownBlock,
   type Author,
+  type CatalogCategory,
+  type CatalogCategoryList,
+  type CatalogItem,
+  type CatalogItemList,
   type CmsClient,
   type CmsErrorKind,
   type Page,
@@ -16,12 +21,16 @@ import {
 import { error } from '@sveltejs/kit';
 
 export const POSTS_PER_PAGE = 10;
+export const ITEMS_PER_PAGE = 12;
 
 export type View =
   | { kind: 'page'; page: Page }
   | { kind: 'post'; post: Post }
   | { kind: 'postCategory' | 'tag'; term: Term; posts: PostList }
-  | { kind: 'author'; author: Author; posts: PostList };
+  | { kind: 'author'; author: Author; posts: PostList }
+  | { kind: 'catalogType'; catalog: CatalogCategoryList }
+  | { kind: 'catalogCategory'; category: CatalogCategory; items: CatalogItemList }
+  | { kind: 'catalogItem'; item: CatalogItem };
 
 export type Found = Extract<Resolution, { status: 200 }>;
 
@@ -83,8 +92,16 @@ export function logUnknownBlocks(page: Page): void {
   }
 }
 
-/** The content of a resolved path; `page` is the list page of categories, tags and authors. */
-export async function viewOf(client: CmsClient, route: Found, page: number): Promise<View> {
+/**
+ * The content of a resolved path; `page` is the list page of categories, tags and authors, and
+ * `params` the address's own query: the filters of a catalog category page.
+ */
+export async function viewOf(
+  client: CmsClient,
+  route: Found,
+  page: number,
+  params: URLSearchParams,
+): Promise<View> {
   const { locale, slug } = route;
   const paging = { locale, page, pageSize: POSTS_PER_PAGE };
   switch (route.type) {
@@ -117,5 +134,36 @@ export async function viewOf(client: CmsClient, route: Found, page: number): Pro
       ]);
       return { kind: 'author', author, posts };
     }
+    case 'catalogType':
+      return { kind: 'catalogType', catalog: await client.listCatalogCategories(slug, { locale }) };
+    case 'catalogCategory': {
+      // The filter form uses the API's parameter names, so the address's query passes through.
+      const [categories, items] = await Promise.all([
+        client.listCatalogCategories(route.catalogType!, { locale, slug }),
+        client
+          .listCatalogItems(route.catalogType!, {
+            ...catalogListQuery(params),
+            locale,
+            category: slug,
+            page,
+            pageSize: ITEMS_PER_PAGE,
+          })
+          .catch((cause: unknown) => {
+            // A filter the list does not have (an old or hand-written address).
+            if (isCmsError(cause) && cause.code === 'invalid_query') {
+              error(400, 'Bad request', { code: 'bad_request' });
+            }
+            throw cause;
+          }),
+      ]);
+      const category = categories.categories[0];
+      if (!category) error(404, 'Not found', { code: 'not_found' });
+      return { kind: 'catalogCategory', category, items };
+    }
+    case 'catalogItem':
+      return {
+        kind: 'catalogItem',
+        item: await client.getCatalogItem(route.catalogType!, slug, { locale }),
+      };
   }
 }

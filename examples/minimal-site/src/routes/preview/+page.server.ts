@@ -34,7 +34,8 @@ export const load: PageServerLoad = async ({ url, fetch, locals }) => {
     }
     cmsFailure(cause, locals);
   }
-  const content = preview.type === 'page' ? preview.page : preview.post;
+  const content =
+    preview.type === 'page' ? preview.page : preview.type === 'post' ? preview.post : preview.item;
   if (preview.type === 'page') logUnknownBlocks(preview.page);
   const site = await fromCms(siteFor(client, content.locale), locals);
   locals.contentLanguage = { lang: content.locale, dir: directionOf(site, content.locale) };

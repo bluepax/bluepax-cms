@@ -11,8 +11,8 @@ robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
 - **Server-side only.** Pages render on the server (`csr = false`); the Delivery Token is read from
   `$app/env/private` in `src/lib/server/` and never reaches a browser. Server-side calls need no CORS.
 - **One catch-all route.** Every path goes to `GET /routes/resolve`: a 301 redirects, a 410 or a 404
-  renders the error page with that status, a 200 renders the page, post, category, tag or author it
-  names. Addresses always come from the CMS's route templates. The CMS's redirect table answers
+  renders the error page with that status, a 200 renders the page, post, category, tag, author,
+  catalog type, catalog category or catalog item it names. Addresses always come from the CMS's route templates. The CMS's redirect table answers
   there too: its 301s may lead to another site (`redirectTarget` keeps the visitor's query unless
   the target has its own), deleted content answers 410.
 - **SEO files** (`src/routes/`): `/sitemap.xml` (the index, which robots.txt names) and
@@ -32,7 +32,15 @@ robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
   and logged. Block 10 (service network) shows the
   legal entities and the offices by region that the CMS resolves into the block; an office's
   "contact this office" link shows its e-mail address and phone number until the inquiry form
-  exists. Blocks 7 and 8 wait for the catalog endpoints (M4).
+  exists. Blocks 7 and 8 (catalog list, featured items) are not rendered yet.
+- **Catalog** (`src/lib/components/catalog/`), while the CMS's catalog module is on: the page of a
+  catalog type lists its categories (`listCatalogCategories`), a category page lists its items
+  (`listCatalogItems`) and an item page shows everything of the item (`getCatalogItem`): gallery,
+  specs, applications, description, downloads and related items. A category that shows filters
+  has a plain GET form whose fields carry the API's own parameter names (`brand`, `spec.<key>`,
+  `spec.<key>.min`, `spec.<key>.max`, `q`), built from `filters` of the list, so a filtered list
+  is an address that works without JavaScript; `catalogListQuery(url.searchParams)` passes the
+  query on. A filter the list does not have (an old or hand-written address) answers 400.
 - **Search** at `/search?q=…&locale=…` (`search` + `snippetParts`): a plain GET form in the header
   of every page searches the shown language, no JavaScript needed. Results show their type, title,
   and snippet with the matched words in `<mark>`, ten per page. `maxlength` on the form stops most

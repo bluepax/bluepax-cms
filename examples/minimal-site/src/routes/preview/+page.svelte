@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CatalogItemView from '#lib/components/catalog/CatalogItemView.svelte';
   import PageView from '#lib/components/PageView.svelte';
   import PostView from '#lib/components/PostView.svelte';
   import Seo from '#lib/components/Seo.svelte';
@@ -9,7 +10,9 @@
   const preview = $derived(data.preview);
   const site = $derived(data.site);
   const t = $derived(messages(site.locale));
-  const content = $derived(preview.type === 'page' ? preview.page : preview.post);
+  const content = $derived(
+    preview.type === 'page' ? preview.page : preview.type === 'post' ? preview.post : preview.item,
+  );
 </script>
 
 <!-- seo.robots is always `noindex, nofollow` in a preview. -->
@@ -25,6 +28,8 @@
 
 {#if preview.type === 'page'}
   <PageView page={preview.page} {site} />
-{:else}
+{:else if preview.type === 'post'}
   <PostView post={preview.post} {site} />
+{:else}
+  <CatalogItemView item={preview.item} {site} />
 {/if}

@@ -247,6 +247,104 @@ main {
   border-radius: 0.25rem;
 }
 
+.catalog-card img {
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  width: 100%;
+  border-radius: 0.25rem;
+}
+
+/* Catalog */
+.catalog-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.5rem;
+  align-items: flex-end;
+  margin-block: 1.5rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.catalog-filters fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.catalog-filters legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.catalog-filters input[type='search'],
+.catalog-filters input[type='number'] {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  font: inherit;
+}
+
+.catalog-filters input[type='number'] {
+  width: 7rem;
+}
+
+.catalog-filters .actions {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin: 0;
+}
+
+.catalog-filters button {
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.4rem;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+}
+
+.specs {
+  margin: 0;
+}
+
+.specs > div {
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  padding-block: 0.4rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.specs dt {
+  color: var(--muted);
+}
+
+.specs dd {
+  margin: 0;
+  text-align: end;
+}
+
+.specs.compact {
+  font-size: 0.9rem;
+}
+
+.catalog-item .gallery {
+  display: grid;
+  gap: 1rem;
+  margin-block: 1.5rem;
+}
+
+.catalog-item .gallery img {
+  width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+}
+
 .pagination {
   display: flex;
   gap: 1rem;

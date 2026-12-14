@@ -1,5 +1,8 @@
 <script lang="ts">
   import AuthorView from '#lib/components/AuthorView.svelte';
+  import CatalogCategoryView from '#lib/components/catalog/CatalogCategoryView.svelte';
+  import CatalogItemView from '#lib/components/catalog/CatalogItemView.svelte';
+  import CatalogTypeView from '#lib/components/catalog/CatalogTypeView.svelte';
   import PageView from '#lib/components/PageView.svelte';
   import PostView from '#lib/components/PostView.svelte';
   import Seo from '#lib/components/Seo.svelte';
@@ -18,6 +21,15 @@
 {:else if view.kind === 'author'}
   <Seo seo={view.author.seo} />
   <AuthorView author={view.author} posts={view.posts} site={data.site} />
+{:else if view.kind === 'catalogType'}
+  {#if view.catalog.type.seo}<Seo seo={view.catalog.type.seo} />{/if}
+  <CatalogTypeView catalog={view.catalog} site={data.site} />
+{:else if view.kind === 'catalogCategory'}
+  <Seo seo={view.category.seo} />
+  <CatalogCategoryView category={view.category} items={view.items} site={data.site} />
+{:else if view.kind === 'catalogItem'}
+  <Seo seo={view.item.seo} />
+  <CatalogItemView item={view.item} site={data.site} />
 {:else}
   <Seo seo={view.term.seo} />
   <TermView term={view.term} posts={view.posts} site={data.site} />
