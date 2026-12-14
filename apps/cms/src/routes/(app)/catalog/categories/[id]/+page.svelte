@@ -96,6 +96,7 @@
     {otherSlug}
     media={data.media}
     frontendBaseUrl={data.frontendBaseUrl}
+    routes={data.routes}
     {form}
   />
 {/key}

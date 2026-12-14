@@ -3,6 +3,7 @@
 // (docs/adr/0010) with the catalog's own error type.
 import { isSlug } from '@bluepax/core';
 import { schema, type Executor } from '@bluepax/db';
+import type { RouteTemplates } from '@bluepax/presets';
 import { and, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { seoSchema } from '../../content/seo.ts';
@@ -39,6 +40,7 @@ export interface CatalogSetup {
   /** Whether items have a brand (chapter 4: "品牌字典可关闭"). */
   brandsEnabled: boolean;
   frontendBaseUrl: string;
+  routes: RouteTemplates;
 }
 
 /**
@@ -66,6 +68,7 @@ export async function catalogSetup(db: Executor): Promise<CatalogSetup> {
     timeZone: config.site.timezone,
     brandsEnabled: await brandsEnabled(db),
     frontendBaseUrl: config.frontend.baseUrl,
+    routes: config.frontend.routes,
   };
 }
 

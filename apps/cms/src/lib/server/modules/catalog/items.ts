@@ -42,6 +42,7 @@ import {
   type ScheduleInfo,
   type ScheduleMark,
 } from '../../content/schedules.ts';
+import { contentAddresses, currentRouting, type AddressChange } from '../../content/routes.ts';
 import { emptySeo, seoSchema } from '../../content/seo.ts';
 import { TRANSITIONS, canAct, copyState, isUuid, type StatusAction } from '../../content/status.ts';
 import {
@@ -63,8 +64,10 @@ import {
 import { log } from '../../log.ts';
 import { containsFolded } from '../../search/admin.ts';
 import { richTextPlain } from '../../search/text.ts';
+import { trackContent } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
 import { sameJson } from '../pages/blocks.ts';
+import { claimAddresses, goneAddresses, recordGone, recordMoves } from '../seo/auto.ts';
 import { localized, mergeLocalized, sortOrder } from '../site/values.ts';
 import {
   catalogSetup,
@@ -1557,6 +1560,10 @@ async function requireCategoryLanguages(
  * (`category_language`). This is the one publish path of catalog
  * items (docs/adr/0037): by hand, and at the time of a scheduled publication, whose `claim`
  * must still be current (docs/adr/0021).
+ *
+ * The item's addresses are compared before and after (docs/adr/0039): a new slug moves this
+ * language's, another category those of every published language, and each move gets a 301. A
+ * language that was offline starts at the last address it had live.
  */
 async function publishLocked(
   tx: Executor,
@@ -1590,6 +1597,14 @@ async function publishLocked(
   }
   const previous = await latestRevision(tx, TYPE, itemId, locale);
   const liveSlug = row.status === 'published' ? row.slug : (previous?.slug ?? null);
+  const ref = { type: 'catalogItem' as const, id: itemId };
+  const webhook = await trackContent(tx, ref);
+  const setup = await currentRouting(tx);
+  const addresses = await contentAddresses(tx, setup, ref);
+  if (row.status !== 'published') {
+    const [last] = await goneAddresses(tx, ref, [locale]);
+    if (last) addresses[locale] = last.path;
+  }
 
   if (sharedCopy) {
     if (sharedChanged && resolved) await writeShared(tx, itemId, resolved);
@@ -1630,7 +1645,6 @@ async function publishLocked(
   }
   const slugChanged = liveSlug !== null && liveSlug !== content.slug;
   if (slugChanged) {
-    // Item 4 of M4 records the 301 from the old address here (docs/adr/0037).
     await audit(tx, {
       action: 'catalog.slug_change',
       actorId: actor.id,
@@ -1640,6 +1654,19 @@ async function publishLocked(
       ip: actor.ip,
     });
   }
+  // Live addresses that moved, with the slug or with the category: a 301 from each old one
+  // (docs/adr/0023).
+  const now = await contentAddresses(tx, setup, ref);
+  const moves: AddressChange[] = Object.entries(addresses).flatMap(([code, from]) => {
+    const to = now[code];
+    return to === undefined || to === from ? [] : [{ ...ref, locale: code, from, to }];
+  });
+  await recordMoves(tx, moves, actor, 'slug_change', { setup, content: ref });
+  // Content first: no redirect entry starts at a live address.
+  await claimAddresses(tx, ref, actor);
+  // Its addresses in every language and the pages of its category and type, before and after,
+  // and the move of this language's address (docs/adr/0022).
+  await webhook?.emit('content.published', { locale, slugChange: locale });
   return { revisionId, slugChanged };
 }
 
@@ -1681,6 +1708,8 @@ async function applyAction(
   }
   const t = schema.catalogItemsTranslations;
   const to = TRANSITIONS[action].to;
+  const webhook =
+    action === 'unpublish' ? await trackContent(tx, { type: 'catalogItem', id: itemId }) : null;
   await tx
     .update(t)
     .set({
@@ -1698,6 +1727,7 @@ async function applyAction(
     details: { locale, from: row.status, to },
     ip: actor.ip,
   });
+  await webhook?.emit('content.unpublished', { locale });
   if (action === 'unpublish') {
     // Taking a language offline is a decision of its own: it must not come back at the time of
     // a publication scheduled before (docs/adr/0021).
@@ -2145,6 +2175,10 @@ export async function deleteItemTranslation(
       .from(t)
       .where(and(eq(t.entityId, itemId), ne(t.id, row.id)));
     if ((others?.n ?? 0) === 0) throw new CatalogError('last_translation');
+    const ref = { type: 'catalogItem' as const, id: itemId };
+    // Only a live language leaves addresses behind (its own, and hreflang of the others).
+    const webhook = row.status === 'published' ? await trackContent(tx, ref) : null;
+    const gone = await goneAddresses(tx, ref, [locale]);
     await tx.delete(t).where(eq(t.id, row.id));
     await removeHistory(tx, TYPE, itemId, locale);
     await clearMediaUsages(tx, target(itemId, locale));
@@ -2156,6 +2190,9 @@ export async function deleteItemTranslation(
       details: { locale, slug: row.slug, name: row.name, status: row.status },
       ip: actor.ip,
     });
+    await webhook?.emit('content.deleted', { locale });
+    // Its address answers 410 from now on (docs/adr/0023).
+    await recordGone(tx, gone, actor, ref);
   });
 }
 
@@ -2172,6 +2209,11 @@ export async function deleteItem(db: Database, itemId: string, actor: Actor): Pr
       .select({ locale: t.locale, slug: t.slug, status: t.status })
       .from(t)
       .where(eq(t.entityId, itemId));
+    const ref = { type: 'catalogItem' as const, id: itemId };
+    const webhook = versions.some((v) => v.status === 'published')
+      ? await trackContent(tx, ref)
+      : null;
+    const gone = await goneAddresses(tx, ref);
     await clearMediaUsages(tx, target(itemId));
     await removeHistory(tx, TYPE, itemId);
     await tx.delete(schema.catalogItems).where(eq(schema.catalogItems.id, itemId));
@@ -2183,5 +2225,8 @@ export async function deleteItem(db: Database, itemId: string, actor: Actor): Pr
       details: { versions },
       ip: actor.ip,
     });
+    await webhook?.emit('content.deleted', { locale: null });
+    // Its addresses answer 410 from now on (docs/adr/0023).
+    await recordGone(tx, gone, actor, ref);
   });
 }

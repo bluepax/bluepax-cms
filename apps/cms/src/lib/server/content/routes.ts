@@ -7,8 +7,10 @@
 import { isSlug } from '@bluepax/core';
 import { allQueries, schema, type Executor } from '@bluepax/db';
 import {
+  isCatalogKey,
   matchRoute,
   ROUTE_KINDS,
+  type RouteMatch,
   routePath,
   type InstanceConfig,
   type RouteKind,
@@ -23,8 +25,27 @@ import { locationOf, normalizeSource } from '../modules/seo/paths.ts';
  * Content types with an address; the home page is a page with its own template. Pages and
  * posts have an address in a language once published there; categories and tags have no
  * status, so a translation is enough; authors need a public author page too (chapter 4).
+ *
+ * The catalog (chapter 6, "路由模板"; docs/adr/0039), while its module is active and the catalog
+ * type is enabled: a category has an address in the languages it has a version in; an item
+ * where it is published and its category has a version; a type where it has a category.
  */
-export type RoutableType = 'page' | 'post' | 'postCategory' | 'tag' | 'author';
+export type RoutableType =
+  | 'page'
+  | 'post'
+  | 'postCategory'
+  | 'tag'
+  | 'author'
+  | 'catalogType'
+  | 'catalogCategory'
+  | 'catalogItem';
+
+export const CATALOG_TYPES = ['catalogType', 'catalogCategory', 'catalogItem'] as const;
+export type CatalogRoutable = (typeof CATALOG_TYPES)[number];
+
+export function isCatalogRoutable(type: string): type is CatalogRoutable {
+  return (CATALOG_TYPES as readonly string[]).includes(type);
+}
 
 export interface ContentRef {
   type: RoutableType;
@@ -36,7 +57,12 @@ export interface RouteEntry extends ContentRef {
   /** The template it uses: `home` for the home page, else the same as its type. */
   route: RouteKind;
   locale: string;
+  /** The slug of the language; a catalog type's key. */
   slug: string;
+  /** Catalog content: the key of its catalog type, for `{type}`. */
+  typeKey?: string;
+  /** Catalog categories and items: the category's slug in this language, for `{category}`. */
+  category?: string;
 }
 
 export interface ContentAddress extends RouteEntry {
@@ -49,13 +75,18 @@ export interface RoutingSetup {
   /** Content language codes in configuration order, e.g. `zh-CN`. */
   languages: string[];
   primary: string;
+  /** Whether the catalog module is switched on: its content has addresses only then. */
+  catalog: boolean;
 }
 
-export function routingSetup(config: Pick<InstanceConfig, 'frontend' | 'languages'>): RoutingSetup {
+export function routingSetup(
+  config: Pick<InstanceConfig, 'frontend' | 'languages' | 'modules'>,
+): RoutingSetup {
   return {
     templates: config.frontend.routes,
     languages: config.languages.content.map((l) => l.code),
     primary: config.languages.primary,
+    catalog: config.modules.enabled.includes('catalog'),
   };
 }
 
@@ -64,7 +95,12 @@ export async function currentRouting(db: Executor): Promise<RoutingSetup> {
 }
 
 export function entryPath(templates: RouteTemplates, entry: RouteEntry): string {
-  return routePath(templates[entry.route], { locale: entry.locale, slug: entry.slug });
+  return routePath(templates[entry.route], {
+    locale: entry.locale,
+    slug: entry.slug,
+    type: entry.typeKey,
+    category: entry.category,
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -78,6 +114,12 @@ interface EntryFilter {
   slug?: string;
   /** Pages only: just the home page. */
   home?: boolean;
+  /** Catalog content: of the catalog type with this key. */
+  typeKey?: string;
+  /** Catalog items: in the category with this slug (in the item's language). */
+  category?: string;
+  /** Catalog items: in this category. */
+  categoryId?: string;
 }
 
 interface TranslationColumns {
@@ -151,10 +193,119 @@ async function entriesOf(
         .where(conditions(t, filter, eq(schema.authors.publicPage, true)));
       return rows.map((r) => ({ type, route: type, ...r }));
     }
+    case 'catalogType': {
+      // One entry per language the type has a category in.
+      const types = schema.catalogTypes;
+      const c = schema.categories;
+      const ct = schema.categoriesTranslations;
+      const rows = await db
+        .selectDistinct({ id: types.id, key: types.key, locale: ct.locale })
+        .from(types)
+        .innerJoin(c, eq(c.catalogTypeId, types.id))
+        .innerJoin(ct, eq(ct.entityId, c.id))
+        .where(
+          and(
+            eq(types.enabled, true),
+            filter.id === undefined ? undefined : eq(types.id, filter.id),
+            filter.ids === undefined ? undefined : inArray(types.id, [...filter.ids]),
+            filter.locale === undefined ? undefined : eq(ct.locale, filter.locale),
+            filter.slug === undefined ? undefined : eq(types.key, filter.slug),
+            filter.typeKey === undefined ? undefined : eq(types.key, filter.typeKey),
+          ),
+        );
+      return rows.map((r) => ({
+        type,
+        route: type,
+        id: r.id,
+        locale: r.locale,
+        slug: r.key,
+        typeKey: r.key,
+      }));
+    }
+    case 'catalogCategory': {
+      const types = schema.catalogTypes;
+      const c = schema.categories;
+      const t = schema.categoriesTranslations;
+      const rows = await db
+        .select({ id: t.entityId, locale: t.locale, slug: t.slug, key: types.key })
+        .from(t)
+        .innerJoin(c, eq(c.id, t.entityId))
+        .innerJoin(types, eq(types.id, c.catalogTypeId))
+        .where(
+          conditions(
+            t,
+            filter,
+            eq(types.enabled, true),
+            ...(filter.typeKey === undefined ? [] : [eq(types.key, filter.typeKey)]),
+          ),
+        );
+      return rows.map((r) => ({
+        type,
+        route: type,
+        id: r.id,
+        locale: r.locale,
+        slug: r.slug,
+        typeKey: r.key,
+        category: r.slug,
+      }));
+    }
+    case 'catalogItem': {
+      // The category must have a version in the item's language (docs/adr/0038): items that
+      // went live before that rule have no address in a language their category lacks.
+      const types = schema.catalogTypes;
+      const items = schema.catalogItems;
+      const t = schema.catalogItemsTranslations;
+      const ct = schema.categoriesTranslations;
+      const rows = await db
+        .select({
+          id: t.entityId,
+          locale: t.locale,
+          slug: t.slug,
+          key: types.key,
+          category: ct.slug,
+        })
+        .from(t)
+        .innerJoin(items, eq(items.id, t.entityId))
+        .innerJoin(ct, and(eq(ct.entityId, items.categoryId), eq(ct.locale, t.locale)))
+        .innerJoin(types, eq(types.id, items.catalogTypeId))
+        .where(
+          conditions(
+            t,
+            filter,
+            eq(t.status, 'published'),
+            eq(types.enabled, true),
+            ...(filter.typeKey === undefined ? [] : [eq(types.key, filter.typeKey)]),
+            ...(filter.category === undefined ? [] : [eq(ct.slug, filter.category)]),
+            ...(filter.categoryId === undefined ? [] : [eq(items.categoryId, filter.categoryId)]),
+          ),
+        );
+      return rows.map((r) => ({
+        type,
+        route: type,
+        id: r.id,
+        locale: r.locale,
+        slug: r.slug,
+        typeKey: r.key,
+        category: r.category,
+      }));
+    }
   }
 }
 
-const TYPES: readonly RoutableType[] = ['page', 'post', 'postCategory', 'tag', 'author'];
+const TYPES: readonly RoutableType[] = [
+  'page',
+  'post',
+  'postCategory',
+  'tag',
+  'author',
+  ...CATALOG_TYPES,
+];
+
+/** The keys of every catalog type, enabled or not: reserved as slugs of pages and posts. */
+export async function catalogTypeKeys(db: Executor): Promise<string[]> {
+  const rows = await db.select({ key: schema.catalogTypes.key }).from(schema.catalogTypes);
+  return rows.map((r) => r.key);
+}
 
 /** Every address of the frontend's content, e.g. for the sitemap. */
 export async function publishedAddresses(
@@ -162,9 +313,13 @@ export async function publishedAddresses(
   templates: RouteTemplates,
   /** Only content that uses one of these templates. */
   routes: readonly RouteKind[] = ROUTE_KINDS,
+  /** Whether the catalog module is on (`RoutingSetup.catalog`): its content counts only then. */
+  catalog = true,
 ): Promise<ContentAddress[]> {
-  const types = TYPES.filter((type) =>
-    routes.some((route) => route === type || (route === 'home' && type === 'page')),
+  const types = TYPES.filter(
+    (type) =>
+      (catalog || !isCatalogRoutable(type)) &&
+      routes.some((route) => route === type || (route === 'home' && type === 'page')),
   );
   // In a transaction when the templates are saved (addressChanges).
   const entries = await allQueries(
@@ -183,6 +338,7 @@ export async function contentAddresses(
   setup: RoutingSetup,
   ref: ContentRef,
 ): Promise<Record<string, string>> {
+  if (!setup.catalog && isCatalogRoutable(ref.type)) return {};
   const entries = await entriesOf(db, ref.type, { id: ref.id });
   const result: Record<string, string> = {};
   for (const locale of setup.languages) {
@@ -200,7 +356,7 @@ export async function addressesOf(
   ids: readonly string[],
 ): Promise<Map<string, Record<string, string>>> {
   const result = new Map<string, Record<string, string>>(ids.map((id) => [id, {}]));
-  if (ids.length === 0) return result;
+  if (ids.length === 0 || (!setup.catalog && isCatalogRoutable(type))) return result;
   const entries = await entriesOf(db, type, { ids: [...new Set(ids)] });
   for (const locale of setup.languages) {
     for (const entry of entries) {
@@ -209,6 +365,36 @@ export async function addressesOf(
     }
   }
   return result;
+}
+
+/**
+ * The catalog's addresses (none while its module is off): all of them, those of the catalog
+ * type with a key, or those a category shows on — its own, its items' and its type's.
+ */
+export async function catalogAddresses(
+  db: Executor,
+  setup: RoutingSetup,
+  scope: { typeKey?: string; categoryId?: string } = {},
+): Promise<ContentAddress[]> {
+  if (!setup.catalog) return [];
+  const withPath = (entries: RouteEntry[]) =>
+    entries.map((entry) => ({ ...entry, path: entryPath(setup.templates, entry) }));
+  if (scope.categoryId !== undefined) {
+    const categories = await entriesOf(db, 'catalogCategory', { id: scope.categoryId });
+    const typeKey = categories[0]?.typeKey;
+    if (typeKey === undefined) return [];
+    return withPath([
+      ...(await entriesOf(db, 'catalogType', { typeKey })),
+      ...categories,
+      ...(await entriesOf(db, 'catalogItem', { categoryId: scope.categoryId })),
+    ]);
+  }
+  const filter = scope.typeKey === undefined ? {} : { typeKey: scope.typeKey };
+  const entries = await allQueries(
+    db,
+    CATALOG_TYPES.map((type) => () => entriesOf(db, type, filter)),
+  );
+  return withPath(entries.flat());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -228,10 +414,12 @@ export async function addressChanges(
   db: Executor,
   before: RouteTemplates,
   after: RouteTemplates,
+  /** Whether the catalog module is on: while it is off its content has no address to move. */
+  catalog = true,
 ): Promise<AddressChange[]> {
   const changed = ROUTE_KINDS.filter((kind) => before[kind] !== after[kind]);
   if (changed.length === 0) return [];
-  const addresses = await publishedAddresses(db, before, changed);
+  const addresses = await publishedAddresses(db, before, changed, catalog);
   return addresses
     .map((a) => ({
       type: a.type,
@@ -241,6 +429,27 @@ export async function addressChanges(
       to: entryPath(after, a),
     }))
     .filter((change) => change.from !== change.to)
+    .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+}
+
+/**
+ * Addresses that are in both lists (same content and language) at different paths: what a
+ * change moved, e.g. a new key of a catalog type or a new slug of a category, which moves its
+ * items too. Content that lost its address is not in it.
+ */
+export function movedAddresses(
+  before: readonly ContentAddress[],
+  after: readonly ContentAddress[],
+): AddressChange[] {
+  const key = (a: ContentAddress) => `${a.type} ${a.id} ${a.locale}`;
+  const now = new Map(after.map((a) => [key(a), a.path]));
+  return before
+    .flatMap((a) => {
+      const to = now.get(key(a));
+      return to === undefined || to === a.path
+        ? []
+        : [{ type: a.type, id: a.id, locale: a.locale, from: a.path, to }];
+    })
     .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
 }
 
@@ -258,8 +467,12 @@ export type Resolution =
       id: string;
       /** The content language, e.g. `zh-CN`. */
       locale: string;
-      /** The slug of that language, e.g. for `GET /pages/{slug}`. */
+      /** The slug of that language, e.g. for `GET /pages/{slug}`; a catalog type's key. */
       slug: string;
+      /** Catalog content: the key of its type, for `GET /catalog/{type}/…`. */
+      catalogType?: string;
+      /** Catalog categories and items: the category's slug in this language. */
+      category?: string;
       path: string;
       /** The address in every language that has one, the requested one included. */
       alternates: Record<string, string>;
@@ -335,7 +548,7 @@ export async function contentAt(db: Executor, setup: RoutingSetup, path: string)
  * published addresses, and the page addresses of the home pages, which lead to the home address.
  */
 export async function contentPaths(db: Executor, setup: RoutingSetup): Promise<Set<string>> {
-  const addresses = await publishedAddresses(db, setup.templates);
+  const addresses = await publishedAddresses(db, setup.templates, ROUTE_KINDS, setup.catalog);
   const paths = new Set(addresses.map((a) => a.path.toLowerCase()));
   for (const a of addresses) {
     if (a.route === 'home') paths.add(entryPath(setup.templates, { ...a, route: 'page' }));
@@ -355,6 +568,12 @@ async function lookup(db: Executor, setup: RoutingSetup, path: string): Promise<
       if (home) return found(db, setup, home);
       continue;
     }
+    if (isCatalogRoutable(route)) {
+      if (!setup.catalog) continue;
+      const entry = await catalogEntry(db, route, locale, match);
+      if (entry) return found(db, setup, entry);
+      continue;
+    }
     if (!match.slug || !isSlug(match.slug)) continue;
     const [entry] = await entriesOf(db, route, { locale, slug: match.slug });
     if (!entry) continue;
@@ -367,6 +586,26 @@ async function lookup(db: Executor, setup: RoutingSetup, path: string): Promise<
   return NOT_FOUND;
 }
 
+/** The catalog content at the placeholder values of a catalog template, if any. */
+async function catalogEntry(
+  db: Executor,
+  route: CatalogRoutable,
+  locale: string,
+  match: RouteMatch,
+): Promise<RouteEntry | undefined> {
+  const { type: typeKey, category, slug } = match;
+  if (!typeKey || !isCatalogKey(typeKey)) return undefined;
+  if (route === 'catalogType') {
+    return (await entriesOf(db, route, { locale, typeKey }))[0];
+  }
+  if (!category || !isSlug(category)) return undefined;
+  if (route === 'catalogCategory') {
+    return (await entriesOf(db, route, { locale, typeKey, slug: category }))[0];
+  }
+  if (!slug || !isSlug(slug)) return undefined;
+  return (await entriesOf(db, route, { locale, typeKey, category, slug }))[0];
+}
+
 async function found(db: Executor, setup: RoutingSetup, entry: RouteEntry): Promise<Resolution> {
   return {
     status: 200,
@@ -375,6 +614,8 @@ async function found(db: Executor, setup: RoutingSetup, entry: RouteEntry): Prom
     id: entry.id,
     locale: entry.locale,
     slug: entry.slug,
+    ...(entry.typeKey !== undefined && { catalogType: entry.typeKey }),
+    ...(entry.category !== undefined && { category: entry.category }),
     path: entryPath(setup.templates, entry),
     alternates: await contentAddresses(db, setup, entry),
   };

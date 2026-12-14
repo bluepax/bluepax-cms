@@ -10,10 +10,15 @@ export function nameIn(values: Record<string, string>, primary: string): string 
 /** The message of a CatalogError that a definition form got back (`catalogAction`). */
 export function definitionError(code: string, form: unknown): string {
   const details =
-    (form as { details?: { count?: number; reason?: string } } | null | undefined)?.details ?? {};
+    (form as { details?: { count?: number; reason?: string; title?: string } } | null | undefined)
+      ?.details ?? {};
   switch (code) {
     case 'key_taken':
       return m.catalog_error_key_taken();
+    case 'key_reserved':
+      return m.catalog_error_key_reserved();
+    case 'key_in_use':
+      return m.catalog_error_key_in_use({ count: details.count ?? 0, title: details.title ?? '' });
     case 'in_use':
       return m.catalog_error_in_use({ count: details.count ?? 0 });
     case 'has_categories':

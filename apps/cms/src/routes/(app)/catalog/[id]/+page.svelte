@@ -123,6 +123,7 @@
       specs={data.specs}
       brands={data.brands}
       frontendBaseUrl={data.frontendBaseUrl}
+      routes={data.routes}
       can={data.can}
       canDeleteTranslation={data.item.translations.length > 1}
       otherPublished={data.item.translations

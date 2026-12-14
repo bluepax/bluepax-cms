@@ -1,8 +1,17 @@
 // Limits of the SEO data and the Event API (docs/spec/README.md chapter 6, "SEO 数据与事件";
 // docs/adr/0023), without Zod, so the runtime entry and the contract share them.
 
-/** Content types of the sitemap segments, in the order of the index. */
-export const SITEMAP_TYPES = ['page', 'post', 'postCategory', 'tag', 'author'] as const;
+/** Content types of the sitemap segments, in the order of the index; the catalog's are empty while its module is off. */
+export const SITEMAP_TYPES = [
+  'page',
+  'post',
+  'postCategory',
+  'tag',
+  'author',
+  'catalogType',
+  'catalogCategory',
+  'catalogItem',
+] as const;
 export type SitemapType = (typeof SITEMAP_TYPES)[number];
 
 /** Entries of one sitemap segment (the sitemap protocol allows 50 000). */
@@ -13,6 +22,8 @@ export const FEED_SIZE = 20;
 
 /** Posts per language that llms.txt lists. */
 export const LLMS_POSTS = 50;
+/** Catalog items per language that llms.txt lists. */
+export const LLMS_CATALOG_ITEMS = 50;
 
 /** Entries of the redirect table per page of `GET /seo/redirects`. */
 export const REDIRECTS_PAGE_SIZE = { default: 1000, max: 5000 } as const;

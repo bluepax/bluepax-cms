@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CmsError,
+  catalogListQuery,
   createCmsClient,
   isCmsError,
   memoryCache,
@@ -181,6 +182,88 @@ describe('requests', () => {
       '/search?q=a%26b&type=post%2Ctag',
       '/search?q=x&type=page',
     ]);
+  });
+
+  it('builds the paths and the filters of the catalog', async () => {
+    const { fn, calls } = mockFetch(...Array.from({ length: 6 }, () => json({})));
+    const cms = client(fn);
+    await cms.listCatalogCategories('products', { locale: 'en', slug: 'pumps' });
+    await cms.listCatalogItems('products');
+    await cms.listCatalogItems('products', {
+      locale: 'zh-CN',
+      page: 2,
+      pageSize: 12,
+      category: 'pumps',
+      brand: ['acme', 'bolt'],
+      // Sent in a fixed order, whatever the order here: the same list is one cache entry.
+      specs: {
+        material: ['steel', 'copper'],
+        flow: { min: 10, max: '50' },
+        colour: 'red',
+        empty: [],
+        open: { min: undefined, max: '' },
+        none: undefined,
+      },
+      q: 'A-100',
+      sort: 'newest',
+    });
+    await cms.listCatalogItems('products', { brand: 'acme', specs: { flow: { max: 5 } } });
+    await cms.getCatalogItem('products', 'pump a', { locale: 'en' });
+    await cms.getCatalogItem('services', 'repair');
+    expect(calls.map((c) => c.url.slice(API.length))).toEqual([
+      '/catalog/products/categories?locale=en&slug=pumps',
+      '/catalog/products/items',
+      '/catalog/products/items?locale=zh-CN&page=2&pageSize=12&category=pumps&brand=acme%2Cbolt' +
+        '&q=A-100&sort=newest&spec.colour=red&spec.flow.max=50&spec.flow.min=10' +
+        '&spec.material=steel%2Ccopper',
+      '/catalog/products/items?brand=acme&spec.flow.max=5',
+      '/catalog/products/items/pump%20a?locale=en',
+      '/catalog/services/items/repair',
+    ]);
+    await expect(cms.listCatalogItems('')).rejects.toThrow('type must be a non-empty string');
+  });
+
+  it('keeps filtered catalog lists in the cache, but not those with q', async () => {
+    const { fn, calls } = mockFetch(
+      json({ n: 1 }, { headers: { etag: '"a"' } }),
+      new Response(null, { status: 304 }),
+      json({ n: 2 }, { headers: { etag: '"b"' } }),
+      json({ n: 3 }, { headers: { etag: '"c"' } }),
+    );
+    const cms = client(fn, { cache: memoryCache() });
+    const filter = { specs: { flow: { min: 1 } } };
+    expect(await cms.listCatalogItems('products', filter)).toEqual({ n: 1 });
+    expect(await cms.listCatalogItems('products', filter)).toEqual({ n: 1 });
+    expect(calls[1]!.init.headers).toMatchObject({ 'If-None-Match': '"a"' });
+    await cms.listCatalogItems('products', { q: 'a100' });
+    await cms.listCatalogItems('products', { q: 'a100' });
+    expect(calls[3]!.init.headers).not.toHaveProperty('If-None-Match');
+  });
+
+  it('reads the catalog filters of a page’s own query string', () => {
+    const query = (search: string) => catalogListQuery(new URLSearchParams(search));
+    expect(query('')).toEqual({});
+    expect(
+      query(
+        'brand=acme&brand=bolt,%20core&spec.material=steel&spec.material=copper' +
+          '&spec.flow.min=10&spec.flow.max=&spec.weight.max=2.5&q=%20A-100%20&sort=name&page=3',
+      ),
+    ).toEqual({
+      brand: ['acme', 'bolt', 'core'],
+      specs: {
+        material: ['steel', 'copper'],
+        flow: { min: '10' },
+        weight: { max: '2.5' },
+      },
+      q: 'A-100',
+      sort: 'name',
+      page: 3,
+    });
+    // Empty fields of a form and parameters that are not filters are left out.
+    expect(
+      query('brand=&spec.material=&spec.flow.min=&q=&sort=price&page=1&locale=en&utm_source=x'),
+    ).toEqual({});
+    expect(query('page=abc&spec.Bad_Key=1&spec.=2&spec.flow.avg=3')).toEqual({});
   });
 
   it('posts events as JSON, never from the cache', async () => {

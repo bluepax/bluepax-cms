@@ -3,8 +3,19 @@
 // renders `<mark>` elements without building HTML. No Zod: the runtime entry and the contract
 // share these.
 
-/** Content types `/search` finds, in the order of the `type` filter's documentation. */
-export const SEARCH_TYPES = ['page', 'post', 'postCategory', 'tag', 'author'] as const;
+/**
+ * Content types `/search` finds, in the order of the `type` filter's documentation. The two of
+ * the catalog find nothing while its module is off.
+ */
+export const SEARCH_TYPES = [
+  'page',
+  'post',
+  'postCategory',
+  'tag',
+  'author',
+  'catalogCategory',
+  'catalogItem',
+] as const;
 export type SearchType = (typeof SEARCH_TYPES)[number];
 
 /** Longest query, in UTF-16 code units (what an HTML `maxlength` counts). */

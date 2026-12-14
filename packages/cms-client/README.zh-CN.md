@@ -49,7 +49,8 @@ if (route.status === 200 && route.type === 'post') {
 
 方法与端点一一对应（见英文说明中的表格）：`getSite`、`resolveRoute`（总是返回结果，看 `status` 200 / 301 / 410 / 404）、
 `getPage`、`listPosts`（可按 `category` / `tag` / `author` 过滤）、`getPost`、`listPostCategories`、`listTags`、
-`listAuthors`、`getAuthor`、`listRegions`（regions 模块，关闭时 404）、`getBlockSchemas`、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
+`listAuthors`、`getAuthor`、`listRegions`（regions 模块，关闭时 404）、`listCatalogCategories` / `listCatalogItems` /
+`getCatalogItem`（catalog 模块，关闭时 404）、`getBlockSchemas`、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
 `getRobots`、`getLlms`、`listRedirects`、`getFeed`、`search`（站内搜索，不进响应缓存）、`reportEvents` / `reportNotFound`
 （Event API，需要 `events:write`，从不缓存或重试）、`getOpenApi`（不需要 Token）。
 
@@ -89,9 +90,20 @@ CMS 提供数据，前台输出文件（`docs/adr/0023`）：
   `email_click`、`search`）、`cspDomains`（前台内容安全策略要放行的 `https://host` 来源；设置了容器 ID 时含 GTM
   自己的域名）。这些只由前台输出。
 
+### 目录
+
+`type` 是目录类型的标识；`getSite().catalogTypes` 列出已启用的类型及其类型页地址。`listCatalogItems(type, { locale,
+category, brand, specs, q, sort, page, pageSize })` 返回卡片（`items`、`total`）与 `filters`——该类型或品类里在用的品牌
+与可筛选规格，前台据此生成筛选表单。`specs` 按规格标识给条件：选项型给选项标识（多个为“或”），数值型给
+`{ min, max }`；`q` 按型号匹配（`a100` 能找到 `A-100`，容许少量错字）或按名称匹配，带 `q` 的列表不进响应缓存。
+筛选表单的字段名可以直接用接口的参数名（`brand`、`spec.<标识>`、`spec.<标识>.min`、`spec.<标识>.max`、`q`、`sort`），
+再用 `catalogListQuery(url.searchParams)` 把页面的查询串变成这个查询（空字段会被去掉）。指向不可筛选规格的
+`spec.*` 参数答 `400 invalid_query`，`details.parameter` 是参数名。`getCatalogItem(type, slug, { locale })` 一次给出
+目录项的全部内容：规格、图库、资料下载、相关项与 `seo`（JSON-LD 为 `ItemPage`，内含 `Product`）。
+
 ### 站内搜索
 
-`search({ q, locale, type, page, pageSize })` 在一种语言里搜已发布的页面、文章、分类、标签与公开的作者，`q` 的每个词
+`search({ q, locale, type, page, pageSize })` 在一种语言里搜已发布的页面、文章、分类、标签、公开的作者、目录的品类与目录项，`q` 的每个词
 都要命中（最多 200 个字符、10 个词，即 `SEARCH_MAX_LENGTH`、`SEARCH_MAX_TERMS`；超出答 `400 query_too_long`）。
 不分大小写、重音与阿拉伯文字母变体；中日韩文按相邻两字匹配。每条结果有 `type`、`path`、`title`、`excerpt`、约 160 字的
 `snippet` 和其中命中词的位置 `highlights`（UTF-16 下标）。用 `snippetParts(snippet, highlights)` 切成 `{ text, match }`
@@ -101,7 +113,7 @@ CMS 提供数据，前台输出文件（`docs/adr/0023`）：
 ### Webhook
 
 CMS 把事件（`content.published`、`content.unpublished`、`content.deleted`、`content.slug_changed`、`site.updated`、
-`regions.updated`、`media.replaced`、`media.processed`、`webhook.test` 等）以 JSON（`WebhookPayload`：`event`、`occurredAt`、
+`regions.updated`、`catalog.updated`、`media.replaced`、`media.processed`、`webhook.test` 等）以 JSON（`WebhookPayload`：`event`、`occurredAt`、
 `contentType`、`contentId`、`locale`、受影响的前台路径 `paths`、`allPaths`、`pathChange`）POST 到“接入与 API”里
 设置的 Webhook 地址，并用 Webhook 密钥签名。`verifyWebhook()` 以常量时间校验签名，拒绝与本机相差超过 5 分钟的时间戳，并识别 24 小时内见过的
 投递 ID（重试或重复投递）：

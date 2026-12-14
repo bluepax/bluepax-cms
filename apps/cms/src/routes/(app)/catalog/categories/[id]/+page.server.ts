@@ -49,6 +49,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
       ]),
     ),
     frontendBaseUrl: config.frontend.baseUrl,
+    routes: config.frontend.routes,
   };
 };
 

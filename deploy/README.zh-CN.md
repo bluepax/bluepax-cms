@@ -93,6 +93,32 @@ CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓�
 `docker compose stop` 时 worker 不再领取新任务，给正在执行的任务 20 秒；仍未结束的任务（例如很大的备份）会被
 停止，之后自动重试。
 
+### PostgreSQL 扩展
+
+目录模块的迁移会执行 `CREATE EXTENSION IF NOT EXISTS pg_trgm`：目录的型号搜索（`GET /catalog/{type}/items?q=`，
+输入 `a100` 能找到 `A-100`，并容许少量错字）用到三元组索引。无论目录模块是否启用，每个实例都会建这个扩展。
+
+- **本目录的 compose 不需要做任何事**：`postgres:18-alpine` 自带 pg_trgm，`bluepax` 用户是数据库的所有者。
+- **使用其他 PostgreSQL 服务器**（托管的或自建的）：服务器上必须装有 pg_trgm（Debian、Ubuntu 上是
+  `postgresql-contrib` 包；Amazon RDS、Google Cloud SQL、Azure、Supabase、Neon 等托管服务都提供）。它从
+  PostgreSQL 13 起是“受信任”的扩展，数据库的所有者不必是超级用户就能创建。如果服务商要求先在控制台里开启扩展
+  （Azure：服务器参数 `azure.extensions`），请在升级前开启。
+- 扩展建不了时迁移失败，容器不对外服务（见上文），日志里会出现 `pg_trgm`。此时数据库没有任何改动：允许该扩展后
+  重新启动即可。
+- 恢复备份（下文的 `pg_restore`）会按备份重建扩展；目标服务器要和原服务器一样装有 pg_trgm。
+
+### 目录的地址
+
+启用目录模块后，另有三个路由模板决定目录的地址（设置 → 前台 → 路由模板）：目录类型页 `/{locale}/{type}`、
+品类页 `/{locale}/{type}/{category}`、目录项 `/{locale}/{type}/{category}/{slug}`，其中 `{type}` 是目录类型的
+key（如 `products`）。把所有路径都交给 `GET /routes/resolve` 的前台（`examples/minimal-site` 就是这样）不必自己
+维护地址清单即可提供这些页面；如果网关或 CDN 的规则是逐个列出前台的路径前缀，就要放行各个类型 key，新增或改名
+类型后还要再改一次。
+
+目录类型的 key 是保留 slug：页面和文章不能使用它；类型的 key 也不能与页面或文章的 slug、保留 slug、模板里的
+固定段相同。改类型 key、改品类 slug、改已发布目录项的 slug 或把目录项移到另一个品类，都会在每个旧地址留下 301；
+删除的品类或目录项返回 410。前台可以从 `/routes/resolve` 得到这两种结果，也可以用 `GET /seo/redirects` 取整张表。
+
 ## 备份
 
 - **每日备份。** worker 每天在站点时区（设置 → 站点）03:00 做一次全量备份 `/data/backups/daily-<UTC 时间>.dump`。

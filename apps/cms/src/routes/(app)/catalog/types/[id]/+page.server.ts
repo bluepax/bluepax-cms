@@ -19,7 +19,11 @@ export const actions: Actions = {
     catalogAction(event, [CATALOG_MANAGE], 'update', async (form, actor) => {
       const db = getDatabase();
       const { codes } = await contentLanguages(db);
-      await updateType(db, event.params.id, typeInput(form, codes), actor);
+      // The number of moved addresses the admin confirmed, when the key changes.
+      const confirmed = Number(form.get('confirm'));
+      await updateType(db, event.params.id, typeInput(form, codes), actor, {
+        confirmed: Number.isInteger(confirmed) && confirmed > 0 ? confirmed : null,
+      });
     }),
   delete: (event) =>
     catalogAction(event, [CATALOG_MANAGE], 'delete', async (_form, actor) => {

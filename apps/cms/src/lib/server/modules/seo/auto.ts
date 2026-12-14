@@ -14,6 +14,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import {
   contentAddresses,
   currentRouting,
+  type CatalogRoutable,
   type ContentRef,
   type RoutableType,
   type RoutingSetup,
@@ -64,7 +65,7 @@ export async function recordMoves(
   tx: Executor,
   moves: readonly AddressMove[],
   actor: RedirectActor,
-  reason: 'slug_change' | 'routes_change' | 'replay',
+  reason: 'slug_change' | 'routes_change' | 'type_key_change' | 'replay',
   options: { setup?: RoutingSetup; content?: ContentRef | null } = {},
 ): Promise<void> {
   const valid = moves.flatMap((move) => {
@@ -105,11 +106,13 @@ async function routeOf(tx: Executor, ref: ContentRef): Promise<RouteKind> {
 
 /**
  * The 301 of a slug change of a live address: from the address with the old slug to the one
- * with the new slug (none for the home page, whose address has no slug).
+ * with the new slug (none for the home page, whose address has no slug). Not for catalog
+ * content, whose addresses need more than a slug: it compares its addresses before and after
+ * (`recordMoves` with `movedAddresses`).
  */
 export async function recordSlugMove(
   tx: Executor,
-  part: { type: RoutableType; id: string; locale: string },
+  part: { type: Exclude<RoutableType, CatalogRoutable>; id: string; locale: string },
   slugs: { from: string; to: string },
   actor: RedirectActor,
 ): Promise<void> {
@@ -153,8 +156,11 @@ export async function claimAddresses(
  * The addresses deleted content leaves behind; call it before deleting. Pages and posts: the
  * address of a published language, and of one that is offline now the last address it had
  * live (the slug of its newest version snapshot). Categories and tags: every language (saved is
- * live). Authors: every language while the author page is public. `locales` limits it to the
- * languages being deleted.
+ * live). Authors: every language while the author page is public. Catalog categories and items
+ * (docs/adr/0039), while the catalog module is on and their type is enabled: a category in every
+ * language; an item like a post, below its category's current slug in that language. A catalog
+ * type has none: it is deleted without categories, so its page was gone before. `locales` limits
+ * it to the languages being deleted.
  */
 export async function goneAddresses(
   tx: Executor,
@@ -209,6 +215,74 @@ export async function goneAddresses(
         .innerJoin(schema.authors, eq(schema.authors.id, t.entityId))
         .where(and(eq(t.entityId, ref.id), eq(schema.authors.publicPage, true)));
       return only(rows).map((row) => at('author', row.locale, row.slug));
+    }
+    case 'catalogType':
+      return [];
+    case 'catalogCategory': {
+      if (!setup.catalog) return [];
+      const t = schema.categoriesTranslations;
+      const rows = await tx
+        .select({ locale: t.locale, slug: t.slug, key: schema.catalogTypes.key })
+        .from(t)
+        .innerJoin(schema.categories, eq(schema.categories.id, t.entityId))
+        .innerJoin(schema.catalogTypes, eq(schema.catalogTypes.id, schema.categories.catalogTypeId))
+        .where(and(eq(t.entityId, ref.id), eq(schema.catalogTypes.enabled, true)));
+      return only(rows).map((row) => ({
+        type: ref.type,
+        id: ref.id,
+        locale: row.locale,
+        path: routePath(templates.catalogCategory, {
+          locale: row.locale,
+          type: row.key,
+          category: row.slug,
+        }),
+      }));
+    }
+    case 'catalogItem': {
+      if (!setup.catalog) return [];
+      const t = schema.catalogItemsTranslations;
+      const ct = schema.categoriesTranslations;
+      const rows = only(
+        await tx
+          .select({
+            locale: t.locale,
+            slug: t.slug,
+            status: t.status,
+            key: schema.catalogTypes.key,
+            category: ct.slug,
+          })
+          .from(t)
+          .innerJoin(schema.catalogItems, eq(schema.catalogItems.id, t.entityId))
+          .innerJoin(
+            ct,
+            and(eq(ct.entityId, schema.catalogItems.categoryId), eq(ct.locale, t.locale)),
+          )
+          .innerJoin(
+            schema.catalogTypes,
+            eq(schema.catalogTypes.id, schema.catalogItems.catalogTypeId),
+          )
+          .where(and(eq(t.entityId, ref.id), eq(schema.catalogTypes.enabled, true))),
+      );
+      const result: GoneAddress[] = [];
+      for (const row of rows) {
+        const slug =
+          row.status === 'published'
+            ? row.slug
+            : (await latestRevision(tx, 'catalog_item', ref.id, row.locale))?.slug;
+        if (!slug) continue;
+        result.push({
+          type: ref.type,
+          id: ref.id,
+          locale: row.locale,
+          path: routePath(templates.catalogItem, {
+            locale: row.locale,
+            type: row.key,
+            category: row.category,
+            slug,
+          }),
+        });
+      }
+      return result;
     }
   }
 }

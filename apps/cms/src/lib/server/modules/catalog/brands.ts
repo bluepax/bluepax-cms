@@ -6,6 +6,7 @@ import { CATALOG_BRANDS_MAX } from '@bluepax/presets';
 import { and, asc, count, eq, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
+import { emitCatalogUpdated } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext, type UsageTarget } from '../media/library.ts';
 import { integer, localizedText, text } from '../site/forms.ts';
 import { contentLanguages } from '../site/settings.ts';
@@ -85,6 +86,7 @@ export async function setBrandsEnabled(
       details: { enabled },
       ip: actor.ip,
     });
+    await emitCatalogUpdated(tx);
   });
 }
 
@@ -167,6 +169,7 @@ export async function createBrand(
       details: { key: value.key, name: value.name },
       ip: actor.ip,
     });
+    await emitCatalogUpdated(tx);
     return row!.id;
   });
 }
@@ -209,6 +212,7 @@ export async function updateBrand(
       details: { key: before.key },
       ip: actor.ip,
     });
+    await emitCatalogUpdated(tx);
   });
 }
 
@@ -235,5 +239,6 @@ export async function deleteBrand(db: Database, id: string, actor: Actor): Promi
       details: { key: before.key, name: before.name },
       ip: actor.ip,
     });
+    await emitCatalogUpdated(tx);
   });
 }

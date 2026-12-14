@@ -1,7 +1,9 @@
 // `GET /search` (docs/spec/README.md chapter 6, "站内搜索"; docs/adr/0024): published content of a
 // language whose search vector matches every word of `q` — page and post language versions that
-// are published, categories and tags with a translation, authors with a public author page —
-// leaving out what the SEO panel marks noindex. Best match first (`ts_rank` with length
+// are published, categories and tags with a translation, authors with a public author page and,
+// while the catalog module is on, catalog categories with a version and published catalog items
+// of enabled types (their model is not searched: that is `q` of the catalog list, docs/adr/0039)
+// — leaving out what the SEO panel marks noindex. Best match first (`ts_rank` with length
 // normalisation), then newest; each result with an excerpt, a snippet and the matched words in it.
 import {
   SEARCH_TYPES,
@@ -49,6 +51,10 @@ const NONE = {
   extra: sql`''`,
   list: sql`'[]'::jsonb`,
   cover: sql`null::uuid`,
+  /** Catalog entries: what their address needs besides the slug, and the item's model. */
+  typeKey: sql`null::text`,
+  category: sql`null::text`,
+  model: sql`null::text`,
 };
 
 interface Columns {
@@ -79,7 +85,8 @@ function select(c: Columns, query: SQL, full: boolean): SQL {
     ${published} as published_ms, ${ms(c.sort)} as sort_ms, ${ms(c.updated)} as updated_ms${
       full
         ? sql`, ${t.isHome} as is_home, ${t.body} as body, ${t.excerpt} as excerpt,
-    ${t.extra} as extra, ${c.seo} as seo, ${t.list} as list, ${t.cover} as cover`
+    ${t.extra} as extra, ${c.seo} as seo, ${t.list} as list, ${t.cover} as cover,
+    ${t.typeKey} as type_key, ${t.category} as category, ${t.model} as model`
         : sql``
     }`;
 }
@@ -155,6 +162,64 @@ const PARTS: Record<SearchType, (query: SQL, locale: string, full: boolean) => S
       where ${t.locale} = ${locale} and ${a.publicPage}
         and ${t.searchVector} @@ ${query} and ${indexed(sql`${t.seo}`)}`;
   },
+  catalogCategory: (query, locale, full) => {
+    const t = schema.categoriesTranslations;
+    const c = schema.categories;
+    const types = schema.catalogTypes;
+    const columns: Columns = {
+      type: 'catalogCategory',
+      id: sql`${t.entityId}`,
+      slug: sql`${t.slug}`,
+      title: sql`${t.name}`,
+      vector: sql`${t.searchVector}`,
+      published: null,
+      sort: sql`${t.updatedAt}`,
+      updated: sql`greatest(${t.updatedAt}, ${c.updatedAt}, ${types.updatedAt})`,
+      seo: sql`${t.seo}`,
+      texts: {
+        excerpt: sql`${t.description}`,
+        typeKey: sql`${types.key}`,
+        category: sql`${t.slug}`,
+      },
+    };
+    return sql`${select(columns, query, full)}
+      from ${t} join ${c} on ${c.id} = ${t.entityId}
+        join ${types} on ${types.id} = ${c.catalogTypeId}
+      where ${t.locale} = ${locale} and ${types.enabled}
+        and ${t.searchVector} @@ ${query} and ${indexed(sql`${t.seo}`)}`;
+  },
+  catalogItem: (query, locale, full) => {
+    const t = schema.catalogItemsTranslations;
+    const i = schema.catalogItems;
+    const ct = schema.categoriesTranslations;
+    const types = schema.catalogTypes;
+    const columns: Columns = {
+      type: 'catalogItem',
+      id: sql`${t.entityId}`,
+      slug: sql`${t.slug}`,
+      title: sql`${t.name}`,
+      vector: sql`${t.searchVector}`,
+      published: sql`${t.publishedAt}`,
+      sort: sql`${t.publishedAt}`,
+      updated: sql`greatest(${t.updatedAt}, ${i.updatedAt}, ${ct.updatedAt}, ${types.updatedAt})`,
+      seo: sql`${t.seo}`,
+      texts: {
+        body: capped(sql`${t.descriptionText}`),
+        list: sql`${t.applications}`,
+        cover: sql`(${i.gallery} ->> 0)::uuid`,
+        typeKey: sql`${types.key}`,
+        category: sql`${ct.slug}`,
+        model: sql`${i.model}`,
+      },
+    };
+    // The category must have a version in the language: the item's address needs its slug.
+    return sql`${select(columns, query, full)}
+      from ${t} join ${i} on ${i.id} = ${t.entityId}
+        join ${ct} on ${ct.entityId} = ${i.categoryId} and ${ct.locale} = ${t.locale}
+        join ${types} on ${types.id} = ${i.catalogTypeId}
+      where ${t.locale} = ${locale} and ${t.status} = 'published' and ${types.enabled}
+        and ${t.searchVector} @@ ${query} and ${indexed(sql`${t.seo}`)}`;
+  },
 };
 
 function term(type: 'postCategory' | 'tag', query: SQL, locale: string, full: boolean): SQL {
@@ -191,6 +256,9 @@ type Row = {
   seo: SeoFields;
   list: unknown;
   cover: string | null;
+  type_key: string | null;
+  category: string | null;
+  model: string | null;
 };
 
 const strings = (value: unknown): string[] =>
@@ -215,8 +283,17 @@ function textsOf(row: Row): { excerpt: string; texts: string[]; fallbacks: strin
         fallbacks: [excerpt, body],
       };
     }
+    case 'catalogItem': {
+      const excerpt = summary || description;
+      return {
+        excerpt,
+        texts: [body, summary, description, strings(row.list).join(' ')],
+        fallbacks: [excerpt, body],
+      };
+    }
     case 'postCategory':
     case 'tag':
+    case 'catalogCategory':
       return {
         excerpt: row.excerpt,
         texts: [row.excerpt, description, summary],
@@ -239,12 +316,15 @@ export async function search(
 ): Promise<HandlerResult> {
   const terms = queryTerms(params.get('q'));
   const locale = requestLocale(ctx, params.get('locale'));
-  const types = searchTypes(params.get('type'));
+  // The catalog's types find nothing while its module is off.
+  const types = searchTypes(params.get('type')).filter(
+    (type) => ctx.active.has('catalog') || (type !== 'catalogCategory' && type !== 'catalogItem'),
+  );
   const { page, pageSize, offset } = pagination(params);
   const empty: SearchResults = { items: [], page, pageSize, total: 0 };
 
   const words = await searchQuery(ctx.db, locale, terms);
-  if (!words.query) return { body: empty, lastModified: null };
+  if (!words.query || types.length === 0) return { body: empty, lastModified: null };
   const query = sql`${words.query}::tsquery`;
   const union = (full: boolean) =>
     sql.join(
@@ -282,6 +362,8 @@ export async function search(
         id: row.id,
         locale,
         slug: row.slug,
+        ...(row.type_key !== null && { typeKey: row.type_key }),
+        ...(row.category !== null && { category: row.category }),
       }),
       title: row.title,
       excerpt,
@@ -289,6 +371,7 @@ export async function search(
       highlights,
       publishedAt: iso(row.published_ms === null ? null : new Date(row.published_ms)),
       cover: ctx.media.get(row.cover),
+      model: row.type === 'catalogItem' ? (row.model ?? '') : null,
     };
   });
   return { body: { items, page, pageSize, total }, lastModified };

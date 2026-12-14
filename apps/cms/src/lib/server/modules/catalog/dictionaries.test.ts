@@ -249,11 +249,11 @@ describe.skipIf(!baseUrl)('catalog definitions', { timeout: 60_000 }, () => {
         { content: [{ code: 'en' }, { code: 'zh-CN' }], primary: 'en', admin: 'en' },
         actor,
       );
-      // The form of an update has no key; one that is sent anyway changes nothing.
+      // An update without a key keeps it (renaming a type: addresses.test.ts).
       await updateType(
         db,
         ids.products!,
-        { key: 'other', name: { en: 'Products' }, sortOrder: 2, enabled: true } as never,
+        { name: { en: 'Products' }, sortOrder: 2, enabled: true },
         actor,
       );
       expect(await getType(db, ids.products!)).toMatchObject({

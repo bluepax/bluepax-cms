@@ -14,8 +14,8 @@ export const CATALOG_MANAGE = 'catalog.manage';
 // catalog module (chapter 3; chapter 4; docs/adr/0037), optional: catalog types, categories,
 // items with spec values, the spec and brand dictionaries. Editors have the content actions; the
 // definitions are for admins. Items are published per language through working copies like
-// posts. Delivery endpoints, blocks, routes and webhook events follow with the delivery item
-// (docs/adr/0034, item 4).
+// posts. The Delivery endpoints (docs/adr/0039) answer 404 while the module is off; its items
+// send the `content.*` webhook events, everything else `catalog.updated`.
 export const catalogModule = defineModule({
   id: 'catalog',
   version: '1.0.0',
@@ -35,5 +35,17 @@ export const catalogModule = defineModule({
     { label: 'nav_catalog', href: '/catalog', permission: CATALOG_EDIT },
     { label: 'nav_catalog', href: '/catalog/categories', permission: CATALOG_CATEGORIES },
     { label: 'nav_catalog', href: '/catalog/types', permission: CATALOG_MANAGE },
+  ],
+  endpoints: [
+    { method: 'GET', path: '/delivery/v1/catalog/{type}/categories' },
+    { method: 'GET', path: '/delivery/v1/catalog/{type}/items' },
+    { method: 'GET', path: '/delivery/v1/catalog/{type}/items/{slug}' },
+  ],
+  webhookEvents: [
+    'content.published',
+    'content.unpublished',
+    'content.deleted',
+    'content.slug_changed',
+    'catalog.updated',
   ],
 });

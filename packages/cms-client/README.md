@@ -71,29 +71,32 @@ if (route.status === 200 && route.type === 'post') {
 }
 ```
 
-| Method                                                         | Endpoint                                                                |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `getSite({ locale })`                                          | `GET /site`                                                             |
-| `resolveRoute(path)`                                           | `GET /routes/resolve` (always resolves; `status` 200 / 301 / 410 / 404) |
-| `getPage(slug, { locale })`                                    | `GET /pages/{slug}`                                                     |
-| `listPosts({ locale, page, pageSize, category, tag, author })` | `GET /posts`                                                            |
-| `getPost(slug, { locale })`                                    | `GET /posts/{slug}`                                                     |
-| `listPostCategories({ locale, page, pageSize, slug })`         | `GET /post-categories`                                                  |
-| `listTags({ locale, page, pageSize, slug })`                   | `GET /tags`                                                             |
-| `listAuthors({ locale, page, pageSize })`                      | `GET /authors`                                                          |
-| `getAuthor(slug, { locale })`                                  | `GET /authors/{slug}`                                                   |
-| `listRegions({ locale })`                                      | `GET /regions` (regions module; 404 while it is off)                    |
-| `getBlockSchemas()`                                            | `GET /schema/blocks`                                                    |
-| `getPreview(token)`                                            | `GET /preview/{token}` (never cached)                                   |
-| `getSitemapIndex()`                                            | `GET /seo/sitemap`                                                      |
-| `getSitemapSegment(type, { page })`                            | `GET /seo/sitemap/{type}`                                               |
-| `getRobots()`                                                  | `GET /seo/robots`                                                       |
-| `getLlms()`                                                    | `GET /seo/llms`                                                         |
-| `listRedirects({ page, pageSize })`                            | `GET /seo/redirects`                                                    |
-| `getFeed({ locale })`                                          | `GET /feed`                                                             |
-| `search({ q, locale, type, page, pageSize })`                  | `GET /search` (600 a minute per token; not kept in the cache)           |
-| `reportEvents(events)`, `reportNotFound({ path, … })`          | `POST /events` (Event API, `events:write`; never cached or retried)     |
-| `getOpenApi()`                                                 | `GET /openapi.json` (no token)                                          |
+| Method                                                                                | Endpoint                                                                |
+| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `getSite({ locale })`                                                                 | `GET /site`                                                             |
+| `resolveRoute(path)`                                                                  | `GET /routes/resolve` (always resolves; `status` 200 / 301 / 410 / 404) |
+| `getPage(slug, { locale })`                                                           | `GET /pages/{slug}`                                                     |
+| `listPosts({ locale, page, pageSize, category, tag, author })`                        | `GET /posts`                                                            |
+| `getPost(slug, { locale })`                                                           | `GET /posts/{slug}`                                                     |
+| `listPostCategories({ locale, page, pageSize, slug })`                                | `GET /post-categories`                                                  |
+| `listTags({ locale, page, pageSize, slug })`                                          | `GET /tags`                                                             |
+| `listAuthors({ locale, page, pageSize })`                                             | `GET /authors`                                                          |
+| `getAuthor(slug, { locale })`                                                         | `GET /authors/{slug}`                                                   |
+| `listRegions({ locale })`                                                             | `GET /regions` (regions module; 404 while it is off)                    |
+| `listCatalogCategories(type, { locale, slug })`                                       | `GET /catalog/{type}/categories` (catalog module; 404 while it is off)  |
+| `listCatalogItems(type, { locale, page, pageSize, category, brand, specs, q, sort })` | `GET /catalog/{type}/items` (not kept in the cache with `q`)            |
+| `getCatalogItem(type, slug, { locale })`                                              | `GET /catalog/{type}/items/{slug}`                                      |
+| `getBlockSchemas()`                                                                   | `GET /schema/blocks`                                                    |
+| `getPreview(token)`                                                                   | `GET /preview/{token}` (never cached)                                   |
+| `getSitemapIndex()`                                                                   | `GET /seo/sitemap`                                                      |
+| `getSitemapSegment(type, { page })`                                                   | `GET /seo/sitemap/{type}`                                               |
+| `getRobots()`                                                                         | `GET /seo/robots`                                                       |
+| `getLlms()`                                                                           | `GET /seo/llms`                                                         |
+| `listRedirects({ page, pageSize })`                                                   | `GET /seo/redirects`                                                    |
+| `getFeed({ locale })`                                                                 | `GET /feed`                                                             |
+| `search({ q, locale, type, page, pageSize })`                                         | `GET /search` (600 a minute per token; not kept in the cache)           |
+| `reportEvents(events)`, `reportNotFound({ path, … })`                                 | `POST /events` (Event API, `events:write`; never cached or retried)     |
+| `getOpenApi()`                                                                        | `GET /openapi.json` (no token)                                          |
 
 Every method takes `{ signal }` as its last argument. `cms.withFetch(fetch)` returns a client that
 uses another `fetch` (SvelteKit's `event.fetch`, a test double) with the same settings and cache.
@@ -162,10 +165,36 @@ rssXml(await cms.getFeed({ locale: 'en' }), { selfUrl: 'https://www.example.com/
   (`https://host` sources to allow in the frontend's Content-Security-Policy; GTM's own host is
   among them once a container ID is set). Only the frontend outputs any of it.
 
+### Catalog
+
+`type` is the key of a catalog type; `getSite().catalogTypes` lists the enabled ones with the
+address of their page. `listCatalogItems` returns cards (`items`, `total`) and `filters`: the
+brands and the filterable specs in use in the type or category, which a filter form is built from.
+
+```ts
+const { items, total, filters } = await cms.listCatalogItems('products', {
+  locale: 'en',
+  category: 'pumps',
+  brand: ['acme'],
+  specs: {
+    material: ['steel', 'copper'], // any of these options
+    flow: { min: 10, max: 50 }, // a number spec's range
+  },
+  q: 'a100', // finds the model A-100, and allows small typing errors
+});
+```
+
+A filter form can use the API's own parameter names (`brand`, `spec.<key>`, `spec.<key>.min`,
+`spec.<key>.max`, `q`, `sort`) as its field names; `catalogListQuery(url.searchParams)` then turns
+the page's query string into this query, leaving out empty fields. A `spec.*` parameter that names
+no filterable spec answers `400 invalid_query` with the `parameter` in its details.
+`getCatalogItem` gives everything of an item in one answer: specs, gallery, downloads, related
+items and `seo` (JSON-LD `ItemPage` with the `Product`).
+
 ### Site search
 
-`search({ q, locale, type, page, pageSize })` finds the published pages, posts, categories, tags and
-public authors of a language that match every word of `q` (at most `SEARCH_MAX_LENGTH` 200
+`search({ q, locale, type, page, pageSize })` finds the published pages, posts, categories, tags,
+public authors, catalog categories and catalog items of a language that match every word of `q` (at most `SEARCH_MAX_LENGTH` 200
 characters and `SEARCH_MAX_TERMS` 10 words; longer queries answer `400 query_too_long`). Case,
 accents and Arabic letter variants do not matter; Chinese, Japanese and Korean match by
 two-character pieces. Each result has `type`, `path`, `title`, `excerpt`, a `snippet` of about 160
@@ -188,7 +217,7 @@ limit of 600 requests a minute per token. Serve the results page with `noindex` 
 ### Webhooks
 
 The CMS posts its events (`content.published`, `content.unpublished`, `content.deleted`,
-`content.slug_changed`, `site.updated`, `regions.updated`, `media.replaced`, `media.processed`,
+`content.slug_changed`, `site.updated`, `regions.updated`, `catalog.updated`, `media.replaced`, `media.processed`,
 `webhook.test`…) to the
 webhook URL set on "接入与 API", as JSON (`WebhookPayload`: `event`, `occurredAt`, `contentType`,
 `contentId`, `locale`, the affected frontend `paths`, `allPaths`, `pathChange`) signed with the

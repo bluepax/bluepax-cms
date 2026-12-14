@@ -17,6 +17,7 @@ export const WEBHOOK_EVENTS = [
   'media.processed',
   'redirects.updated',
   'regions.updated',
+  'catalog.updated',
   'webhook.test',
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
@@ -28,6 +29,7 @@ export const WEBHOOK_CONTENT_TYPES = [
   'postCategory',
   'tag',
   'author',
+  'catalogItem',
   'media',
 ] as const;
 export type WebhookContentType = (typeof WEBHOOK_CONTENT_TYPES)[number];

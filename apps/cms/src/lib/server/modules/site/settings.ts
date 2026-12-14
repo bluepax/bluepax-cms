@@ -15,7 +15,7 @@ import {
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
-import { addressChanges, routingSetup } from '../../content/routes.ts';
+import { addressChanges, catalogTypeKeys, routingSetup } from '../../content/routes.ts';
 import { instanceSettings, updateInstanceConfig, type ConfigSection } from '../../instance.ts';
 import { decrypt, encrypt } from '../../security/crypto.ts';
 import { emitSiteUpdated } from '../../webhooks/outbox.ts';
@@ -238,7 +238,9 @@ export interface FrontendInput {
 
 /**
  * Reserved slugs of the frontend section (chapter 2, "前台"). A slug that a page or post already
- * uses cannot become reserved (`slug_in_use`, with the pages and posts); rename them first.
+ * uses cannot become reserved (`slug_in_use`, with the pages and posts); rename them first. Nor
+ * can the key of a catalog type (`catalog_type_key`, with the keys): its pages live at that
+ * segment (docs/adr/0039).
  */
 export function saveFrontend(db: Database, input: FrontendInput, actor: Actor) {
   return saveConfig(
@@ -246,7 +248,32 @@ export function saveFrontend(db: Database, input: FrontendInput, actor: Actor) {
     'frontend',
     actor,
     (c) => ({ ...c, frontend: { ...c.frontend, reservedSlugs: input.reservedSlugs } }),
-    (tx, { after }) => refuseSlugsInUse(tx, after.frontend.reservedSlugs, () => ['reservedSlugs']),
+    async (tx, { after }) => {
+      await refuseTypeKeys(tx, after.frontend.reservedSlugs, () => ['reservedSlugs']);
+      await refuseSlugsInUse(tx, after.frontend.reservedSlugs, () => ['reservedSlugs']);
+    },
+  );
+}
+
+/**
+ * Refuses slugs that are the key of a catalog type (`catalog_type_key`, with the keys): a type
+ * key is the first segment of the catalog's addresses, so it is neither a fixed section of the
+ * frontend nor a fixed segment of a route template.
+ */
+async function refuseTypeKeys(
+  tx: Executor,
+  slugs: readonly string[],
+  fields: (keys: Set<string>) => string[],
+): Promise<void> {
+  if (slugs.length === 0) return;
+  const types = new Set(await catalogTypeKeys(tx));
+  const keys = new Set(slugs.filter((slug) => types.has(slug)));
+  if (keys.size === 0) return;
+  throw new InvalidInputError(
+    fields(keys),
+    `catalog type keys: ${[...keys].join(', ')}`,
+    'catalog_type_key',
+    { keys: [...keys].sort() },
   );
 }
 
@@ -296,7 +323,8 @@ const SHOWN_CHANGES = 20;
  * Route templates of the frontend section (chapter 6, docs/adr/0011). Refused with the fields
  * `routes.<route>`: templates with issues (`route_templates`, with the issues of
  * routeTemplateIssues), fixed segments that pages or posts use as slugs (`slug_in_use`, since
- * fixed segments are reserved), and changes that move published addresses until the admin
+ * fixed segments are reserved) or that are the key of a catalog type (`catalog_type_key`), and
+ * changes that move published addresses until the admin
  * confirms their number (`confirm_required`, with the number and the first moves). A change is
  * audited as `site.routes_change` with the templates before and after and every moved address,
  * and every moved address gets a 301 in the redirect table (docs/adr/0023).
@@ -332,12 +360,19 @@ export function saveRouteTemplates(db: Database, input: RouteTemplatesInput, act
     },
     async (tx, { before, after }) => {
       const routes = after.frontend.routes;
-      await refuseSlugsInUse(tx, routeFixedSegments(routes), (used) =>
+      const fieldsWith = (used: Set<string>) =>
         ROUTE_KINDS.filter((kind) => routes[kind].split('/').some((s) => used.has(s))).map(
           (kind) => `routes.${kind}`,
-        ),
+        );
+      await refuseTypeKeys(tx, routeFixedSegments(routes), fieldsWith);
+      await refuseSlugsInUse(tx, routeFixedSegments(routes), fieldsWith);
+      // Catalog addresses exist, and move, only while the catalog module is on.
+      const changes = await addressChanges(
+        tx,
+        before.frontend.routes,
+        routes,
+        after.modules.enabled.includes('catalog'),
       );
-      const changes = await addressChanges(tx, before.frontend.routes, routes);
       if (changes.length > 0 && input.confirmed !== changes.length) {
         throw new InvalidInputError(
           [],

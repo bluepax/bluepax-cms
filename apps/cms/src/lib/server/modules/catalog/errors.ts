@@ -11,6 +11,18 @@ export const CATALOG_ERROR_CODES = [
   'slug_taken',
   /** Another type, spec, option or brand has the key (409). */
   'key_taken',
+  /**
+   * The key of a catalog type is a reserved slug of the frontend or a fixed segment of a route
+   * template (docs/adr/0039).
+   */
+  'key_reserved',
+  /** The key of a catalog type is the slug of pages or posts; `count` and the first `title`. */
+  'key_in_use',
+  /**
+   * Changing the key of a catalog type moves live addresses; `count` says how many and `moves`
+   * shows the first, and the change must confirm the number (409).
+   */
+  'confirm_required',
   /** Someone else saved this since it was opened (409). */
   'edit_conflict',
   /** The status change is not possible from the current status. */
@@ -59,10 +71,15 @@ export interface CatalogErrorDetails {
   fields?: string[];
   /** `media`: the media error code, e.g. `not_image`. */
   reason?: string;
-  /** `slug_taken`: name of the record that has it. */
+  /** `slug_taken`: name of the record that has it. `key_in_use`: title of the first page or post. */
   title?: string;
-  /** `in_use`, `has_categories`, `has_items`, `has_live_items`: how many. */
+  /**
+   * `in_use`, `has_categories`, `has_items`, `has_live_items`, `key_in_use`: how many.
+   * `confirm_required`: how many live addresses move.
+   */
   count?: number;
+  /** `confirm_required`: the first moved addresses. */
+  moves?: { from: string; to: string }[];
   /**
    * `shared_confirm`: the other published languages the shared changes reach.
    * `category_language`: the languages the category has no version in.
@@ -76,6 +93,8 @@ export function catalogErrorStatus(code: CatalogErrorCode): 400 | 404 | 409 {
   if (
     code === 'slug_taken' ||
     code === 'key_taken' ||
+    code === 'key_in_use' ||
+    code === 'confirm_required' ||
     code === 'edit_conflict' ||
     code === 'shared_confirm'
   ) {

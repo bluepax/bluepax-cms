@@ -2,6 +2,7 @@
   import { enhance } from '$app/forms';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import MediaPicker from '#lib/components/media-picker.svelte';
+  import { routePath, type RouteTemplates } from '@bluepax/presets/routes';
   import SeoPanel, { type SchemaBase, type SeoState } from '#lib/components/seo-panel.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
@@ -21,6 +22,7 @@
     otherSlug,
     media: initialMedia,
     frontendBaseUrl,
+    routes,
     form,
   }: {
     category: {
@@ -38,6 +40,7 @@
     otherSlug: string;
     media: Record<string, PickedMedia>;
     frontendBaseUrl: string;
+    routes: RouteTemplates;
     form: unknown;
   } = $props();
 
@@ -182,7 +185,11 @@
         title={name}
         {locale}
         {dir}
-        path="/{locale}/{category.type.key}/{slug}"
+        path={routePath(routes.catalogCategory, {
+          locale,
+          type: category.type.key,
+          category: slug,
+        })}
         {frontendBaseUrl}
         {schema}
         bind:media

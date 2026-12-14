@@ -3,7 +3,15 @@
 // `inquiries` and `regions` are off; the regions and catalog tests switch theirs on.
 import { spawn } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
-import { pageSchema, regionListSchema, siteSchema } from '../packages/cms-client/src/contract.ts';
+import {
+  catalogCategoryListSchema,
+  catalogItemListSchema,
+  catalogItemSchema,
+  pageSchema,
+  previewSchema,
+  regionListSchema,
+  siteSchema,
+} from '../packages/cms-client/src/contract.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
 
@@ -1091,4 +1099,510 @@ test('definitions in use stay, the brand switch hides the field, and switching t
   await page.goto(`${itemUrl}?locale=en`);
   await expect(page.locator('input[name=name]')).toHaveValue('Pump A100 Pro');
   await expect(page.locator('[data-spec=material] select option:checked')).toHaveText('Steel');
+});
+
+// ---------------------------------------------------------------------------------------------
+// The catalog for the outside (chapter 6, "路由模板" and "目录接口"; docs/adr/0039)
+
+/** What the CMS says a frontend path is: 200, or 301 with its target, or 404 / 410. */
+async function resolved(page: Page, path: string): Promise<string> {
+  const response = await fromApi(page, `/routes/resolve?path=${encodeURIComponent(path)}`);
+  const body = (await response.json()) as { status?: number; type?: string; location?: string };
+  if (body.status === 301) return `301 ${body.location}`;
+  if (body.status === 200) return `200 ${body.type}`;
+  return String(body.status ?? response.status());
+}
+
+const itemSlugs = async (page: Page, query: string) => {
+  const response = await fromApi(page, `/catalog/products/items?locale=en${query}`);
+  expect(response.status(), query).toBe(200);
+  return catalogItemListSchema
+    .parse(await response.json())
+    .items.map((item) => item.slug)
+    .sort();
+};
+
+test('the catalog API lists, filters and finds items, and the editor shows their address and preview', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await logIn(page, E2E.admin);
+
+  // The two specs become filters, and the first one is shown on cards.
+  await page.goto('/catalog/specs');
+  await page.getByRole('link', { name: 'Flow', exact: true }).click();
+  await page.getByLabel('Can be used as a filter').check();
+  await page.getByLabel('Shown on cards').check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await page.goto('/catalog/specs');
+  await page.getByRole('link', { name: 'Material', exact: true }).click();
+  await page.getByLabel('Can be used as a filter').check();
+  // Every option of the spec has a form of its own; this is the spec's.
+  await page
+    .locator('form[action="?/update"]')
+    .getByRole('button', { name: 'Save', exact: true })
+    .click();
+  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await page.reload();
+  await expect(page.getByLabel('Can be used as a filter')).toBeChecked();
+  // The category shows them, and says where it is on the frontend.
+  await page.goto(`${pumpsUrl}?locale=en`);
+  await page.locator('input[name=showFilters]').check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Saved.');
+  await page.reload();
+  await expect(page.locator('input[name=showFilters]')).toBeChecked();
+  await expect(page.getByText(`${E2E.site}/en/products/pumps`, { exact: true })).toBeVisible();
+
+  // A second item, with other values.
+  await page.goto('/catalog');
+  await page.getByRole('link', { name: 'New item' }).click();
+  await page.locator('#categoryId').selectOption({ label: 'Pumps' });
+  await page.locator('input[name=name]').fill('Pump B200');
+  await page.locator('input[name=slug]').fill('pump-b200');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page).toHaveURL(/\/catalog\/[0-9a-f-]{36}\?locale=en$/);
+  secondUrl = new URL(page.url()).pathname;
+  await page.locator('#item-model').fill('B-200');
+  await page.locator('[data-spec=flow] input').fill('30');
+  await page.locator('[data-spec=material] select').selectOption({ label: 'Brass' });
+  // The SEO panel shows the address the route template gives it.
+  await expect(
+    page.getByText(`${E2E.site}/en/products/pumps/pump-b200`, { exact: true }),
+  ).toBeVisible();
+
+  // A draft has no address and is not in the API, but it has a preview.
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Saved.');
+  expect(await resolved(page, '/en/products/pumps/pump-b200')).toBe('404');
+  expect(await itemSlugs(page, '')).toEqual(['pump-a100']);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const link = page.getByRole('link', { name: 'Open preview' });
+  await expect(link).toHaveAttribute('href', new RegExp(`^${E2E.site}/preview\\?token=`));
+  previewLink = (await link.getAttribute('href'))!;
+  const previewToken = new URL(previewLink).searchParams.get('token')!;
+  const preview = previewSchema.parse(
+    await (await fromApi(page, `/preview/${encodeURIComponent(previewToken)}`)).json(),
+  );
+  expect(preview.type).toBe('catalogItem');
+  expect(preview.type === 'catalogItem' && preview.item).toMatchObject({
+    name: 'Pump B200',
+    model: 'B-200',
+    path: '/en/products/pumps/pump-b200',
+  });
+
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  expect(await resolved(page, '/en/products/pumps/pump-b200')).toBe('200 catalogItem');
+
+  // The type's categories, with the number of live items in this language.
+  const categories = catalogCategoryListSchema.parse(
+    await (await fromApi(page, '/catalog/products/categories?locale=en')).json(),
+  );
+  expect(categories.type).toMatchObject({
+    key: 'products',
+    name: 'Products',
+    path: '/en/products',
+  });
+  expect(categories.categories.map((c) => [c.slug, c.itemCount, c.path])).toEqual([
+    ['pumps', 2, '/en/products/pumps'],
+    ['valves', 0, '/en/products/valves'],
+  ]);
+  const zh = catalogCategoryListSchema.parse(
+    await (await fromApi(page, '/catalog/products/categories?locale=zh-CN')).json(),
+  );
+  expect(zh.categories.map((c) => [c.slug, c.itemCount])).toEqual([['pumps', 1]]);
+
+  // The list, its filter options, and every kind of filter.
+  const list = catalogItemListSchema.parse(
+    await (await fromApi(page, '/catalog/products/items?locale=en&category=pumps')).json(),
+  );
+  expect(list.total).toBe(2);
+  expect(list.filters.brands.map((b) => b.key)).toEqual(['acme']);
+  expect(
+    list.filters.specs.map((s) =>
+      s.type === 'enum' ? [s.key, s.options.map((o) => o.key)] : [s.key, s.min, s.max],
+    ),
+  ).toEqual([
+    ['flow', 14, 30],
+    ['material', ['steel', 'brass']],
+  ]);
+  const a100 = list.items.find((item) => item.slug === 'pump-a100')!;
+  expect(a100).toMatchObject({
+    name: 'Pump A100 Pro',
+    model: 'A100-PRO',
+    path: '/en/products/pumps/pump-a100',
+    brand: { key: 'acme', name: 'Acme' },
+  });
+  // Cards carry the specs marked for them only.
+  expect(a100.specs.map((s) => s.key)).toEqual(['flow']);
+  expect(await itemSlugs(page, '&spec.material=brass')).toEqual(['pump-b200']);
+  expect(await itemSlugs(page, '&spec.material=brass,steel')).toEqual(['pump-a100', 'pump-b200']);
+  expect(await itemSlugs(page, '&spec.flow.max=20')).toEqual(['pump-a100']);
+  expect(await itemSlugs(page, '&spec.flow.min=20&spec.material=steel')).toEqual([]);
+  expect(await itemSlugs(page, '&brand=acme')).toEqual(['pump-a100']);
+  expect(await itemSlugs(page, '&category=valves')).toEqual([]);
+  // Model numbers are found without their punctuation, and with a small typing error.
+  expect(await itemSlugs(page, '&q=b200')).toEqual(['pump-b200']);
+  expect(await itemSlugs(page, '&q=A100%20PRO')).toEqual(['pump-a100']);
+  expect(await itemSlugs(page, '&q=a100-prp')).toEqual(['pump-a100']);
+  expect(await itemSlugs(page, '&q=zzz999')).toEqual([]);
+  // A parameter that is no filter is an error, not an unfiltered list.
+  const wrong = await fromApi(page, '/catalog/products/items?spec.colour=red');
+  expect(wrong.status()).toBe(400);
+  expect(await wrong.json()).toMatchObject({
+    error: { code: 'invalid_query', details: { parameter: 'spec.colour' } },
+  });
+
+  // The item itself, all at once.
+  const detail = await fromApi(page, '/catalog/products/items/pump-a100?locale=en');
+  expect(detail.headers()['etag']).toBeTruthy();
+  const item = catalogItemSchema.parse(await detail.json());
+  expect(item.specs.map((s) => s.key)).toEqual(['flow', 'material']);
+  expect(item.applications).toEqual(['Water supply', 'Cooling loops']);
+  expect(item.seo.hreflang.map((entry) => [entry.hreflang, entry.href])).toEqual(
+    expect.arrayContaining([
+      ['en', `${E2E.site}/en/products/pumps/pump-a100`],
+      ['zh-CN', `${E2E.site}/zh-cn/products/pumps/pump-a100`],
+    ]),
+  );
+  expect(item.seo.jsonLd).toMatchObject({
+    '@type': 'ItemPage',
+    mainEntity: { '@type': 'Product', mpn: 'A100-PRO', brand: { name: 'Acme' } },
+  });
+  expect((await fromApi(page, '/catalog/products/items/nothing')).status()).toBe(404);
+  expect((await fromApi(page, '/catalog/nothing/items')).status()).toBe(404);
+
+  // `/site` names the types and their pages.
+  expect((await siteFromApi(page)).catalogTypes).toEqual([
+    {
+      id: expect.any(String),
+      key: 'products',
+      name: 'Products',
+      paths: { en: '/en/products', 'zh-CN': '/zh-cn/products' },
+    },
+  ]);
+});
+
+let secondUrl = '';
+let previewLink = '';
+
+test('a new key, slug or template leaves a 301 at every old catalog address', async ({ page }) => {
+  test.setTimeout(120_000);
+  await logIn(page, E2E.admin);
+
+  // A fixed segment of a template cannot be the key of a catalog type.
+  await page.goto('/settings/frontend');
+  const routes = page.locator('main form[action="?/routes"]');
+  await page.locator('#route-tag').fill('/{locale}/products/{slug}');
+  await routes.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(routes.getByRole('alert')).toContainText(
+    'A fixed segment is the key of a catalog type',
+  );
+  await page.reload();
+  await expect(page.locator('#route-tag')).toHaveValue('/{locale}/blog/tag/{slug}');
+
+  // A template of the catalog: the change is asked about, then every item address moves.
+  await page.locator('#route-catalogItem').fill('/{locale}/{type}/{category}/item/{slug}');
+  await routes.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(routes.getByRole('alert')).toContainText('The change moves 3 published addresses');
+  await expect(routes.getByRole('alert')).toContainText(
+    '/en/products/pumps/pump-b200 → /en/products/pumps/item/pump-b200',
+  );
+  expect(await resolved(page, '/en/products/pumps/pump-b200')).toBe('200 catalogItem');
+  await routes.getByRole('button', { name: 'Confirm the change' }).click();
+  await expect(page.getByRole('status')).toHaveText('Route templates saved.');
+  expect(await resolved(page, '/en/products/pumps/pump-b200')).toBe(
+    '301 /en/products/pumps/item/pump-b200',
+  );
+  expect(await resolved(page, '/en/products/pumps/item/pump-b200')).toBe('200 catalogItem');
+  await page.goto(`${secondUrl}?locale=en`);
+  await expect(
+    page.getByText(`${E2E.site}/en/products/pumps/item/pump-b200`, { exact: true }),
+  ).toBeVisible();
+  // And back: the newer address wins, nothing loops.
+  await page.goto('/settings/frontend');
+  await page.locator('#route-catalogItem').fill('/{locale}/{type}/{category}/{slug}');
+  await routes.getByRole('button', { name: 'Save', exact: true }).click();
+  await routes.getByRole('button', { name: 'Confirm the change' }).click();
+  await expect(page.getByRole('status')).toHaveText('Route templates saved.');
+  expect(await resolved(page, '/en/products/pumps/pump-b200')).toBe('200 catalogItem');
+  expect(await resolved(page, '/en/products/pumps/item/pump-b200')).toBe(
+    '301 /en/products/pumps/pump-b200',
+  );
+
+  // The key of the type: taken keys are refused, a free one moves every address after a
+  // confirmation that lists them.
+  await page.goto('/catalog/types');
+  await page.getByRole('link', { name: 'Products', exact: true }).click();
+  await expect(page).toHaveURL(/\/catalog\/types\/[0-9a-f-]{36}$/);
+  const typeUrl = new URL(page.url()).pathname;
+  await page.locator('#key').fill('blog');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'This key is a reserved slug of the frontend or a fixed segment of a route template',
+  );
+  await page.locator('#key').fill('goods');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  // The type page and the categories (2 + 3) and the live items (3).
+  const question = page.getByRole('alert');
+  await expect(question).toContainText('Changing the key moves 8 live addresses');
+  await expect(question).toContainText('/en/products → /en/goods');
+  await expect(question).toContainText(
+    '/zh-cn/products/pumps/pump-a100 → /zh-cn/goods/pumps/pump-a100',
+  );
+  // Not confirmed: nothing has changed.
+  await page.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect((await fromApi(page, '/catalog/products/items')).status()).toBe(200);
+  await page.goto(typeUrl);
+  await expect(page.locator('#key')).toHaveValue('products');
+  await page.locator('#key').fill('goods');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm the change' }).click();
+  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expect(page.locator('#key')).toHaveValue('goods');
+  expect(await resolved(page, '/en/products')).toBe('301 /en/goods');
+  expect(await resolved(page, '/en/products/pumps')).toBe('301 /en/goods/pumps');
+  expect(await resolved(page, '/zh-cn/products/pumps/pump-a100')).toBe(
+    '301 /zh-cn/goods/pumps/pump-a100',
+  );
+  // The address of two templates ago leads to the current one in a single step.
+  expect(await resolved(page, '/en/products/pumps/item/pump-b200')).toBe(
+    '301 /en/goods/pumps/pump-b200',
+  );
+  expect(await resolved(page, '/en/goods/pumps/pump-b200')).toBe('200 catalogItem');
+  // The API goes by the key.
+  expect((await fromApi(page, '/catalog/products/items')).status()).toBe(404);
+  expect((await fromApi(page, '/catalog/goods/items')).status()).toBe(200);
+  expect((await siteFromApi(page)).catalogTypes.map((t) => t.key)).toEqual(['goods']);
+  // No page may take the key now.
+  await page.goto('/pages/new');
+  await page.locator('input[name=title]').fill('Goods');
+  await page.locator('input[name=slug]').fill('goods');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('alert').first()).toBeVisible();
+  await expect(page).toHaveURL(/\/pages\/new/);
+
+  // The slug of a category moves the category and its items.
+  await page.goto(`${pumpsUrl}?locale=en`);
+  await page.locator('input[name=slug]').fill('water-pumps');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Saved.');
+  expect(await resolved(page, '/en/goods/pumps')).toBe('301 /en/goods/water-pumps');
+  expect(await resolved(page, '/en/goods/pumps/pump-b200')).toBe(
+    '301 /en/goods/water-pumps/pump-b200',
+  );
+  expect(await resolved(page, '/en/products/pumps/pump-b200')).toBe(
+    '301 /en/goods/water-pumps/pump-b200',
+  );
+  // The other language keeps its own slug.
+  expect(await resolved(page, '/zh-cn/goods/pumps/pump-a100')).toBe('200 catalogItem');
+
+  // The slug of a live item moves when the change is published, not before.
+  await page.goto(`${secondUrl}?locale=en`);
+  await page.locator('input[name=slug]').fill('pump-b200-mk2');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').first()).toContainText('Saved as unpublished changes');
+  expect(await resolved(page, '/en/goods/water-pumps/pump-b200')).toBe('200 catalogItem');
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  expect(await resolved(page, '/en/goods/water-pumps/pump-b200')).toBe(
+    '301 /en/goods/water-pumps/pump-b200-mk2',
+  );
+  // Another category is another address too.
+  await page.locator('#item-category').selectOption({ label: 'Valves' });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').first()).toContainText('Saved as unpublished changes');
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  expect(await resolved(page, '/en/goods/water-pumps/pump-b200-mk2')).toBe(
+    '301 /en/goods/valves/pump-b200-mk2',
+  );
+  expect(await resolved(page, '/en/products/pumps/pump-b200')).toBe(
+    '301 /en/goods/valves/pump-b200-mk2',
+  );
+  // Back among the pumps for the frontend below.
+  await page.locator('#item-category').selectOption({ label: 'Pumps' });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').first()).toContainText('Saved as unpublished changes');
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  expect(await resolved(page, '/en/goods/valves/pump-b200-mk2')).toBe(
+    '301 /en/goods/water-pumps/pump-b200-mk2',
+  );
+
+  await page.goto('/users/audit');
+  for (const action of ['catalog.type_key_change', 'seo.redirects_auto']) {
+    await expect(page.getByText(action).first()).toBeVisible();
+  }
+});
+
+test('the example frontend shows the catalog: type page, filtered category, item, old addresses and preview', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await logIn(page, E2E.admin);
+  const site = await startSite();
+  try {
+    // The type page lists its categories.
+    await page.goto(`${E2E.site}/en/goods`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Products');
+    const pumps = page.locator('article', { hasText: 'Pumps' });
+    await expect(pumps).toContainText('2 items');
+    await pumps.getByRole('link', { name: 'Pumps' }).first().click();
+    await expect(page).toHaveURL(`${E2E.site}/en/goods/water-pumps`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pumps');
+    const count = page.locator('main [role=status]');
+    await expect(count).toHaveText('2 items');
+    // Cards show the model, the brand and the specs marked for cards.
+    const card = page.locator('article', { hasText: 'Pump A100 Pro' });
+    await expect(card).toContainText('Acme · A100-PRO');
+    await expect(card).toContainText('14 m³/h');
+    await expect(card).not.toContainText('Steel');
+
+    // The filter form is the API's own query: an option, then a range, then a model number.
+    const filters = page.locator('form.catalog-filters');
+    await filters.getByLabel('Brass').check();
+    await filters.getByRole('button', { name: 'Apply' }).click();
+    await expect(page).toHaveURL(/[?&]spec\.material=brass(&|$)/);
+    await expect(count).toHaveText('1 item');
+    await expect(page.locator('article', { hasText: 'Pump B200' })).toBeVisible();
+    await expect(page.locator('article', { hasText: 'Pump A100 Pro' })).toHaveCount(0);
+    // The form shows what is chosen, and all options stay offered.
+    await expect(filters.getByLabel('Brass')).toBeChecked();
+    await expect(filters.getByLabel('Steel')).not.toBeChecked();
+    await filters.getByLabel('Brass').uncheck();
+    await filters.locator('input[name="spec.flow.max"]').fill('20');
+    await filters.getByRole('button', { name: 'Apply' }).click();
+    await expect(page).toHaveURL(/[?&]spec\.flow\.max=20(&|$)/);
+    await expect(count).toHaveText('1 item');
+    await expect(page.locator('article', { hasText: 'Pump A100 Pro' })).toBeVisible();
+    await expect(filters.locator('input[name="spec.flow.max"]')).toHaveValue('20');
+    await filters.getByRole('link', { name: 'Clear' }).click();
+    await expect(page).toHaveURL(`${E2E.site}/en/goods/water-pumps`);
+    await expect(count).toHaveText('2 items');
+    await filters.getByLabel('Acme').check();
+    await filters.getByRole('button', { name: 'Apply' }).click();
+    await expect(count).toHaveText('1 item');
+    await filters.getByLabel('Acme').uncheck();
+    await filters.getByLabel('Model or name').fill('b200');
+    await filters.getByRole('button', { name: 'Apply' }).click();
+    await expect(count).toHaveText('1 item');
+    await expect(page.locator('article', { hasText: 'Pump B200' })).toBeVisible();
+    await filters.getByLabel('Model or name').fill('nothing-like-it');
+    await filters.getByRole('button', { name: 'Apply' }).click();
+    await expect(count).toHaveText('0 items');
+    await expect(page.getByText('No items match.')).toBeVisible();
+    // An address with a filter the list does not have is a bad request.
+    const bad = await page.request.get(`${E2E.site}/en/goods/water-pumps?spec.colour=red`);
+    expect(bad.status()).toBe(400);
+
+    // The item page: everything of the item, and its structured data.
+    await page.goto(`${E2E.site}/en/goods/water-pumps`);
+    await page.getByRole('link', { name: 'Pump A100 Pro' }).first().click();
+    await expect(page).toHaveURL(`${E2E.site}/en/goods/water-pumps/pump-a100`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pump A100 Pro');
+    const specs = page.locator('dl.specs').first();
+    await expect(specs).toContainText('Flow');
+    await expect(specs).toContainText('14 m³/h');
+    await expect(specs).toContainText('Material');
+    await expect(specs).toContainText('Steel');
+    await expect(page.getByText('Water supply')).toBeVisible();
+    await expect(page.locator('link[rel=canonical]')).toHaveAttribute(
+      'href',
+      `${E2E.site}/en/goods/water-pumps/pump-a100`,
+    );
+    const jsonLd = JSON.parse(
+      (await page.locator('script[type="application/ld+json"]').first().textContent()) ?? '{}',
+    ) as { '@type'?: string; mainEntity?: { mpn?: string } };
+    expect(jsonLd['@type']).toBe('ItemPage');
+    expect(jsonLd.mainEntity?.mpn).toBe('A100-PRO');
+    // Its other language, by the language switcher's address.
+    await page.goto(`${E2E.site}/zh-cn/goods/pumps`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('水泵');
+    await expect(page.locator('main [role=status]')).toHaveText('共 1 项');
+
+    // Old addresses: one redirect to where the content is now.
+    for (const [from, to] of [
+      ['/en/products', '/en/goods'],
+      ['/en/products/pumps', '/en/goods/water-pumps'],
+      ['/en/products/pumps/pump-b200', '/en/goods/water-pumps/pump-b200-mk2'],
+      ['/en/products/pumps/item/pump-b200', '/en/goods/water-pumps/pump-b200-mk2'],
+    ]) {
+      const old = await page.request.get(`${E2E.site}${from}`, { maxRedirects: 0 });
+      expect(old.status(), from).toBe(301);
+      expect(old.headers()['location'], from).toBe(to);
+    }
+    await page.goto(`${E2E.site}/en/products/pumps/pump-a100`);
+    await expect(page).toHaveURL(`${E2E.site}/en/goods/water-pumps/pump-a100`);
+
+    // The sitemap and the site search know the catalog.
+    const sitemap = await (await page.request.get(`${E2E.site}/sitemaps/catalogItem-1.xml`)).text();
+    expect(sitemap).toContain(`${E2E.site}/en/goods/water-pumps/pump-b200-mk2`);
+    expect(sitemap).not.toContain('/products/');
+    const categoriesMap = await (
+      await page.request.get(`${E2E.site}/sitemaps/catalogCategory-1.xml`)
+    ).text();
+    expect(categoriesMap).toContain(`${E2E.site}/en/goods/water-pumps`);
+    expect(await (await page.request.get(`${E2E.site}/sitemap.xml`)).text()).toContain(
+      '/sitemaps/catalogType-1.xml',
+    );
+    await page.goto(`${E2E.site}/search?q=pump&locale=en`);
+    await expect(page.getByText('Catalog item').first()).toBeVisible();
+    await expect(page.getByRole('link', { name: /Pump B200/ }).first()).toHaveAttribute(
+      'href',
+      '/en/goods/water-pumps/pump-b200-mk2',
+    );
+
+    // A preview shows the working copy: a change that is saved but not published.
+    await page.goto(`${secondUrl}?locale=en`);
+    await page.locator('input[name=name]').fill('Pump B200 Mark 2');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('status').first()).toContainText('Saved as unpublished changes');
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    const link = page.getByRole('link', { name: 'Open preview' });
+    await expect(link).toHaveAttribute('href', /\/preview\?token=/);
+    const previewPage = await page.request.get((await link.getAttribute('href'))!);
+    expect(previewPage.status()).toBe(200);
+    expect(previewPage.headers()['cache-control']).toContain('no-store');
+    await page.goto((await link.getAttribute('href'))!);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pump B200 Mark 2');
+    await page.goto(`${E2E.site}/en/goods/water-pumps/pump-b200-mk2`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pump B200');
+    // The link made while the item was a draft still opens: it names the item, not a version.
+    await page.goto(previewLink);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pump B200 Mark 2');
+
+    // Module off: the catalog is gone from the API and the frontend; on again, it is back.
+    await page.goto('/settings/modules');
+    await moduleRow(page, 'catalog').getByRole('button', { name: 'Switch off Catalog' }).click();
+    await expect(page.getByRole('status')).toHaveText('The module is off. Its data is kept.');
+    for (const path of [
+      '/catalog/goods/categories',
+      '/catalog/goods/items',
+      '/catalog/goods/items/pump-a100',
+    ]) {
+      expect((await fromApi(page, path)).status(), path).toBe(404);
+    }
+    expect((await siteFromApi(page)).catalogTypes).toEqual([]);
+    expect(await resolved(page, '/en/goods/water-pumps/pump-a100')).toBe('404');
+    expect((await page.request.get(`${E2E.site}/en/goods/water-pumps`)).status()).toBe(404);
+    // The sitemap has no catalog segments, and the segment itself is empty.
+    const index = (await (await fromApi(page, '/seo/sitemap')).json()) as {
+      segments: { type: string }[];
+    };
+    expect(index.segments.filter((segment) => segment.type.startsWith('catalog'))).toEqual([]);
+    expect(await (await fromApi(page, '/seo/sitemap/catalogItem')).json()).toMatchObject({
+      entries: [],
+    });
+    await page.goto('/settings/modules');
+    await moduleRow(page, 'catalog').getByRole('button', { name: 'Switch on Catalog' }).click();
+    await expect(page.getByRole('status')).toHaveText('The module is on.');
+    expect(await resolved(page, '/en/goods/water-pumps/pump-a100')).toBe('200 catalogItem');
+    expect((await page.request.get(`${E2E.site}/en/goods/water-pumps`)).status()).toBe(200);
+  } finally {
+    site.stop();
+  }
 });

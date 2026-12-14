@@ -89,6 +89,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     ),
     primary: setup.primary,
     frontendBaseUrl: setup.frontendBaseUrl,
+    routes: setup.routes,
     types,
     categories,
     specs,

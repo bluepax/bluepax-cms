@@ -234,8 +234,12 @@ describe('instance config', () => {
     expect(() => routes({ author: '/authors/{slug}' })).toThrow(
       /frontend\.routes\.author: must start with \/\{locale\}/,
     );
-    expect(() => routes({ catalogItem: '/{locale}/{type}/{category}/{slug}' })).toThrow(
-      /frontend\.routes/,
+    // The catalog's templates (docs/adr/0039) need their own placeholders.
+    expect(routes({ catalogItem: '/{locale}/{type}/{category}/p/{slug}' }).catalogItem).toBe(
+      '/{locale}/{type}/{category}/p/{slug}',
+    );
+    expect(() => routes({ catalogItem: '/{locale}/{type}/{slug}' })).toThrow(
+      /frontend\.routes\.catalogItem: must contain/,
     );
   });
 

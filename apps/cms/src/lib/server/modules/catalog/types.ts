@@ -1,11 +1,29 @@
-// Catalog types (docs/spec/README.md chapter 4; docs/adr/0037): as many as the instance needs,
-// each with a key that never changes, a name per content language, an order and a switch. They
-// are live once saved. The helpers at the top are shared with the spec and brand dictionaries.
+// Catalog types (docs/spec/README.md chapter 4; docs/adr/0037, 0039): as many as the instance
+// needs, each with a key, a name per content language, an order and a switch. They are live
+// once saved. The key is the first segment of the type's frontend addresses and part of its API
+// paths: it is a reserved slug, and changing it moves every address of the type (301s, after a
+// confirmation). The helpers at the top are shared with the spec and brand dictionaries.
 import { schema, type Database, type Executor, type Localized } from '@bluepax/db';
-import { CATALOG_NAME_MAX_LENGTH, CATALOG_TYPES_MAX, isCatalogKey } from '@bluepax/presets';
+import {
+  CATALOG_NAME_MAX_LENGTH,
+  CATALOG_TYPES_MAX,
+  isCatalogKey,
+  routeFixedSegments,
+} from '@bluepax/presets';
 import { asc, count, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
+import {
+  catalogAddresses,
+  currentRouting,
+  movedAddresses,
+  type AddressChange,
+} from '../../content/routes.ts';
+import { instanceSettings } from '../../instance.ts';
+import { emitCatalogUpdated, emitSiteUpdated } from '../../webhooks/outbox.ts';
+import { pagesUsingSlugs } from '../pages/slugs.ts';
+import { postsUsingSlugs } from '../posts/slugs.ts';
+import { recordMoves } from '../seo/auto.ts';
 import { checked, integer, localizedText, text } from '../site/forms.ts';
 import { contentLanguages } from '../site/settings.ts';
 import { localized, mergeLocalized, sortOrder } from '../site/values.ts';
@@ -60,12 +78,38 @@ export async function lockDefinitions(
 
 const typeFields = z.object({ name: catalogName, sortOrder, enabled: z.boolean() });
 const newTypeFields = typeFields.extend({ key: catalogKey });
+/** Without a key the type keeps the one it has. */
+const changedTypeFields = typeFields.extend({ key: catalogKey.optional() });
 
-export type TypeUpdate = z.input<typeof typeFields>;
+export type TypeUpdate = z.input<typeof changedTypeFields>;
 export type TypeInput = z.input<typeof newTypeFields>;
 export type TypeRow = typeof schema.catalogTypes.$inferSelect;
 
-/** What the type form holds; the key only matters when the type is created. */
+/** How many moved addresses a `confirm_required` refusal shows. */
+const SHOWN_MOVES = 20;
+
+/**
+ * Refuses a key that cannot be the first segment of the catalog's addresses (docs/adr/0039): a
+ * reserved slug of the frontend section or a fixed segment of a route template (`key_reserved`),
+ * or the slug of a page or post, live or in a working copy (`key_in_use`, with how many and the
+ * first one's title). The key becomes a reserved slug itself, so none can take it afterwards.
+ */
+async function checkTypeKey(tx: Executor, key: string): Promise<void> {
+  const { frontend } = await instanceSettings(tx);
+  if (frontend.reservedSlugs.includes(key) || routeFixedSegments(frontend.routes).includes(key)) {
+    throw new CatalogError('key_reserved', { fields: ['key'] });
+  }
+  const used = [...(await pagesUsingSlugs(tx, [key])), ...(await postsUsingSlugs(tx, [key]))];
+  if (used.length > 0) {
+    throw new CatalogError('key_in_use', {
+      fields: ['key'],
+      count: used.length,
+      title: used[0]!.title,
+    });
+  }
+}
+
+/** What the type form holds. */
 export function typeInput(form: FormData, languages: readonly string[]): TypeInput {
   return {
     key: text(form, 'key'),
@@ -106,7 +150,10 @@ export async function getType(db: Executor, id: string): Promise<TypeRow | null>
   return row ?? null;
 }
 
-/** Creates a catalog type; the key must be free (`key_taken`) and the limit not reached. */
+/**
+ * Creates a catalog type; the key must be free (`key_taken`), usable as an address segment
+ * (`checkTypeKey`) and the limit not reached.
+ */
 export async function createType(db: Database, input: TypeInput, actor: Actor): Promise<string> {
   const value = parseFields(newTypeFields, input);
   return db.transaction(async (tx) => {
@@ -117,6 +164,7 @@ export async function createType(db: Database, input: TypeInput, actor: Actor): 
       throw new CatalogError('key_taken', { fields: ['key'] });
     }
     if (existing.length >= CATALOG_TYPES_MAX) throw new CatalogError('too_many');
+    await checkTypeKey(tx, value.key);
     const [row] = await tx
       .insert(schema.catalogTypes)
       .values(value)
@@ -129,19 +177,31 @@ export async function createType(db: Database, input: TypeInput, actor: Actor): 
       details: { key: value.key, name: value.name },
       ip: actor.ip,
     });
+    // `GET /site` lists the catalog types.
+    await emitSiteUpdated(tx);
     return row!.id;
   });
 }
 
-/** Changes the names, the order and the switch; the key stays. */
+/**
+ * Changes the names, the order, the switch and, when `input.key` differs, the key.
+ *
+ * A new key must be free and usable like a new type's. It moves every address of the type —
+ * its page, its categories' and its items' — so the change is refused with `confirm_required`
+ * (the number of live addresses that move and the first of them) until `confirmed` is that
+ * number; then every old address gets a 301 (docs/adr/0023) and the change is audited as
+ * `catalog.type_key_change` with every moved address. Switching a type off or on moves nothing:
+ * its addresses answer 404 while it is off.
+ */
 export async function updateType(
   db: Database,
   id: string,
   input: TypeUpdate,
   actor: Actor,
+  options: { confirmed?: number | null } = {},
 ): Promise<void> {
   requireId(id);
-  const value = parseFields(typeFields, input);
+  const value = parseFields(changedTypeFields, input);
   await db.transaction(async (tx) => {
     const { codes, primary } = await contentLanguages(tx);
     requirePrimary('name', value.name, primary);
@@ -151,9 +211,23 @@ export async function updateType(
       .where(eq(schema.catalogTypes.id, id))
       .for('update');
     if (!before) throw new CatalogError('not_found');
+    const key = value.key ?? before.key;
+    const setup = await currentRouting(tx);
+    // Before the change: what it moves, and what the webhook names besides the new addresses.
+    const addresses = await catalogAddresses(tx, setup, { typeKey: before.key });
+    if (key !== before.key) {
+      await lockDefinitions(tx, 'types');
+      const [taken] = await tx
+        .select({ id: schema.catalogTypes.id })
+        .from(schema.catalogTypes)
+        .where(eq(schema.catalogTypes.key, key));
+      if (taken) throw new CatalogError('key_taken', { fields: ['key'] });
+      await checkTypeKey(tx, key);
+    }
     await tx
       .update(schema.catalogTypes)
       .set({
+        key,
         name: mergeLocalized(before.name, value.name, codes),
         sortOrder: value.sortOrder,
         enabled: value.enabled,
@@ -165,9 +239,38 @@ export async function updateType(
       actorId: actor.id,
       targetType: 'catalog_type',
       targetId: id,
-      details: { key: before.key, enabled: value.enabled },
+      details: { key, enabled: value.enabled },
       ip: actor.ip,
     });
+    if (key !== before.key) {
+      const moves: AddressChange[] = movedAddresses(
+        addresses,
+        await catalogAddresses(tx, setup, { typeKey: key }),
+      );
+      if (moves.length > 0 && options.confirmed !== moves.length) {
+        // Thrown inside the transaction: nothing of the change stays.
+        throw new CatalogError('confirm_required', {
+          fields: ['key'],
+          count: moves.length,
+          moves: moves.slice(0, SHOWN_MOVES).map(({ from, to }) => ({ from, to })),
+        });
+      }
+      await audit(tx, {
+        action: 'catalog.type_key_change',
+        actorId: actor.id,
+        targetType: 'catalog_type',
+        targetId: id,
+        details: { from: before.key, to: key, addresses: moves },
+        ip: actor.ip,
+      });
+      await recordMoves(tx, moves, actor, 'type_key_change', { setup });
+    }
+    await emitSiteUpdated(tx);
+    await emitCatalogUpdated(
+      tx,
+      { typeKey: key },
+      addresses.map((a) => a.path),
+    );
   });
 }
 
@@ -201,5 +304,6 @@ export async function deleteType(db: Database, id: string, actor: Actor): Promis
       details: { key: before.key, name: before.name },
       ip: actor.ip,
     });
+    await emitSiteUpdated(tx);
   });
 }

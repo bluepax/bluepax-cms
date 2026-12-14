@@ -119,7 +119,7 @@ export class PreviewUnavailableError extends Error {
 }
 
 /**
- * A signed preview link of a page or post language version (chapter 3, "带签名的预览链接"), to
+ * A signed preview link of a page, post or catalog item language version (chapter 3, "带签名的预览链接"), to
  * the frontend's preview route. Null when that language version does not exist.
  */
 export async function createPreviewLink(
@@ -129,7 +129,12 @@ export async function createPreviewLink(
   now = new Date(),
 ): Promise<{ url: string; expiresAt: Date } | null> {
   if (!z.uuid().safeParse(target.id).success) return null;
-  const t = target.type === 'page' ? schema.pagesTranslations : schema.postsTranslations;
+  const t =
+    target.type === 'page'
+      ? schema.pagesTranslations
+      : target.type === 'post'
+        ? schema.postsTranslations
+        : schema.catalogItemsTranslations;
   const [row] = await db
     .select({ id: t.id })
     .from(t)

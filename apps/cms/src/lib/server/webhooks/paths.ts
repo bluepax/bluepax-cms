@@ -79,8 +79,46 @@ async function linksOfPost(db: Executor, postId: string) {
   };
 }
 
+/**
+ * Addresses that show a catalog item besides its own (docs/adr/0039): its category's and its
+ * type's pages, which list it, and the items that name it as a related item.
+ */
+async function catalogItemRelated(
+  db: Executor,
+  setup: RoutingSetup,
+  itemId: string,
+): Promise<string[]> {
+  const [item] = await db
+    .select({
+      typeId: schema.catalogItems.catalogTypeId,
+      categoryId: schema.catalogItems.categoryId,
+    })
+    .from(schema.catalogItems)
+    .where(eq(schema.catalogItems.id, itemId));
+  if (!item) return [];
+  const relating = await db
+    .select({ id: schema.catalogItemRelations.itemId })
+    .from(schema.catalogItemRelations)
+    .where(eq(schema.catalogItemRelations.relatedId, itemId));
+  return [
+    ...values(await addressesOf(db, setup, 'catalogType', [item.typeId])),
+    ...values(await addressesOf(db, setup, 'catalogCategory', [item.categoryId])),
+    ...values(
+      await addressesOf(
+        db,
+        setup,
+        'catalogItem',
+        relating.map((r) => r.id),
+      ),
+    ),
+  ];
+}
+
 /** Posts linked to a category, tag or author. */
-async function postsOf(db: Executor, ref: ContentRef): Promise<string[]> {
+async function postsOf(
+  db: Executor,
+  ref: { type: 'postCategory' | 'tag' | 'author'; id: string },
+): Promise<string[]> {
   const rows =
     ref.type === 'postCategory'
       ? await db
@@ -102,8 +140,9 @@ async function postsOf(db: Executor, ref: ContentRef): Promise<string[]> {
 /**
  * The addresses a change of `ref` may affect, as they are now: its own in every language, and
  * for posts the category, tag and author pages and the pages with post lists; for categories,
- * tags and authors the posts that name them and the pages with post lists. Pages show nothing
- * of each other (menus are `site.updated`).
+ * tags and authors the posts that name them and the pages with post lists; for catalog items
+ * the pages of their category and type and the items related to them. Pages show nothing of
+ * each other (menus are `site.updated`); catalog types and categories send `catalog.updated`.
  */
 export async function snapshotPaths(
   db: Executor,
@@ -118,8 +157,20 @@ export async function snapshotPaths(
       related.push(...values(await addressesOf(db, setup, type, links[type])));
     }
     related.push(...(await postListPages(db, setup)));
-  } else if (ref.type !== 'page') {
-    related.push(...values(await addressesOf(db, setup, 'post', await postsOf(db, ref))));
+  } else if (ref.type === 'catalogItem') {
+    if (setup.catalog) related.push(...(await catalogItemRelated(db, setup, ref.id)));
+  } else if (ref.type === 'catalogCategory') {
+    // The type's page lists its categories (with their covers).
+    const [category] = await db
+      .select({ typeId: schema.categories.catalogTypeId })
+      .from(schema.categories)
+      .where(eq(schema.categories.id, ref.id));
+    if (category) {
+      related.push(...values(await addressesOf(db, setup, 'catalogType', [category.typeId])));
+    }
+  } else if (ref.type === 'postCategory' || ref.type === 'tag' || ref.type === 'author') {
+    const posts = await postsOf(db, { type: ref.type, id: ref.id });
+    related.push(...values(await addressesOf(db, setup, 'post', posts)));
     related.push(...(await postListPages(db, setup)));
   }
   return { own, related };
@@ -143,4 +194,6 @@ export const USAGE_CONTENT: Readonly<Record<string, RoutableType>> = {
   'posts/category': 'postCategory',
   'posts/tag': 'tag',
   'posts/author': 'author',
+  'catalog/catalog_item': 'catalogItem',
+  'catalog/catalog_category': 'catalogCategory',
 };
