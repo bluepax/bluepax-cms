@@ -5,7 +5,8 @@
   import LocalizedField from '../../settings/localized-field.svelte';
   import KeyField from './key-field.svelte';
 
-  // Fields of a catalog type, shared by the new and edit pages.
+  // Fields of a catalog type, shared by the new and edit pages. The key of a type is part of
+  // its addresses and can be changed (docs/adr/0039), unlike the keys of specs and brands.
   let {
     languages,
     primary,
@@ -19,7 +20,7 @@
   } = $props();
 </script>
 
-<KeyField value={values?.key} invalid={invalid('key')} />
+<KeyField value={values?.key} invalid={invalid('key')} editable />
 <LocalizedField
   id="name"
   name="name"

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { m } from '#lib/paraglide/messages.js';
@@ -16,6 +17,22 @@
   const confirmDelete = (event: Event) => {
     if (!confirm(m.catalog_types_delete_confirm())) event.preventDefault();
   };
+
+  /** A new key moves live addresses; the admin confirms their number (docs/adr/0039). */
+  interface Moves {
+    failed?: string;
+    error?: string;
+    details?: { count?: number; moves?: { from: string; to: string }[] };
+  }
+  // Raw: compared by identity with `form`, which a deep $state proxy would never equal.
+  let dismissed = $state.raw<unknown>(null);
+  const confirmation = $derived.by(() => {
+    const result = form as Moves | null;
+    if (result?.failed !== 'update' || result.error !== 'confirm_required' || dismissed === form) {
+      return null;
+    }
+    return { count: result.details?.count ?? 0, moves: result.details?.moves ?? [] };
+  });
 </script>
 
 <svelte:head>
@@ -29,7 +46,7 @@
   manage={data.catalogNav.manage}
 />
 <Notice
-  form={form ?? (data.created ? { saved: 'create' } : null)}
+  form={confirmation ? null : (form ?? (data.created ? { saved: 'create' } : null))}
   texts={{ create: m.catalog_types_created() }}
   errorText={(code) => definitionError(code, form)}
 />
@@ -42,20 +59,51 @@
         languages={data.languages}
         primary={data.primaryLanguage}
         values={data.type}
-        invalid={bad}
+        invalid={confirmation ? () => false : bad}
       />
-      <div class="flex gap-2">
-        <Button type="submit">{m.save()}</Button>
-        <Button
-          type="submit"
-          variant="destructive"
-          formaction="?/delete"
-          formnovalidate
-          onclick={confirmDelete}
-        >
-          {m.catalog_types_delete()}
-        </Button>
-      </div>
+      {#if confirmation}
+        <Alert.Root role="alert">
+          <Alert.Title>
+            {m.catalog_types_key_confirm_title({ count: confirmation.count })}
+          </Alert.Title>
+          <Alert.Description class="grid gap-2">
+            <p>{m.catalog_types_key_confirm_text()}</p>
+            <ul class="grid gap-0.5 font-mono text-xs" dir="ltr">
+              {#each confirmation.moves as move (move.from)}
+                <li class="break-all">{move.from} → {move.to}</li>
+              {/each}
+            </ul>
+            {#if confirmation.count > confirmation.moves.length}
+              <p>
+                {m.settings_routes_confirm_more({
+                  count: confirmation.count - confirmation.moves.length,
+                })}
+              </p>
+            {/if}
+          </Alert.Description>
+        </Alert.Root>
+        <div class="flex flex-wrap gap-2">
+          <Button type="submit" name="confirm" value={String(confirmation.count)}>
+            {m.settings_routes_confirm()}
+          </Button>
+          <Button type="button" variant="outline" onclick={() => (dismissed = form)}>
+            {m.settings_routes_cancel()}
+          </Button>
+        </div>
+      {:else}
+        <div class="flex gap-2">
+          <Button type="submit">{m.save()}</Button>
+          <Button
+            type="submit"
+            variant="destructive"
+            formaction="?/delete"
+            formnovalidate
+            onclick={confirmDelete}
+          >
+            {m.catalog_types_delete()}
+          </Button>
+        </div>
+      {/if}
     </Card.Content>
   </Card.Root>
 </form>

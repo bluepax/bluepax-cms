@@ -1,11 +1,12 @@
 <script lang="ts">
-  // "预览" in the page and post editors: asks for a signed link to the frontend's preview route
+  // "预览" in the page, post and catalog item editors: asks for a signed link to the frontend's preview route
   // (valid for one hour) and offers to open it. It shows the saved version.
   import { Button } from '#lib/components/ui/button/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { formatDate } from '#lib/ui.ts';
 
-  let { type, id, locale }: { type: 'page' | 'post'; id: string; locale: string } = $props();
+  let { type, id, locale }: { type: 'page' | 'post' | 'catalogItem'; id: string; locale: string } =
+    $props();
 
   let link = $state<{ url: string; expiresAt: string } | null>(null);
   let problem = $state<string | null>(null);

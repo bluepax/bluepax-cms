@@ -7,7 +7,7 @@
 import type { WebhookContentType, WebhookEvent, WebhookPayload } from '@bluepax/cms-client';
 import { schema, type Executor } from '@bluepax/db';
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
-import { currentRouting, type ContentRef } from '../content/routes.ts';
+import { catalogAddresses, currentRouting, type ContentRef } from '../content/routes.ts';
 import {
   pagesWithBlocks,
   pathUnion,
@@ -177,6 +177,51 @@ export async function emitRegionsUpdated(tx: Executor): Promise<void> {
   );
 }
 
+/**
+ * `catalog.updated` (docs/adr/0039): catalog types, categories, specs, options or brands changed.
+ * They are live once saved and show on many addresses, so one event names the addresses of the
+ * `scope` — a catalog type (by key), what a category shows on, or the whole catalog — and
+ * `extra` ones, such as addresses that existed before the change. Catalog items send `content.*`
+ * events instead. Written once per transaction: a second change adds its paths to the first
+ * event (past MAX_PATHS it becomes `allPaths`).
+ */
+export async function emitCatalogUpdated(
+  tx: Executor,
+  scope: { typeKey?: string; categoryId?: string } = {},
+  extra: readonly string[] = [],
+): Promise<void> {
+  if (!(await webhooksEnabled(tx))) return;
+  const addresses = await catalogAddresses(tx, await currentRouting(tx), scope);
+  const paths = [...addresses.map((a) => a.path), ...extra];
+  const d = schema.webhookDeliveries;
+  const [already] = await tx
+    .select({ id: d.id, payload: d.payload })
+    .from(d)
+    .where(and(eq(d.event, 'catalog.updated'), eq(d.createdAt, sql`now()`)));
+  const fields = (all: readonly string[], allPaths: boolean): WebhookFields => ({
+    contentType: null,
+    contentId: null,
+    locale: null,
+    paths: all,
+    allPaths,
+    pathChange: null,
+  });
+  if (!already) {
+    await writeDelivery(tx, webhookPayload('catalog.updated', fields(paths, false)));
+    return;
+  }
+  const before = already.payload as unknown as WebhookPayload;
+  const payload = webhookPayload(
+    'catalog.updated',
+    fields([...before.paths, ...paths], before.allPaths),
+    new Date(before.occurredAt),
+  );
+  await tx
+    .update(d)
+    .set({ payload: payload as unknown as Record<string, unknown> })
+    .where(eq(d.id, already.id));
+}
+
 /** Content events a tracker writes. */
 export type ContentEvent = 'content.published' | 'content.unpublished' | 'content.deleted';
 
@@ -214,7 +259,10 @@ const sameAddresses = (a: Record<string, string>, b: Record<string, string>) =>
  * Starts tracking a content item for its webhook events; call it after locking the item and
  * before changing it. Null while webhooks are off, so nothing is computed then.
  */
-export async function trackContent(tx: Executor, ref: ContentRef): Promise<ContentTracker | null> {
+export async function trackContent(
+  tx: Executor,
+  ref: { type: Exclude<WebhookContentType, 'media'>; id: string },
+): Promise<ContentTracker | null> {
   if (!(await webhooksEnabled(tx))) return null;
   const setup = await currentRouting(tx);
   const before = await snapshotPaths(tx, setup, ref);
@@ -301,6 +349,14 @@ async function mediaFields(tx: Executor, mediaId: string) {
       snapshots.push({
         own: {},
         related: await pagesWithBlocks(tx, setup, [SERVICE_NETWORK_BLOCK]),
+      });
+    }
+    // A brand's logo shows on the items of the brand and on the lists with them; the event
+    // names every catalog address rather than look for them (docs/adr/0039).
+    if (usages.some((usage) => usage.module === 'catalog' && usage.targetType === 'brand')) {
+      snapshots.push({
+        own: {},
+        related: (await catalogAddresses(tx, setup)).map((a) => a.path),
       });
     }
   }

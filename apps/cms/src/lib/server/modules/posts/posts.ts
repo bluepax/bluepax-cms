@@ -40,6 +40,7 @@ import {
   type ScheduleInfo,
   type ScheduleMark,
 } from '../../content/schedules.ts';
+import { catalogTypeKeys } from '../../content/routes.ts';
 import { emptySeo, seoSchema } from '../../content/seo.ts';
 import {
   TRANSITIONS,
@@ -118,7 +119,10 @@ export interface PostsSetup {
   frontendBaseUrl: string;
   /** Route templates, for the address preview. */
   routes: RouteTemplates;
-  /** Reserved slugs: the configured ones and the fixed segments of the route templates. */
+  /**
+   * Reserved slugs: the configured ones, and under `routes` the fixed segments of the route
+   * templates and the catalog type keys.
+   */
   reserved: { configured: string[]; routes: string[] };
   /** The site's time zone, which scheduled publications are entered and shown in. */
   timeZone: string;
@@ -133,7 +137,7 @@ export async function postsSetup(db: Executor): Promise<PostsSetup> {
     routes: config.frontend.routes,
     reserved: {
       configured: config.frontend.reservedSlugs,
-      routes: routeFixedSegments(config.frontend.routes),
+      routes: [...routeFixedSegments(config.frontend.routes), ...(await catalogTypeKeys(db))],
     },
     timeZone: config.site.timezone,
   };

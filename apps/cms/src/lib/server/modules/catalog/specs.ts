@@ -12,6 +12,7 @@ import {
 import { and, asc, count, eq, gt, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
+import { emitCatalogUpdated } from '../../webhooks/outbox.ts';
 import { all, checked, integer, localizedText, text } from '../site/forms.ts';
 import { contentLanguages } from '../site/settings.ts';
 import { mergeLocalized } from '../site/values.ts';
@@ -248,6 +249,7 @@ export async function createSpec(db: Database, input: SpecInput, actor: Actor): 
       details: { key: value.key, type: value.type, name: value.name, scope },
       ip: actor.ip,
     });
+    await emitCatalogUpdated(tx);
     return row!.id;
   });
 }
@@ -364,6 +366,7 @@ export async function updateSpec(
       details: { key: before.key, scope },
       ip: actor.ip,
     });
+    await emitCatalogUpdated(tx);
   });
 }
 
@@ -431,6 +434,7 @@ export async function deleteSpec(db: Database, id: string, actor: Actor): Promis
       details: { key: before.key, type: before.type, name: before.name },
       ip: actor.ip,
     });
+    await emitCatalogUpdated(tx);
   });
 }
 
@@ -476,6 +480,7 @@ export async function addOption(
       details: { key: spec.key, optionAdded: value.key },
       ip: actor.ip,
     });
+    await emitCatalogUpdated(tx);
     return row!.id;
   });
 }
@@ -523,6 +528,7 @@ export async function updateOption(
       details: { key: specKey, optionUpdated: option.key },
       ip: actor.ip,
     });
+    await emitCatalogUpdated(tx);
   });
 }
 
@@ -546,5 +552,6 @@ export async function deleteOption(db: Database, optionId: string, actor: Actor)
       details: { key: specKey, optionDeleted: option.key },
       ip: actor.ip,
     });
+    await emitCatalogUpdated(tx);
   });
 }

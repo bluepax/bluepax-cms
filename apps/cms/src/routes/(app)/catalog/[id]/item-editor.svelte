@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { routePath, type RouteTemplates } from '@bluepax/presets/routes';
   import { onMount } from 'svelte';
   import { enhance } from '$app/forms';
   import type { SubmitFunction } from '$app/forms';
@@ -8,6 +9,7 @@
   import RichTextEditor from '#lib/components/rich-text-editor.svelte';
   import ScheduleControl from '#lib/components/schedule-control.svelte';
   import ScheduleNotice from '#lib/components/schedule-notice.svelte';
+  import PreviewLink from '#lib/components/preview-link.svelte';
   import SeoPanel, { type SchemaBase, type SeoState } from '#lib/components/seo-panel.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
@@ -64,6 +66,7 @@
     typeKey: string;
     typeEnabled: boolean;
     names: Record<string, string>;
+    slugs: Record<string, string>;
   }
   interface TypeOption {
     id: string;
@@ -88,6 +91,7 @@
     specs,
     brands,
     frontendBaseUrl,
+    routes,
     can,
     canDeleteTranslation,
     otherPublished,
@@ -107,6 +111,7 @@
     /** Null while the brand dictionary is switched off. */
     brands: { id: string; name: Record<string, string> }[] | null;
     frontendBaseUrl: string;
+    routes: RouteTemplates;
     can: { publish: boolean; delete: boolean; categories: boolean; manage: boolean };
     canDeleteTranslation: boolean;
     /** Other languages that are live: changes of the shared fields reach them too. */
@@ -237,9 +242,16 @@
     specs: specValues,
   });
 
-  // The route templates of catalog types follow with their delivery (docs/adr/0037); until
-  // then the preview shows the type's key where the template will put it.
-  const path = $derived(`/${locale}/${category?.typeKey ?? ''}/${slug}`);
+  // The item's address by the route template (docs/adr/0039). It has none while its category
+  // has no version in this language: the template's placeholder stands in for the slug.
+  const path = $derived(
+    routePath(routes.catalogItem, {
+      locale,
+      type: category?.typeKey ?? '{type}',
+      category: category?.slugs[locale] ?? '{category}',
+      slug,
+    }),
+  );
   const schema = (shown: SchemaBase) => ({ '@type': 'Thing', ...shown, name });
 
   beforeNavigate((navigation) => {
@@ -332,6 +344,7 @@
       </div>
       <div class="flex flex-wrap gap-2">
         <Button type="submit" size="sm" variant="outline" disabled={submitting}>{m.save()}</Button>
+        <PreviewLink type="catalogItem" id={item.id} {locale} />
         {#if canSubmit}
           <Button
             type="submit"

@@ -13,6 +13,7 @@ import { readSeoData, verificationTags } from '../modules/seo/settings.ts';
 import { siteTracking } from '../modules/tracking/settings.ts';
 import { readSiteData } from '../modules/site/settings.ts';
 import type { NavItem, Site } from '@bluepax/cms-client/contract';
+import { siteCatalogTypes } from './catalog.ts';
 import { requestLocale, type DeliveryContext } from './context.ts';
 import { absoluteMediaUrl } from './media.ts';
 import { resolvePublisher } from './seo.ts';
@@ -129,6 +130,7 @@ export async function getSite(ctx: DeliveryContext, params: URLSearchParams) {
     readSiteData(ctx.db, 'site.branding'),
   ]);
   const im = config.site.im;
+  const catalog = await siteCatalogTypes(ctx, locale);
   const body: Site = {
     type: config.site.type,
     name: config.site.name,
@@ -151,6 +153,7 @@ export async function getSite(ctx: DeliveryContext, params: URLSearchParams) {
       themeColor: branding.themeColor,
     },
     modules: [...ctx.active].sort(),
+    catalogTypes: catalog.types,
     frontend: {
       baseUrl: config.frontend.baseUrl,
       routes: { ...config.frontend.routes },
@@ -167,5 +170,9 @@ export async function getSite(ctx: DeliveryContext, params: URLSearchParams) {
   const [settings] = await ctx.db
     .select({ latest: max(schema.settings.updatedAt) })
     .from(schema.settings);
-  return { body, lastModified: settings?.latest ?? null };
+  const times = [settings?.latest, catalog.lastModified].filter((time) => time != null);
+  return {
+    body,
+    lastModified: times.length > 0 ? new Date(Math.max(...times.map((t) => t.getTime()))) : null,
+  };
 }

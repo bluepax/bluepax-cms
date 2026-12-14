@@ -3,17 +3,24 @@
 // by all languages; name, slug, description and SEO fields per content language. Like post
 // categories (docs/adr/0010) it has no status: it exists in a language when it has a translation
 // there, and a save is live. It cannot be deleted while catalog items are in it.
+//
+// Its address has its slug in it, and so have the addresses of its items (docs/adr/0039): a new
+// slug moves them all, each with a 301; a deleted category or language leaves a 410. Every
+// change sends `catalog.updated` with the addresses that show the category.
 import { isSlug } from '@bluepax/core';
 import { schema, type Database, type Executor, type Localized, type SeoFields } from '@bluepax/db';
 import { CATALOG_CATEGORIES_MAX, CATALOG_NAME_MAX_LENGTH } from '@bluepax/presets';
 import { and, asc, count, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
+import { catalogAddresses, currentRouting, movedAddresses } from '../../content/routes.ts';
 import { emptySeo } from '../../content/seo.ts';
 import { isUuid, pgError } from '../../content/status.ts';
 import { SHARED } from '../../content/working-copies.ts';
+import { emitCatalogUpdated } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
 import { seoInput } from '../pages/forms.ts';
+import { claimAddresses, goneAddresses, recordGone, recordMoves } from '../seo/auto.ts';
 import { checked, integer, text } from '../site/forms.ts';
 import {
   changedFields,
@@ -339,6 +346,9 @@ export async function createCategory(
         details: { typeId: type.id, locale: input.locale, slug: input.slug },
         ip: actor.ip,
       });
+      // Content comes first: an entry of the redirect table at the new address goes.
+      await claimAddresses(tx, { type: 'catalogCategory', id }, actor);
+      await emitCatalogUpdated(tx, { categoryId: id });
       return id;
     });
   } catch (error) {
@@ -416,6 +426,10 @@ export async function saveCategory(
       if (options.version && entity.updatedAt.toISOString() !== options.version) {
         throw new CatalogError('edit_conflict');
       }
+      // The addresses that show the category, before the change: its own, its items' and its
+      // type's. A new slug moves the first two.
+      const setup = await currentRouting(tx);
+      const addresses = await catalogAddresses(tx, setup, { categoryId: id });
       const [before] = await tx
         .select()
         .from(t)
@@ -477,6 +491,20 @@ export async function saveCategory(
           ip: actor.ip,
         });
       }
+      const ref = { type: 'catalogCategory' as const, id };
+      const after = await catalogAddresses(tx, setup, { categoryId: id });
+      if (before && before.slug !== input.slug) {
+        await recordMoves(tx, movedAddresses(addresses, after), actor, 'slug_change', {
+          setup,
+          content: ref,
+        });
+      }
+      if (!before || before.slug !== input.slug) await claimAddresses(tx, ref, actor);
+      await emitCatalogUpdated(
+        tx,
+        { categoryId: id },
+        addresses.map((a) => a.path),
+      );
       return { created: !before };
     });
   } catch (error) {
@@ -525,6 +553,9 @@ export async function deleteCategoryTranslation(
         ),
       );
     if ((live?.n ?? 0) > 0) throw new CatalogError('has_live_items', { count: live!.n });
+    const ref = { type: 'catalogCategory' as const, id };
+    const gone = await goneAddresses(tx, ref, [locale]);
+    const addresses = await catalogAddresses(tx, await currentRouting(tx), { categoryId: id });
     await tx.delete(t).where(eq(t.id, row.id));
     await tx
       .update(c)
@@ -540,6 +571,12 @@ export async function deleteCategoryTranslation(
       details: { locale, slug: row.slug, name: row.name },
       ip: actor.ip,
     });
+    await recordGone(tx, gone, actor, ref);
+    await emitCatalogUpdated(
+      tx,
+      { categoryId: id },
+      addresses.map((a) => a.path),
+    );
   });
 }
 
@@ -563,6 +600,9 @@ export async function deleteCategory(db: Database, id: string, actor: Actor): Pr
       .select({ locale: t.locale, slug: t.slug, name: t.name })
       .from(t)
       .where(eq(t.entityId, id));
+    const ref = { type: 'catalogCategory' as const, id };
+    const gone = await goneAddresses(tx, ref);
+    const addresses = await catalogAddresses(tx, await currentRouting(tx), { categoryId: id });
     await clearMediaUsages(tx, target(id));
     try {
       await tx.delete(c).where(eq(c.id, id));
@@ -579,5 +619,12 @@ export async function deleteCategory(db: Database, id: string, actor: Actor): Pr
       details: { typeId: entity.catalogTypeId, versions },
       ip: actor.ip,
     });
+    await recordGone(tx, gone, actor, ref);
+    // The type's page listed the category; with its last category the page itself is gone.
+    await emitCatalogUpdated(
+      tx,
+      { categoryId: id },
+      addresses.map((a) => a.path),
+    );
   });
 }

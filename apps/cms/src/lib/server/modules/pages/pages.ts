@@ -34,6 +34,7 @@ import {
   type ScheduleInfo,
   type ScheduleMark,
 } from '../../content/schedules.ts';
+import { catalogTypeKeys } from '../../content/routes.ts';
 import { emptySeo, seoSchema } from '../../content/seo.ts';
 import {
   TRANSITIONS,
@@ -123,7 +124,10 @@ export interface PagesSetup {
   /** Route templates, for the address preview. */
   routes: RouteTemplates;
   offer: BlockOffer;
-  /** Reserved slugs: the configured ones and the fixed segments of the route templates. */
+  /**
+   * Reserved slugs: the configured ones, and under `routes` the fixed segments of the route
+   * templates and the catalog type keys.
+   */
   reserved: { configured: string[]; routes: string[] };
   /** The site's time zone, which scheduled publications are entered and shown in. */
   timeZone: string;
@@ -143,7 +147,7 @@ export async function pagesSetup(
     offer: blockOffer(config, registry, active),
     reserved: {
       configured: config.frontend.reservedSlugs,
-      routes: routeFixedSegments(config.frontend.routes),
+      routes: [...routeFixedSegments(config.frontend.routes), ...(await catalogTypeKeys(db))],
     },
     timeZone: config.site.timezone,
   };

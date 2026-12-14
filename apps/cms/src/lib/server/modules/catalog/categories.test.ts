@@ -87,6 +87,21 @@ describe.skipIf(!baseUrl)('catalog categories', { timeout: 60_000 }, () => {
     return entry!;
   }
 
+  /** The latest audit entry of an action: a change of addresses is audited after it. */
+  async function lastAuditOf(action: string) {
+    return (await listAudit(db, { limit: 10 })).find((entry) => entry.action === action)!;
+  }
+
+  /** What the redirect table answers for an old address (docs/adr/0039). */
+  async function redirectOf(path: string) {
+    const r = schema.redirects;
+    const [row] = await db
+      .select({ to: r.toPath, status: r.status })
+      .from(r)
+      .where(eq(r.fromPath, path));
+    return row ?? null;
+  }
+
   const usages = async (mediaId: string) =>
     (await usagesOf(db, mediaId))
       .filter((u) => u.module === 'catalog')
@@ -339,7 +354,12 @@ describe.skipIf(!baseUrl)('catalog categories', { timeout: 60_000 }, () => {
           seo: { metaTitle: 'Motors', robots: { index: true, follow: true } },
         },
       ]);
-      const entry = await lastAudit();
+      // The old address answers with a 301 to the new one.
+      expect(await redirectOf('/en/products/motors')).toEqual({
+        to: '/en/products/electric-motors',
+        status: 301,
+      });
+      const entry = await lastAuditOf('catalog.category_update');
       expect(entry).toMatchObject({
         action: 'catalog.category_update',
         targetId: id,
@@ -617,7 +637,10 @@ describe.skipIf(!baseUrl)('catalog categories', { timeout: 60_000 }, () => {
       const category = await getCategory(db, id);
       expect(category.translations.map((v) => v.locale)).toEqual(['zh-CN']);
       expect(category.updatedAt.getTime()).toBeGreaterThan(before.getTime());
-      expect(await lastAudit()).toMatchObject({
+      // The address of the deleted language is gone (410); the other one stays.
+      expect(await redirectOf('/en/products/seals')).toEqual({ to: null, status: 410 });
+      expect(await redirectOf('/zh-cn/products/seals')).toBeNull();
+      expect(await lastAuditOf('catalog.category_translation_delete')).toMatchObject({
         action: 'catalog.category_translation_delete',
         targetId: id,
         details: { locale: 'en', slug: 'seals', name: 'Seals' },
@@ -651,7 +674,9 @@ describe.skipIf(!baseUrl)('catalog categories', { timeout: 60_000 }, () => {
       expect(
         await db.select().from(schema.specScopes).where(eq(schema.specScopes.specId, spec!.id)),
       ).toEqual([]);
-      expect(await lastAudit()).toMatchObject({
+      expect(await redirectOf('/en/products/filters')).toEqual({ to: null, status: 410 });
+      expect(await redirectOf('/zh-cn/products/filters')).toEqual({ to: null, status: 410 });
+      expect(await lastAuditOf('catalog.category_delete')).toMatchObject({
         action: 'catalog.category_delete',
         targetId: id,
         details: {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    ROUTE_KIND_RULES,
     ROUTE_KINDS,
     routePath,
     routeTemplateIssues,
@@ -33,6 +34,8 @@
       posts?: (InUse & { postId: string })[];
       count?: number;
       changes?: { from: string; to: string }[];
+      /** `catalog_type_key`: the catalog type keys the slugs or fixed segments collide with. */
+      keys?: string[];
     };
   }
   const result = $derived(form as Result | null);
@@ -70,6 +73,9 @@
     postCategory: m.settings_routes_postCategory,
     tag: m.settings_routes_tag,
     author: m.settings_routes_author,
+    catalogType: m.settings_routes_catalogType,
+    catalogCategory: m.settings_routes_catalogCategory,
+    catalogItem: m.settings_routes_catalogItem,
   };
   const SAMPLE_SLUGS: Record<RouteKind, string> = {
     home: '',
@@ -78,13 +84,33 @@
     postCategory: 'news',
     tag: 'tips',
     author: 'alex',
+    catalogType: '',
+    catalogCategory: '',
+    catalogItem: 'a100',
   };
-  const placeholders = { locale: '{locale}', slug: '{slug}' };
+  const placeholders = {
+    locale: '{locale}',
+    slug: '{slug}',
+    type: '{type}',
+    category: '{category}',
+  };
+  const placeholdersOf = (kind: RouteKind) => ROUTE_KIND_RULES[kind].placeholders.join(', ');
 
   function note(kind: RouteKind): string {
-    if (kind === 'home') return m.settings_routes_home_note(placeholders);
-    if (kind === 'author') return m.settings_routes_author_note(placeholders);
-    return m.settings_routes_slug_note(placeholders);
+    switch (kind) {
+      case 'home':
+        return m.settings_routes_home_note(placeholders);
+      case 'author':
+        return m.settings_routes_author_note(placeholders);
+      case 'catalogType':
+        return m.settings_routes_catalogType_note(placeholders);
+      case 'catalogCategory':
+        return m.settings_routes_catalogCategory_note(placeholders);
+      case 'catalogItem':
+        return m.settings_routes_catalogItem_note(placeholders);
+      default:
+        return m.settings_routes_slug_note(placeholders);
+    }
   }
 
   function issueText(issue: RouteTemplateIssue): string {
@@ -92,13 +118,11 @@
       case 'format':
         return m.settings_routes_issue_format({ example: '/{locale}/blog/{slug}' });
       case 'segment':
-        return m.settings_routes_issue_segment({ placeholders: '{locale}, {slug}' });
+        return m.settings_routes_issue_segment({ placeholders: placeholdersOf(issue.kind) });
       case 'locale_first':
         return m.settings_routes_issue_locale_first({ prefix: '/{locale}' });
       case 'placeholders':
-        return m.settings_routes_issue_placeholders({
-          placeholders: issue.kind === 'home' ? '{locale}' : '{locale}, {slug}',
-        });
+        return m.settings_routes_issue_placeholders({ placeholders: placeholdersOf(issue.kind) });
       case 'overlap':
         return m.settings_routes_issue_overlap({
           other: issue.other ? LABELS[issue.other]() : '',
@@ -109,7 +133,17 @@
 
   const example = (kind: RouteKind) =>
     data.frontend.baseUrl +
-    routePath(routes[kind], { locale: data.primary, slug: SAMPLE_SLUGS[kind] });
+    routePath(routes[kind], {
+      locale: data.primary,
+      slug: SAMPLE_SLUGS[kind],
+      type: data.sampleType,
+      category: 'pumps',
+    });
+
+  /** Catalog type keys that a reserved slug or a fixed segment was to take. */
+  const typeKeys = $derived(
+    result?.reason === 'catalog_type_key' ? (result.details?.keys ?? []) : [],
+  );
 
   /** Published addresses the change moves; the admin confirms their number. */
   // Raw: compared by identity with `form`, which a deep $state proxy would never equal.
@@ -155,6 +189,17 @@
   </Alert.Root>
 {/if}
 
+{#if typeKeys.length > 0}
+  <Alert.Root variant="destructive" class="mb-6 max-w-3xl" role="alert">
+    <Alert.Title>
+      {result?.failed === 'routes' ? m.settings_routes_type_key() : m.settings_frontend_type_key()}
+    </Alert.Title>
+    <Alert.Description>
+      <p class="font-mono text-xs" dir="ltr">{typeKeys.join(', ')}</p>
+    </Alert.Description>
+  </Alert.Root>
+{/if}
+
 <div class="grid max-w-3xl gap-6">
   <form method="POST" action="?/routes" use:enhance={keepValues}>
     <Card.Root>
@@ -195,6 +240,10 @@
             {:else if invalidRoute(`routes.${kind}`) && result?.reason === 'slug_in_use'}
               <p class="text-destructive text-xs" role="alert">
                 {m.settings_routes_issue_in_use()}
+              </p>
+            {:else if invalidRoute(`routes.${kind}`) && result?.reason === 'catalog_type_key'}
+              <p class="text-destructive text-xs" role="alert">
+                {m.settings_routes_issue_type_key()}
               </p>
             {:else}
               <p class="text-muted-foreground font-mono text-xs break-all" dir="ltr">
@@ -262,6 +311,13 @@
           <p class="font-mono text-sm" dir="ltr">{data.routeSegments.join(', ')}</p>
           <p class="text-muted-foreground text-xs">{m.settings_frontend_route_segments_hint()}</p>
         </div>
+        {#if data.typeKeys.length > 0}
+          <div class="grid gap-2">
+            <span class="text-sm font-medium">{m.settings_frontend_type_keys()}</span>
+            <p class="font-mono text-sm" dir="ltr">{data.typeKeys.join(', ')}</p>
+            <p class="text-muted-foreground text-xs">{m.settings_frontend_type_keys_hint()}</p>
+          </div>
+        {/if}
         <div><Button type="submit">{m.save()}</Button></div>
       </Card.Content>
     </Card.Root>

@@ -7,7 +7,7 @@
 import { sign, verifySigned } from '../../security/crypto.ts';
 
 export const PREVIEW_TTL_SECONDS = 60 * 60;
-export const PREVIEW_TYPES = ['page', 'post'] as const;
+export const PREVIEW_TYPES = ['page', 'post', 'catalogItem'] as const;
 export type PreviewType = (typeof PREVIEW_TYPES)[number];
 
 export interface PreviewTarget {
