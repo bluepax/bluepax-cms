@@ -101,6 +101,19 @@ category, brand, specs, q, sort, page, pageSize })` 返回卡片（`items`、`to
 `spec.*` 参数答 `400 invalid_query`，`details.parameter` 是参数名。`getCatalogItem(type, slug, { locale })` 一次给出
 目录项的全部内容：规格、图库、资料下载、相关项与 `seo`（JSON-LD 为 `ItemPage`，内含 `Product`）。
 
+页面与文章带着它们要显示的目录数据，前台不用再发请求：
+
+- `category-entry` 区块有 `catalogType` 与 `categories`（名称、简介、封面、`itemCount`、`path`）；`catalog-list` 区块有
+  `items`，与 `listCatalogItems` 的卡片相同；
+- 带选型条的 `hero` 区块有 `selector`：目录类型、它的品类、可筛选的枚举规格及在用的选项。把访客的选择作为 `category`
+  （品类的 slug）与 `spec.<标识>` 发到 `selector.type.path`；类型在该语言没有页面时 `selector` 为 `null`；
+- 富文本里的目录项卡片在 HTML 里（`<aside class="catalog-item-card" data-catalog-item="…">`），自己渲染 JSON 文档的前台
+  可以用 `catalogItems`（按目录项 ID；页面、文章、目录项都有）；
+- 文章有 `relatedItems`，按编辑排的顺序。
+
+只包含该语言已发布的目录项；目录模块关闭时这些都为空。`getSite().navigation` 的菜单项可以指向目录类型、品类或目录项
+（`target.type` 为 `catalogType`、`catalogCategory`、`catalogItem`），该语言没有地址的不输出。
+
 ### 站内搜索
 
 `search({ q, locale, type, page, pageSize })` 在一种语言里搜已发布的页面、文章、分类、标签、公开的作者、目录的品类与目录项，`q` 的每个词

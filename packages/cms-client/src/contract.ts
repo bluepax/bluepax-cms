@@ -209,12 +209,50 @@ export const blockSchema = z
       .array(regionSchema)
       .optional()
       .describe('Regions with their offices a service-network block shows'),
+    get catalogType() {
+      return catalogTypeRefSchema
+        .nullable()
+        .optional()
+        .describe(
+          'The catalog type of a category-entry block; null when it names none or the type is off',
+        );
+    },
+    get categories() {
+      return z
+        .array(catalogCategoryCardSchema)
+        .optional()
+        .describe('Categories of the type a category-entry block shows, in their order');
+    },
+    get items() {
+      return z
+        .array(catalogItemSummarySchema)
+        .optional()
+        .describe(
+          'Cards of the published catalog items a catalog-list block shows: the picked ones in their order, or the first of the category',
+        );
+    },
+    get selector() {
+      return catalogSelectorSchema
+        .nullable()
+        .optional()
+        .describe(
+          'What the selector bar of a hero block offers; null when the bar is off, the type is off or the catalog module is',
+        );
+    },
   })
   .meta({ id: 'Block' });
 
 const mediaMap = z
   .record(z.string(), mediaSchema)
   .describe('Media used by block data and rich text, by ID');
+
+/** Lazy: the catalog schemas are defined further down. */
+const catalogItemMap = () =>
+  z
+    .record(z.string(), catalogItemSummarySchema)
+    .describe(
+      'Cards of the catalog items that rich text shows as cards (`catalogItem` nodes), by ID; only items published in the language',
+    );
 
 export const pageSchema = z
   .object({
@@ -228,6 +266,9 @@ export const pageSchema = z
     updatedAt: isoDate,
     blocks: z.array(blockSchema),
     media: mediaMap,
+    get catalogItems() {
+      return catalogItemMap();
+    },
     seo: seoSchema,
   })
   .meta({ id: 'Page' });
@@ -238,6 +279,16 @@ export const postSchema = postSummarySchema
     bodyHtml: z.string(),
     keyTakeaways: z.array(z.string()),
     media: mediaMap,
+    get relatedItems() {
+      return z
+        .array(catalogItemSummarySchema)
+        .describe(
+          'Catalog items the post relates to that are published in the language, in the editor’s order; empty while the catalog module is off',
+        );
+    },
+    get catalogItems() {
+      return catalogItemMap();
+    },
     seo: seoSchema,
   })
   .meta({ id: 'Post' });
@@ -297,6 +348,19 @@ export const catalogTypeRefSchema = z
 export const catalogCategoryRefSchema = z
   .object({ id: z.uuid(), slug: z.string(), name: z.string(), path })
   .meta({ id: 'CatalogCategoryRef' });
+
+/** A category as blocks show it. */
+export const catalogCategoryCardSchema = z
+  .object({
+    id: z.uuid(),
+    slug: z.string(),
+    name: z.string(),
+    description: z.string(),
+    cover: mediaSchema.nullable(),
+    itemCount: z.int().describe('Published items of the category in the language'),
+    path,
+  })
+  .meta({ id: 'CatalogCategoryCard' });
 
 export const catalogBrandSchema = z
   .object({ id: z.uuid(), key: z.string(), name: z.string(), logo: mediaSchema.nullable() })
@@ -363,9 +427,35 @@ export const catalogItemSchema = catalogItemSummarySchema
       .array(catalogItemSummarySchema)
       .describe('Related items that are published in the language, in the editor’s order'),
     media: mediaMap,
+    catalogItems: catalogItemMap(),
     seo: seoSchema.describe('JSON-LD: a Product with its breadcrumb; no price'),
   })
   .meta({ id: 'CatalogItem' });
+
+/**
+ * The selector bar of a hero block: the frontend shows a select for the category and one for
+ * each spec, and sends the choice to the list of the type — `category` and `spec.<key>` of
+ * `GET /catalog/{type}/items`.
+ */
+export const catalogSelectorSchema = z
+  .object({
+    type: catalogTypeRefSchema,
+    categories: z
+      .array(catalogCategoryRefSchema)
+      .describe('Categories of the type in the language, in their order'),
+    specs: z
+      .array(
+        z.object({
+          key: z.string().describe('The `<key>` of the `spec.<key>` filter'),
+          name: z.string(),
+          options: z
+            .array(catalogSpecOption)
+            .describe('Options that published items of the type have, in dictionary order'),
+        }),
+      )
+      .describe('The filterable enum specs that published items of the type have a value for'),
+  })
+  .meta({ id: 'CatalogSelector' });
 
 export const catalogCategorySchema = z
   .object({
@@ -474,7 +564,10 @@ export interface NavItem {
   label: string;
   href: string | null;
   newTab: boolean;
-  target: { type: 'page' | 'post' | 'postCategory'; id: string } | null;
+  target: {
+    type: 'page' | 'post' | 'postCategory' | 'catalogType' | 'catalogCategory' | 'catalogItem';
+    id: string;
+  } | null;
   children: NavItem[];
 }
 
@@ -487,7 +580,19 @@ export const navItemSchema: z.ZodType<NavItem> = z
       .nullable()
       .describe('Path, URL, mailto: or tel:; null for a heading or a target without an address'),
     newTab: z.boolean(),
-    target: z.object({ type: z.enum(['page', 'post', 'postCategory']), id: z.uuid() }).nullable(),
+    target: z
+      .object({
+        type: z.enum([
+          'page',
+          'post',
+          'postCategory',
+          'catalogType',
+          'catalogCategory',
+          'catalogItem',
+        ]),
+        id: z.uuid(),
+      })
+      .nullable(),
     get children() {
       return z.array(navItemSchema);
     },
@@ -873,6 +978,8 @@ export type RegionList = z.infer<typeof regionListSchema>;
 export type CatalogTypeRef = z.infer<typeof catalogTypeRefSchema>;
 export type CatalogCategoryRef = z.infer<typeof catalogCategoryRefSchema>;
 export type CatalogBrand = z.infer<typeof catalogBrandSchema>;
+export type CatalogCategoryCard = z.infer<typeof catalogCategoryCardSchema>;
+export type CatalogSelector = z.infer<typeof catalogSelectorSchema>;
 export type CatalogSpecValue = z.infer<typeof catalogSpecValueSchema>;
 export type CatalogItemSummary = z.infer<typeof catalogItemSummarySchema>;
 export type CatalogItem = z.infer<typeof catalogItemSchema>;
