@@ -62,7 +62,11 @@ function hero(data: BlockData<'hero'>) {
 ```
 
 - `blockSchemas`, `richTextSchema`: Zod schemas; `BlockData<K>` is the data a block of type `K`
-  has in the Delivery API (defaults filled in).
+  has in the Delivery API (defaults filled in). `richTextWithCardsSchema` is rich text that may
+  hold catalog item cards (`{ type: 'catalogItem', attrs: { itemId } }`, top level only, at most
+  `RICH_TEXT_MAX_CARDS`): the bodies of the `rich-text` and `text-media` blocks, of posts and of
+  catalog item descriptions. `blockCatalogRefs(block)` lists the catalog items, categories and
+  types a block names.
 - `@bluepax/cms-blocks/keys`: `BLOCK_KEYS` (the 13 standard blocks in the specification's order)
   and `isBlockKey`.
 - `@bluepax/cms-blocks/schemas/index.json`: `{ richText, blocks }`, like

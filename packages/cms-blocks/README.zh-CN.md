@@ -29,6 +29,9 @@ schema 或 JSON Schema 文件时单独安装本包。
 ## 用法
 
 - `blockSchemas`、`richTextSchema`：Zod schema；`BlockData<K>` 是类型为 `K` 的区块在 Delivery API 中的数据（已补全默认值）。
+  `richTextWithCardsSchema` 是可以含目录项卡片的富文本（`{ type: 'catalogItem', attrs: { itemId } }`，只能在顶层，最多
+  `RICH_TEXT_MAX_CARDS` 张），用于 `rich-text` 与 `text-media` 区块、文章正文和目录项描述。`blockCatalogRefs(block)`
+  列出一个区块引用的目录项、品类与目录类型。
 - `@bluepax/cms-blocks/keys`：`BLOCK_KEYS`（13 种标准区块，按规范中的顺序）与 `isBlockKey`，不依赖 Zod。
 - `@bluepax/cms-blocks/schemas/index.json`：`{ richText, blocks }`，与 `GET /api/delivery/v1/schema/blocks` 相同；另有
   `schemas/rich-text.json` 与 `schemas/blocks/<key>.json`。

@@ -1,11 +1,13 @@
 // JSON Schemas of the blocks and of rich text (docs/spec/README.md chapters 4 and 6), generated
 // from the Zod schemas, which stay the single definition (docs/adr/0009, 0012). They describe the
-// data as the Delivery API returns it, defaults filled in. `GET /schema/blocks` serves them; the
-// published package ships the same output as files (`dist/schemas/`, scripts/build.ts).
+// data as the Delivery API returns it, defaults filled in; the rich text schema is the one with
+// catalog item cards, which the fields that cannot hold them never contain. `GET /schema/blocks`
+// serves them; the published package ships the same output as files (`dist/schemas/`,
+// scripts/build.ts).
 import { z } from 'zod';
 import { blockSchemas } from './blocks.ts';
 import { BLOCK_KEYS, type BlockKey } from './keys.ts';
-import { richTextSchema } from './rich-text.ts';
+import { richTextWithCardsSchema } from './rich-text.ts';
 
 export type JsonSchema = Record<string, unknown>;
 
@@ -15,7 +17,7 @@ let cache: { richText: JsonSchema; blocks: Record<BlockKey, JsonSchema> } | unde
 
 function all() {
   cache ??= {
-    richText: z.toJSONSchema(richTextSchema, options) as JsonSchema,
+    richText: z.toJSONSchema(richTextWithCardsSchema, options) as JsonSchema,
     blocks: Object.fromEntries(
       BLOCK_KEYS.map((key) => [key, z.toJSONSchema(blockSchemas[key], options) as JsonSchema]),
     ) as Record<BlockKey, JsonSchema>,
