@@ -106,6 +106,43 @@ going back to an older version means restoring the backup taken before the upgra
 On `docker compose stop` the worker stops taking jobs and gives running ones 20 seconds; a job
 still running then (a long backup, say) is stopped and retried later.
 
+### PostgreSQL extensions
+
+The migrations of the catalog module run `CREATE EXTENSION IF NOT EXISTS pg_trgm`: the model
+search of the catalog (`GET /catalog/{type}/items?q=`, which finds `A-100` for `a100` and allows
+small typing errors) uses a trigram index. The extension is created on every instance, whether the
+catalog module is switched on or not.
+
+- **The compose stack of this directory needs nothing**: `postgres:18-alpine` ships pg_trgm, and
+  the `bluepax` user owns the database.
+- **Another PostgreSQL server** (managed or your own): pg_trgm must be installed on the server
+  (the `postgresql-contrib` package on Debian and Ubuntu; managed services such as Amazon RDS,
+  Google Cloud SQL, Azure, Supabase and Neon offer it). It is a _trusted_ extension since
+  PostgreSQL 13, so the owner of the database can create it without being a superuser. If your
+  provider wants extensions switched on in its console first (Azure: the `azure.extensions`
+  server parameter), do that before the upgrade.
+- If the extension cannot be created, the migration fails and the container does not serve (see
+  above); the log names `pg_trgm`. Nothing has changed in the database: allow the extension and
+  start again.
+- A restore (`pg_restore`, below) recreates the extension from the dump; the target server needs
+  pg_trgm installed like the source.
+
+### Catalog addresses
+
+While the catalog module is on, three more route templates give the catalog its addresses
+(Settings → Frontend → route templates): `/{locale}/{type}` for the page of a catalog type,
+`/{locale}/{type}/{category}` for a category and `/{locale}/{type}/{category}/{slug}` for an item,
+where `{type}` is the key of a catalog type (e.g. `products`). A frontend that sends every path to
+`GET /routes/resolve` (as `examples/minimal-site` does) serves them without a list of its own; a
+gateway or CDN rule that names the frontend's path prefixes one by one has to let the type keys
+through, and again after a type is added or renamed.
+
+The key of a catalog type is a reserved slug: no page or post can take it, and a type cannot take
+a key that is the slug of a page or post, a reserved slug or a fixed segment of a template.
+Renaming a type, a category or a published item, or moving an item to another category, leaves a
+301 at every old address; a deleted category or item answers 410. A frontend gets both from
+`/routes/resolve`, or the whole table from `GET /seo/redirects`.
+
 ## Backups
 
 - **Daily.** The worker takes a full backup `/data/backups/daily-<UTC time>.dump` every day at
