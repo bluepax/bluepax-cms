@@ -85,7 +85,7 @@ describe('pages module (unit)', () => {
   });
 
   it('offers the configured blocks that an active module provides', () => {
-    // catalog is not built yet, so its blocks are never on offer; regions brings block 10.
+    // The catalog brings blocks 7 and 8 (docs/adr/0040), regions block 10.
     const offer = blockOffer(corporate, registry, registry.resolveEnabled(['catalog', 'regions']));
     expect(offer.blocks).toEqual([
       'hero',
@@ -94,6 +94,8 @@ describe('pages module (unit)', () => {
       'steps',
       'stats',
       'logos',
+      'category-entry',
+      'catalog-list',
       'featured-posts',
       'service-network',
       'latest-posts',
@@ -106,6 +108,10 @@ describe('pages module (unit)', () => {
       registry.resolveEnabled([]),
     );
     expect(blog.blocks).toEqual(['hero', 'rich-text']);
+    // Without their module the blocks are not on offer, whatever the configuration says.
+    const withoutCatalog = blockOffer(corporate, registry, registry.resolveEnabled(['regions']));
+    expect(withoutCatalog.blocks).not.toContain('category-entry');
+    expect(withoutCatalog.blocks).not.toContain('catalog-list');
   });
 
   it('allows the status changes of chapter 3', () => {

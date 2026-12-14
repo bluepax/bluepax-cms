@@ -9,6 +9,7 @@ import { schema, type Executor } from '@bluepax/db';
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { catalogAddresses, currentRouting, type ContentRef } from '../content/routes.ts';
 import {
+  catalogShownOn,
   pagesWithBlocks,
   pathUnion,
   SERVICE_NETWORK_BLOCK,
@@ -181,8 +182,9 @@ export async function emitRegionsUpdated(tx: Executor): Promise<void> {
  * `catalog.updated` (docs/adr/0039): catalog types, categories, specs, options or brands changed.
  * They are live once saved and show on many addresses, so one event names the addresses of the
  * `scope` — a catalog type (by key), what a category shows on, or the whole catalog — and
- * `extra` ones, such as addresses that existed before the change. Catalog items send `content.*`
- * events instead. Written once per transaction: a second change adds its paths to the first
+ * `extra` ones, such as addresses that existed before the change — and the addresses outside
+ * the catalog that show it (docs/adr/0040). A change of a category that a menu links to sends
+ * `site.updated` as well. Catalog items send `content.*` events instead. Written once per transaction: a second change adds its paths to the first
  * event (past MAX_PATHS it becomes `allPaths`).
  */
 export async function emitCatalogUpdated(
@@ -191,8 +193,19 @@ export async function emitCatalogUpdated(
   extra: readonly string[] = [],
 ): Promise<void> {
   if (!(await webhooksEnabled(tx))) return;
-  const addresses = await catalogAddresses(tx, await currentRouting(tx), scope);
-  const paths = [...addresses.map((a) => a.path), ...extra];
+  // A menu item that links to the category has its address from it: the menus change too.
+  if (scope.categoryId) {
+    const [linked] = await tx
+      .select({ id: schema.navItems.id })
+      .from(schema.navItems)
+      .where(eq(schema.navItems.catalogCategoryId, scope.categoryId))
+      .limit(1);
+    if (linked) await emitSiteUpdated(tx);
+  }
+  const routing = await currentRouting(tx);
+  const addresses = await catalogAddresses(tx, routing, scope);
+  // Pages and posts that show the catalog in blocks, cards or related items change with it.
+  const paths = [...addresses.map((a) => a.path), ...(await catalogShownOn(tx, routing)), ...extra];
   const d = schema.webhookDeliveries;
   const [already] = await tx
     .select({ id: d.id, payload: d.payload })
@@ -235,7 +248,7 @@ export interface ContentTracker {
   emit(event: ContentEvent, options: { locale: string | null; slugChange?: string }): Promise<void>;
 }
 
-/** Menu items link to pages, posts and post categories (`nav_items`). */
+/** Menu items link to pages, posts, post categories and catalog records (`nav_items`). */
 async function linkedFromMenu(tx: Executor, ref: ContentRef): Promise<boolean> {
   const n = schema.navItems;
   const column =
@@ -245,7 +258,11 @@ async function linkedFromMenu(tx: Executor, ref: ContentRef): Promise<boolean> {
         ? n.postId
         : ref.type === 'postCategory'
           ? n.postCategoryId
-          : undefined;
+          : ref.type === 'catalogItem'
+            ? n.catalogItemId
+            : ref.type === 'catalogCategory'
+              ? n.catalogCategoryId
+              : undefined;
   if (!column) return false;
   const [row] = await tx.select({ id: n.id }).from(n).where(eq(column, ref.id)).limit(1);
   return row !== undefined;

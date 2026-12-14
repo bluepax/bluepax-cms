@@ -22,6 +22,7 @@ import { clearMediaUsages, type MediaContext } from '../media/library.ts';
 import { seoInput } from '../pages/forms.ts';
 import { claimAddresses, goneAddresses, recordGone, recordMoves } from '../seo/auto.ts';
 import { checked, integer, text } from '../site/forms.ts';
+import { contentLanguages } from '../site/settings.ts';
 import {
   changedFields,
   fieldChecks,
@@ -35,7 +36,8 @@ import {
   type Actor,
   type MediaUse,
 } from './common.ts';
-import { CatalogError } from './errors.ts';
+import { CatalogError, referenced } from './errors.ts';
+import { catalogCategoryUses } from './references.ts';
 import { lockDefinitions } from './types.ts';
 
 export const CATEGORY_DESCRIPTION_MAX_LENGTH = 2000;
@@ -582,8 +584,9 @@ export async function deleteCategoryTranslation(
 
 /**
  * Deletes a category with every language version. It is refused while catalog items are in it,
- * live or in the working copy of their shared fields (`has_items` with their number). The spec
- * scopes that name the category go with it (ON DELETE CASCADE).
+ * live or in the working copy of their shared fields (`has_items` with their number), and
+ * while catalog lists of pages or menus use it (`referenced`, docs/adr/0040). The spec scopes
+ * that name the category go with it (ON DELETE CASCADE).
  */
 export async function deleteCategory(db: Database, id: string, actor: Actor): Promise<void> {
   if (!isUuid(id)) throw new CatalogError('not_found');
@@ -596,6 +599,8 @@ export async function deleteCategory(db: Database, id: string, actor: Actor): Pr
     if (!entity) throw new CatalogError('not_found');
     const using = await itemsUsing(tx, id);
     if (using > 0) throw new CatalogError('has_items', { count: using });
+    const uses = await catalogCategoryUses(tx, id, (await contentLanguages(tx)).primary);
+    if (uses.length > 0) throw referenced(uses);
     const versions = await tx
       .select({ locale: t.locale, slug: t.slug, name: t.name })
       .from(t)

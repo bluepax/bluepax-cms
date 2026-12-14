@@ -27,6 +27,7 @@ import {
   slugParam,
   type DeliveryContext,
 } from './context.ts';
+import { catalogCards, relatedItemsOfPost } from './catalog.ts';
 import { richTextHtml } from './html.ts';
 import { buildSeo, firstImage, PublisherCache, websiteNode } from './seo.ts';
 
@@ -367,6 +368,13 @@ export async function postBody(
   );
   const bodyMedia = richTextMedia(row.body as never);
   await ctx.media.load([...bodyMedia, row.seo.ogImage]);
+  const catalogItems = await catalogCards(ctx, row.locale, [row.body]);
+  const relatedItems = await relatedItemsOfPost(
+    ctx,
+    row.locale,
+    row.id,
+    options.shared?.catalogItemIds,
+  );
   const alternates = (await addressesOf(ctx.db, ctx.routing, 'post', [row.id])).get(row.id)!;
   // A preview shows the address the previewed version would have.
   if (options.preview) alternates[row.locale] = summary!.path;
@@ -409,9 +417,16 @@ export async function postBody(
   return {
     ...summary!,
     body: row.body as unknown as Record<string, unknown>,
-    bodyHtml: richTextHtml(row.body, (id) => ctx.media.get(id), row.locale),
+    bodyHtml: richTextHtml(
+      row.body,
+      (id) => ctx.media.get(id),
+      row.locale,
+      (id) => catalogItems[id] ?? null,
+    ),
     keyTakeaways: row.keyTakeaways,
     media: ctx.media.map(bodyMedia),
+    relatedItems,
+    catalogItems,
     seo,
   };
 }

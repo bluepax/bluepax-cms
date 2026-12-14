@@ -5,6 +5,7 @@
   import type { SubmitFunction } from '$app/forms';
   import { beforeNavigate } from '$app/navigation';
   import { catalogErrorText } from '#lib/catalog.ts';
+  import ItemPicker, { type PickedItem } from '#lib/components/item-picker.svelte';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import RichTextEditor from '#lib/components/rich-text-editor.svelte';
   import ScheduleControl from '#lib/components/schedule-control.svelte';
@@ -19,7 +20,6 @@
   import { scheduleBadge, scheduleClass, type ScheduleDetails } from '#lib/schedules.ts';
   import { formatDate, selectClass, textareaClass } from '#lib/ui.ts';
   import { typeName } from '../categories/text.ts';
-  import ItemPicker, { type PickedItem } from './item-picker.svelte';
   import MediaList from './media-list.svelte';
   import SpecInputs, { type SpecField, type SpecValue } from './spec-inputs.svelte';
 
@@ -464,6 +464,8 @@
       {resolve}
       value={$state.snapshot(description) as never}
       invalid={invalid('description')}
+      bind:items={related}
+      cards
       onchange={(doc) => {
         description = doc;
         markDirty();
@@ -650,6 +652,8 @@
 
       <ItemPicker
         id="item-related"
+        label={m.catalog_item_related()}
+        hint={m.catalog_item_related_hint({ max: MAX_RELATED })}
         value={relatedIds}
         bind:known={related}
         {locale}

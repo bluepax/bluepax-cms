@@ -22,7 +22,10 @@
     node.label[data.primaryLanguage] ?? Object.values(node.label)[0] ?? '—';
   const inPrimary = (texts: Record<string, string>) =>
     texts[data.primaryLanguage] ?? Object.values(texts)[0] ?? '—';
-  /** The `link` value of an item: `page:<id>`, `category:<id>`, `post:<id>` or empty (URL). */
+  /**
+   * The `link` value of an item: `page:<id>`, `category:<id>`, `post:<id>`, `catalogType:<id>`,
+   * `catalogCategory:<id>`, `catalogItem:<id>` or empty (URL).
+   */
   const linkOf = (node: Node | undefined) =>
     node?.pageId
       ? `page:${node.pageId}`
@@ -30,7 +33,17 @@
         ? `category:${node.postCategoryId}`
         : node?.postId
           ? `post:${node.postId}`
-          : '';
+          : node?.catalogTypeId
+            ? `catalogType:${node.catalogTypeId}`
+            : node?.catalogCategoryId
+              ? `catalogCategory:${node.catalogCategoryId}`
+              : node?.catalogItemId
+                ? `catalogItem:${node.catalogItemId}`
+                : '';
+  /** Whether the item links to something the select does not offer (the catalog is off). */
+  const hiddenLink = (node: Node | undefined) =>
+    data.catalog.types.length === 0 &&
+    Boolean(node?.catalogTypeId || node?.catalogCategoryId || node?.catalogItemId);
   /** What an item links to, for its summary line. */
   function linkText(node: Node): string | null {
     const page = data.pages.find((p) => p.id === node.pageId);
@@ -39,6 +52,14 @@
     if (category) return m.settings_nav_category_link({ title: inPrimary(category.names) });
     const post = data.posts.find((p) => p.id === node.postId);
     if (post) return m.settings_nav_post_link({ title: inPrimary(post.titles) });
+    const type = data.catalog.types.find((t) => t.id === node.catalogTypeId);
+    if (type) return m.settings_nav_catalog_type_link({ title: inPrimary(type.names) });
+    const catalogCategory = data.catalog.categories.find((c) => c.id === node.catalogCategoryId);
+    if (catalogCategory) {
+      return m.settings_nav_catalog_category_link({ title: inPrimary(catalogCategory.names) });
+    }
+    const item = data.catalog.items.find((i) => i.id === node.catalogItemId);
+    if (item) return m.settings_nav_catalog_item_link({ title: inPrimary(item.names) });
     return null;
   }
   /** Selected link per form, so the URL field can step aside while a link is chosen. */
@@ -83,7 +104,12 @@
       class={selectClass}
       value={link}
       onchange={(event) => (chosenLink[key] = event.currentTarget.value)}
-      aria-invalid={invalid('pageId') || invalid('postCategoryId') || invalid('postId')}
+      aria-invalid={invalid('pageId') ||
+        invalid('postCategoryId') ||
+        invalid('postId') ||
+        invalid('catalogTypeId') ||
+        invalid('catalogCategoryId') ||
+        invalid('catalogItemId')}
     >
       <option value="">{m.settings_nav_page_none()}</option>
       <optgroup label={m.settings_nav_group_pages()}>
@@ -112,6 +138,37 @@
             </option>
           {/each}
         </optgroup>
+      {/if}
+      {#if data.catalog.types.length > 0}
+        <optgroup label={m.settings_nav_group_catalog_types()}>
+          {#each data.catalog.types as option (option.id)}
+            <option value="catalogType:{option.id}">{inPrimary(option.names)}</option>
+          {/each}
+        </optgroup>
+      {/if}
+      {#if data.catalog.categories.length > 0}
+        <optgroup label={m.settings_nav_group_catalog_categories()}>
+          {#each data.catalog.categories as option (option.id)}
+            <option value="catalogCategory:{option.id}">
+              {inPrimary(option.names)} · {Object.keys(option.names).join(', ')}
+            </option>
+          {/each}
+        </optgroup>
+      {/if}
+      {#if data.catalog.items.length > 0}
+        <optgroup label={m.settings_nav_group_catalog_items()}>
+          {#each data.catalog.items as option (option.id)}
+            <option value="catalogItem:{option.id}">
+              {inPrimary(option.names)}{option.model ? ` (${option.model})` : ''} · {Object.keys(
+                option.names,
+              ).join(', ')}
+            </option>
+          {/each}
+        </optgroup>
+      {/if}
+      {#if hiddenLink(node)}
+        <!-- Kept as it is while the catalog module is off. -->
+        <option value={linkOf(node)}>{m.settings_nav_catalog_off()}</option>
       {/if}
     </select>
     <p class="text-muted-foreground text-xs">{m.settings_nav_page_hint()}</p>

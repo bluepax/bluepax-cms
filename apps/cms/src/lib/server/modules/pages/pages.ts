@@ -82,6 +82,7 @@ import {
 } from './blocks.ts';
 import { unknownBlockReferences } from '../posts/references.ts';
 import { unknownNetworkReferences } from '../regions/references.ts';
+import { unknownCatalogReferences } from '../catalog/references.ts';
 import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
 import { pageBodyText } from '../../search/text.ts';
 import { containsFolded } from '../../search/admin.ts';
@@ -947,11 +948,15 @@ async function usesOf(db: Executor, content: PageContent): Promise<MediaUse[]> {
   return withOgFallback(db, contentMediaUses(content), content.seo.ogImage);
 }
 
-/** Form fields of blocks that name a record that does not exist (posts, regions, entities). */
+/**
+ * Form fields of blocks that name a record that does not exist (posts, regions, entities,
+ * catalog types, categories and items).
+ */
 async function unknownReferences(tx: Executor, blocks: readonly Block[]): Promise<string[]> {
   return [
     ...(await unknownBlockReferences(tx, blocks)),
     ...(await unknownNetworkReferences(tx, blocks)),
+    ...(await unknownCatalogReferences(tx, blocks)),
   ];
 }
 

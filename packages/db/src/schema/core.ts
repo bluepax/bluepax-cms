@@ -39,6 +39,11 @@ export const instanceModules = pgTable('instance_modules', {
    * the module is on with its code in place (docs/adr/0035). Later switches leave roles alone.
    */
   editorGrantedAt: timestamptz('editor_granted_at'),
+  /**
+   * When the module's blocks were offered to the available blocks: once, the first time the
+   * module is on with its code in place (docs/adr/0040). After that the list is the admin's.
+   */
+  blocksOfferedAt: timestamptz('blocks_offered_at'),
   updatedAt: timestamptz('updated_at').notNull().defaultNow(),
 });
 

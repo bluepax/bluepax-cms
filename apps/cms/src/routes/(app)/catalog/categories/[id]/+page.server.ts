@@ -10,6 +10,7 @@ import {
   getCategory,
   saveCategory,
 } from '#lib/server/modules/catalog/categories.ts';
+import { catalogCategoryUses } from '#lib/server/modules/catalog/references.ts';
 import { getMediaViews } from '#lib/server/modules/media/library.ts';
 import { getDatabase } from '#lib/server/runtime.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -33,6 +34,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
   const views = await getMediaViews(db, storage, used);
   return {
     category,
+    // Where the category is used outside the catalog: what is used cannot be deleted.
+    uses: await catalogCategoryUses(db, category.id, primary),
     locale,
     translation: category.translations.find((t) => t.locale === locale) ?? null,
     media: Object.fromEntries(

@@ -165,8 +165,9 @@ describe.skipIf(!baseUrl)('available blocks', { timeout: 60_000 }, () => {
       module: 'regions',
       moduleActive: false,
     });
-    // No module of this version provides the catalog blocks.
-    expect(blocks.filter((b) => b.module === null).map((b) => b.key)).toEqual([
+    // Every block has a module; blocks 7 and 8 are the catalog's (docs/adr/0040).
+    expect(blocks.filter((b) => b.module === null)).toEqual([]);
+    expect(blocks.filter((b) => b.module === 'catalog').map((b) => b.key)).toEqual([
       'category-entry',
       'catalog-list',
     ]);

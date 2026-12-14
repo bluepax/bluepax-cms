@@ -57,6 +57,13 @@
       "when": 1797178834403,
       "tag": "0007_module_editor_grant",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797242050758,
+      "tag": "0008_module_blocks_offer",
+      "breakpoints": true
     }
   ]
 }

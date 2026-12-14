@@ -40,7 +40,7 @@ import {
 import { parseBodySizeLimit } from './http.ts';
 import { initializeInstance, instanceState } from './instance.ts';
 import { log } from './log.ts';
-import { grantArrivedModules } from './module-switches.ts';
+import { grantArrivedModules, offerArrivedBlocks } from './module-switches.ts';
 import { migrationSetNames, registry } from './modules.ts';
 import { UPLOADS_PATH } from './modules/media/files.ts';
 import type { Role } from './roles.ts';
@@ -246,6 +246,11 @@ export async function startup(): Promise<void> {
     encryptionKey();
     await migrate();
     await initializeFromConfigFile();
+    // The catalog of an instance from before its blocks could be edited gets blocks 7 and 8
+    // into the available blocks, once (docs/adr/0040). Before the grants below, which mark the
+    // modules that arrive now as settled.
+    const offered = await offerArrivedBlocks(getDatabase(), registry);
+    if (offered.length > 0) log('info', 'blocks of modules made available', { offered });
     // Modules that this version brings to an instance that had them switched on (docs/adr/0035).
     const granted = (await grantArrivedModules(getDatabase(), registry)).filter(
       (grant) => grant.permissions.length > 0,

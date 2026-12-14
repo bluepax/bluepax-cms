@@ -151,6 +151,8 @@
       postCategories={data.postCategories}
       network={data.network}
       posts={data.posts}
+      catalog={data.catalog}
+      items={data.items}
       can={data.can}
       canDeleteTranslation={data.page.translations.length > 1}
       timeZone={data.timeZone}

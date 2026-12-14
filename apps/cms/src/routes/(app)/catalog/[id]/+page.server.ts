@@ -1,4 +1,4 @@
-import { richTextMedia } from '@bluepax/cms-blocks';
+import { richTextCatalogItems, richTextMedia } from '@bluepax/cms-blocks';
 import { redirect } from '@sveltejs/kit';
 import {
   CATALOG_CATEGORIES,
@@ -32,6 +32,7 @@ import {
   specFields,
   unscheduleItem,
 } from '#lib/server/modules/catalog/items.ts';
+import { catalogItemUses } from '#lib/server/modules/catalog/references.ts';
 import { getMediaViews } from '#lib/server/modules/media/library.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
 import { chosenLocale } from '#lib/server/posts-actions.ts';
@@ -60,14 +61,25 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     ...(translation ? richTextMedia(translation.description) : []),
     ...(translation?.seo.ogImage ? [translation.seo.ogImage] : []),
   ];
-  const [views, types, categories, specs, brands, related, revisions] = await Promise.all([
+  const [views, types, categories, specs, brands, related, revisions, uses] = await Promise.all([
     getMediaViews(db, storage, mediaIds),
     categoryTypes(db),
     categoryOptions(db),
     specFields(db),
     setup.brandsEnabled ? listBrands(db) : [],
-    pickItems(db, { locale, ids: item.relatedIds }),
+    // The related items and the items the description shows as cards.
+    pickItems(db, {
+      locale,
+      ids: [
+        ...new Set([
+          ...item.relatedIds,
+          ...(translation ? richTextCatalogItems(translation.description) : []),
+        ]),
+      ],
+    }),
     translation ? itemRevisions(db, item.id, locale) : [],
+    // Where the item is used outside the catalog: what is used cannot be deleted.
+    catalogItemUses(db, item.id, setup.primary),
   ]);
   return {
     item,
@@ -88,6 +100,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
       ]),
     ),
     primary: setup.primary,
+    uses,
     frontendBaseUrl: setup.frontendBaseUrl,
     routes: setup.routes,
     types,

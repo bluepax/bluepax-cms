@@ -122,6 +122,8 @@
       {dir}
       primary={data.primary}
       options={data.options}
+      items={data.items}
+      catalog={data.catalog}
       reserved={data.reserved}
       frontendBaseUrl={data.frontendBaseUrl}
       routes={data.routes}

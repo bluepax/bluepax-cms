@@ -38,6 +38,51 @@
       ];
     },
   });
+
+  // A catalog item card (docs/adr/0040): a block of its own that stores the item's ID only;
+  // the name shown here is looked up. It is in no group, so it fits only where the document
+  // lists it: at the top level, never inside a list, a quote or a table.
+  const CatalogItemCard = Node.create<{ describe: (itemId: string) => string }>({
+    name: 'catalogItem',
+    atom: true,
+    selectable: true,
+    draggable: true,
+    addOptions() {
+      return { describe: () => '' };
+    },
+    addAttributes() {
+      return { itemId: { default: null } };
+    },
+    parseHTML() {
+      return [
+        {
+          tag: 'div[data-catalog-item]',
+          getAttrs: (element) => ({ itemId: element.getAttribute('data-catalog-item') }),
+        },
+      ];
+    },
+    renderHTML({ node }) {
+      const itemId = String(node.attrs.itemId ?? '');
+      return [
+        'div',
+        {
+          'data-catalog-item': itemId,
+          class: 'bg-muted my-2 rounded border px-3 py-2 text-sm font-medium',
+        },
+        this.options.describe(itemId),
+      ];
+    },
+  });
+
+  /** The document: blocks, and catalog item cards between them. */
+  const CardDocument = Node.create({
+    name: 'doc',
+    topNode: true,
+    content: '(block | catalogItem)+',
+  });
+
+  /** As many cards as a document may hold (RICH_TEXT_MAX_CARDS of @bluepax/cms-blocks). */
+  const MAX_CARDS = 24;
 </script>
 
 <script lang="ts">
@@ -48,11 +93,15 @@
   import StarterKit from '@tiptap/starter-kit';
   import { onMount } from 'svelte';
   import { m } from '#lib/paraglide/messages.js';
+  import { statusClass, statusText } from '#lib/pages.ts';
+  import { Input } from './ui/input/index.js';
+  import type { PickedItem } from './item-picker.svelte';
   import MediaDialog, { type PickedMedia } from './media-dialog.svelte';
 
   // Rich text with semantic elements only (docs/spec/README.md chapter 3): H2–H4, paragraphs,
   // lists, tables, quotes, images and links, plus strong and emphasis. No colours, fonts,
-  // alignment or HTML; the document is stored as JSON (docs/adr/0009).
+  // alignment or HTML; the document is stored as JSON (docs/adr/0009). With `cards` it can
+  // also hold catalog item cards, picked from /catalog/picker (docs/adr/0040).
   let {
     id,
     label,
@@ -61,6 +110,8 @@
     lang,
     invalid = false,
     resolve,
+    cards = false,
+    items = $bindable({}),
     onchange,
     onmedia,
   }: {
@@ -71,6 +122,10 @@
     lang?: string;
     invalid?: boolean;
     resolve: ResolveMedia;
+    /** Whether catalog item cards can be inserted (the catalog module is on). */
+    cards?: boolean;
+    /** Catalog items the editor knows by ID, to name the cards; picked ones are added. */
+    items?: Record<string, PickedItem>;
     onchange: (value: JSONContent) => void;
     /** A media item was inserted, so the caller can show it elsewhere too. */
     onmedia?: (item: PickedMedia) => void;
@@ -82,12 +137,22 @@
   // Bumped on every transaction so the toolbar's active states update.
   let revision = $state(0);
 
+  /** What a card shows in the editor: the item's name and model. */
+  function describeItem(itemId: string): string {
+    const item = items[itemId];
+    if (!item) return m.rich_text_card_unknown();
+    return m.rich_text_card_of({ name: item.model ? `${item.name} · ${item.model}` : item.name });
+  }
+
   onMount(() => {
     const instance = new Editor({
       element: element!,
       content: value,
       extensions: [
+        CardDocument,
+        CatalogItemCard.configure({ describe: describeItem }),
         StarterKit.configure({
+          document: false,
           heading: { levels: [2, 3, 4] },
           code: false,
           codeBlock: false,
@@ -169,6 +234,50 @@
     chain()
       .insertContent({ type: 'image', attrs: { mediaId: item.id } })
       .run();
+  }
+
+  // The card picker: a search of /catalog/picker under the toolbar.
+  let picking = $state(false);
+  let query = $state('');
+  let results = $state<PickedItem[]>([]);
+  let loading = $state(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const cardCount = $derived.by(() => {
+    void revision;
+    let count = 0;
+    editor?.state.doc.forEach((node) => {
+      if (node.type.name === 'catalogItem') count++;
+    });
+    return count;
+  });
+
+  async function searchItems() {
+    loading = true;
+    try {
+      const response = await fetch(
+        `/catalog/picker?locale=${encodeURIComponent(lang ?? '')}&q=${encodeURIComponent(query)}`,
+      );
+      results = ((await response.json()) as { items: PickedItem[] }).items;
+    } finally {
+      loading = false;
+    }
+  }
+
+  function togglePicker() {
+    picking = !picking;
+    if (picking) void searchItems();
+  }
+
+  /** Puts the card after the top-level block the cursor is in: cards never sit inside one. */
+  function insertCard(item: PickedItem) {
+    items[item.id] = item;
+    const from = editor!.state.selection.$from;
+    const at = from.depth === 0 ? from.pos : from.after(1);
+    chain()
+      .insertContentAt(at, { type: 'catalogItem', attrs: { itemId: item.id } })
+      .run();
+    picking = false;
   }
 
   const button =
@@ -259,6 +368,19 @@
       <button type="button" class={button} onclick={() => dialog?.open()}>
         {m.rich_text_image()}
       </button>
+      {#if cards}
+        <button
+          type="button"
+          class={button}
+          aria-expanded={picking}
+          aria-controls="{id}-cards"
+          disabled={!picking && cardCount >= MAX_CARDS}
+          title={m.rich_text_card_hint({ max: MAX_CARDS })}
+          onclick={togglePicker}
+        >
+          {m.rich_text_card()}
+        </button>
+      {/if}
       {#if isActive('table')}
         <button
           type="button"
@@ -324,6 +446,61 @@
         ↷
       </button>
     </div>
+    {#if picking}
+      <div id="{id}-cards" class="grid gap-2 border-b p-3">
+        <Input
+          type="search"
+          placeholder={m.catalog_items_search()}
+          aria-label={m.catalog_items_search()}
+          bind:value={query}
+          oninput={(event) => {
+            // The picker's own search is no edit of the document's form.
+            event.stopPropagation();
+            clearTimeout(timer);
+            timer = setTimeout(() => void searchItems(), 250);
+          }}
+          onchange={(event) => event.stopPropagation()}
+          onkeydown={(event) => {
+            // Enter would submit the form around the editor.
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              void searchItems();
+            }
+          }}
+        />
+        {#if loading && results.length === 0}
+          <p class="text-muted-foreground text-sm">{m.blocks_posts_loading()}</p>
+        {:else if results.length === 0}
+          <p class="text-muted-foreground text-sm">{m.catalog_item_picker_no_results()}</p>
+        {:else}
+          <ul class="grid max-h-64 gap-1 overflow-y-auto">
+            {#each results as item (item.id)}
+              <li>
+                <button
+                  type="button"
+                  class="hover:bg-muted flex w-full items-center gap-2 rounded px-2 py-1 text-start text-sm"
+                  onclick={() => insertCard(item)}
+                >
+                  <span class="flex-1 truncate">
+                    {item.name}
+                    {#if item.model}
+                      <span class="text-muted-foreground font-mono text-xs">{item.model}</span>
+                    {/if}
+                    {#if item.locale !== lang}
+                      <span class="text-muted-foreground font-mono text-xs">({item.locale})</span>
+                    {/if}
+                  </span>
+                  <span class="rounded px-1.5 py-0.5 text-xs {statusClass(item.status)}">
+                    {item.status ? statusText(item.status) : m.pages_status_missing()}
+                  </span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <p class="text-muted-foreground text-xs">{m.rich_text_card_hint({ max: MAX_CARDS })}</p>
+      </div>
+    {/if}
     <div bind:this={element}></div>
   </div>
 </div>

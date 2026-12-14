@@ -15,13 +15,15 @@ export const CATALOG_MANAGE = 'catalog.manage';
 // items with spec values, the spec and brand dictionaries. Editors have the content actions; the
 // definitions are for admins. Items are published per language through working copies like
 // posts. The Delivery endpoints (docs/adr/0039) answer 404 while the module is off; its items
-// send the `content.*` webhook events, everything else `catalog.updated`.
+// send the `content.*` webhook events, everything else `catalog.updated`. The module provides
+// blocks 7 and 8 (the category entry and the catalog list, docs/adr/0040).
 export const catalogModule = defineModule({
   id: 'catalog',
   version: '1.0.0',
   // Covers, galleries, downloads, logos and OG images are media items (docs/adr/0008).
   dependsOn: ['media'],
   migrations: 'catalog',
+  blocks: ['category-entry', 'catalog-list'],
   permissions: [
     { name: CATALOG_EDIT, kind: 'content' },
     { name: CATALOG_PUBLISH, kind: 'content' },

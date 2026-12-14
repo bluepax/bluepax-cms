@@ -31,6 +31,11 @@ export const CATALOG_ERROR_CODES = [
   'last_translation',
   /** The spec, option or brand is still used by items; `count` says how many. */
   'in_use',
+  /**
+   * Pages, posts, other items or menus use the item, category or type, so it cannot be
+   * deleted; `uses` names them and `count` says how many (docs/adr/0040).
+   */
+  'referenced',
   /** The catalog type still has categories; `count` says how many. */
   'has_categories',
   /** The category still has items; `count` says how many. */
@@ -74,10 +79,13 @@ export interface CatalogErrorDetails {
   /** `slug_taken`: name of the record that has it. `key_in_use`: title of the first page or post. */
   title?: string;
   /**
-   * `in_use`, `has_categories`, `has_items`, `has_live_items`, `key_in_use`: how many.
+   * `in_use`, `referenced`, `has_categories`, `has_items`, `has_live_items`, `key_in_use`: how
+   * many.
    * `confirm_required`: how many live addresses move.
    */
   count?: number;
+  /** `referenced`: the places that use the record (the first 20). */
+  uses?: { kind: 'page' | 'post' | 'item' | 'menu'; where: string; title: string }[];
   /** `confirm_required`: the first moved addresses. */
   moves?: { from: string; to: string }[];
   /**
@@ -94,6 +102,7 @@ export function catalogErrorStatus(code: CatalogErrorCode): 400 | 404 | 409 {
     code === 'slug_taken' ||
     code === 'key_taken' ||
     code === 'key_in_use' ||
+    code === 'referenced' ||
     code === 'confirm_required' ||
     code === 'edit_conflict' ||
     code === 'shared_confirm'
@@ -113,4 +122,15 @@ export class CatalogError extends Error {
     this.code = code;
     this.details = details;
   }
+}
+
+/** Uses named in a `referenced` error; the count says how many there are in all. */
+export const SHOWN_USES = 20;
+
+/** The error of a record that is used elsewhere. */
+export function referenced(uses: NonNullable<CatalogErrorDetails['uses']>): CatalogError {
+  return new CatalogError('referenced', {
+    count: Math.max(uses.length, 1),
+    uses: uses.slice(0, SHOWN_USES),
+  });
 }
