@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CatalogUses from '#lib/components/catalog-uses.svelte';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { labelIn } from '#lib/posts.ts';
@@ -85,6 +86,8 @@
     </Alert.Description>
   </Alert.Root>
 {/if}
+
+<CatalogUses uses={data.uses} />
 
 {#key `${data.locale}:${new Date(data.category.updatedAt).getTime()}`}
   <CategoryForm

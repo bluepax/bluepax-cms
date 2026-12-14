@@ -129,6 +129,12 @@
         <dt class="text-muted-foreground text-xs">{m.posts_authors()}</dt>
         <dd>{list(data.shared.authors)}</dd>
       </div>
+      {#if data.shared.catalogItems.length > 0}
+        <div>
+          <dt class="text-muted-foreground text-xs">{m.posts_catalog_items()}</dt>
+          <dd>{list(data.shared.catalogItems)}</dd>
+        </div>
+      {/if}
     </dl>
   </section>
 </div>

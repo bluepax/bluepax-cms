@@ -15,6 +15,13 @@
       "when": 1797235820061,
       "tag": "0001_model_key",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797241996009,
+      "tag": "0002_post_items",
+      "breakpoints": true
     }
   ]
 }

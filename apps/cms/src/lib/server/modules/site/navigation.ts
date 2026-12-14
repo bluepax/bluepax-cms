@@ -1,6 +1,7 @@
 // Navigation and footer menus (docs/spec/README.md chapters 3 and 4). Pages are flat; the
-// site hierarchy is expressed by nesting menu items. Items link to a page, a post category or a
-// post (their address per language follows the route templates), a frontend path or a URL.
+// site hierarchy is expressed by nesting menu items. Items link to a page, a post category, a
+// post, or a catalog type, category or item (docs/adr/0040) — their address per language
+// follows the route templates — or to a frontend path or a URL.
 import { isLinkUrl } from '@bluepax/cms-blocks';
 import { schema, type Database, type Executor, type Localized } from '@bluepax/db';
 import { asc, eq, sql } from 'drizzle-orm';
@@ -38,12 +39,27 @@ const itemSchema = z
     postCategoryId: z.uuid().nullable().default(null),
     /** A post instead of a URL. */
     postId: z.uuid().nullable().default(null),
+    /** The page of a catalog type instead of a URL. */
+    catalogTypeId: z.uuid().nullable().default(null),
+    /** The page of a catalog category instead of a URL. */
+    catalogCategoryId: z.uuid().nullable().default(null),
+    /** A catalog item instead of a URL. */
+    catalogItemId: z.uuid().nullable().default(null),
     newTab: z.boolean(),
     sortOrder,
   })
   .refine(
-    (item) => [item.pageId, item.postCategoryId, item.postId, item.url].filter(Boolean).length <= 1,
-    { path: ['url'], message: 'an item links to one page, category, post or URL' },
+    (item) =>
+      [
+        item.pageId,
+        item.postCategoryId,
+        item.postId,
+        item.catalogTypeId,
+        item.catalogCategoryId,
+        item.catalogItemId,
+        item.url,
+      ].filter(Boolean).length <= 1,
+    { path: ['url'], message: 'an item links to one page, category, post, catalog record or URL' },
   );
 
 export type NavItemInput = z.input<typeof itemSchema>;
@@ -58,6 +74,9 @@ export interface NavItem {
   pageId: string | null;
   postCategoryId: string | null;
   postId: string | null;
+  catalogTypeId: string | null;
+  catalogCategoryId: string | null;
+  catalogItemId: string | null;
   newTab: boolean;
 }
 
@@ -103,6 +122,9 @@ async function menuItems(db: Executor, menu: string): Promise<NavItem[]> {
       pageId: schema.navItems.pageId,
       postCategoryId: schema.navItems.postCategoryId,
       postId: schema.navItems.postId,
+      catalogTypeId: schema.navItems.catalogTypeId,
+      catalogCategoryId: schema.navItems.catalogCategoryId,
+      catalogItemId: schema.navItems.catalogItemId,
       newTab: schema.navItems.newTab,
     })
     .from(schema.navItems)
@@ -131,17 +153,23 @@ export function checkPlacement(tree: NavNode[], parentId: string | null, self?: 
 }
 
 /**
- * A linked page, post category or post must exist; it is locked against deletion until the
- * transaction ends.
+ * A linked page, post category, post or catalog record must exist; it is locked against
+ * deletion until the transaction ends.
  */
 async function requireLinked(
   db: Executor,
-  value: { pageId: string | null; postCategoryId: string | null; postId: string | null },
+  value: Pick<
+    NavItem,
+    'pageId' | 'postCategoryId' | 'postId' | 'catalogTypeId' | 'catalogCategoryId' | 'catalogItemId'
+  >,
 ): Promise<void> {
   const links = [
     { id: value.pageId, table: schema.pages, field: 'pageId' },
     { id: value.postCategoryId, table: schema.postCategories, field: 'postCategoryId' },
     { id: value.postId, table: schema.posts, field: 'postId' },
+    { id: value.catalogTypeId, table: schema.catalogTypes, field: 'catalogTypeId' },
+    { id: value.catalogCategoryId, table: schema.categories, field: 'catalogCategoryId' },
+    { id: value.catalogItemId, table: schema.catalogItems, field: 'catalogItemId' },
   ] as const;
   for (const link of links) {
     if (!link.id) continue;

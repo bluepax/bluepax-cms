@@ -12,6 +12,12 @@
     entities: { id: string; names: Record<string, string> }[];
     regions: { id: string; names: Record<string, string> }[];
   }
+
+  /** What the catalog blocks and the selector bar can pick: catalog types and categories. */
+  export interface CatalogOptions {
+    types: { id: string; key: string; names: Record<string, string>; enabled: boolean }[];
+    categories: { id: string; typeKey: string; names: Record<string, string> }[];
+  }
 </script>
 
 <script lang="ts">
@@ -19,6 +25,7 @@
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
   import PlusIcon from '@lucide/svelte/icons/plus';
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
+  import ItemPicker, { type PickedItem } from '#lib/components/item-picker.svelte';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import MediaPicker from '#lib/components/media-picker.svelte';
   import PostPicker, { type PickedPost } from '#lib/components/post-picker.svelte';
@@ -45,6 +52,8 @@
     postCategories,
     network,
     posts = $bindable(),
+    catalog,
+    items = $bindable(),
     invalid,
     onchange,
   }: {
@@ -57,6 +66,10 @@
     network: NetworkOptions;
     /** Posts shown in featured-posts blocks, by ID; the post picker adds to it. */
     posts: Record<string, PickedPost>;
+    /** Catalog types and categories; null while the catalog module is off. */
+    catalog: CatalogOptions | null;
+    /** Catalog items shown in catalog lists and cards, by ID; the pickers add to it. */
+    items: Record<string, PickedItem>;
     offered: string[];
     /** Data of a new block per type. */
     templates: Record<string, unknown>;
@@ -70,7 +83,7 @@
   // svelte-ignore state_referenced_locally
   let adding = $state(offered[0] ?? '');
 
-  const MAX = { buttons: 2, cards: 24, steps: 20, stats: 12, logos: 60 } as const;
+  const MAX = { buttons: 2, cards: 24, steps: 20, stats: 12, logos: 60, items: 24 } as const;
 
   function add() {
     if (!adding) return;
@@ -246,12 +259,41 @@
     {resolve}
     value={$state.snapshot(owner.body) as never}
     invalid={invalid(path)}
+    cards={catalog !== null}
+    bind:items
     onchange={(doc) => {
       owner.body = doc;
       onchange();
     }}
     onmedia={(item) => (media[item.id] = item)}
   />
+{/snippet}
+
+{#snippet typeField(value: string | null, label: string, path: string, set: (key: string) => void)}
+  <label class="grid gap-1 text-sm">
+    <span class="font-medium">{label}</span>
+    <select
+      class={selectClass}
+      value={value ?? ''}
+      aria-invalid={invalid(path)}
+      onchange={(event) => {
+        set(event.currentTarget.value);
+        onchange();
+      }}
+    >
+      <option value="">{m.blocks_catalog_type_none()}</option>
+      {#each catalog?.types ?? [] as type (type.id)}
+        <option value={type.key}>
+          {labelIn(type.names, lang, primary)}{type.enabled
+            ? ''
+            : ` (${m.blocks_catalog_type_off()})`}
+        </option>
+      {/each}
+      {#if value && !catalog?.types.some((type) => type.key === value)}
+        <option {value}>{value}</option>
+      {/if}
+    </select>
+  </label>
 {/snippet}
 
 {#snippet categoryField(owner: Record<string, unknown>, path: string, hint: string)}
@@ -443,7 +485,15 @@
             {@render addItem(d.buttons, MAX.buttons, () => ({ label: '', url: '' }))}
           </fieldset>
           {#if shown(block, 'selector')}
-            <p class="text-muted-foreground text-sm">{m.blocks_selector_hint()}</p>
+            <div class="grid gap-1">
+              {@render typeField(
+                d.selector?.catalogType ?? null,
+                m.blocks_selector(),
+                field(i, 'selector.catalogType'),
+                (key) => (d.selector = key ? { catalogType: key } : null),
+              )}
+              <p class="text-muted-foreground text-xs">{m.blocks_selector_hint()}</p>
+            </div>
           {/if}
         {:else if block.type === 'text-media'}
           {@render text(d, 'title', m.blocks_title_field(), field(i, 'title'), 200)}
@@ -572,6 +622,85 @@
             </div>
           {/each}
           {@render addItem(d.logos, MAX.logos, () => ({ name: '', image: null, url: '' }))}
+        {:else if block.type === 'category-entry'}
+          <div class="grid gap-1">
+            {@render typeField(
+              d.catalogType,
+              m.blocks_catalog_type(),
+              field(i, 'catalogType'),
+              (key) => (d.catalogType = key || null),
+            )}
+            <p class="text-muted-foreground text-xs">{m.blocks_category_entry_hint()}</p>
+          </div>
+        {:else if block.type === 'catalog-list'}
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="grid gap-1 text-sm">
+              <span class="font-medium">{m.blocks_catalog_mode()}</span>
+              <select class={selectClass} bind:value={d.mode} {onchange}>
+                <option value="manual">{m.blocks_catalog_manual()}</option>
+                <option value="category">{m.blocks_catalog_category()}</option>
+              </select>
+            </label>
+            {#if d.mode === 'category'}
+              <label class="grid gap-1 text-sm">
+                <span class="font-medium">{m.blocks_limit()}</span>
+                <Input
+                  type="number"
+                  min={1}
+                  max={MAX.items}
+                  bind:value={d.limit}
+                  oninput={onchange}
+                  aria-invalid={invalid(field(i, 'limit'))}
+                />
+              </label>
+            {/if}
+          </div>
+          {#if d.mode === 'category'}
+            <label class="grid gap-1 text-sm">
+              <span class="font-medium">{m.blocks_catalog_category_field()}</span>
+              <select
+                class={selectClass}
+                value={d.categoryId ?? ''}
+                aria-invalid={invalid(field(i, 'categoryId'))}
+                onchange={(event) => {
+                  d.categoryId = event.currentTarget.value || null;
+                  onchange();
+                }}
+              >
+                <option value="">{m.blocks_catalog_category_none()}</option>
+                {#each catalog?.types ?? [] as type (type.id)}
+                  <optgroup label={labelIn(type.names, lang, primary)}>
+                    {#each catalog?.categories.filter((c) => c.typeKey === type.key) ?? [] as category (category.id)}
+                      <option value={category.id}>
+                        {labelIn(category.names, lang, primary)}{category.names[lang]
+                          ? ''
+                          : ` (${m.pages_status_missing()})`}
+                      </option>
+                    {/each}
+                  </optgroup>
+                {/each}
+              </select>
+              <span class="text-muted-foreground text-xs">
+                {m.blocks_catalog_category_hint()}
+              </span>
+            </label>
+          {:else}
+            <ItemPicker
+              id="{uid}-items"
+              label={m.blocks_catalog_chosen({ max: MAX.items })}
+              hint={m.blocks_catalog_items_hint()}
+              empty={m.blocks_catalog_items_empty()}
+              value={d.itemIds}
+              bind:known={items}
+              locale={lang}
+              max={MAX.items}
+              invalid={(index) => invalid(field(i, `itemIds.${index}`))}
+              onchange={(ids) => {
+                d.itemIds = ids;
+                onchange();
+              }}
+            />
+          {/if}
         {:else if block.type === 'featured-posts'}
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="grid gap-1 text-sm">

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Post, Site } from '@bluepax/cms-client';
   import { messages } from '#lib/i18n.ts';
+  import CatalogItemCard from './catalog/CatalogItemCard.svelte';
   import MediaImage from './MediaImage.svelte';
   import PostMeta from './PostMeta.svelte';
 
@@ -45,3 +46,15 @@
     </footer>
   {/if}
 </article>
+
+{#if post.relatedItems.length > 0}
+  <!-- Catalog items the post relates to; the CMS sends those published in the language. -->
+  <section class="container related-items">
+    <h2>{t.relatedItems}</h2>
+    <div class="grid">
+      {#each post.relatedItems as item (item.id)}
+        <CatalogItemCard {item} />
+      {/each}
+    </div>
+  </section>
+{/if}

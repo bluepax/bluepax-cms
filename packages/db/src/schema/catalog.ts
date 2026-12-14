@@ -23,7 +23,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { users } from './core.ts';
 import type { ContentStatus, SeoFields } from './pages.ts';
-import type { RichTextJson } from './posts.ts';
+import { posts, type RichTextJson } from './posts.ts';
 import { SEO_SEARCH_FIELDS, searchVectorOf, tsvector } from './search.ts';
 import type { Localized } from './site.ts';
 
@@ -312,6 +312,27 @@ export const catalogItemRelations = pgTable(
   (t) => [
     primaryKey({ columns: [t.itemId, t.relatedId] }),
     index('catalog_item_relations_related_idx').on(t.relatedId),
+  ],
+);
+
+/**
+ * Catalog items a post relates to, in the editor's order; shared by the post's languages
+ * (docs/adr/0040). A related item cannot be deleted.
+ */
+export const postCatalogItems = pgTable(
+  'post_catalog_items',
+  {
+    postId: uuid('post_id')
+      .notNull()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    itemId: uuid('item_id')
+      .notNull()
+      .references(() => catalogItems.id, { onDelete: 'restrict' }),
+    sortOrder: integer('sort_order').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.postId, t.itemId] }),
+    index('post_catalog_items_item_idx').on(t.itemId),
   ],
 );
 

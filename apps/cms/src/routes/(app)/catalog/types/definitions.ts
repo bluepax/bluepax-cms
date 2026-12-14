@@ -21,6 +21,8 @@ export function definitionError(code: string, form: unknown): string {
       return m.catalog_error_key_in_use({ count: details.count ?? 0, title: details.title ?? '' });
     case 'in_use':
       return m.catalog_error_in_use({ count: details.count ?? 0 });
+    case 'referenced':
+      return m.catalog_error_referenced({ count: details.count ?? 0 });
     case 'has_categories':
       return m.catalog_error_has_categories({ count: details.count ?? 0 });
     case 'too_many':

@@ -4,7 +4,8 @@
 // which the default editor role does not have. Every load, form action and endpoint is called
 // as a user who lacks the permission and must answer 403 before it touches the database; while
 // the module is switched off they answer 404 whatever the user may do; without a session they
-// redirect to the login page.
+// redirect to the login page. The item picker is the one endpoint that page and post editors
+// may call too: their blocks, cards and related items pick catalog items (docs/adr/0040).
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { describe, expect, it } from 'vitest';
 import { registry } from '#lib/server/modules.ts';
@@ -33,6 +34,9 @@ const EVERY = [
 
 /** A custom role without any catalog permission. */
 const outsider = user('outsider', ['pages.edit', 'posts.edit', 'media.edit', 'site.manage']);
+/** Edits neither the catalog nor pages or posts: the item picker refuses this one too. */
+const stranger = user('stranger', ['media.edit', 'site.manage']);
+const PICKER = './picker/+server.ts';
 /** Writes items but may neither publish nor delete them, nor manage categories. */
 const writer = user('writer', ['catalog.edit', 'media.edit']);
 /** Manages categories only. */
@@ -158,9 +162,28 @@ describe('catalog access', () => {
   });
 
   it.each(handlers)('refuses users without a catalog permission: $name', async (h) => {
-    const result = await outcome(() => h.run(event(outsider, h.method)));
+    const result = await outcome(() =>
+      h.run(event(h.file === PICKER ? stranger : outsider, h.method)),
+    );
     expect(isHttpError(result, 403)).toBe(true);
   });
+
+  it.each([['pages.edit'], ['posts.edit'], ['catalog.edit']])(
+    'lets the item picker through for %s alone, and nothing else of the catalog',
+    async (permission) => {
+      const picker = handlers.find((h) => h.file === PICKER)!;
+      // Past the permission check it reaches for the database, which this test has none of.
+      const result = await outcome(() => picker.run(event(user('picker', [permission]))));
+      expect(isHttpError(result)).toBe(false);
+      expect(isRedirect(result)).toBe(false);
+      if (permission !== 'catalog.edit') {
+        for (const h of items.filter((handler) => handler.file !== PICKER)) {
+          const other = await outcome(() => h.run(event(user('picker', [permission]), h.method)));
+          expect(isHttpError(other, 403), h.name).toBe(true);
+        }
+      }
+    },
+  );
 
   it.each([...privileged, ...categories, ...definitions])(
     'refuses writers to publish, delete or manage categories and definitions: $name',

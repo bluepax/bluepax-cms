@@ -2,12 +2,13 @@
 // instance as the earlier spec files: the blog preset, so `tracking` is on and `catalog`,
 // `inquiries` and `regions` are off; the regions and catalog tests switch theirs on.
 import { spawn } from 'node:child_process';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   catalogCategoryListSchema,
   catalogItemListSchema,
   catalogItemSchema,
   pageSchema,
+  postSchema,
   previewSchema,
   regionListSchema,
   siteSchema,
@@ -675,8 +676,8 @@ test('the admin unticks an available block in use and ticks it again', async ({ 
   await page.goto('/settings/modules');
   const block = page.locator('li[data-block="service-network"]').getByRole('checkbox');
   await expect(block).toBeChecked();
-  // Blocks of modules this version has no code for are listed, and ticking them does nothing yet.
-  await expect(page.locator('li[data-block="catalog-list"]')).toContainText('Not available yet');
+  // Blocks of a module that is off are listed; they are given out once the module is on.
+  await expect(page.locator('li[data-block="catalog-list"]')).toContainText('Its module is off');
   await block.uncheck();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const question = page.getByRole('alert');
@@ -752,6 +753,12 @@ test('the admin switches the catalog on and defines types, categories, specs and
   await expect(page.getByRole('status')).toContainText(
     'The Editor role got these permissions: catalog.categories, catalog.delete, catalog.edit, catalog.publish',
   );
+  // Its two blocks join the available blocks (docs/adr/0040).
+  await expect(page.getByRole('status')).toContainText(
+    'These blocks were added to the available blocks: Category entry, Catalog items',
+  );
+  await expect(page.locator('li[data-block="catalog-list"]').getByRole('checkbox')).toBeChecked();
+  await expect(page.locator('li[data-block="category-entry"]').getByRole('checkbox')).toBeChecked();
 
   // Nothing to put items in yet: the list says what comes first.
   await page.locator('nav a[href="/catalog"]').first().click();
@@ -1602,6 +1609,488 @@ test('the example frontend shows the catalog: type page, filtered category, item
     await expect(page.getByRole('status')).toHaveText('The module is on.');
     expect(await resolved(page, '/en/goods/water-pumps/pump-a100')).toBe('200 catalogItem');
     expect((await page.request.get(`${E2E.site}/en/goods/water-pumps`)).status()).toBe(200);
+  } finally {
+    site.stop();
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// The catalog in pages, posts and menus (chapter 4, "目录"; chapter 12, "区块 7、8";
+// docs/adr/0040)
+
+/** Opens a picker's search, finds an item by what is typed and takes it. */
+async function pickItem(scope: Locator, button: string, query: string, name: RegExp) {
+  const search = scope.getByRole('searchbox', { name: 'Search name, slug or model' });
+  if (!(await search.isVisible())) await scope.getByRole('button', { name: button }).click();
+  await search.fill(query);
+  const result = scope.getByRole('button', { name });
+  await expect(result).toHaveCount(1);
+  await result.click();
+}
+
+const chosen = (scope: Locator) => scope.locator('ol[data-list] > li');
+
+let catalogPageUrl = '';
+
+test('an editor puts the catalog on a page: selector bar, category entry, catalog lists and a card', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  page.setDefaultTimeout(15_000);
+  await logIn(page, E2E.editor);
+  const delivered = async () =>
+    pageSchema.parse(await (await fromApi(page, '/pages/catalog-home')).json());
+
+  await page.goto('/pages/new');
+  await page.locator('input[name=title]').fill('Catalog home');
+  await page.locator('input[name=slug]').fill('catalog-home');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page).toHaveURL(/\/pages\/[0-9a-f-]{36}/);
+  catalogPageUrl = new URL(page.url()).pathname;
+  const blocks = page.getByRole('region', { name: 'Blocks' });
+  const block = (n: number) => blocks.locator('> article').nth(n);
+  const add = async (type: string) => {
+    await page.getByLabel('Block type').selectOption(type);
+    await page.getByRole('button', { name: 'Add block' }).click();
+  };
+
+  // 1 Hero with the selector bar of a catalog type.
+  await add('hero');
+  await block(0).getByLabel('Title', { exact: true }).fill('Find a pump');
+  await block(0).getByLabel('Spec selector bar').selectOption({ label: 'Products' });
+  // 7 Category entry.
+  await add('category-entry');
+  await block(1).getByLabel('Catalog type').selectOption({ label: 'Products' });
+  // 8 Catalog list, hand-picked: add two, reorder them, remove one and add it again.
+  await add('catalog-list');
+  const picked = block(2);
+  await expect(picked.getByLabel('Selection')).toHaveValue('manual');
+  await pickItem(picked, 'Add item', 'b200', /Pump B200/);
+  await pickItem(picked, 'Add item', 'a100', /Pump A100 Pro/);
+  await expect(chosen(picked)).toHaveText([/Pump B200/, /Pump A100 Pro/]);
+  // An item that is chosen cannot be chosen twice.
+  await expect(picked.getByRole('button', { name: /Pump A100 Pro.*Published/ })).toBeDisabled();
+  await chosen(picked).nth(1).getByRole('button', { name: 'Move up' }).click();
+  await expect(chosen(picked)).toHaveText([/Pump A100 Pro/, /Pump B200/]);
+  await chosen(picked).nth(0).getByRole('button', { name: 'Move down' }).click();
+  await expect(chosen(picked)).toHaveText([/Pump B200/, /Pump A100 Pro/]);
+  await chosen(picked)
+    .nth(0)
+    .getByRole('button', { name: /^Remove Pump B200/ })
+    .click();
+  await expect(chosen(picked)).toHaveText([/Pump A100 Pro/]);
+  await pickItem(picked, 'Add item', 'b200', /Pump B200/);
+  await expect(chosen(picked)).toHaveText([/Pump A100 Pro/, /Pump B200/]);
+  // 8 Catalog list, the first of a category.
+  await add('catalog-list');
+  const first = block(3);
+  await first.getByLabel('Selection').selectOption('category');
+  await expect(first.getByLabel('Number')).toHaveValue('6');
+  await first.getByLabel('Number').fill('1');
+  await first.getByLabel(/^Category/).selectOption({ label: 'Pumps' });
+  // The picker of the other mode is not shown.
+  await expect(first.getByRole('button', { name: 'Add item' })).toHaveCount(0);
+  // 13 Rich text with a card between two paragraphs.
+  await add('rich-text');
+  const text = block(4);
+  await text.locator('.ProseMirror').click();
+  await page.keyboard.type('Our best seller:');
+  await pickItem(text, 'Catalog item card', 'a100', /Pump A100 Pro/);
+  const card = text.locator('.ProseMirror [data-catalog-item]');
+  await expect(card).toHaveText('Catalog item card: Pump A100 Pro · A100-PRO');
+  // The search closes after a card; the card stands after the paragraph, as a block of its own.
+  await expect(text.getByRole('searchbox')).toHaveCount(0);
+  await expect(text.locator('.ProseMirror > *').first()).toHaveText('Our best seller:');
+
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByText('Saved and published.')).toBeVisible();
+
+  let live = await delivered();
+  expect(live.blocks.map((b) => b.type)).toEqual([
+    'hero',
+    'category-entry',
+    'catalog-list',
+    'catalog-list',
+    'rich-text',
+  ]);
+  expect(live.blocks[0]!.selector).toMatchObject({
+    type: { key: 'goods', name: 'Products', path: '/en/goods' },
+    specs: [
+      {
+        key: 'material',
+        name: 'Material',
+        options: [
+          { key: 'steel', label: 'Steel' },
+          { key: 'brass', label: 'Brass' },
+        ],
+      },
+    ],
+  });
+  expect(live.blocks[0]!.selector!.categories.map((c) => c.slug)).toEqual([
+    'water-pumps',
+    'valves',
+  ]);
+  expect(live.blocks[1]!.catalogType).toMatchObject({ key: 'goods', path: '/en/goods' });
+  expect(live.blocks[1]!.categories!.map((c) => [c.name, c.itemCount, c.path])).toEqual([
+    ['Pumps', 2, '/en/goods/water-pumps'],
+    ['Valves', 0, '/en/goods/valves'],
+  ]);
+  expect(live.blocks[2]!.items!.map((i) => i.slug)).toEqual(['pump-a100', 'pump-b200-mk2']);
+  expect(live.blocks[3]!.items).toHaveLength(1);
+  const [cardId] = Object.keys(live.catalogItems);
+  expect(live.catalogItems[cardId!]).toMatchObject({ slug: 'pump-a100', model: 'A100-PRO' });
+  expect(live.blocks[4]!.html.body).toContain(`data-catalog-item="${cardId}"`);
+  expect(live.blocks[4]!.html.body).toContain('href="/en/goods/water-pumps/pump-a100"');
+
+  // The editor shows what is stored, and every control saves a second time.
+  await page.reload();
+  await expect(block(0).getByLabel('Spec selector bar').locator('option:checked')).toHaveText(
+    'Products',
+  );
+  await expect(block(1).getByLabel('Catalog type').locator('option:checked')).toHaveText(
+    'Products',
+  );
+  await expect(chosen(block(2))).toHaveText([/Pump A100 Pro/, /Pump B200/]);
+  await expect(block(3).getByLabel('Selection')).toHaveValue('category');
+  await expect(block(3).getByLabel('Number')).toHaveValue('1');
+  await expect(
+    block(3)
+      .getByLabel(/^Category/)
+      .locator('option:checked'),
+  ).toHaveText('Pumps');
+  await expect(block(4).locator('.ProseMirror [data-catalog-item]')).toHaveText(
+    'Catalog item card: Pump A100 Pro · A100-PRO',
+  );
+  // A number out of range does not leave the browser (the server refuses it too, see the
+  // tests of @bluepax/cms-blocks), and nothing changes.
+  await block(3).getByLabel('Number').fill('25');
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  expect(
+    await block(3)
+      .getByLabel('Number')
+      .evaluate((input: HTMLInputElement) => input.validity.rangeOverflow),
+  ).toBe(true);
+  await expect(page.getByText('Saved and published.')).toHaveCount(0);
+  expect((await delivered()).blocks[3]!.items).toHaveLength(1);
+  await block(3).getByLabel('Number').fill('2');
+  await chosen(block(2)).nth(1).getByRole('button', { name: 'Move up' }).click();
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByText('Saved and published.')).toBeVisible();
+  live = await delivered();
+  expect(live.blocks[2]!.items!.map((i) => i.slug)).toEqual(['pump-b200-mk2', 'pump-a100']);
+  expect(live.blocks[3]!.items!.map((i) => i.slug).sort()).toEqual(['pump-a100', 'pump-b200-mk2']);
+  // The other mode keeps what it had: back to "hand-picked" on the second list shows no items,
+  // and its category is still there when the mode comes back.
+  await page.reload();
+  await block(3).getByLabel('Selection').selectOption('manual');
+  await expect(block(3).getByText('No items chosen yet.')).toBeVisible();
+  await block(3).getByLabel('Selection').selectOption('category');
+  await expect(
+    block(3)
+      .getByLabel(/^Category/)
+      .locator('option:checked'),
+  ).toHaveText('Pumps');
+  await expect(block(3).getByLabel('Number')).toHaveValue('2');
+
+  const site = await startSite();
+  try {
+    await page.goto(`${E2E.site}/en/catalog-home`);
+    // Block 7: the type's categories with their counts.
+    const entry = page.locator('section.category-entry');
+    await expect(entry.getByRole('heading', { level: 2 }).getByRole('link')).toHaveAttribute(
+      'href',
+      '/en/goods',
+    );
+    await expect(entry.locator('article', { hasText: 'Pumps' })).toContainText('2 items');
+    await expect(entry.locator('article', { hasText: 'Valves' })).toContainText('0 items');
+    // Block 8: the picked order, then the first two of the category.
+    const lists = page.locator('section.catalog-list');
+    await expect(lists).toHaveCount(2);
+    await expect(lists.nth(0).locator('article h3')).toHaveText(['Pump B200', 'Pump A100 Pro']);
+    await expect(lists.nth(1).locator('article')).toHaveCount(2);
+    await expect(lists.nth(0).locator('article', { hasText: 'Pump A100 Pro' })).toContainText(
+      '14 m³/h',
+    );
+    // The card in the text links to the item.
+    const shown = page.locator('aside.catalog-item-card');
+    await expect(shown).toContainText('Pump A100 Pro');
+    await expect(shown).toContainText('A100-PRO');
+    await expect(shown.getByRole('link')).toHaveAttribute(
+      'href',
+      '/en/goods/water-pumps/pump-a100',
+    );
+    // The selector bar: a category and an option open that category's list with the filter.
+    const bar = page.locator('form.selector-bar');
+    await bar.getByLabel('Products').selectOption({ label: 'Pumps' });
+    await bar.getByLabel('Material').selectOption({ label: 'Brass' });
+    await bar.getByRole('button', { name: 'Show' }).click();
+    await expect(page).toHaveURL(`${E2E.site}/en/goods/water-pumps?spec.material=brass`);
+    await expect(page.locator('main [role=status]')).toHaveText('1 item');
+    await expect(page.locator('article', { hasText: 'Pump B200' })).toBeVisible();
+    // An option alone lists the matching items of the whole type.
+    await page.goto(`${E2E.site}/en/catalog-home`);
+    await bar.getByLabel('Material').selectOption({ label: 'Steel' });
+    await bar.getByRole('button', { name: 'Show' }).click();
+    await expect(page).toHaveURL(/\/en\/goods\?.*spec\.material=steel/);
+    await expect(page.getByRole('heading', { name: 'Matching items' })).toBeVisible();
+    await expect(page.locator('main [role=status]')).toContainText('1 item');
+    await expect(page.locator('article', { hasText: 'Pump A100 Pro' })).toBeVisible();
+    await expect(page.locator('article', { hasText: 'Pump B200' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'All categories' }).click();
+    await expect(page).toHaveURL(`${E2E.site}/en/goods`);
+    // Nothing chosen: the type page as it is.
+    await page.goto(`${E2E.site}/en/catalog-home`);
+    await bar.getByRole('button', { name: 'Show' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Products');
+    await expect(page.getByRole('heading', { name: 'Matching items' })).toHaveCount(0);
+  } finally {
+    site.stop();
+  }
+});
+
+test('an editor relates catalog items to a post and puts cards into a post and an item', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  page.setDefaultTimeout(15_000);
+  await logIn(page, E2E.editor);
+  const delivered = async () =>
+    postSchema.parse(await (await fromApi(page, '/posts/pump-news')).json());
+
+  await page.goto('/posts/new');
+  await page.locator('input[name=title]').fill('Pump news');
+  await page.locator('input[name=slug]').fill('pump-news');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page).toHaveURL(/\/posts\/[0-9a-f-]{36}/);
+  const body = page.locator('.ProseMirror').first();
+  await body.click();
+  await page.keyboard.type('New this month:');
+  const main = page.locator('main');
+  await pickItem(main, 'Catalog item card', 'b200', /Pump B200/);
+  await expect(body.locator('[data-catalog-item]')).toHaveText(/^Catalog item card: Pump B200/);
+
+  // Related items: two, reordered.
+  const related = page.getByRole('group', { name: 'Related catalog items' });
+  await pickItem(related, 'Add item', 'a100', /Pump A100 Pro/);
+  await pickItem(related, 'Add item', 'b200', /Pump B200/);
+  await chosen(related).nth(1).getByRole('button', { name: 'Move up' }).click();
+  await expect(chosen(related)).toHaveText([/Pump B200/, /Pump A100 Pro/]);
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByText('Saved and published.')).toBeVisible();
+  let live = await delivered();
+  expect(live.relatedItems.map((i) => i.slug)).toEqual(['pump-b200-mk2', 'pump-a100']);
+  expect(Object.values(live.catalogItems).map((i) => i.slug)).toEqual(['pump-b200-mk2']);
+  expect(live.bodyHtml).toContain('class="catalog-item-card"');
+
+  // The list is kept, and a second save changes it: the live post follows on publication.
+  await page.reload();
+  await expect(chosen(related)).toHaveText([/Pump B200/, /Pump A100 Pro/]);
+  await chosen(related)
+    .nth(0)
+    .getByRole('button', { name: /^Remove Pump B200/ })
+    .click();
+  await expect(chosen(related)).toHaveText([/Pump A100 Pro/]);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').first()).toContainText('Saved as unpublished changes');
+  expect((await delivered()).relatedItems).toHaveLength(2);
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByText('Saved and published.')).toBeVisible();
+  live = await delivered();
+  expect(live.relatedItems.map((i) => i.slug)).toEqual(['pump-a100']);
+
+  // A card in the description of a catalog item.
+  await page.goto(`${secondUrl}?locale=en`);
+  const description = page.locator('.ProseMirror').first();
+  await description.click();
+  await pickItem(main, 'Catalog item card', 'a100', /Pump A100 Pro/);
+  await expect(description.locator('[data-catalog-item]')).toHaveText(
+    'Catalog item card: Pump A100 Pro · A100-PRO',
+  );
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByText('Saved and published.')).toBeVisible();
+  const item = catalogItemSchema.parse(
+    await (await fromApi(page, '/catalog/goods/items/pump-b200-mk2')).json(),
+  );
+  expect(Object.values(item.catalogItems).map((i) => i.slug)).toEqual(['pump-a100']);
+
+  const site = await startSite();
+  try {
+    await page.goto(`${E2E.site}${live.path}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pump news');
+    const inText = page.locator('aside.catalog-item-card');
+    await expect(inText).toHaveCount(1);
+    await expect(inText.getByRole('link')).toHaveAttribute(
+      'href',
+      '/en/goods/water-pumps/pump-b200-mk2',
+    );
+    const relatedItems = page.locator('section.related-items');
+    await expect(relatedItems.getByRole('heading', { name: 'Related' })).toBeVisible();
+    await expect(relatedItems.locator('article h3')).toHaveText(['Pump A100 Pro']);
+    await page.goto(`${E2E.site}/en/goods/water-pumps/pump-b200-mk2`);
+    await expect(page.locator('aside.catalog-item-card')).toContainText('Pump A100 Pro');
+  } finally {
+    site.stop();
+  }
+});
+
+test('menus link to the catalog, and what is in use cannot be deleted', async ({ page }) => {
+  test.setTimeout(180_000);
+  page.setDefaultTimeout(15_000);
+  await logIn(page, E2E.admin);
+  const header = async (locale: string) => {
+    const response = await fromApi(page, `/site?locale=${locale}`);
+    return siteSchema
+      .parse(await response.json())
+      .navigation.header.map((entry) => [entry.label, entry.href, entry.target?.type]);
+  };
+  const before = await header('en');
+
+  // Three menu items: a catalog type, a category and an item.
+  await page.goto('/settings/navigation');
+  const addItem = async (label: string, group: string, option: RegExp) => {
+    const form = page.locator('form[action="?/create"]').first();
+    await page.locator('summary', { hasText: 'Add menu item' }).first().click();
+    await form.locator('#label-new-header-en').fill(label);
+    const value = await form
+      .locator(`optgroup[label="${group}"] option`, { hasText: option })
+      .getAttribute('value');
+    await form.locator('select[name=link]').selectOption(value!);
+    await form.getByRole('button', { name: 'Add menu item' }).click();
+    await expect(page.getByRole('status')).toHaveText('Menu item added.');
+  };
+  await addItem('Shop', 'Catalog types', /^\s*Products/);
+  await addItem('Valve shop', 'Catalog categories', /^\s*Valves/);
+  await addItem('Top pump', 'Catalog items', /^\s*Pump A100 Pro/);
+  await expect(page.locator('summary', { hasText: 'Shop' }).first()).toContainText(
+    '→ catalog type: Products',
+  );
+  await expect(page.locator('summary', { hasText: 'Valve shop' })).toContainText(
+    '→ catalog category: Valves',
+  );
+  await expect(page.locator('summary', { hasText: 'Top pump' })).toContainText(
+    '→ catalog item: Pump A100 Pro',
+  );
+  expect(await header('en')).toEqual([
+    ...before,
+    ['Shop', '/en/goods', 'catalogType'],
+    ['Valve shop', '/en/goods/valves', 'catalogCategory'],
+    ['Top pump', '/en/goods/water-pumps/pump-a100', 'catalogItem'],
+  ]);
+  // In Chinese the valves have no page, so their menu item is left out there.
+  const chinese = await header('zh-CN');
+  expect(chinese.map((entry) => entry[2]).filter(Boolean)).not.toContain('catalogCategory');
+  expect(chinese.some((entry) => entry[1] === '/zh-cn/goods')).toBe(true);
+
+  // The item: used by a page (twice in it), a post, a description and the menu.
+  await page.goto(`${itemUrl}?locale=en`);
+  const uses = page.locator('section[data-uses]');
+  await expect(uses.getByRole('heading')).toHaveText('Used in 4 place(s)');
+  await expect(uses.getByRole('listitem')).toHaveText([
+    'Page (en): Catalog home',
+    'Post (en): Pump news',
+    /^Description of a catalog item \(en\): Pump B200/,
+    'Header menu: Top pump',
+  ]);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Delete item' }).click();
+  await expect(page.getByRole('alert')).toContainText(
+    'It is still used in 4 place(s) and cannot be deleted.',
+  );
+  expect((await page.goto(`${itemUrl}?locale=en`))?.status()).toBe(200);
+
+  // Taking it offline is not held back: it leaves the page, the post and the menu, and
+  // publishing brings it back.
+  const listed = async () =>
+    pageSchema
+      .parse(await (await fromApi(page, '/pages/catalog-home')).json())
+      .blocks[2]!.items!.map((i) => i.slug);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Take offline' }).click();
+  await expect(page.getByText('Saved and taken offline.')).toBeVisible();
+  expect(await listed()).toEqual(['pump-b200-mk2']);
+  expect(
+    postSchema.parse(await (await fromApi(page, '/posts/pump-news')).json()).relatedItems,
+  ).toEqual([]);
+  expect((await header('en')).map((entry) => entry[0])).not.toContain('Top pump');
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByText('Saved and published.')).toBeVisible();
+  expect(await listed()).toEqual(['pump-b200-mk2', 'pump-a100']);
+  expect((await header('en')).map((entry) => entry[0])).toContain('Top pump');
+
+  // A category in a menu.
+  await page.goto('/catalog/categories');
+  await page.getByRole('link', { name: 'Valves', exact: true }).click();
+  await expect(uses.getByRole('listitem')).toHaveText(['Header menu: Valve shop']);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Delete category' }).click();
+  await expect(page.getByRole('alert')).toContainText(
+    'It is still used in 1 place(s) and cannot be deleted.',
+  );
+  // Without the menu item it goes.
+  await page.goto('/settings/navigation');
+  const valveShop = page.locator('details', {
+    has: page.locator('summary', { hasText: 'Valve shop' }),
+  });
+  await valveShop.locator('> summary').click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await valveShop.getByRole('button', { name: 'Remove' }).click();
+  await expect(page.locator('summary', { hasText: 'Valve shop' })).toHaveCount(0);
+  await page.goto('/catalog/categories');
+  await page.getByRole('link', { name: 'Valves', exact: true }).click();
+  await expect(uses).toHaveCount(0);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Delete category' }).click();
+  await expect(page.getByRole('status')).toHaveText('The category was deleted.');
+
+  // The type: a selector bar and a category entry of the page, and the menu.
+  await page.goto('/catalog/types');
+  await page.getByRole('link', { name: 'Products', exact: true }).click();
+  await expect(page).toHaveURL(/\/catalog\/types\/[0-9a-f-]{36}$/);
+  const typeUrl = new URL(page.url()).pathname;
+  await expect(uses.getByRole('listitem')).toHaveText([
+    'Page (en): Catalog home',
+    'Header menu: Shop',
+  ]);
+
+  // A new key goes into the blocks that name the type: the page keeps its bar and its entry.
+  await page.locator('#key').fill('shop');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm the change' }).click();
+  await expect(page.getByRole('status')).toHaveText('Saved.');
+  const moved = pageSchema.parse(await (await fromApi(page, '/pages/catalog-home')).json());
+  expect(moved.blocks[0]!.selector!.type).toMatchObject({ key: 'shop', path: '/en/shop' });
+  expect(moved.blocks[1]!.catalogType).toMatchObject({ key: 'shop', path: '/en/shop' });
+  expect(moved.blocks[1]!.categories!.map((c) => c.path)).toEqual(['/en/shop/water-pumps']);
+  expect((await header('en')).find((entry) => entry[0] === 'Shop')![1]).toBe('/en/shop');
+  await page.goto(catalogPageUrl);
+  const blocks = page.getByRole('region', { name: 'Blocks' });
+  await expect(
+    blocks.locator('> article').nth(0).getByLabel('Spec selector bar').locator('option:checked'),
+  ).toHaveText('Products');
+  await expect(
+    blocks.locator('> article').nth(1).getByLabel('Catalog type').locator('option:checked'),
+  ).toHaveText('Products');
+  // And it still saves: the stored key is one the catalog knows.
+  await blocks.locator('> article').nth(0).getByLabel('Title', { exact: true }).fill('Find it');
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await page.goto(typeUrl);
+  await page.locator('#key').fill('goods');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm the change' }).click();
+  await expect(page.getByRole('status')).toHaveText('Saved.');
+
+  const site = await startSite();
+  try {
+    await page.goto(`${E2E.site}/en`);
+    const nav = page.locator('header nav').first();
+    await expect(nav.getByRole('link', { name: 'Shop', exact: true })).toHaveAttribute(
+      'href',
+      '/en/goods',
+    );
+    await nav.getByRole('link', { name: 'Top pump' }).click();
+    await expect(page).toHaveURL(`${E2E.site}/en/goods/water-pumps/pump-a100`);
+    await expect(page.getByRole('link', { name: 'Valve shop' })).toHaveCount(0);
   } finally {
     site.stop();
   }

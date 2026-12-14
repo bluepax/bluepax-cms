@@ -8,8 +8,9 @@
 // Items have no frontend address yet (item 4 of M4 adds the route templates), so publishing,
 // unpublishing and deleting send no webhook and record no redirect here.
 import {
+  richTextCatalogItems,
   richTextMedia,
-  richTextSchema,
+  richTextWithCardsSchema,
   EMPTY_RICH_TEXT,
   type RichTextDoc,
 } from '@bluepax/cms-blocks';
@@ -44,7 +45,14 @@ import {
 } from '../../content/schedules.ts';
 import { contentAddresses, currentRouting, type AddressChange } from '../../content/routes.ts';
 import { emptySeo, seoSchema } from '../../content/seo.ts';
-import { TRANSITIONS, canAct, copyState, isUuid, type StatusAction } from '../../content/status.ts';
+import {
+  TRANSITIONS,
+  canAct,
+  copyState,
+  isUuid,
+  pgError,
+  type StatusAction,
+} from '../../content/status.ts';
 import {
   SHARED,
   addRevision,
@@ -68,6 +76,7 @@ import { trackContent } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
 import { sameJson } from '../pages/blocks.ts';
 import { claimAddresses, goneAddresses, recordGone, recordMoves } from '../seo/auto.ts';
+import { contentLanguages } from '../site/settings.ts';
 import { localized, mergeLocalized, sortOrder } from '../site/values.ts';
 import {
   catalogSetup,
@@ -86,7 +95,8 @@ import {
   type CatalogSetup,
   type MediaUse,
 } from './common.ts';
-import { CatalogError } from './errors.ts';
+import { CatalogError, referenced } from './errors.ts';
+import { catalogItemUses, missingCatalogItems } from './references.ts';
 
 export const NAME_MAX_LENGTH = 200;
 export const MODEL_MAX_LENGTH = 100;
@@ -254,7 +264,7 @@ export function readShared(value: unknown): ItemShared {
 export function readContent(value: unknown): ItemContent {
   const stored = (value ?? {}) as Partial<Record<keyof ItemContent, unknown>>;
   const seo = seoSchema.safeParse(stored.seo);
-  const description = richTextSchema.safeParse(stored.description);
+  const description = richTextWithCardsSchema.safeParse(stored.description);
   const text = (v: unknown) => (typeof v === 'string' ? v : '');
   return {
     name: text(stored.name),
@@ -268,7 +278,7 @@ export function readContent(value: unknown): ItemContent {
 /** The content of the language version itself (live when it is published). */
 function rowContent(row: TranslationRow): ItemContent {
   const seo = seoSchema.safeParse(row.seo);
-  const description = richTextSchema.safeParse(row.description);
+  const description = richTextWithCardsSchema.safeParse(row.description);
   return {
     name: row.name,
     slug: row.slug,
@@ -802,7 +812,7 @@ const applicationsSchema = z
   .pipe(z.array(z.string()).max(MAX_APPLICATIONS));
 
 function parseDescription(value: unknown): RichTextDoc {
-  const doc = richTextSchema.safeParse(value ?? EMPTY_RICH_TEXT);
+  const doc = richTextWithCardsSchema.safeParse(value ?? EMPTY_RICH_TEXT);
   if (!doc.success) throw new CatalogError('invalid', { fields: ['description'] });
   return doc.data;
 }
@@ -828,7 +838,7 @@ function parseShared(value: unknown): ItemShared {
 export interface ItemInput {
   name: string;
   slug: string;
-  /** Rich text as submitted; see richTextSchema. */
+  /** Rich text as submitted; see richTextWithCardsSchema. */
   description: unknown;
   applications: string[];
   /** SEO fields as submitted; see seoSchema. */
@@ -1419,7 +1429,9 @@ async function storeItem(
     throw new CatalogError('edit_conflict');
   }
 
-  // The language's own fields.
+  // The language's own fields. Items that the description shows as cards must exist.
+  const cards = await missingCatalogItems(tx, richTextCatalogItems(content.description));
+  if (cards.size > 0) throw new CatalogError('invalid', { fields: ['description'] });
   const own = rowContent(row);
   const before = copy ? readContent(copy.content) : own;
   if (content.slug !== row.slug) await checkItemSlug(tx, locale, content.slug, itemId);
@@ -2197,13 +2209,15 @@ export async function deleteItemTranslation(
 }
 
 /**
- * Deletes an item with every language version. Nothing outside the catalog points at items yet
- * (blocks, posts and menus do from item 4 of M4 on); other items that list it as related lose
- * that relation.
+ * Deletes an item with every language version. Refused while pages, posts, other items'
+ * descriptions or menus use it (`referenced`, docs/adr/0040), so none is left pointing nowhere;
+ * other items that list it as related lose that relation.
  */
 export async function deleteItem(db: Database, itemId: string, actor: Actor): Promise<void> {
   await db.transaction(async (tx) => {
     if (!(await findItem(tx, itemId, 'delete'))) throw new CatalogError('not_found');
+    const uses = await catalogItemUses(tx, itemId, (await contentLanguages(tx)).primary);
+    if (uses.length > 0) throw referenced(uses);
     const t = schema.catalogItemsTranslations;
     const versions = await tx
       .select({ locale: t.locale, slug: t.slug, status: t.status })
@@ -2216,7 +2230,13 @@ export async function deleteItem(db: Database, itemId: string, actor: Actor): Pr
     const gone = await goneAddresses(tx, ref);
     await clearMediaUsages(tx, target(itemId));
     await removeHistory(tx, TYPE, itemId);
-    await tx.delete(schema.catalogItems).where(eq(schema.catalogItems.id, itemId));
+    try {
+      await tx.delete(schema.catalogItems).where(eq(schema.catalogItems.id, itemId));
+    } catch (error) {
+      // A post took it as a related item meanwhile (ON DELETE RESTRICT).
+      if (pgError(error).code === '23503') throw referenced([]);
+      throw error;
+    }
     await audit(tx, {
       action: 'catalog.item_delete',
       actorId: actor.id,

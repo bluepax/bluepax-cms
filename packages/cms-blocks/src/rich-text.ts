@@ -1,8 +1,10 @@
 // Rich text (docs/spec/README.md chapter 3): only semantic elements — headings H2–H4,
 // paragraphs, lists, tables, quotes, images and links — stored as JSON; no inline styles and no
 // custom HTML. The format is the ProseMirror document that the Tiptap editor produces, limited
-// to these nodes. Inline text may be strong or emphasised (docs/adr/0009). Catalog item cards
-// are added with the catalog module.
+// to these nodes. Inline text may be strong or emphasised (docs/adr/0009). Where the catalog's
+// items can be shown — the body of page blocks and posts, the description of catalog items —
+// a document may also hold catalog item cards (`richTextWithCardsSchema`, docs/adr/0040): a
+// block of its own that only names the item; what the card shows is read when it is delivered.
 import { z } from 'zod';
 import { isLinkUrl } from './links.ts';
 
@@ -78,6 +80,15 @@ export interface ImageNode {
   type: 'image';
   attrs: { mediaId: string };
 }
+/**
+ * A card of a catalog item; its name, model, image and address come from the item when the
+ * document is delivered. Only at the top level of a document, and only where
+ * `richTextWithCardsSchema` is the schema.
+ */
+export interface CatalogItemNode {
+  type: 'catalogItem';
+  attrs: { itemId: string };
+}
 export type BlockNode =
   | ParagraphNode
   | HeadingNode
@@ -87,9 +98,12 @@ export type BlockNode =
   | TableNode
   | ImageNode;
 
+/** Most catalog item cards in one document. */
+export const RICH_TEXT_MAX_CARDS = 24;
+
 export interface RichTextDoc {
   type: 'doc';
-  content: BlockNode[];
+  content: (BlockNode | CatalogItemNode)[];
 }
 
 const mark = z.discriminatedUnion('type', [
@@ -185,6 +199,7 @@ const NODE_ATTRS: Record<string, (attrs: Json) => Json | undefined> = {
   tableCell: cellAttrs,
   tableHeader: cellAttrs,
   image: (a) => ({ mediaId: a.mediaId }),
+  catalogItem: (a) => ({ itemId: a.itemId }),
 };
 
 function cellAttrs(attrs: Json): Json | undefined {
@@ -250,19 +265,46 @@ const doc = z.strictObject({
   type: z.literal('doc'),
   content: z.array(block),
 });
+const catalogItem = z.strictObject({
+  type: z.literal('catalogItem'),
+  attrs: z.strictObject({ itemId: z.uuid() }),
+});
+const docWithCards = z.strictObject({
+  type: z.literal('doc'),
+  content: z
+    .array(z.union([block, catalogItem]))
+    .refine(
+      (nodes) => nodes.filter((node) => node.type === 'catalogItem').length <= RICH_TEXT_MAX_CARDS,
+      `must have at most ${RICH_TEXT_MAX_CARDS} catalog item cards`,
+    ),
+});
 
-/** A rich text document; editor output is brought into its stored form first. */
+const withinLength = [
+  (value: unknown) => JSON.stringify(value).length <= RICH_TEXT_MAX_LENGTH,
+  `must be at most ${RICH_TEXT_MAX_LENGTH} characters of JSON`,
+] as const;
+
+/**
+ * A rich text document; editor output is brought into its stored form first. Catalog item
+ * cards are refused: the fields that can hold them use `richTextWithCardsSchema`.
+ */
 export const richTextSchema: z.ZodType<RichTextDoc> = z
   .preprocess(canonicalRichText, doc)
-  .refine(
-    (value) => JSON.stringify(value).length <= RICH_TEXT_MAX_LENGTH,
-    `must be at most ${RICH_TEXT_MAX_LENGTH} characters of JSON`,
-  );
+  .refine(...withinLength);
+
+/** A rich text document that may hold catalog item cards at its top level. */
+export const richTextWithCardsSchema: z.ZodType<RichTextDoc> = z
+  .preprocess(canonicalRichText, docWithCards)
+  .refine(...withinLength);
 
 export const EMPTY_RICH_TEXT: RichTextDoc = { type: 'doc', content: [] };
 
-function walk(nodes: readonly BlockNode[] | undefined, visit: (node: BlockNode) => void): void {
+function walk(
+  nodes: readonly (BlockNode | CatalogItemNode)[] | undefined,
+  visit: (node: BlockNode) => void,
+): void {
   for (const node of nodes ?? []) {
+    if (node.type === 'catalogItem') continue;
     visit(node);
     if (node.type === 'table') {
       for (const row of node.content) for (const cell of row.content) walk(cell.content, visit);
@@ -280,6 +322,15 @@ export function richTextMedia(value: RichTextDoc): string[] {
   walk(value.content, (node) => {
     if (node.type === 'image') ids.add(node.attrs.mediaId);
   });
+  return [...ids];
+}
+
+/** Catalog items a document shows as cards, in order of first appearance. */
+export function richTextCatalogItems(value: RichTextDoc): string[] {
+  const ids = new Set<string>();
+  for (const node of value.content) {
+    if (node.type === 'catalogItem') ids.add(node.attrs.itemId);
+  }
   return [...ids];
 }
 

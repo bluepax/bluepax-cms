@@ -32,7 +32,12 @@ robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
   and logged. Block 10 (service network) shows the
   legal entities and the offices by region that the CMS resolves into the block; an office's
   "contact this office" link shows its e-mail address and phone number until the inquiry form
-  exists. Blocks 7 and 8 (catalog list, featured items) are not rendered yet.
+  exists. Blocks 7 and 8 (category entry, catalog list) show the categories and the item cards the
+  CMS resolves into the block. The Hero's selector bar (`selector`) is a plain GET form to the page
+  of its catalog type with the fields `category` and `spec.<key>`: with a category the type page
+  redirects to that category's list and keeps the filters, with filters alone it lists the matching
+  items of the whole type. Catalog item cards in rich text come inside the API's HTML
+  (`aside.catalog-item-card`, styled in `app.css`); a post shows its `relatedItems` as cards.
 - **Catalog** (`src/lib/components/catalog/`), while the CMS's catalog module is on: the page of a
   catalog type lists its categories (`listCatalogCategories`), a category page lists its items
   (`listCatalogItems`) and an item page shows everything of the item (`getCatalogItem`): gallery,

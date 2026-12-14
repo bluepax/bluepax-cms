@@ -23,7 +23,7 @@
   <AuthorView author={view.author} posts={view.posts} site={data.site} />
 {:else if view.kind === 'catalogType'}
   {#if view.catalog.type.seo}<Seo seo={view.catalog.type.seo} />{/if}
-  <CatalogTypeView catalog={view.catalog} site={data.site} />
+  <CatalogTypeView catalog={view.catalog} items={view.items} site={data.site} />
 {:else if view.kind === 'catalogCategory'}
   <Seo seo={view.category.seo} />
   <CatalogCategoryView category={view.category} items={view.items} site={data.site} />

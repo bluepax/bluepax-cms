@@ -28,7 +28,8 @@ import { checked, integer, localizedText, text } from '../site/forms.ts';
 import { contentLanguages } from '../site/settings.ts';
 import { localized, mergeLocalized, sortOrder } from '../site/values.ts';
 import type { Actor } from './common.ts';
-import { CatalogError } from './errors.ts';
+import { CatalogError, referenced } from './errors.ts';
+import { catalogTypeUses, renameTypeInBlocks } from './references.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Shared by types.ts, specs.ts and brands.ts
@@ -255,12 +256,14 @@ export async function updateType(
           moves: moves.slice(0, SHOWN_MOVES).map(({ from, to }) => ({ from, to })),
         });
       }
+      // The category entries and selector bars of pages name the type by its key.
+      const blocks = await renameTypeInBlocks(tx, before.key, key);
       await audit(tx, {
         action: 'catalog.type_key_change',
         actorId: actor.id,
         targetType: 'catalog_type',
         targetId: id,
-        details: { from: before.key, to: key, addresses: moves },
+        details: { from: before.key, to: key, addresses: moves, blocks },
         ip: actor.ip,
       });
       await recordMoves(tx, moves, actor, 'type_key_change', { setup });
@@ -276,7 +279,8 @@ export async function updateType(
 
 /**
  * Deletes a catalog type. Refused while it has categories (`has_categories`, and so while it
- * has items); the scopes of specs that name it go with it.
+ * has items) and while category entries, selector bars or menus use it (`referenced`,
+ * docs/adr/0040); the scopes of specs that name it go with it.
  */
 export async function deleteType(db: Database, id: string, actor: Actor): Promise<void> {
   requireId(id);
@@ -295,6 +299,8 @@ export async function deleteType(db: Database, id: string, actor: Actor): Promis
     if ((categories?.n ?? 0) > 0) {
       throw new CatalogError('has_categories', { count: categories!.n });
     }
+    const uses = await catalogTypeUses(tx, before, (await contentLanguages(tx)).primary);
+    if (uses.length > 0) throw referenced(uses);
     await tx.delete(schema.catalogTypes).where(eq(schema.catalogTypes.id, id));
     await audit(tx, {
       action: 'catalog.type_delete',

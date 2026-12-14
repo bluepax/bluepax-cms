@@ -191,6 +191,24 @@ no filterable spec answers `400 invalid_query` with the `parameter` in its detai
 `getCatalogItem` gives everything of an item in one answer: specs, gallery, downloads, related
 items and `seo` (JSON-LD `ItemPage` with the `Product`).
 
+Pages and posts carry the catalog they show, so a frontend needs no further request:
+
+- a `category-entry` block has `catalogType` and `categories` (name, description, cover,
+  `itemCount`, `path`); a `catalog-list` block has `items`, the same cards as `listCatalogItems`;
+- a `hero` block with a selector bar has `selector`: the catalog type, its categories and the
+  filterable enum specs with the options in use. Send the visitor's choice to `selector.type.path`
+  as `category` (a category's slug) and `spec.<key>`; `selector` is `null` while the type has no
+  page in the language;
+- catalog item cards in rich text are in the HTML (`<aside class="catalog-item-card"
+data-catalog-item="…">`) and, for frontends that render the JSON document, in `catalogItems` by
+  item ID (on pages, posts and catalog items);
+- a post has `relatedItems`, in the editor's order.
+
+Only items published in the language are included; all of it is empty while the catalog module is
+off. Menu items of `getSite().navigation` can point at a catalog type, category or item
+(`target.type` `catalogType`, `catalogCategory`, `catalogItem`); one without an address in the
+language is left out.
+
 ### Site search
 
 `search({ q, locale, type, page, pageSize })` finds the published pages, posts, categories, tags,

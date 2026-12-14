@@ -7,16 +7,18 @@
 // item's spec values those of the specs that apply to its type or category. Names of types,
 // specs, options and brands fall back to the primary language, since they are dictionary
 // entries an admin may not have translated; content never falls back.
-import { richTextMedia } from '@bluepax/cms-blocks';
+import { richTextCatalogItems, richTextMedia, type RichTextDoc } from '@bluepax/cms-blocks';
 import type {
   CatalogBrand,
   CatalogCategory,
+  CatalogCategoryCard,
   CatalogCategoryList,
   CatalogCategoryRef,
   CatalogFilters,
   CatalogItem,
   CatalogItemList,
   CatalogItemSummary,
+  CatalogSelector,
   CatalogSpecValue,
   CatalogTypeRef,
   Media,
@@ -779,6 +781,16 @@ async function filtersOf(
     ctx,
     brandIds.map((row) => row.id),
   );
+  return { brands, specs: await specFiltersOf(ctx, locale, scope, dictionary) };
+}
+
+/** The filterable specs that the live items of a scope have a value for, with what they hold. */
+async function specFiltersOf(
+  ctx: DeliveryContext,
+  locale: string,
+  scope: SQL[],
+  dictionary: readonly Spec[],
+): Promise<CatalogFilters['specs']> {
   const candidates = dictionary.filter(
     (spec) => spec.filterable && (spec.type === 'enum' || spec.type === 'number'),
   );
@@ -831,7 +843,7 @@ async function filtersOf(
       }
     }
   }
-  return { brands, specs };
+  return specs;
 }
 
 /** `GET /catalog/{type}/items`: published items of a type in a language, with the filters. */
@@ -922,6 +934,150 @@ export async function listCatalogItems(
 }
 
 // ---------------------------------------------------------------------------------------------
+// The catalog in pages, posts and rich text (docs/adr/0040)
+
+/** The enabled catalog type with a key, or null; never while the module is off. */
+async function shownType(ctx: DeliveryContext, key: string | null): Promise<TypeRow | null> {
+  if (!key || !ctx.active.has('catalog') || !isCatalogKey(key)) return null;
+  const [row] = await ctx.db
+    .select()
+    .from(types)
+    .where(and(eq(types.key, key), eq(types.enabled, true)));
+  return row ?? null;
+}
+
+/**
+ * What a category entry block (block 7) shows: the catalog type and its categories in the
+ * language, in their order, each with the number of its published items. Nothing while the
+ * block names no type, the type is off or the module is.
+ */
+export async function categoryEntry(
+  ctx: DeliveryContext,
+  locale: string,
+  typeKey: string | null,
+): Promise<{ catalogType: CatalogTypeRef | null; categories: CatalogCategoryCard[] }> {
+  const type = await shownType(ctx, typeKey);
+  if (!type) return { catalogType: null, categories: [] };
+  const rows = await ctx.db
+    .select({
+      id: c.id,
+      cover: c.cover,
+      slug: ct.slug,
+      name: ct.name,
+      description: ct.description,
+    })
+    .from(c)
+    .innerJoin(ct, eq(ct.entityId, c.id))
+    .where(and(eq(c.catalogTypeId, type.id), eq(ct.locale, locale)))
+    .orderBy(asc(c.sortOrder), asc(c.createdAt), asc(c.id));
+  const ids = rows.map((row) => row.id);
+  const counts =
+    ids.length === 0
+      ? []
+      : await ctx.db
+          .select({ id: i.categoryId, n: count() })
+          .from(it)
+          .innerJoin(i, eq(i.id, it.entityId))
+          .where(and(eq(it.locale, locale), eq(it.status, 'published'), inArray(i.categoryId, ids)))
+          .groupBy(i.categoryId);
+  await ctx.media.load(rows.map((row) => row.cover));
+  return {
+    catalogType: typeRef(ctx, type, locale, rows.length > 0),
+    categories: rows.map((row) => ({
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      description: row.description,
+      cover: ctx.media.get(row.cover),
+      itemCount: counts.find((entry) => entry.id === row.id)?.n ?? 0,
+      path: categoryPath(ctx, type.key, locale, row.slug),
+    })),
+  };
+}
+
+/**
+ * What the selector bar of a Hero block offers: the type, its categories in the language and
+ * the filterable enum specs that published items of the type have a value for — the same
+ * options `GET /catalog/{type}/items` gives as filters. Null while the type is off, the module
+ * is, or the type has no page in the language to send the choice to.
+ */
+export async function selectorBar(
+  ctx: DeliveryContext,
+  locale: string,
+  typeKey: string,
+): Promise<CatalogSelector | null> {
+  const type = await shownType(ctx, typeKey);
+  if (!type) return null;
+  const categories = await ctx.db
+    .select({ id: c.id, slug: ct.slug, name: ct.name })
+    .from(c)
+    .innerJoin(ct, eq(ct.entityId, c.id))
+    .where(and(eq(c.catalogTypeId, type.id), eq(ct.locale, locale)))
+    .orderBy(asc(c.sortOrder), asc(c.createdAt), asc(c.id));
+  if (categories.length === 0) return null;
+  const specs = await specFiltersOf(
+    ctx,
+    locale,
+    [eq(it.locale, locale), eq(it.status, 'published'), eq(i.catalogTypeId, type.id)],
+    await specDictionary(ctx),
+  );
+  return {
+    type: typeRef(ctx, type, locale, true),
+    categories: categories.map((row) => ({
+      ...row,
+      path: categoryPath(ctx, type.key, locale, row.slug),
+    })),
+    specs: specs
+      .filter((spec) => spec.type === 'enum')
+      .map((spec) => ({ key: spec.key, name: spec.name, options: spec.options })),
+  };
+}
+
+/**
+ * Cards of the catalog items that rich text documents show as cards, by ID: only those
+ * published in the language, so the HTML and the frontend leave the others out. No query when
+ * the documents hold no card.
+ */
+export async function catalogCards(
+  ctx: DeliveryContext,
+  locale: string,
+  docs: readonly unknown[],
+): Promise<Record<string, CatalogItemSummary>> {
+  const ids = [
+    ...new Set(
+      docs.flatMap((doc) =>
+        doc && typeof doc === 'object' && Array.isArray((doc as { content?: unknown }).content)
+          ? richTextCatalogItems(doc as RichTextDoc)
+          : [],
+      ),
+    ),
+  ];
+  const found = await publishedItemCards(ctx, locale, { ids, limit: ids.length });
+  return Object.fromEntries(found.map((item) => [item.id, item]));
+}
+
+/** Cards of the catalog items a post relates to, in the editor's order. */
+export async function relatedItemsOfPost(
+  ctx: DeliveryContext,
+  locale: string,
+  postId: string,
+  ids?: readonly string[],
+): Promise<CatalogItemSummary[]> {
+  if (!ctx.active.has('catalog')) return [];
+  const p = schema.postCatalogItems;
+  const wanted =
+    ids ??
+    (
+      await ctx.db
+        .select({ id: p.itemId })
+        .from(p)
+        .where(eq(p.postId, postId))
+        .orderBy(asc(p.sortOrder))
+    ).map((row) => row.id);
+  return publishedItemCards(ctx, locale, { ids: wanted, limit: wanted.length });
+}
+
+// ---------------------------------------------------------------------------------------------
 // One item
 
 const itemColumns = {
@@ -982,6 +1138,7 @@ async function itemBody(
     limit: relatedIds.length,
   });
   const bodyMedia = richTextMedia(row.description as never);
+  const catalogItems = await catalogCards(ctx, locale, [row.description]);
   await ctx.media.load([
     ...bodyMedia,
     ...row.gallery,
@@ -1061,7 +1218,12 @@ async function itemBody(
     ...summary!,
     type,
     description: row.description as unknown as Record<string, unknown>,
-    descriptionHtml: richTextHtml(row.description, (id) => ctx.media.get(id), locale),
+    descriptionHtml: richTextHtml(
+      row.description,
+      (id) => ctx.media.get(id),
+      locale,
+      (id) => catalogItems[id] ?? null,
+    ),
     applications: row.applications,
     gallery,
     downloads: row.downloads.flatMap((download) => {
@@ -1070,6 +1232,7 @@ async function itemBody(
     }),
     related,
     media: ctx.media.map(bodyMedia),
+    catalogItems,
     seo,
   };
 }

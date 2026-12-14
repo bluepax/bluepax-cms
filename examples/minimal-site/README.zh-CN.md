@@ -23,7 +23,11 @@ robots.txt、llms.txt 与 RSS，并把 404 上报给 CMS。
   （`jsonLdScript` 转义了 `<`、`>`、`&`，数据无法闭合 `<script>` 元素）。布局另外输出 `/site` 里的搜索引擎站点验证
   标签（`verification`）。
 - **区块**：标准区块见 `src/lib/components/blocks/`；富文本使用接口返回的安全 HTML。`{@html}` 只用于接口的 `html`
-  字段与 JSON-LD。不认识的区块类型被跳过并记录日志。区块 7、8、10 要等目录与区域端点（M4）。
+  字段与 JSON-LD。不认识的区块类型被跳过并记录日志。区块 10（服务网络）显示 CMS 解析进区块的
+  法律主体与分部。区块 7、8（品类入口、目录项列表）显示 CMS 解析进区块的品类与目录项卡片；Hero 的选型条
+  （`selector`）是一个普通的 GET 表单，提交到目录类型的页面，字段为 `category` 与 `spec.<标识>`：带了品类就跳到该品类的
+  列表并保留筛选条件，只带规格就列出整个类型里符合条件的目录项。富文本里的目录项卡片在接口的 HTML 里
+  （`aside.catalog-item-card`，样式在 `app.css`）；文章用卡片显示它的 `relatedItems`。
 - **站内搜索**：`/search?q=…&locale=…`（`search` + `snippetParts`）。每个页面的页头有一个纯 HTML 的 GET 表单，
   搜当前语言，不需要脚本。结果显示类型、标题与片段，命中词用 `<mark>` 标出，每页 10 条。表单的 `maxlength` 拦住大部分
   CMS 会拒绝的查询，CMS 的 `400 query_too_long` 显示为提示。该页 `noindex`、`Cache-Control: private, no-store`，切换

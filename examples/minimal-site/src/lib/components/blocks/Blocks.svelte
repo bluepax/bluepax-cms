@@ -2,10 +2,11 @@
   import { knownBlock, type DeliveredBlock } from '@bluepax/cms-client';
   import type { BlockContext } from '#lib/blocks.ts';
   import Cards from './Cards.svelte';
+  import CatalogList from './CatalogList.svelte';
+  import CategoryEntry from './CategoryEntry.svelte';
   import ContactCta from './ContactCta.svelte';
   import Hero from './Hero.svelte';
   import Logos from './Logos.svelte';
-  import PendingBlock from './PendingBlock.svelte';
   import PostsBlock from './PostsBlock.svelte';
   import RichText from './RichText.svelte';
   import ServiceNetwork from './ServiceNetwork.svelte';
@@ -39,7 +40,9 @@
     <RichText {block} />
   {:else if block?.type === 'service-network'}
     <ServiceNetwork {block} {ctx} />
-  {:else if block?.type === 'category-entry' || block?.type === 'catalog-list'}
-    <PendingBlock {block} />
+  {:else if block?.type === 'category-entry'}
+    <CategoryEntry {block} {ctx} />
+  {:else if block?.type === 'catalog-list'}
+    <CatalogList {block} />
   {/if}
 {/each}

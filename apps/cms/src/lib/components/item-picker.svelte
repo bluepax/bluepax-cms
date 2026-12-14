@@ -20,29 +20,38 @@
   import { m } from '#lib/paraglide/messages.js';
   import { statusClass, statusText } from '#lib/pages.ts';
 
-  // Picks the related items of a catalog item, in order. The chosen ones are a list that can
-  // be reordered; "add" searches /catalog/picker. It must not render its own <form>: it sits
-  // inside the item editor's form.
+  // Picks catalog items by hand, in order: the related items of a catalog item or of a post,
+  // and the items of a catalog list block. The chosen ones are a list that can be reordered;
+  // "add" searches /catalog/picker. It must not render its own <form>: it sits inside the
+  // form of an editor.
   let {
     id,
+    label,
+    hint,
+    empty = m.catalog_item_related_empty(),
     value,
     known = $bindable(),
     locale,
-    exceptId,
+    exceptId = '',
     max,
     invalid = false,
     onchange,
   }: {
     id: string;
+    label: string;
+    hint: string;
+    /** What stands in place of the list while nothing is chosen. */
+    empty?: string;
     /** Chosen item IDs, in order. */
     value: string[];
     /** Items the picker knows by ID, to show the chosen ones; results are added to it. */
     known: Record<string, PickedItem>;
     locale: string;
     /** The item being edited, which cannot relate to itself. */
-    exceptId: string;
+    exceptId?: string;
     max: number;
-    invalid?: boolean;
+    /** Whether the whole list failed, or which of its entries did. */
+    invalid?: boolean | ((index: number) => boolean);
     onchange: (ids: string[]) => void;
   } = $props();
 
@@ -54,7 +63,9 @@
 
   async function search() {
     loading = true;
-    const params = `locale=${encodeURIComponent(locale)}&q=${encodeURIComponent(query)}&except=${encodeURIComponent(exceptId)}`;
+    const params =
+      `locale=${encodeURIComponent(locale)}&q=${encodeURIComponent(query)}` +
+      (exceptId ? `&except=${encodeURIComponent(exceptId)}` : '');
     try {
       const response = await fetch(`/catalog/picker?${params}`);
       const body = (await response.json()) as { items: PickedItem[] };
@@ -86,16 +97,16 @@
 </script>
 
 <div class="grid gap-2" role="group" aria-labelledby="{id}-label">
-  <span id="{id}-label" class="text-sm font-medium">{m.catalog_item_related()}</span>
+  <span id="{id}-label" class="text-sm font-medium">{label}</span>
   {#if value.length === 0}
-    <p class="text-muted-foreground text-sm">{m.catalog_item_related_empty()}</p>
+    <p class="text-muted-foreground text-sm">{empty}</p>
   {:else}
     <ol class="grid gap-1" data-list={id}>
       {#each value as itemId, index (itemId)}
         {@const item = known[itemId]}
         <li
           class="flex items-center gap-1 rounded-md border px-2 py-1 text-sm"
-          class:border-destructive={invalid}
+          class:border-destructive={typeof invalid === 'function' ? invalid(index) : invalid}
         >
           <span class="text-muted-foreground w-5 font-mono text-xs">{index + 1}</span>
           <span class="flex-1 truncate">
@@ -217,5 +228,5 @@
       {/if}
     </div>
   {/if}
-  <p class="text-muted-foreground text-xs">{m.catalog_item_related_hint({ max })}</p>
+  <p class="text-muted-foreground text-xs">{hint}</p>
 </div>

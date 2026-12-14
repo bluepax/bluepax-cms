@@ -83,6 +83,7 @@ const FIELD_NAMES: Record<string, () => string> = {
   categoryIds: m.posts_categories,
   tagIds: m.posts_tags,
   authorIds: m.posts_authors,
+  catalogItemIds: m.posts_catalog_items,
   // Catalog items.
   name: m.catalog_items_name,
   description: m.catalog_item_description,

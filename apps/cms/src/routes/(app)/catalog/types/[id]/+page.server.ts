@@ -2,6 +2,7 @@ import { error, redirect } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { CATALOG_MANAGE, catalogAction } from '#lib/server/catalog-actions.ts';
 import { requirePermission } from '#lib/server/guard.ts';
+import { catalogTypeUses } from '#lib/server/modules/catalog/references.ts';
 import { deleteType, getType, typeInput, updateType } from '#lib/server/modules/catalog/types.ts';
 import { contentLanguages } from '#lib/server/modules/site/settings.ts';
 import { getDatabase } from '#lib/server/runtime.ts';
@@ -11,7 +12,13 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
   requirePermission(locals, CATALOG_MANAGE);
   const type = await getType(getDatabase(), params.id);
   if (!type) error(404, m.error_not_found());
-  return { type, created: url.searchParams.has('created') };
+  const { primary } = await contentLanguages(getDatabase());
+  return {
+    type,
+    created: url.searchParams.has('created'),
+    // Where the type is used outside the catalog: what is used cannot be deleted.
+    uses: await catalogTypeUses(getDatabase(), type, primary),
+  };
 };
 
 export const actions: Actions = {

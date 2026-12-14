@@ -100,6 +100,15 @@ export const navItems = pgTable(
     }),
     /** A post instead of a URL (docs/adr/0010). */
     postId: uuid('post_id').references(() => posts.id, { onDelete: 'restrict' }),
+    // The catalog's tables come after this module's (the catalog is optional and migrates
+    // later), so these three have no foreign key: the catalog module refuses to delete what a
+    // menu item names, under the row lock the menu item takes when it is saved (docs/adr/0040).
+    /** A catalog type's page instead of a URL. */
+    catalogTypeId: uuid('catalog_type_id'),
+    /** A catalog category's page instead of a URL. */
+    catalogCategoryId: uuid('catalog_category_id'),
+    /** A catalog item instead of a URL. */
+    catalogItemId: uuid('catalog_item_id'),
     newTab: boolean('new_tab').notNull().default(false),
     ...timestamps,
   },
@@ -109,5 +118,8 @@ export const navItems = pgTable(
     index('nav_items_page_idx').on(t.pageId),
     index('nav_items_post_category_idx').on(t.postCategoryId),
     index('nav_items_post_idx').on(t.postId),
+    index('nav_items_catalog_type_idx').on(t.catalogTypeId),
+    index('nav_items_catalog_category_idx').on(t.catalogCategoryId),
+    index('nav_items_catalog_item_idx').on(t.catalogItemId),
   ],
 );

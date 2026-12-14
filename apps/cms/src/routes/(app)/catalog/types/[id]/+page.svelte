@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import CatalogUses from '#lib/components/catalog-uses.svelte';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -50,6 +51,8 @@
   texts={{ create: m.catalog_types_created() }}
   errorText={(code) => definitionError(code, form)}
 />
+
+<CatalogUses uses={data.uses} />
 
 <form method="POST" action="?/update" use:enhance={keepValues} class="max-w-3xl">
   <Card.Root>

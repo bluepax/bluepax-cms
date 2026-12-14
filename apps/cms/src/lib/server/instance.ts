@@ -9,8 +9,10 @@ import {
 } from '@bluepax/core';
 import { schema, type Database, type Executor } from '@bluepax/db';
 import {
+  BLOCK_KEYS,
   CONFIG_VERSION,
   validateConfig,
+  type BlockKey,
   type InstanceConfig,
   type SiteType,
 } from '@bluepax/presets';
@@ -133,6 +135,8 @@ export async function initializeInstance(
     await seedDefaultRoles(tx, options.registry.editorPermissions(active));
     // The optional modules among them have their grant now; switching them later adds nothing.
     await grantEditorPermissions(tx, options.registry);
+    // Their blocks are what the configuration lists: nothing is added to it later.
+    await offerModuleBlocks(tx, options.registry, { add: false });
     // The post categories of the configuration; the blog preset brings a default one.
     await seedPostCategories(tx, config.posts.categories);
     // The catalog types, categories, specs and brands of the configuration (both presets: none).
@@ -198,6 +202,69 @@ export async function grantEditorPermissions(
     .set({ editorGrantedAt: sql`now()` })
     .where(inArray(schema.instanceModules.moduleId, due));
   return grants;
+}
+
+export interface BlockOfferOfModule {
+  module: OptionalModuleId;
+  /** Blocks that joined the available blocks now. */
+  blocks: BlockKey[];
+}
+
+/**
+ * Settles the blocks of every optional module that is active and never had that done (chapter
+ * 3, "模块开关"; docs/adr/0037, 0040): once per module, the first time it is on with its code in
+ * place. With `add` the module's blocks join the available blocks — when an admin switches it
+ * on, and at the first start of the version that made blocks 7 and 8 editable, for an instance
+ * that had the catalog on already (`grantedOnly`: modules that had their editor grant before).
+ * Without `add` the modules only get their mark, and the list stays as it is: at
+ * initialisation the configuration says which blocks are available, and a module whose code
+ * arrives with a new version leaves the list to the admin. Later the list is the admin's
+ * either way: a block they untick stays out. Returns the modules marked now, with the blocks
+ * that were new to the list.
+ */
+export async function offerModuleBlocks(
+  db: Executor,
+  registry: ModuleRegistry,
+  options: { add: boolean; grantedOnly?: boolean },
+): Promise<BlockOfferOfModule[]> {
+  const rows = await db
+    .select({
+      id: schema.instanceModules.moduleId,
+      offered: schema.instanceModules.blocksOfferedAt,
+      granted: schema.instanceModules.editorGrantedAt,
+    })
+    .from(schema.instanceModules)
+    .where(eq(schema.instanceModules.enabled, true))
+    .for('update');
+  const known = new Set<string>(OPTIONAL_MODULES);
+  const on = rows.map((r) => r.id).filter((id): id is OptionalModuleId => known.has(id));
+  const active = registry.resolveEnabled(on);
+  const due = rows
+    .filter((r) => r.offered === null && (!options.grantedOnly || r.granted !== null))
+    .map((r) => r.id as OptionalModuleId)
+    .filter((id) => active.has(id))
+    .sort();
+  if (due.length === 0) return [];
+  const offers: BlockOfferOfModule[] = [];
+  for (const module of due) {
+    const provided = registry.get(module)?.blocks ?? [];
+    let blocks: BlockKey[] = [];
+    if (options.add && provided.length > 0) {
+      const { before, after } = await updateInstanceConfig(db, (config) => {
+        config.blocks.available = BLOCK_KEYS.filter(
+          (key) => config.blocks.available.includes(key) || provided.includes(key),
+        );
+        return config;
+      });
+      blocks = after.blocks.available.filter((key) => !before.blocks.available.includes(key));
+    }
+    offers.push({ module, blocks });
+  }
+  await db
+    .update(schema.instanceModules)
+    .set({ blocksOfferedAt: sql`now()` })
+    .where(inArray(schema.instanceModules.moduleId, due));
+  return offers;
 }
 
 async function createFirstAdmin(db: Executor, admin: Omit<NewUser, 'roleId'>): Promise<string> {

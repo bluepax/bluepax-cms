@@ -11,14 +11,9 @@ import {
   type OptionalModuleId,
 } from '@bluepax/core';
 import { schema, type Database, type Executor } from '@bluepax/db';
-import { BLOCK_KEYS, type BlockKey } from '@bluepax/presets';
 import { sql } from 'drizzle-orm';
 import { audit } from './audit.ts';
-import {
-  enabledOptionalModules,
-  grantEditorPermissions,
-  updateInstanceConfig,
-} from './instance.ts';
+import { enabledOptionalModules, grantEditorPermissions, offerModuleBlocks } from './instance.ts';
 import { blockUsage } from './modules/pages/block-usage.ts';
 import { emitSiteUpdated } from './webhooks/outbox.ts';
 
@@ -156,14 +151,11 @@ export async function switchModule(
       });
     // Modules that are active for the first time through this switch: the editor role gets
     // their content permissions and their blocks join the available blocks. Both happen once;
-    // later switches leave the role and the list to the admin (docs/adr/0037).
+    // later switches leave the role and the list to the admin (docs/adr/0037, 0040).
     const grants = enabled ? await grantEditorPermissions(tx, registry) : [];
     const granted = grants.flatMap((grant) => grant.permissions);
-    const blocksAdded = await offerBlocksOf(
-      tx,
-      registry,
-      grants.map((grant) => grant.module),
-    );
+    const offers = enabled ? await offerModuleBlocks(tx, registry, { add: true }) : [];
+    const blocksAdded = offers.flatMap((offer) => offer.blocks);
     await audit(tx, {
       action: enabled ? 'site.module_enable' : 'site.module_disable',
       actorId: actor.id,
@@ -177,31 +169,16 @@ export async function switchModule(
   });
 }
 
-/** Adds the blocks of the given modules to the available blocks; returns those that were new. */
-async function offerBlocksOf(
-  tx: Executor,
-  registry: ModuleRegistry,
-  modules: readonly ModuleId[],
-): Promise<BlockKey[]> {
-  const provided = new Set(modules.flatMap((module) => registry.get(module)?.blocks ?? []));
-  if (provided.size === 0) return [];
-  const { before, after } = await updateInstanceConfig(tx, (config) => {
-    config.blocks.available = BLOCK_KEYS.filter(
-      (key) => config.blocks.available.includes(key) || provided.has(key),
-    );
-    return config;
-  });
-  return after.blocks.available.filter((key) => !before.blocks.available.includes(key));
-}
-
 /**
  * At startup: optional modules that are on and whose code arrived with this version (a preset
  * had switched them on before they existed) get their editor grant now, like a module an admin
- * switches on for the first time. Nothing happens on later starts.
+ * switches on for the first time. Their blocks do not join the available blocks: that list
+ * stays the admin's (docs/adr/0037). Nothing happens on later starts.
  */
 export async function grantArrivedModules(db: Database, registry: ModuleRegistry) {
   return db.transaction(async (tx) => {
     const grants = await grantEditorPermissions(tx, registry);
+    await offerModuleBlocks(tx, registry, { add: false });
     for (const grant of grants) {
       if (grant.permissions.length === 0) continue;
       await audit(tx, {
@@ -212,6 +189,33 @@ export async function grantArrivedModules(db: Database, registry: ModuleRegistry
       });
     }
     return grants;
+  });
+}
+
+/**
+ * At startup, before `grantArrivedModules`: a module that was on and in use before its blocks
+ * could be edited gets them into the available blocks now (docs/adr/0040) — the catalog of an
+ * instance from before blocks 7 and 8, which would otherwise have to find the ticks itself.
+ * The migration that added the mark left it open for the catalog only, and modules whose code
+ * arrives with this version (no editor grant yet) are not touched here. Audited per module
+ * that added blocks, announced with `site.updated`; nothing happens on later starts, and a
+ * block the admin unticks afterwards stays out.
+ */
+export async function offerArrivedBlocks(db: Database, registry: ModuleRegistry) {
+  return db.transaction(async (tx) => {
+    const offers = (await offerModuleBlocks(tx, registry, { add: true, grantedOnly: true })).filter(
+      (offer) => offer.blocks.length > 0,
+    );
+    for (const offer of offers) {
+      await audit(tx, {
+        action: 'site.module_blocks_offer',
+        targetType: 'module',
+        targetId: offer.module,
+        details: { blocksAdded: offer.blocks },
+      });
+    }
+    if (offers.length > 0) await emitSiteUpdated(tx);
+    return offers;
   });
 }
 

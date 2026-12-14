@@ -4,6 +4,7 @@
   import RevisionHistory from '#lib/components/revision-history.svelte';
   import ScheduleMark from '#lib/components/schedule-mark.svelte';
   import TranslationFields from '#lib/components/translation-fields.svelte';
+  import CatalogUses from '#lib/components/catalog-uses.svelte';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -108,6 +109,8 @@
     <Alert.Description>{m.catalog_item_copied()}</Alert.Description>
   </Alert.Root>
 {/if}
+
+<CatalogUses uses={data.uses} />
 
 {#if data.translation}
   {#key `${data.item.id}:${data.translation.locale}:${new Date(data.translation.updatedAt).getTime()}:${new Date(data.item.updatedAt).getTime()}`}
