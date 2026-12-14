@@ -279,6 +279,155 @@ export const postListSchema = listOf(postSummarySchema, 'PostList');
 export const termListSchema = listOf(termSchema, 'TermList');
 export const authorListSchema = listOf(authorSchema, 'AuthorList');
 
+// ---------------------------------------------------------------------------------------------
+// Catalog (chapter 6, "目录接口"; docs/adr/0039). Names of catalog types, specs, options and
+// brands are in the requested language, else in the primary one.
+
+export const catalogTypeRefSchema = z
+  .object({
+    id: z.uuid(),
+    key: z.string().describe('The `{type}` of `/catalog/{type}/…` and of the route templates'),
+    name: z.string(),
+    path: path
+      .nullable()
+      .describe('The type page; null while the type has no category in the language'),
+  })
+  .meta({ id: 'CatalogTypeRef' });
+
+export const catalogCategoryRefSchema = z
+  .object({ id: z.uuid(), slug: z.string(), name: z.string(), path })
+  .meta({ id: 'CatalogCategoryRef' });
+
+export const catalogBrandSchema = z
+  .object({ id: z.uuid(), key: z.string(), name: z.string(), logo: mediaSchema.nullable() })
+  .meta({ id: 'CatalogBrand' });
+
+const catalogSpecOption = z.object({ key: z.string(), label: z.string() });
+
+export const catalogSpecValueSchema = z
+  .object({
+    key: z.string(),
+    name: z.string(),
+    unit: z.string().describe('E.g. `mm`; empty without one'),
+    type: z.enum(['number', 'text', 'enum']),
+    onCard: z.boolean().describe('Whether item cards show this spec'),
+    number: z.number().nullable().describe('The value of a number spec, else null'),
+    text: z
+      .string()
+      .nullable()
+      .describe('The text of a text spec in the requested language, else null'),
+    options: z
+      .array(catalogSpecOption)
+      .describe('The chosen options of an enum spec, in dictionary order; else empty'),
+  })
+  .meta({ id: 'CatalogSpecValue' });
+
+export const catalogItemSummarySchema = z
+  .object({
+    id: z.uuid(),
+    locale: z.string(),
+    slug: z.string(),
+    path,
+    name: z.string(),
+    model: z.string().describe('Item or model number; empty without one'),
+    summary: z.string().describe('The one-sentence answer of the item (`seo.summary`)'),
+    image: mediaSchema.nullable().describe('The first image of the gallery'),
+    category: catalogCategoryRefSchema,
+    brand: catalogBrandSchema
+      .nullable()
+      .describe('Null without a brand, and while the brand dictionary is switched off'),
+    specs: z
+      .array(catalogSpecValueSchema)
+      .describe(
+        'Values of the specs that apply to the item: on a card (lists, related items) those marked for cards, on the item itself all of them',
+      ),
+    publishedAt: nullableDate,
+    modifiedAt: nullableDate,
+  })
+  .meta({ id: 'CatalogItemSummary' });
+
+export const catalogItemSchema = catalogItemSummarySchema
+  .extend({
+    type: catalogTypeRefSchema,
+    description: z.record(z.string(), z.unknown()).describe('Rich text JSON (see /schema/blocks)'),
+    descriptionHtml: z.string(),
+    applications: z.array(z.string()).describe('Where the item is used, one short text each'),
+    gallery: z.array(mediaSchema),
+    downloads: z.array(
+      z.object({
+        title: z.string().describe('In the requested language, else in the primary one'),
+        file: mediaSchema,
+      }),
+    ),
+    related: z
+      .array(catalogItemSummarySchema)
+      .describe('Related items that are published in the language, in the editor’s order'),
+    media: mediaMap,
+    seo: seoSchema.describe('JSON-LD: a Product with its breadcrumb; no price'),
+  })
+  .meta({ id: 'CatalogItem' });
+
+export const catalogCategorySchema = z
+  .object({
+    id: z.uuid(),
+    locale: z.string(),
+    slug: z.string(),
+    name: z.string(),
+    description: z.string(),
+    cover: mediaSchema.nullable(),
+    showFilters: z.boolean().describe('Whether the frontend shows the filters on this category'),
+    itemCount: z.int().describe('Published items of the category in the language'),
+    path,
+    seo: seoSchema,
+  })
+  .meta({ id: 'CatalogCategory' });
+
+export const catalogCategoryListSchema = z
+  .object({
+    locale: z.string(),
+    type: catalogTypeRefSchema
+      .extend({
+        seo: seoSchema.nullable().describe('For the type page; null while there is none'),
+      })
+      .meta({ id: 'CatalogType' }),
+    categories: z.array(catalogCategorySchema).describe('In the editor’s order; not paged'),
+  })
+  .meta({ id: 'CatalogCategoryList' });
+
+export const catalogFiltersSchema = z
+  .object({
+    brands: z.array(catalogBrandSchema).describe('Brands of the published items, for `brand`'),
+    specs: z.array(
+      z.object({
+        key: z.string().describe('For `spec.<key>`, or `spec.<key>.min` / `.max`'),
+        name: z.string(),
+        unit: z.string(),
+        type: z.enum(['number', 'enum']),
+        options: z.array(catalogSpecOption).describe('Enum specs: the options in use'),
+        min: z.number().nullable().describe('Number specs: the smallest value in use'),
+        max: z.number().nullable().describe('Number specs: the largest value in use'),
+      }),
+    ),
+  })
+  .describe(
+    'What the list can be filtered by: of the catalog type, or of the category when `category` is given. Without counts, and the same whatever other filters are set',
+  )
+  .meta({ id: 'CatalogFilters' });
+
+export const catalogItemListSchema = z
+  .object({
+    items: z.array(catalogItemSummarySchema),
+    page: z.int(),
+    pageSize: z.int(),
+    total: z.int(),
+    type: catalogTypeRefSchema,
+    category: catalogCategoryRefSchema
+      .nullable()
+      .describe('The category of the `category` filter, else null'),
+    filters: catalogFiltersSchema,
+  })
+  .meta({ id: 'CatalogItemList' });
+
 // Site search (chapter 6, "站内搜索"; docs/adr/0024).
 
 export const searchHighlightSchema = z
@@ -295,18 +444,26 @@ export const searchResultSchema = z
     locale: z.string(),
     slug: z.string(),
     path,
-    title: z.string().describe('Title, or the name of a category, tag or author'),
+    title: z.string().describe('Title, or the name of a category, tag, author or catalog item'),
     excerpt: z
       .string()
       .describe(
-        'Post: excerpt (else SEO description); page: SEO description or summary; category, tag: description; author: bio or job title',
+        'Post: excerpt (else SEO description); page: SEO description or summary; category, tag, catalog category: description; author: bio or job title; catalog item: one-sentence summary (else SEO description)',
       ),
     snippet: z
       .string()
       .describe('About 160 characters around the first match in the text, `…` where cut'),
     highlights: z.array(searchHighlightSchema).describe('Empty when the match is not in `snippet`'),
-    publishedAt: nullableDate.describe('Pages and posts; null for categories, tags and authors'),
-    cover: mediaSchema.nullable().describe('The cover of a post; null for other types'),
+    publishedAt: nullableDate.describe(
+      'Pages, posts and catalog items; null for categories, tags and authors',
+    ),
+    cover: mediaSchema
+      .nullable()
+      .describe('The cover of a post or the first image of a catalog item; null for other types'),
+    model: z
+      .string()
+      .nullable()
+      .describe('The model of a catalog item (may be empty); null for other types'),
   })
   .meta({ id: 'SearchResult' });
 
@@ -355,6 +512,9 @@ const routeTemplates = z.object({
   postCategory: z.string(),
   tag: z.string(),
   author: z.string(),
+  catalogType: z.string().describe('`{type}` is the key of a catalog type'),
+  catalogCategory: z.string().describe('`{category}` is the slug of the category'),
+  catalogItem: z.string(),
 });
 
 export const siteSchema = z
@@ -380,6 +540,18 @@ export const siteSchema = z
       themeColor: z.string(),
     }),
     modules: z.array(z.string()).describe('Active modules, core and optional'),
+    catalogTypes: z
+      .array(
+        z.object({
+          id: z.uuid(),
+          key: z.string(),
+          name: z.string(),
+          paths: z
+            .record(z.string(), path)
+            .describe('The type page per language that has one (a category in it)'),
+        }),
+      )
+      .describe('Enabled catalog types in their order; empty while the catalog module is off'),
     frontend: z.object({
       baseUrl: z.url(),
       routes: routeTemplates,
@@ -435,11 +607,38 @@ export const resolutionSchema = z
   .discriminatedUnion('status', [
     z.object({
       status: z.literal(200),
-      type: z.enum(['page', 'post', 'postCategory', 'tag', 'author']),
-      route: z.enum(['home', 'page', 'post', 'postCategory', 'tag', 'author']),
+      type: z.enum([
+        'page',
+        'post',
+        'postCategory',
+        'tag',
+        'author',
+        'catalogType',
+        'catalogCategory',
+        'catalogItem',
+      ]),
+      route: z.enum([
+        'home',
+        'page',
+        'post',
+        'postCategory',
+        'tag',
+        'author',
+        'catalogType',
+        'catalogCategory',
+        'catalogItem',
+      ]),
       id: z.uuid(),
       locale: z.string(),
-      slug: z.string(),
+      slug: z.string().describe('The slug in that language; the key of a catalog type'),
+      catalogType: z
+        .string()
+        .optional()
+        .describe('Catalog content: the key of its type, for `GET /catalog/{type}/…`'),
+      category: z
+        .string()
+        .optional()
+        .describe('Catalog categories and items: the slug of the category in that language'),
       path,
       alternates: z.record(z.string(), path).describe('Address per published language'),
     }),
@@ -477,6 +676,7 @@ export const previewSchema = z
   .discriminatedUnion('type', [
     z.object({ type: z.literal('page'), ...previewMeta, page: pageSchema }),
     z.object({ type: z.literal('post'), ...previewMeta, post: postSchema }),
+    z.object({ type: z.literal('catalogItem'), ...previewMeta, item: catalogItemSchema }),
   ])
   .meta({ id: 'Preview' });
 
@@ -546,6 +746,12 @@ export const llmsSchema = z
         pages: z.array(llmsLink),
         posts: z.array(llmsLink).describe('The latest 50 posts'),
         categories: z.array(llmsLink),
+        catalog: z
+          .array(llmsLink)
+          .describe(
+            'Catalog types, each followed by its categories; empty while the module is off',
+          ),
+        catalogItems: z.array(llmsLink).describe('The latest 50 catalog items'),
       }),
     ),
     text: z.string().describe('The whole llms.txt (llmstxt.org)'),
@@ -664,6 +870,16 @@ export type RelationTypeOption = z.infer<typeof relationTypeSchema>;
 export type RegionalOffice = z.infer<typeof regionalOfficeSchema>;
 export type Region = z.infer<typeof regionSchema>;
 export type RegionList = z.infer<typeof regionListSchema>;
+export type CatalogTypeRef = z.infer<typeof catalogTypeRefSchema>;
+export type CatalogCategoryRef = z.infer<typeof catalogCategoryRefSchema>;
+export type CatalogBrand = z.infer<typeof catalogBrandSchema>;
+export type CatalogSpecValue = z.infer<typeof catalogSpecValueSchema>;
+export type CatalogItemSummary = z.infer<typeof catalogItemSummarySchema>;
+export type CatalogItem = z.infer<typeof catalogItemSchema>;
+export type CatalogCategory = z.infer<typeof catalogCategorySchema>;
+export type CatalogCategoryList = z.infer<typeof catalogCategoryListSchema>;
+export type CatalogFilters = z.infer<typeof catalogFiltersSchema>;
+export type CatalogItemList = z.infer<typeof catalogItemListSchema>;
 export type Resolution = z.infer<typeof resolutionSchema>;
 export type Preview = z.infer<typeof previewSchema>;
 export type BlockSchemas = z.infer<typeof blockSchemasSchema>;
