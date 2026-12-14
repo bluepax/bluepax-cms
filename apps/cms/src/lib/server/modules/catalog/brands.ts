@@ -55,14 +55,8 @@ function logoUses(logo: string | null): MediaUse[] {
 
 const SETTINGS_KEY = 'catalog';
 
-/** Whether catalog items have a brand; on until someone switches the dictionary off. */
-export async function brandsEnabled(db: Executor): Promise<boolean> {
-  const [row] = await db
-    .select({ value: schema.settings.value })
-    .from(schema.settings)
-    .where(eq(schema.settings.key, SETTINGS_KEY));
-  return (row?.value as { brandsEnabled?: unknown } | undefined)?.brandsEnabled !== false;
-}
+// Whether catalog items have a brand; on until someone switches the dictionary off.
+export { brandsEnabled } from './common.ts';
 
 /** Switches the brand dictionary on or off. Brands and the items' brands are kept either way. */
 export async function setBrandsEnabled(

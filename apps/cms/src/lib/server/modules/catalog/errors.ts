@@ -23,6 +23,16 @@ export const CATALOG_ERROR_CODES = [
   'has_categories',
   /** The category still has items; `count` says how many. */
   'has_items',
+  /**
+   * The language version of the category still has published items in that language, whose
+   * addresses need it; `count` says how many (docs/adr/0038).
+   */
+  'has_live_items',
+  /**
+   * The item's category does not exist in a language the publication would put live, so the
+   * item would have no address there; `locales` names the languages (docs/adr/0038).
+   */
+  'category_language',
   /** The instance has as many of these as it may have. */
   'too_many',
   /** A media item does not fit its field; `reason` is the media error code. */
@@ -51,9 +61,12 @@ export interface CatalogErrorDetails {
   reason?: string;
   /** `slug_taken`: name of the record that has it. */
   title?: string;
-  /** `in_use`, `has_categories`, `has_items`: how many. */
+  /** `in_use`, `has_categories`, `has_items`, `has_live_items`: how many. */
   count?: number;
-  /** `shared_confirm`: the other published languages the shared changes reach. */
+  /**
+   * `shared_confirm`: the other published languages the shared changes reach.
+   * `category_language`: the languages the category has no version in.
+   */
   locales?: string[];
 }
 

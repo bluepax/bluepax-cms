@@ -228,22 +228,46 @@ export async function createInitialAdmin(
   });
 }
 
-/** The current configuration in the config-file format (no secrets). */
-export async function exportInstanceConfig(db: Executor): Promise<InstanceConfig> {
+/**
+ * The configuration without the sections that live in tables of their own (`posts`: the post
+ * categories, `catalog`: its types, categories and dictionaries).
+ */
+export type InstanceSettings = Omit<InstanceConfig, 'posts' | 'catalog'>;
+
+/**
+ * The stored configuration sections and the module switches: what requests need all the time
+ * (languages, the frontend, the route templates, storage…). Two queries, whatever the instance
+ * holds. The `posts` and `catalog` sections are read from their tables by `exportInstanceConfig`
+ * only, for the configuration export (chapter 2).
+ */
+export async function instanceSettings(db: Executor): Promise<InstanceSettings> {
   const rows = await db
     .select()
     .from(schema.settings)
     .where(inArray(schema.settings.key, [...SECTIONS]));
   const sections = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-  const config = validateConfig({
+  const settings: Partial<InstanceConfig> = validateConfig({
     version: CONFIG_VERSION,
     ...sections,
     modules: { enabled: await enabledOptionalModules(db) },
   });
+  // Validation fills these two in as empty; nobody should read them as the real ones.
+  delete settings.posts;
+  delete settings.catalog;
+  return settings as InstanceSettings;
+}
+
+/**
+ * The whole current configuration in the config-file format (no secrets): the settings and the
+ * definitions kept in tables. It reads every post category and the whole catalog dictionary, so
+ * it is for the export and for changes of the configuration, not for requests.
+ */
+export async function exportInstanceConfig(db: Executor): Promise<InstanceConfig> {
+  const settings = await instanceSettings(db);
   // Built from the categories of the current content languages, so it is always valid.
-  const codes = config.languages.content.map((l) => l.code);
+  const codes = settings.languages.content.map((l) => l.code);
   return {
-    ...config,
+    ...settings,
     posts: { categories: await postCategorySeeds(db, codes) },
     catalog: await catalogSeeds(db, codes),
   };

@@ -94,6 +94,8 @@ export const MAX_DOWNLOADS = 20;
 export const DOWNLOAD_TITLE_MAX_LENGTH = 200;
 export const MAX_RELATED = 12;
 export const SPEC_TEXT_MAX_LENGTH = 500;
+/** Longest language code accepted as the key of a text (BCP 47 tags are far shorter). */
+const LOCALE_MAX_LENGTH = 35;
 /** Significant digits of a number spec: what a double keeps exactly. */
 export const SPEC_NUMBER_DIGITS = 15;
 
@@ -600,10 +602,20 @@ export async function listItems(
   };
 }
 
-async function findItem(db: Executor, id: string, lock = false): Promise<ItemRow | undefined> {
+/**
+ * An item row, optionally locked. `edit` serialises the edits of one item (FOR NO KEY UPDATE) and
+ * lets other items take a key-share lock on it as their related item meanwhile: with FOR UPDATE,
+ * two items that list each other would wait for each other when saved at the same moment, and
+ * one of the saves would end as a deadlock. Only deleting the item needs `delete` (FOR UPDATE).
+ */
+async function findItem(
+  db: Executor,
+  id: string,
+  lock?: 'edit' | 'delete',
+): Promise<ItemRow | undefined> {
   if (!isUuid(id)) return undefined;
   const query = db.select().from(schema.catalogItems).where(eq(schema.catalogItems.id, id));
-  const [row] = lock ? await query.for('update') : await query;
+  const [row] = lock ? await query.for(lock === 'edit' ? 'no key update' : 'update') : await query;
   return row;
 }
 
@@ -760,7 +772,8 @@ const idList = (max: number) =>
 
 const specValueSchema = z.union([
   z.strictObject({ num: z.number() }),
-  z.strictObject({ text: z.record(z.string(), z.string()) }),
+  // Keys are content languages (checked against the instance's in resolveShared).
+  z.strictObject({ text: z.record(z.string().max(LOCALE_MAX_LENGTH), z.string()) }),
   z.strictObject({ options: z.array(z.uuid()) }),
 ]);
 
@@ -1013,7 +1026,10 @@ async function resolveShared(
       const texts: Localized = {};
       for (const [code, raw] of Object.entries(value.text)) {
         const text = raw.trim();
-        if (text.length > SPEC_TEXT_MAX_LENGTH) fail();
+        // An editor's save only brings texts of the content languages; stored ones (a working
+        // copy, a snapshot, the item a copy is made from) may still hold removed languages.
+        if (strict && checked && !languages.includes(code)) fail();
+        else if (text.length > SPEC_TEXT_MAX_LENGTH) fail();
         else if (text) texts[code] = text;
       }
       // Texts of languages the form does not show (removed content languages) are kept.
@@ -1257,7 +1273,7 @@ export async function createItemTranslation(
   try {
     await ctx.db.transaction(async (tx) => {
       await requireLanguage(tx, input.locale);
-      if (!(await findItem(tx, itemId, true))) throw new CatalogError('not_found');
+      if (!(await findItem(tx, itemId, 'edit'))) throw new CatalogError('not_found');
       if (await findTranslation(tx, itemId, input.locale)) {
         throw new CatalogError('translation_exists', { fields: ['locale'] });
       }
@@ -1330,7 +1346,7 @@ interface LanguageState {
 
 /** Locks an item's shared fields: the item row, then their working copy. */
 async function lockItem(tx: Executor, itemId: string): Promise<ItemState> {
-  const item = await findItem(tx, itemId, true);
+  const item = await findItem(tx, itemId, 'edit');
   if (!item) throw new CatalogError('not_found');
   return { item, sharedCopy: await findCopy(tx, TYPE, itemId, SHARED, true) };
 }
@@ -1508,10 +1524,37 @@ async function sharedReach(
 }
 
 /**
+ * An item's address is `/{locale}/{type}/{category}/{slug}` (chapter 6), so a language can only
+ * be live while the item's category exists in it (chapter 4; docs/adr/0038). Checks the category
+ * the publication of `locale` would leave the item in: for that language, and for the other
+ * published ones when the publication moves the item into another category. The category row is
+ * locked, so a language version of it cannot be deleted meanwhile (deleteCategoryTranslation).
+ */
+async function requireCategoryLanguages(
+  tx: Executor,
+  locale: string,
+  reach: { liveShared: ItemShared; shared: ItemShared; others: string[] },
+): Promise<void> {
+  const c = schema.categories;
+  const t = schema.categoriesTranslations;
+  const { categoryId } = reach.shared;
+  await tx.select({ id: c.id }).from(c).where(eq(c.id, categoryId)).for('key share');
+  const rows = await tx.select({ locale: t.locale }).from(t).where(eq(t.entityId, categoryId));
+  const has = new Set(rows.map((row) => row.locale));
+  const moved = categoryId !== reach.liveShared.categoryId;
+  const needed = moved ? [locale, ...reach.others] : [locale];
+  const missing = needed.filter((code) => !has.has(code)).sort();
+  if (missing.length > 0) {
+    throw new CatalogError('category_language', { fields: ['categoryId'], locales: missing });
+  }
+}
+
+/**
  * Publishes a locked language: its working copy (or the version itself when it is not live)
  * together with the shared fields' working copy. What must still hold is checked again (slug,
  * category, brand, related items, specs and options, media); then the content goes live, the
- * working copies are removed and a snapshot is stored. This is the one publish path of catalog
+ * working copies are removed and a snapshot is stored. The category must exist in the language
+ * (`category_language`). This is the one publish path of catalog
  * items (docs/adr/0037): by hand, and at the time of a scheduled publication, whose `claim`
  * must still be current (docs/adr/0021).
  */
@@ -1538,6 +1581,7 @@ async function publishLocked(
     changed: sharedChanged,
     others,
   } = await sharedReach(tx, itemId, locale, states.item, confirmShared);
+  await requireCategoryLanguages(tx, locale, { liveShared, shared, others });
 
   const own = rowContent(row);
   const content = copy ? readContent(copy.content) : own;
@@ -1676,7 +1720,10 @@ async function scheduleLocked(
   const { row, copy } = await lockLanguage(tx, itemId, locale);
   const parts = [copy, item.sharedCopy].filter((p) => p !== undefined);
   if (!canAct(row.status, copyState(parts), 'publish')) throw new CatalogError('no_changes');
-  const { changed, others } = await sharedReach(tx, itemId, locale, item, confirmShared);
+  const reach = await sharedReach(tx, itemId, locale, item, confirmShared);
+  // Told now rather than by a failed publication at the time; checked again then.
+  await requireCategoryLanguages(tx, locale, reach);
+  const { changed, others } = reach;
   const confirmed = changed ? others : [];
   const { previous } = await writeSchedule(
     tx,
@@ -1995,8 +2042,8 @@ async function freeSlug(tx: Executor, locale: string, slug: string): Promise<str
 
 /**
  * Copies an item into a category, which may belong to another catalog type (chapter 4): a new
- * item whose languages are all drafts, with the texts, gallery, downloads, brand, model and the
- * spec values that apply to the target category — as the editor shows them, working copies
+ * item whose languages are all drafts, with the texts (SEO fields too, except the canonical URL),
+ * gallery, downloads, brand, model and the spec values that apply to the target category — as the editor shows them, working copies
  * included. Related items, schedules and the version history are not copied; slugs avoid those
  * taken. The two items are independent afterwards.
  */
@@ -2054,7 +2101,9 @@ export async function copyItem(
           description: content.description,
           descriptionText: richTextPlain(content.description),
           applications: content.applications,
-          seo: content.seo,
+          // The canonical URL is an address: the source's would declare the copy a duplicate
+          // of the item it was made from. The copy starts without one.
+          seo: { ...content.seo, canonical: '' },
           createdBy: actor.id,
           updatedBy: actor.id,
         });
@@ -2087,7 +2136,7 @@ export async function deleteItemTranslation(
   actor: Actor,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    if (!(await findItem(tx, itemId, true))) throw new CatalogError('not_found');
+    if (!(await findItem(tx, itemId, 'edit'))) throw new CatalogError('not_found');
     const row = await findTranslation(tx, itemId, locale, true);
     if (!row) throw new CatalogError('not_found');
     const t = schema.catalogItemsTranslations;
@@ -2117,7 +2166,7 @@ export async function deleteItemTranslation(
  */
 export async function deleteItem(db: Database, itemId: string, actor: Actor): Promise<void> {
   await db.transaction(async (tx) => {
-    if (!(await findItem(tx, itemId, true))) throw new CatalogError('not_found');
+    if (!(await findItem(tx, itemId, 'delete'))) throw new CatalogError('not_found');
     const t = schema.catalogItemsTranslations;
     const versions = await tx
       .select({ locale: t.locale, slug: t.slug, status: t.status })

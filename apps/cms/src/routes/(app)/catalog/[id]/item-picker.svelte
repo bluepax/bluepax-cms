@@ -174,6 +174,7 @@
           event.stopPropagation();
           typed();
         }}
+        onchange={(event) => event.stopPropagation()}
         onkeydown={(event) => {
           // Enter would submit the item form around the picker.
           if (event.key === 'Enter') {

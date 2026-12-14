@@ -7,7 +7,7 @@ import type { ModuleId, ModuleRegistry } from '@bluepax/core';
 import type { Database } from '@bluepax/db';
 import { GTM_ORIGIN, repeatsContainer, type TrackingConfig } from '@bluepax/presets';
 import { audit } from '../../audit.ts';
-import { exportInstanceConfig, updateInstanceConfig } from '../../instance.ts';
+import { instanceSettings, updateInstanceConfig } from '../../instance.ts';
 import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import type { Actor } from '../site/settings.ts';
 import { configInputError } from '../site/values.ts';
@@ -75,7 +75,7 @@ export function siteTracking(
 }
 
 export async function readTracking(db: Database): Promise<TrackingConfig> {
-  return (await exportInstanceConfig(db)).tracking;
+  return (await instanceSettings(db)).tracking;
 }
 
 export interface TrackingInput {

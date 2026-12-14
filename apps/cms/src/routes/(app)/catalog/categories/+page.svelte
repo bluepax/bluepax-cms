@@ -36,6 +36,7 @@
 <h1 class="mb-4 text-2xl font-semibold">{m.nav_catalog()}</h1>
 <CatalogNav
   current="/catalog/categories"
+  items={data.catalogNav.items}
   categories={data.catalogNav.categories}
   manage={data.catalogNav.manage}
 />

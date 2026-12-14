@@ -1,6 +1,6 @@
 import { DEFAULT_ROUTE_TEMPLATES, ROUTE_KINDS, routeFixedSegments } from '@bluepax/presets';
 import { field, requirePermission } from '#lib/server/guard.ts';
-import { exportInstanceConfig } from '#lib/server/instance.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import { lines } from '#lib/server/modules/site/forms.ts';
 import { saveFrontend, saveRouteTemplates } from '#lib/server/modules/site/settings.ts';
 import { getDatabase } from '#lib/server/runtime.ts';
@@ -11,7 +11,7 @@ import type { Actions, PageServerLoad } from './$types';
 // (chapter 6, docs/adr/0011) and reserved slugs. Admin only (`site.manage`).
 export const load: PageServerLoad = async ({ locals }) => {
   requirePermission(locals, SITE_PERMISSION);
-  const { frontend, languages } = await exportInstanceConfig(getDatabase());
+  const { frontend, languages } = await instanceSettings(getDatabase());
   return {
     frontend,
     primary: languages.primary,

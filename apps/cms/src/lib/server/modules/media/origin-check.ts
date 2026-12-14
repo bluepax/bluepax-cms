@@ -20,7 +20,7 @@ import { and, desc, eq, gt, inArray, isNotNull, sql, type SQL } from 'drizzle-or
 import { audit } from '../../audit.ts';
 import { isUuid } from '../../content/status.ts';
 import { entryPath, publishedAddresses, routingSetup } from '../../content/routes.ts';
-import { exportInstanceConfig } from '../../instance.ts';
+import { instanceSettings } from '../../instance.ts';
 import { log } from '../../log.ts';
 import { fetchChecked, headerValue, type OutboundResult } from '../../security/outbound.ts';
 import type { Resolver } from '../../webhooks/target.ts';
@@ -373,7 +373,7 @@ export async function startStorageCheck(
   jobs: Pick<Jobs, 'send'>,
   input: { requester: CheckRequester; lines: readonly string[]; cmsOrigin: string },
 ): Promise<StorageCheckView> {
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   return requestStorageCheck(db, jobs, {
     requester: input.requester,
     urls: parseCheckUrls(input.lines, config.frontend.baseUrl),
@@ -426,7 +426,7 @@ export function digestOf(view: StorageCheckView, listed = 50): StorageCheckDiges
  * frontend's base URL itself when nothing is published.
  */
 export async function defaultCheckPages(db: Executor): Promise<string[]> {
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   const { templates, languages } = routingSetup(config);
   const base = config.frontend.baseUrl;
   const pt = schema.pagesTranslations;
@@ -715,7 +715,7 @@ async function checkBasis(db: Executor, localBaseUrl: string) {
     () => mediaDistribution(db),
     () => r2PublicBaseUrl(db),
     () => webhookState(db),
-    () => exportInstanceConfig(db),
+    () => instanceSettings(db),
   ]);
   return {
     basis: {

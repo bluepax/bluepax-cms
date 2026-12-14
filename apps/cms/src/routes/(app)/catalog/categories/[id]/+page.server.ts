@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { CATALOG_CATEGORIES, catalogAction, loadOr404 } from '#lib/server/catalog-actions.ts';
 import { field, requirePermission } from '#lib/server/guard.ts';
-import { exportInstanceConfig } from '#lib/server/instance.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
 import {
   categoryInput,
@@ -20,7 +20,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
   requirePermission(locals, CATALOG_CATEGORIES);
   const { db, storage } = mediaContext();
   const category = await loadOr404(() => getCategory(db, params.id));
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   const existing = category.translations.map((t) => t.locale);
   const primary = config.languages.primary;
   const fallback = existing.includes(primary) ? primary : (existing[0] ?? primary);

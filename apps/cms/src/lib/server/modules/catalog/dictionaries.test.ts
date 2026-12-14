@@ -331,18 +331,21 @@ describe.skipIf(!baseUrl)('catalog definitions', { timeout: 60_000 }, () => {
       ).toEqual({ code: 'media', fields: ['logo'], reason: 'not_found' });
       const document = await uploadMedia(
         media,
-        { name: 'terms.pdf', data: Buffer.from('%PDF-1.4\n%%EOF\n') },
+        {
+          name: 'terms.pdf',
+          data: Buffer.from(
+            '%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << >>\n%%EOF\n',
+          ),
+        },
         null,
         LIMITS,
         actor,
-      ).catch(() => null);
-      if (document) {
-        expect(await refused(createBrand(media, { ...brand, logo: document.id }, actor))).toEqual({
-          code: 'media',
-          fields: ['logo'],
-          reason: 'not_image',
-        });
-      }
+      );
+      expect(await refused(createBrand(media, { ...brand, logo: document.id }, actor))).toEqual({
+        code: 'media',
+        fields: ['logo'],
+        reason: 'not_image',
+      });
       expect(await listBrands(db)).toEqual([]);
     });
 
@@ -647,8 +650,15 @@ describe.skipIf(!baseUrl)('catalog definitions', { timeout: 60_000 }, () => {
         { specId: ids.material!, optionId: ids.steel! },
         { specId: ids.material!, optionId: ids.brass! },
       ]);
+      // Only values an item shows count (docs/adr/0038): a spec has to apply to the item.
+      const noteSpec = { ...spec({}), name: { en: 'Spec' }, sortOrder: 3 };
+      await updateSpec(db, ids.note!, { ...noteSpec, scopeCategories: [ids.hardware!] }, actor);
+      await db
+        .insert(schema.specScopes)
+        .values({ specId: ids.length!, catalogTypeId: ids.products! });
       ids.washer = await item(ids.products!, ids.hardware!);
       const copy = await sharedCopy(ids.washer, {
+        categoryId: ids.hardware,
         brandId: null,
         specs: {
           [ids.note!]: { text: { en: 'Hand made' } },
@@ -678,25 +688,77 @@ describe.skipIf(!baseUrl)('catalog definitions', { timeout: 60_000 }, () => {
         count: 1,
       });
       // The live item holds two options: "several options" cannot be switched off.
-      const single = { ...spec({}), name: { en: 'Material' }, multiple: false };
+      const single = {
+        ...spec({}),
+        name: { en: 'Material' },
+        multiple: false,
+        scopeCategories: [ids.hardware!],
+      };
       expect(await refused(updateSpec(db, ids.material!, single, actor))).toEqual({
         code: 'in_use',
         fields: ['multiple'],
         count: 1,
       });
 
-      await db.delete(schema.catalogItemSpecs).where(eq(schema.catalogItemSpecs.itemId, ids.bolt!));
-      await deleteSpec(db, ids.length!, actor);
-      await deleteOption(db, ids.steel!, actor);
+      // The item moves to a category the material does not apply to: its values stay stored,
+      // hidden, and no longer hold anything back. The length applies there too and still counts.
+      const valuesOf = async (specId: string) =>
+        (
+          await db
+            .select({ optionId: schema.catalogItemSpecs.optionId })
+            .from(schema.catalogItemSpecs)
+            .where(eq(schema.catalogItemSpecs.specId, specId))
+        ).map((row) => row.optionId);
+      await db
+        .update(schema.catalogItems)
+        .set({ categoryId: ids.software! })
+        .where(eq(schema.catalogItems.id, ids.bolt!));
+      expect(await valuesOf(ids.material!)).toHaveLength(2);
+      expect(await refused(deleteSpec(db, ids.length!, actor))).toEqual({
+        code: 'in_use',
+        count: 1,
+      });
+      expect(await refused(deleteSpec(db, ids.material!, actor))).toEqual({
+        code: 'in_use',
+        count: 1,
+      });
       expect(await refused(deleteOption(db, ids.brass!, actor))).toEqual({
         code: 'in_use',
         count: 1,
       });
+      // Deleting an option takes the hidden values of it along, and only those.
+      await deleteOption(db, ids.steel!, actor);
+      expect(await valuesOf(ids.material!)).toEqual([ids.brass]);
+      // A working copy of a category the spec does not apply to hides its values as well.
+      await db
+        .update(schema.drafts)
+        .set({
+          content: {
+            categoryId: ids.software,
+            brandId: null,
+            specs: { [ids.material!]: { options: [ids.brass] } },
+          },
+        })
+        .where(eq(schema.drafts.id, copy));
+      await deleteSpec(db, ids.note!, actor);
+      // Two options in a hidden value do not keep "several options" on; the value goes.
+      const copper = await addOption(
+        db,
+        ids.material!,
+        { key: 'copper', label: { en: 'Copper' }, sortOrder: 2 },
+        actor,
+      );
+      await db
+        .insert(schema.catalogItemSpecs)
+        .values({ itemId: ids.bolt!, specId: ids.material!, optionId: copper });
       await updateSpec(db, ids.material!, single, actor);
       expect((await getSpec(db, ids.material!))?.multiple).toBe(false);
+      expect(await valuesOf(ids.material!)).toEqual([]);
+
+      await db.delete(schema.catalogItemSpecs).where(eq(schema.catalogItemSpecs.itemId, ids.bolt!));
+      await deleteSpec(db, ids.length!, actor);
       await dropCopy(copy);
       await deleteOption(db, ids.brass!, actor);
-      await deleteSpec(db, ids.note!, actor);
       // Deleting a spec takes its options and scope rows along.
       await addOption(
         db,

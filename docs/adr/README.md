@@ -44,3 +44,4 @@
 | [0035](0035-module-switches-and-tracking.md)         | 模块开关与 tracking 模块                                           | 已采纳            |
 | [0036](0036-regions-and-service-network.md)          | 区域与分部、服务网络区块                                           | 已采纳            |
 | [0037](0037-catalog-data-and-admin.md)               | catalog 模块：数据与后台编辑；可用区块的设置                       | 已采纳            |
+| [0038](0038-catalog-review-fixes.md)                 | catalog 审查后的修复：发布与品类语言、隐藏的规格值、请求里读设置   | 已采纳            |

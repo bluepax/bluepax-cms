@@ -1,6 +1,6 @@
 import { LOG_RETENTION_LIMITS } from '@bluepax/presets';
 import { requirePermission } from '#lib/server/guard.ts';
-import { exportInstanceConfig } from '#lib/server/instance.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
 import { getMediaViews } from '#lib/server/modules/media/library.ts';
 import { authorOptions } from '#lib/server/modules/posts/authors.ts';
@@ -16,7 +16,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   requirePermission(locals, SITE_PERMISSION);
   const { db, storage } = mediaContext();
   const [config, publisher, authors] = await Promise.all([
-    exportInstanceConfig(db),
+    instanceSettings(db),
     readSiteData(db, 'site.publisher'),
     authorOptions(db),
   ]);

@@ -3,10 +3,10 @@
 // origin (docs/adr/0030) and the active modules, read once per request.
 import type { ModuleId, ModuleRegistry } from '@bluepax/core';
 import type { Database } from '@bluepax/db';
-import { canonicalLocale, type InstanceConfig } from '@bluepax/presets';
+import { canonicalLocale } from '@bluepax/presets';
 import type { StorageDriver } from '@bluepax/storage';
 import { routingSetup, type RoutingSetup } from '../content/routes.ts';
-import { activeModules, exportInstanceConfig } from '../instance.ts';
+import { activeModules, instanceSettings, type InstanceSettings } from '../instance.ts';
 import { mediaDistribution, type MediaDistribution } from '../modules/media/origin.ts';
 import { MediaLoader } from './media.ts';
 
@@ -33,7 +33,7 @@ export interface DeliveryContext {
   storage: StorageDriver;
   /** The CMS's public origin, e.g. `https://cms.example.com` (adapter-node's ORIGIN). */
   origin: string;
-  config: InstanceConfig;
+  config: InstanceSettings;
   /** Where media URLs point: the CMS, or R2's public domain for the files synced there. */
   distribution: MediaDistribution;
   routing: RoutingSetup;
@@ -54,7 +54,7 @@ export async function deliveryContext(options: {
   previewSecret?: () => Promise<string | null>;
 }): Promise<DeliveryContext> {
   const { db, storage, origin, registry, previewSecret } = options;
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   const distribution = await mediaDistribution(db, config.storage);
   return {
     db,

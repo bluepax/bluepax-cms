@@ -272,6 +272,37 @@ describe.skipIf(!baseUrl)('catalog categories', { timeout: 60_000 }, () => {
       const id = await create('Fits again', 'fits-again');
       await deleteCategory(db, id, actor);
     });
+
+    it('keeps the limit when the last places are asked for at the same moment', async () => {
+      const before = await listCategories(db);
+      const filler = await db
+        .insert(schema.categories)
+        .values(
+          Array.from({ length: CATALOG_CATEGORIES_MAX - before.length - 1 }, () => ({
+            catalogTypeId: types.services,
+          })),
+        )
+        .returning({ id: schema.categories.id });
+      // One place left, three creations at once: one gets it.
+      const results = await Promise.allSettled([
+        create('Last A', 'last-a'),
+        create('Last B', 'last-b'),
+        create('Last C', 'last-c', types.services),
+      ]);
+      const made = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+      expect(made).toHaveLength(1);
+      for (const result of results) {
+        if (result.status === 'rejected') expect(result.reason).toMatchObject({ code: 'too_many' });
+      }
+      expect(await listCategories(db)).toHaveLength(CATALOG_CATEGORIES_MAX);
+      await deleteCategory(db, made[0]!, actor);
+      await db.delete(schema.categories).where(
+        inArray(
+          schema.categories.id,
+          filler.map((row) => row.id),
+        ),
+      );
+    });
   });
 
   describe('saving', () => {

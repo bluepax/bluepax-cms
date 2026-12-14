@@ -5,11 +5,12 @@
   // brands (the definitions) only for those who may manage them.
   let {
     current,
+    items = true,
     categories = false,
     manage = false,
-  }: { current: string; categories?: boolean; manage?: boolean } = $props();
+  }: { current: string; items?: boolean; categories?: boolean; manage?: boolean } = $props();
   const links = $derived([
-    { href: '/catalog', label: m.catalog_nav_items() },
+    ...(items ? [{ href: '/catalog', label: m.catalog_nav_items() }] : []),
     ...(categories ? [{ href: '/catalog/categories', label: m.catalog_nav_categories() }] : []),
     ...(manage
       ? [

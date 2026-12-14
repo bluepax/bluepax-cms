@@ -138,6 +138,7 @@ export async function catalogSeeds(db: Executor, codes: readonly string[]): Prom
     .select({ value: schema.settings.value })
     .from(schema.settings)
     .where(eq(schema.settings.key, CATALOG_SETTINGS_KEY));
+  // The same reading as `brandsEnabled` in common.ts, which this file cannot import (cycle).
   const brandsEnabled =
     (settings?.value as { brandsEnabled?: unknown } | undefined)?.brandsEnabled !== false;
   const brands = await db

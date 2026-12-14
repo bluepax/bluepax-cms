@@ -150,8 +150,9 @@
   );
   // svelte-ignore state_referenced_locally
   let relatedIds = $state([...item.relatedIds]);
+  // A number input: the binding gives a number, or null while the field is empty.
   // svelte-ignore state_referenced_locally
-  let sortOrder = $state(String(item.sortOrder));
+  let sortOrder = $state<number | null>(item.sortOrder);
   // svelte-ignore state_referenced_locally
   let specValues = $state<Record<string, SpecValue>>(structuredClone(item.specs));
   let dirty = $state(false);
@@ -232,7 +233,7 @@
     gallery,
     downloads: downloads.map((mediaId) => ({ mediaId, title: downloadTitles[mediaId] ?? {} })),
     relatedIds,
-    sortOrder: sortOrder.trim() === '' ? 0 : Number(sortOrder),
+    sortOrder: sortOrder ?? 0,
     specs: specValues,
   });
 
@@ -505,6 +506,11 @@
               </optgroup>
             {/each}
           </select>
+          {#if category && category.names[locale] === undefined}
+            <span class="text-xs text-amber-700 dark:text-amber-400" data-category-language>
+              {m.catalog_item_category_no_language({ locale })}
+            </span>
+          {/if}
           <span class="text-muted-foreground text-xs">
             {m.catalog_item_category_hint()}
             {#if can.categories}
@@ -651,11 +657,15 @@
           <div class="mt-2 grid max-w-xl gap-2">
             <p class="text-muted-foreground text-xs">{m.catalog_item_copy_hint()}</p>
             <div class="flex flex-wrap items-center gap-2">
+              <!-- Where the copy goes is no edit of this item: choosing it must not count as an
+                   unsaved change, which would disable the button next to it. -->
               <select
                 name="copyCategoryId"
                 class="{selectClass} w-64"
-                aria-label={m.catalog_items_category()}
+                aria-label={m.catalog_item_copy_target()}
                 value={item.categoryId}
+                oninput={(event) => event.stopPropagation()}
+                onchange={(event) => event.stopPropagation()}
               >
                 {#each copyGroups as group (group.type.id)}
                   <optgroup label={typeName(group.type, primary)}>

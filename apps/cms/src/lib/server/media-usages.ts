@@ -2,7 +2,7 @@
 // writes media usages adds how its records are named and where they are edited.
 import { schema, type Executor } from '@bluepax/db';
 import { inArray } from 'drizzle-orm';
-import { exportInstanceConfig } from './instance.ts';
+import { instanceSettings } from './instance.ts';
 import type { MediaUsage } from './modules/media/library.ts';
 
 export interface UsageLink {
@@ -160,7 +160,7 @@ export async function describeUsages(
 ): Promise<UsageLink[]> {
   const names = new Map<string, string>();
   const shared = usages.some((u) => u.locale === '' && u.module !== 'site');
-  const primary = shared ? (await exportInstanceConfig(db)).languages.primary : '';
+  const primary = shared ? (await instanceSettings(db)).languages.primary : '';
   for (const [key, t] of Object.entries(NAMED)) {
     const ids = [
       ...new Set(

@@ -55,6 +55,7 @@
 
 <CatalogNav
   current="/catalog"
+  items={data.catalogNav.items}
   categories={data.catalogNav.categories}
   manage={data.catalogNav.manage}
 />

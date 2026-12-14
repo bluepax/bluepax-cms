@@ -11,7 +11,7 @@ import {
   type ContentStatus,
   type Database,
 } from '@bluepax/db';
-import { freshTestDatabase } from '@bluepax/db/testing';
+import { freshTestDatabase, recordQueries } from '@bluepax/db/testing';
 import { configFromPreset } from '@bluepax/presets';
 import { createLocalDriver, type StorageDriver } from '@bluepax/storage';
 import { eq } from 'drizzle-orm';
@@ -471,6 +471,20 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
       );
       // Server-side calls send no Origin and get no CORS header.
       expect((await call('/site')).response.headers.get('access-control-allow-origin')).toBeNull();
+    });
+
+    it('reads the settings for a request, not the definitions kept in tables', async () => {
+      // The post categories and the catalog dictionaries are part of the configuration export
+      // only; a request that has nothing to do with them must not read them (docs/adr/0038).
+      const queries = await recordQueries(() =>
+        call('/schema/blocks', { headers: { origin: FRONTEND } }),
+      );
+      expect(queries.length).toBeGreaterThan(0);
+      expect(
+        queries.filter((text) =>
+          /"(post_categories\w*|catalog_types|categories\w*|spec_\w+|brands)"/.test(text),
+        ),
+      ).toEqual([]);
     });
 
     it('answers 404 for endpoints that are not built and 405 for wrong methods', async () => {

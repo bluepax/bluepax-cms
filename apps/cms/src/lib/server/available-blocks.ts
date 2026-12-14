@@ -8,7 +8,7 @@ import type { ModuleId, ModuleRegistry } from '@bluepax/core';
 import type { Database, Executor } from '@bluepax/db';
 import { BLOCK_KEYS, isBlockKey, type BlockKey } from '@bluepax/presets';
 import { audit } from './audit.ts';
-import { enabledOptionalModules, exportInstanceConfig, updateInstanceConfig } from './instance.ts';
+import { enabledOptionalModules, instanceSettings, updateInstanceConfig } from './instance.ts';
 import { blockTypeUsage } from './modules/pages/block-usage.ts';
 import type { Actor } from './modules/site/settings.ts';
 import { InvalidInputError } from './modules/site/values.ts';
@@ -32,7 +32,7 @@ export async function availableBlocks(
   db: Executor,
   registry: ModuleRegistry,
 ): Promise<AvailableBlock[]> {
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   const active = registry.resolveEnabled(await enabledOptionalModules(db));
   return BLOCK_KEYS.map((key) => {
     const module = provider(registry, key);

@@ -1,5 +1,5 @@
 import { requirePermission } from '#lib/server/guard.ts';
-import { exportInstanceConfig, siteTimeZone } from '#lib/server/instance.ts';
+import { instanceSettings, siteTimeZone } from '#lib/server/instance.ts';
 import { STORAGE_PERMISSION, mediaAction, mediaContext } from '#lib/server/media-actions.ts';
 import {
   disableMirror,
@@ -56,7 +56,7 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
     storageCheckHistory(db),
     latestFinishedReport(db),
     webhookState(db),
-    exportInstanceConfig(db),
+    instanceSettings(db),
   ]);
   return {
     config,

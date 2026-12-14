@@ -2,7 +2,7 @@ import { blockMedia, BLOCK_KEYS, emptyBlockData } from '@bluepax/cms-blocks';
 import { error, redirect } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { field, requirePermission } from '#lib/server/guard.ts';
-import { exportInstanceConfig } from '#lib/server/instance.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
 import { getMediaViews } from '#lib/server/modules/media/library.ts';
 import { unavailableFeatures } from '#lib/server/modules/pages/blocks.ts';
@@ -70,7 +70,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     : [];
   const [views, { site }, postCategories, posts, revisions, network] = await Promise.all([
     getMediaViews(db, storage, mediaIds),
-    exportInstanceConfig(db),
+    instanceSettings(db),
     termOptions(db, 'category'),
     postIds.length > 0 ? pickPosts(db, { locale, ids: [...new Set(postIds)] }) : [],
     translation ? pageRevisions(db, page.id, locale) : [],
