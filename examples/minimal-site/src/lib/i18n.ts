@@ -72,6 +72,11 @@ const en = {
   applications: 'Applications',
   downloads: 'Downloads',
   relatedItems: 'Related',
+  selector: 'Find a product',
+  anyOption: 'Any',
+  selectorSubmit: 'Show',
+  matchingItems: 'Matching items',
+  allCategories: 'All categories',
 };
 
 type Messages = typeof en;
@@ -141,6 +146,11 @@ const zh: Messages = {
   applications: '应用场景',
   downloads: '资料下载',
   relatedItems: '相关条目',
+  selector: '选型',
+  anyOption: '不限',
+  selectorSubmit: '查看',
+  matchingItems: '符合条件的条目',
+  allCategories: '全部品类',
 };
 
 export function messages(locale: string | undefined): Messages {

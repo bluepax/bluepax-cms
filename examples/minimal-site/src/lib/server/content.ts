@@ -18,7 +18,7 @@ import {
   type Site,
   type Term,
 } from '@bluepax/cms-client';
-import { error } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 
 export const POSTS_PER_PAGE = 10;
 export const ITEMS_PER_PAGE = 12;
@@ -28,7 +28,7 @@ export type View =
   | { kind: 'post'; post: Post }
   | { kind: 'postCategory' | 'tag'; term: Term; posts: PostList }
   | { kind: 'author'; author: Author; posts: PostList }
-  | { kind: 'catalogType'; catalog: CatalogCategoryList }
+  | { kind: 'catalogType'; catalog: CatalogCategoryList; items: CatalogItemList | null }
   | { kind: 'catalogCategory'; category: CatalogCategory; items: CatalogItemList }
   | { kind: 'catalogItem'; item: CatalogItem };
 
@@ -134,8 +134,27 @@ export async function viewOf(
       ]);
       return { kind: 'author', author, posts };
     }
-    case 'catalogType':
-      return { kind: 'catalogType', catalog: await client.listCatalogCategories(slug, { locale }) };
+    case 'catalogType': {
+      const catalog = await client.listCatalogCategories(slug, { locale });
+      // The selector bar of a Hero block sends its choice here: a category goes on to that
+      // category's page with the filters, filters alone list the matching items of the type.
+      const chosen = catalog.categories.find((c) => c.slug === params.get('category'));
+      const filters = new URLSearchParams(params);
+      filters.delete('category');
+      for (const [name, value] of [...filters]) if (value === '') filters.delete(name, value);
+      if (chosen) redirect(303, `${chosen.path}${filters.size > 0 ? `?${filters}` : ''}`);
+      const query = catalogListQuery(filters);
+      if (Object.keys(query).length === 0) return { kind: 'catalogType', catalog, items: null };
+      const items = await client
+        .listCatalogItems(slug, { ...query, locale, page, pageSize: ITEMS_PER_PAGE })
+        .catch((cause: unknown) => {
+          if (isCmsError(cause) && cause.code === 'invalid_query') {
+            error(400, 'Bad request', { code: 'bad_request' });
+          }
+          throw cause;
+        });
+      return { kind: 'catalogType', catalog, items };
+    }
     case 'catalogCategory': {
       // The filter form uses the API's parameter names, so the address's query passes through.
       const [categories, items] = await Promise.all([
