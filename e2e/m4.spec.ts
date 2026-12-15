@@ -800,13 +800,15 @@ test('the admin switches the catalog on and defines types, categories, specs and
   await page.locator('input[name=scopeCategory]').check();
   await page.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('status')).toHaveText('Spec created.');
-  for (const [key, label] of [
+  for (const [index, [key, label]] of [
     ['steel', 'Steel'],
     ['brass', 'Brass'],
-  ]) {
+  ].entries()) {
     await page.locator('#key-new').fill(key!);
     await page.locator('#label-new-en').fill(label!);
     await page.getByRole('button', { name: 'Add', exact: true }).click();
+    // The notice of the option before is still there: wait for this one in the list.
+    await expect(page.locator('form[action^="?/optionUpdate"]')).toHaveCount(index + 1);
     await expect(page.getByRole('status')).toHaveText('Option added.');
   }
 
@@ -1313,7 +1315,7 @@ test('a new key, slug or template leaves a 301 at every old catalog address', as
   // A template of the catalog: the change is asked about, then every item address moves.
   await page.locator('#route-catalogItem').fill('/{locale}/{type}/{category}/item/{slug}');
   await routes.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(routes.getByRole('alert')).toContainText('The change moves 3 published addresses');
+  await expect(routes.getByRole('alert')).toContainText('The change moves 3 frontend addresses');
   await expect(routes.getByRole('alert')).toContainText(
     '/en/products/pumps/pump-b200 → /en/products/pumps/item/pump-b200',
   );
@@ -1354,7 +1356,7 @@ test('a new key, slug or template leaves a 301 at every old catalog address', as
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   // The type page and the categories (2 + 3) and the live items (3).
   const question = page.getByRole('alert');
-  await expect(question).toContainText('Changing the key moves 8 live addresses');
+  await expect(question).toContainText('Changing the key moves 8 frontend addresses');
   await expect(question).toContainText('/en/products → /en/goods');
   await expect(question).toContainText(
     '/zh-cn/products/pumps/pump-a100 → /zh-cn/goods/pumps/pump-a100',
@@ -1446,6 +1448,75 @@ test('a new key, slug or template leaves a 301 at every old catalog address', as
   }
 });
 
+test('an item that is offline and a type that is disabled keep their old addresses working', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await logIn(page, E2E.admin);
+  const saveSlug = async (slug: string) => {
+    await page.goto(`${pumpsUrl}?locale=en`);
+    await page.locator('input[name=slug]').fill(slug);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('status').first()).toHaveText('Saved.');
+  };
+
+  // Offline while the category gets another slug: published again, the address from before
+  // leads to the new one (docs/adr/0041).
+  await page.goto(`${secondUrl}?locale=en`);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Take offline' }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Saved and taken offline.');
+  expect(await resolved(page, '/en/goods/water-pumps/pump-b200-mk2')).toBe('404');
+  await saveSlug('sea-pumps');
+  await page.goto(`${secondUrl}?locale=en`);
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  expect(await resolved(page, '/en/goods/sea-pumps/pump-b200-mk2')).toBe('200 catalogItem');
+  expect(await resolved(page, '/en/goods/water-pumps/pump-b200-mk2')).toBe(
+    '301 /en/goods/sea-pumps/pump-b200-mk2',
+  );
+  await saveSlug('water-pumps');
+  expect(await resolved(page, '/en/goods/water-pumps/pump-b200-mk2')).toBe('200 catalogItem');
+
+  // Disabled and renamed in one save: the move is asked about, and works once it is enabled.
+  await page.goto('/catalog/types');
+  await page.getByRole('link', { name: 'Products', exact: true }).click();
+  const key = page.locator('#key');
+  const enabled = page.getByRole('checkbox', { name: 'Enable this catalog type' });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  const confirm = page.getByRole('button', { name: 'Confirm the change' });
+  await expect(key).toHaveValue('goods');
+  await key.fill('wares');
+  await enabled.uncheck();
+  await save.click();
+  await expect(page.getByRole('alert')).toContainText(
+    'Changing the key moves 8 frontend addresses',
+  );
+  await confirm.click();
+  await expect(confirm).toHaveCount(0);
+  await page.reload();
+  await expect(key).toHaveValue('wares');
+  await expect(enabled).not.toBeChecked();
+  expect(await resolved(page, '/en/wares/water-pumps/pump-b200-mk2')).toBe('404');
+  // Renamed back while it is disabled: asked about as well.
+  await key.fill('goods');
+  await save.click();
+  await expect(page.getByRole('alert')).toContainText(
+    'Changing the key moves 8 frontend addresses',
+  );
+  await confirm.click();
+  await expect(confirm).toHaveCount(0);
+  await page.reload();
+  await expect(key).toHaveValue('goods');
+  await enabled.check();
+  await save.click();
+  await expect(page.getByRole('status')).toHaveText('Saved.');
+  expect(await resolved(page, '/en/wares/water-pumps/pump-b200-mk2')).toBe(
+    '301 /en/goods/water-pumps/pump-b200-mk2',
+  );
+  expect(await resolved(page, '/en/goods/water-pumps/pump-b200-mk2')).toBe('200 catalogItem');
+});
+
 test('the example frontend shows the catalog: type page, filtered category, item, old addresses and preview', async ({
   page,
 }) => {
@@ -1502,6 +1573,14 @@ test('the example frontend shows the catalog: type page, filtered category, item
     await filters.getByRole('button', { name: 'Apply' }).click();
     await expect(count).toHaveText('0 items');
     await expect(page.getByText('No items match.')).toBeVisible();
+    // The type's page: `page` and `sort` choose nothing, so it stays the list of categories.
+    for (const query of ['', '?page=2', '?sort=name&page=2']) {
+      await page.goto(`${E2E.site}/en/goods${query}`);
+      await expect(page.locator('article h3', { hasText: 'Pumps' }), query).toBeVisible();
+      await expect(page.getByText('No items match.'), query).toHaveCount(0);
+    }
+    await page.goto(`${E2E.site}/en/goods?q=b200`);
+    await expect(page.locator('article', { hasText: 'Pump B200' })).toBeVisible();
     // An address with a filter the list does not have is a bad request.
     const bad = await page.request.get(`${E2E.site}/en/goods/water-pumps?spec.colour=red`);
     expect(bad.status()).toBe(400);
@@ -1956,6 +2035,11 @@ test('menus link to the catalog, and what is in use cannot be deleted', async ({
       .getAttribute('value');
     await form.locator('select[name=link]').selectOption(value!);
     await form.getByRole('button', { name: 'Add menu item' }).click();
+    // Not the notice alone: that of the item before is still there, and the form is emptied
+    // when the answer arrives, which would take what the next item has filled in by then.
+    await expect(
+      page.locator('summary', { has: page.getByText(label, { exact: true }) }),
+    ).toHaveCount(1);
     await expect(page.getByRole('status')).toHaveText('Menu item added.');
   };
   await addItem('Shop', 'Catalog types', /^\s*Products/);
