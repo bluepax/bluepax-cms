@@ -74,12 +74,25 @@ export function refuseOverlappingQueries(): void {
  * a hot path reads; nothing else may query at the same time.
  */
 export async function recordQueries(run: () => Promise<unknown>): Promise<string[]> {
+  return (await recordStatements(run)).map((statement) => statement.text);
+}
+
+/** Like `recordQueries`, with the values each query was sent with (to `explain` it, say). */
+export async function recordStatements(
+  run: () => Promise<unknown>,
+): Promise<{ text: string; values: unknown[] }[]> {
   const proto = pg.Client.prototype as unknown as Record<PropertyKey, unknown>;
   const query = proto['query'] as (this: unknown, ...args: unknown[]) => unknown;
-  const texts: string[] = [];
+  const statements: { text: string; values: unknown[] }[] = [];
   proto['query'] = function (this: unknown, ...args: unknown[]) {
-    const [config] = args;
-    texts.push(String(typeof config === 'string' ? config : (config as { text?: unknown })?.text));
+    const [config, values] = args;
+    const sent = typeof config === 'string' ? { text: config } : (config as { text?: unknown });
+    statements.push({
+      text: String(sent?.text),
+      values: Array.isArray(values)
+        ? values
+        : ((sent as { values?: unknown[] } | undefined)?.values ?? []),
+    });
     return query.apply(this, args);
   };
   try {
@@ -87,5 +100,5 @@ export async function recordQueries(run: () => Promise<unknown>): Promise<string
   } finally {
     proto['query'] = query;
   }
-  return texts;
+  return statements;
 }
