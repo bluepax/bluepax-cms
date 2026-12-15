@@ -19,7 +19,7 @@
     if (!confirm(m.catalog_types_delete_confirm())) event.preventDefault();
   };
 
-  /** A new key moves live addresses; the admin confirms their number (docs/adr/0039). */
+  /** A new key moves addresses, also while the type is off; the admin confirms their number (docs/adr/0039, 0041). */
   interface Moves {
     failed?: string;
     error?: string;

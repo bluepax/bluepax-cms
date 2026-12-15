@@ -429,7 +429,7 @@ export async function saveTerm(
         );
       }
       if (!before || fields.length > 0) {
-        await webhook?.emit('content.published', { locale, slugChange: locale });
+        await webhook?.emit('content.published', { locale, moved: true });
         await claimAddresses(tx, termRef(kind, id), actor);
       }
       return { created: !before };

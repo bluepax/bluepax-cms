@@ -19,6 +19,7 @@ import {
   siteSchema,
   sitemapIndexSchema,
   sitemapSegmentSchema,
+  termListSchema,
 } from '@bluepax/cms-client/contract';
 import {
   createDatabase,
@@ -28,10 +29,10 @@ import {
   schema,
   type Database,
 } from '@bluepax/db';
-import { freshTestDatabase, recordQueries } from '@bluepax/db/testing';
+import { freshTestDatabase, recordQueries, recordStatements } from '@bluepax/db/testing';
 import { configFromPreset } from '@bluepax/presets';
 import { createLocalDriver, type StorageDriver } from '@bluepax/storage';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
@@ -52,6 +53,7 @@ import {
   type ItemShared,
 } from '../modules/catalog/items.ts';
 import { uploadMedia, type MediaContext } from '../modules/media/library.ts';
+import { searchQuery } from '../search/query.ts';
 import { handleDeliveryRequest } from './http.ts';
 
 const baseUrl = process.env.TEST_DATABASE_URL;
@@ -786,7 +788,7 @@ describe.skipIf(!baseUrl)('delivery catalog', { timeout: 60_000 }, () => {
       });
     });
 
-    it('uses the trigram index of the model key', async () => {
+    it('keeps the model without case, spaces and punctuation, with a trigram index', async () => {
       const result = await db.execute<{ indexdef: string }>(
         `select indexdef from pg_indexes where indexname = 'catalog_items_model_key_idx'`,
       );
@@ -795,6 +797,156 @@ describe.skipIf(!baseUrl)('delivery catalog', { timeout: 60_000 }, () => {
         `select model_key as key from catalog_items where model = 'B 200/X'`,
       );
       expect(key.rows[0]?.key).toBe('b200x');
+    });
+
+    describe('in a large catalog', () => {
+      const COUNT = 6000;
+
+      beforeAll(async () => {
+        // A type of its own, so the other tests see nothing of it.
+        const [bulk] = await db
+          .insert(schema.catalogTypes)
+          .values({ key: 'bulk', name: { en: 'Bulk' }, sortOrder: 90 })
+          .returning({ id: schema.catalogTypes.id });
+        ids.bulk = bulk!.id;
+        const categoryId = await createCategory(
+          db,
+          { typeId: ids.bulk, locale: 'en', name: 'All', slug: 'all' },
+          actor,
+        );
+        await db.execute(sql`
+          insert into catalog_items (catalog_type_id, category_id, model, sort_order)
+          select ${ids.bulk}::uuid, ${categoryId}::uuid,
+                 case when n % 7 = 0 then '' else chr(65 + n % 26) || chr(65 + n / 26 % 26) || '-' || n || '/' || n % 13 end, n
+          from generate_series(1, ${COUNT}::int) n`);
+        await db.execute(sql`
+          insert into catalog_items_translations
+            (entity_id, locale, name, slug, description, seo, status, published_at)
+          select id, 'en', 'Part ' || (array['red', 'green', 'blue'])[1 + sort_order % 3] || ' ' || sort_order,
+                 'part-' || sort_order, '{"type":"doc","content":[]}'::jsonb, ${JSON.stringify(emptySeo())}::jsonb,
+                 'published', now()
+          from catalog_items where catalog_type_id = ${ids.bulk}::uuid`);
+        // As autovacuum does: statistics, and the new index entries out of the pending list, which
+        // the planner would count as pages to read in full.
+        await db.execute(sql`vacuum analyze catalog_items`);
+        await db.execute(sql`vacuum analyze catalog_items_translations`);
+      });
+
+      afterAll(async () => {
+        await db
+          .delete(schema.catalogItems)
+          .where(eq(schema.catalogItems.catalogTypeId, ids.bulk!));
+        await db.delete(schema.categories).where(eq(schema.categories.catalogTypeId, ids.bulk!));
+        await db.delete(schema.catalogTypes).where(eq(schema.catalogTypes.id, ids.bulk!));
+      });
+
+      it('finds exactly the items whose model or name matches', async () => {
+        for (const q of [
+          'a-26',
+          'AB',
+          '100',
+          'zz',
+          'ny-1391/0',
+          'c-12/1x',
+          'red',
+          'part 1234',
+          '%',
+          '_',
+          '7',
+          'b b',
+        ]) {
+          const found = new Set<string>();
+          for (let page = 1; ; page++) {
+            const body = await list(`q=${encodeURIComponent(q)}&pageSize=100&page=${page}`, 'bulk');
+            for (const item of body.items) found.add(item.slug);
+            if (page * 100 >= body.total) {
+              expect(found.size, q).toBe(body.total);
+              break;
+            }
+          }
+          // The same conditions as one `or` over every item, as the list had them before.
+          const words = await searchQuery(db, 'en', q.split(' '));
+          const { rows } = await db.execute<{ slug: string }>(sql`
+            select t.slug from catalog_items_translations t join catalog_items i on i.id = t.entity_id
+            where i.catalog_type_id = ${ids.bulk!}::uuid and t.locale = 'en' and (
+              (bluepax_model_key(${q}) <> '' and strpos(i.model_key, bluepax_model_key(${q})) > 0)
+              or similarity(i.model_key, bluepax_model_key(${q})) >= 0.3
+              or (${words.query} <> '' and t.search_vector @@ ${words.query || 'none'}::tsquery))`);
+          expect([...found].sort(), q).toEqual(rows.map((row) => row.slug).sort());
+        }
+        expect((await list('q=red', 'bulk')).total).toBeGreaterThan(1000);
+        expect((await list('q=ny-1391', 'bulk')).items.length).toBeGreaterThan(0);
+      });
+
+      it('reads them through the indexes of the model key and of the name', async () => {
+        const statements = await recordStatements(() => call('/catalog/bulk/items?q=ny-1391'));
+        const matching = statements.filter((s) => s.text.includes('bluepax_model_key('));
+        // The number of matches, and the page of them.
+        expect(matching).toHaveLength(2);
+        for (const { text, values } of matching) {
+          const { rows } = await pool.query<{ 'QUERY PLAN': string }>(`explain ${text}`, values);
+          const plan = rows.map((row) => row['QUERY PLAN']).join('\n');
+          expect(plan).toContain('catalog_items_model_key_idx');
+          expect(plan).toContain('catalog_items_translations_search_idx');
+          expect(plan).not.toMatch(/Seq Scan on (catalog_items|catalog_items_translations)\b/);
+        }
+      });
+    });
+  });
+
+  describe('values that cannot match', () => {
+    it('answer 400 in the query and 404 in the path to U+0000, at every endpoint', async () => {
+      for (const path of [
+        '/catalog/products/items?q=a%00b',
+        '/catalog/products/items?category=%00',
+        '/catalog/products/items?spec.material=%00',
+        '/catalog/products/categories?slug=a%00',
+        '/search?q=%00',
+        '/search?q=pump%00',
+        '/posts?category=%00',
+        '/posts?tag=%00',
+        '/posts?author=%00',
+        '/tags?slug=%00',
+        '/post-categories?slug=%00',
+        '/site?locale=e%00n',
+      ]) {
+        expect(await errorOf(path), path).toEqual({
+          status: 400,
+          code: 'invalid_query',
+          parameter: /[?]([^=]+)/.exec(path)![1],
+        });
+      }
+      for (const path of [
+        '/catalog/products/items/%00',
+        '/catalog/%00/items',
+        '/catalog/%00/categories',
+        '/pages/about%00',
+        '/posts/%00',
+        '/authors/%00',
+        '/preview/%00',
+      ]) {
+        expect(await errorOf(path), path).toMatchObject({ status: 404 });
+      }
+      // A frontend path no content has.
+      expect(await get('/routes/resolve?path=/en/a%00', resolutionSchema)).toEqual({ status: 404 });
+      expect(await get('/routes/resolve?path=/en/a%2500', resolutionSchema)).toEqual({
+        status: 404,
+      });
+    });
+
+    it('find nothing with a slug that is too long, instead of everything', async () => {
+      const long = 'x'.repeat(201);
+      expect(await list(`category=${long}`)).toMatchObject({ items: [], total: 0, category: null });
+      expect(
+        (await get(`/catalog/products/categories?slug=${long}`, catalogCategoryListSchema))
+          .categories,
+      ).toEqual([]);
+      for (const path of ['/post-categories', '/tags']) {
+        expect((await get(`${path}?slug=${long}`, termListSchema)).items).toEqual([]);
+      }
+      expect(await errorOf(`/catalog/products/items/${long}`)).toMatchObject({ status: 404 });
+      // An empty value is still no filter.
+      expect((await list('category=')).total).toBe(4);
     });
   });
 

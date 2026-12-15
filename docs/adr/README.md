@@ -47,3 +47,4 @@
 | [0038](0038-catalog-review-fixes.md)                 | catalog 审查后的修复：发布与品类语言、隐藏的规格值、请求里读设置           | 已采纳            |
 | [0039](0039-catalog-delivery.md)                     | catalog 对外交付（第一段）：地址、301 / 410、目录接口、型号匹配与 SDK      | 已采纳            |
 | [0040](0040-catalog-embeds.md)                       | catalog 对外交付（第二段）：区块 7 / 8、选型条、卡片、关联目录项与引用保护 | 已采纳            |
+| [0041](0041-catalog-delivery-review-fixes.md)        | catalog 交付审查后的修复：下线期间的地址、停用期间的改动、型号搜索的查询   | 已采纳            |

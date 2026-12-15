@@ -17,7 +17,7 @@ import { catalogAddresses, currentRouting, movedAddresses } from '../../content/
 import { emptySeo } from '../../content/seo.ts';
 import { isUuid, pgError } from '../../content/status.ts';
 import { SHARED } from '../../content/working-copies.ts';
-import { emitCatalogUpdated } from '../../webhooks/outbox.ts';
+import { emitCatalogUpdated, trackCatalogSite } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
 import { seoInput } from '../pages/forms.ts';
 import { claimAddresses, goneAddresses, recordGone, recordMoves } from '../seo/auto.ts';
@@ -328,6 +328,7 @@ export async function createCategory(
         .select({ max: sql<number | null>`max(${c.sortOrder})` })
         .from(c)
         .where(eq(c.catalogTypeId, type.id));
+      const site = await trackCatalogSite(tx);
       const [row] = await tx
         .insert(c)
         .values({ catalogTypeId: type.id, sortOrder: (last?.max ?? -10) + 10 })
@@ -351,6 +352,7 @@ export async function createCategory(
       // Content comes first: an entry of the redirect table at the new address goes.
       await claimAddresses(tx, { type: 'catalogCategory', id }, actor);
       await emitCatalogUpdated(tx, { categoryId: id });
+      await site?.emit();
       return id;
     });
   } catch (error) {
@@ -429,9 +431,10 @@ export async function saveCategory(
         throw new CatalogError('edit_conflict');
       }
       // The addresses that show the category, before the change: its own, its items' and its
-      // type's. A new slug moves the first two.
+      // type's. A new slug moves the first two, also while the type is switched off.
       const setup = await currentRouting(tx);
-      const addresses = await catalogAddresses(tx, setup, { categoryId: id });
+      const site = await trackCatalogSite(tx);
+      const addresses = await catalogAddresses(tx, setup, { categoryId: id, hidden: true });
       const [before] = await tx
         .select()
         .from(t)
@@ -494,7 +497,7 @@ export async function saveCategory(
         });
       }
       const ref = { type: 'catalogCategory' as const, id };
-      const after = await catalogAddresses(tx, setup, { categoryId: id });
+      const after = await catalogAddresses(tx, setup, { categoryId: id, hidden: true });
       if (before && before.slug !== input.slug) {
         await recordMoves(tx, movedAddresses(addresses, after), actor, 'slug_change', {
           setup,
@@ -507,6 +510,7 @@ export async function saveCategory(
         { categoryId: id },
         addresses.map((a) => a.path),
       );
+      await site?.emit();
       return { created: !before };
     });
   } catch (error) {
@@ -558,6 +562,7 @@ export async function deleteCategoryTranslation(
     const ref = { type: 'catalogCategory' as const, id };
     const gone = await goneAddresses(tx, ref, [locale]);
     const addresses = await catalogAddresses(tx, await currentRouting(tx), { categoryId: id });
+    const site = await trackCatalogSite(tx);
     await tx.delete(t).where(eq(t.id, row.id));
     await tx
       .update(c)
@@ -579,6 +584,7 @@ export async function deleteCategoryTranslation(
       { categoryId: id },
       addresses.map((a) => a.path),
     );
+    await site?.emit();
   });
 }
 
@@ -608,6 +614,7 @@ export async function deleteCategory(db: Database, id: string, actor: Actor): Pr
     const ref = { type: 'catalogCategory' as const, id };
     const gone = await goneAddresses(tx, ref);
     const addresses = await catalogAddresses(tx, await currentRouting(tx), { categoryId: id });
+    const site = await trackCatalogSite(tx);
     await clearMediaUsages(tx, target(id));
     try {
       await tx.delete(c).where(eq(c.id, id));
@@ -631,5 +638,6 @@ export async function deleteCategory(db: Database, id: string, actor: Actor): Pr
       { categoryId: id },
       addresses.map((a) => a.path),
     );
+    await site?.emit();
   });
 }

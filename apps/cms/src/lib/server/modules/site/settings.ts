@@ -366,13 +366,7 @@ export function saveRouteTemplates(db: Database, input: RouteTemplatesInput, act
         );
       await refuseTypeKeys(tx, routeFixedSegments(routes), fieldsWith);
       await refuseSlugsInUse(tx, routeFixedSegments(routes), fieldsWith);
-      // Catalog addresses exist, and move, only while the catalog module is on.
-      const changes = await addressChanges(
-        tx,
-        before.frontend.routes,
-        routes,
-        after.modules.enabled.includes('catalog'),
-      );
+      const changes = await addressChanges(tx, before.frontend.routes, routes);
       if (changes.length > 0 && input.confirmed !== changes.length) {
         throw new InvalidInputError(
           [],

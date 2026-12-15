@@ -7,6 +7,7 @@
 import { schema, type DraftStatus, type Executor } from '@bluepax/db';
 import { and, asc, desc, eq, inArray, notInArray, sql, type SQL } from 'drizzle-orm';
 import type { UsageRef } from '../modules/media/library.ts';
+import { forgetOfflineAddresses } from './offline-addresses.ts';
 import { removeSchedules } from './schedules.ts';
 import { isUuid } from './status.ts';
 
@@ -146,8 +147,9 @@ export async function removeCopies(
 }
 
 /**
- * Removes working copies, snapshots and scheduled publications with the content they belong to:
- * one language, or the whole item (every language and the shared part).
+ * Removes working copies, snapshots, scheduled publications and the kept address of an offline
+ * language with the content they belong to: one language, or the whole item (every language and
+ * the shared part).
  */
 export async function removeHistory(
   tx: Executor,
@@ -157,6 +159,7 @@ export async function removeHistory(
 ): Promise<void> {
   await removeCopies(tx, type, id, locale === undefined ? undefined : [locale]);
   await removeSchedules(tx, type, id, locale);
+  await forgetOfflineAddresses(tx, type, id, locale);
   await tx
     .delete(r)
     .where(

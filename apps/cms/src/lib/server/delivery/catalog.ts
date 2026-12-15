@@ -738,6 +738,10 @@ const MODEL_SIMILARITY = 0.3;
  * model matches — compared without case, spaces and punctuation (`bluepax_model_key`), it
  * contains the query, or is similar enough to it (pg_trgm). `rank` puts a model that contains
  * the query first, then by similarity and by the rank of the name.
+ *
+ * The model and the name are in different tables, so one `or` over the join would read every
+ * item. Each condition picks its items through its own index instead (`union`), and the list
+ * takes those (docs/adr/0041).
  */
 async function queryMatch(
   ctx: DeliveryContext,
@@ -749,12 +753,20 @@ async function queryMatch(
   const pattern = sql`'%' || replace(replace(replace(${key}, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%'`;
   const contains = sql`(${key} <> '' and ${i.modelKey} like ${pattern})`;
   const similar = sql`(${i.modelKey} % ${key} and similarity(${i.modelKey}, ${key}) >= ${MODEL_SIMILARITY})`;
-  const name = words.query ? sql`${it.searchVector} @@ ${words.query}::tsquery` : sql`false`;
+  const found = [
+    sql`select ${i.id} from ${i} where ${contains}`,
+    sql`select ${i.id} from ${i} where ${similar}`,
+  ];
+  if (words.query) {
+    found.push(
+      sql`select ${it.entityId} from ${it} where ${it.locale} = ${locale} and ${it.searchVector} @@ ${words.query}::tsquery`,
+    );
+  }
   const nameRank = words.query
     ? sql`ts_rank(${it.searchVector}, ${words.query}::tsquery, 1)`
     : sql`0`;
   return {
-    where: sql`(${contains} or ${similar} or ${name})`,
+    where: sql`${it.entityId} in (${sql.join(found, sql` union `)})`,
     rank: sql`(case when ${contains} then 2 else 0 end + similarity(${i.modelKey}, ${key}) + ${nameRank})`,
   };
 }

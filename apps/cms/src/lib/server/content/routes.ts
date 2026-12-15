@@ -120,6 +120,18 @@ interface EntryFilter {
   category?: string;
   /** Catalog items: in this category. */
   categoryId?: string;
+  /** Catalog content of switched-off types too (`AddressScope.hidden`). */
+  hidden?: boolean;
+}
+
+/** Which addresses to give. */
+export interface AddressScope {
+  /**
+   * With the catalog addresses that answer 404 for now because their type or the module is
+   * switched off: they come back with the switch, so a move or a deletion meanwhile leaves the
+   * same 301s and 410s as any other time (docs/adr/0041).
+   */
+  hidden?: boolean;
 }
 
 interface TranslationColumns {
@@ -205,7 +217,7 @@ async function entriesOf(
         .innerJoin(ct, eq(ct.entityId, c.id))
         .where(
           and(
-            eq(types.enabled, true),
+            filter.hidden ? undefined : eq(types.enabled, true),
             filter.id === undefined ? undefined : eq(types.id, filter.id),
             filter.ids === undefined ? undefined : inArray(types.id, [...filter.ids]),
             filter.locale === undefined ? undefined : eq(ct.locale, filter.locale),
@@ -235,7 +247,7 @@ async function entriesOf(
           conditions(
             t,
             filter,
-            eq(types.enabled, true),
+            ...(filter.hidden ? [] : [eq(types.enabled, true)]),
             ...(filter.typeKey === undefined ? [] : [eq(types.key, filter.typeKey)]),
           ),
         );
@@ -273,7 +285,7 @@ async function entriesOf(
             t,
             filter,
             eq(t.status, 'published'),
-            eq(types.enabled, true),
+            ...(filter.hidden ? [] : [eq(types.enabled, true)]),
             ...(filter.typeKey === undefined ? [] : [eq(types.key, filter.typeKey)]),
             ...(filter.category === undefined ? [] : [eq(ct.slug, filter.category)]),
             ...(filter.categoryId === undefined ? [] : [eq(items.categoryId, filter.categoryId)]),
@@ -315,16 +327,17 @@ export async function publishedAddresses(
   routes: readonly RouteKind[] = ROUTE_KINDS,
   /** Whether the catalog module is on (`RoutingSetup.catalog`): its content counts only then. */
   catalog = true,
+  { hidden = false }: AddressScope = {},
 ): Promise<ContentAddress[]> {
   const types = TYPES.filter(
     (type) =>
-      (catalog || !isCatalogRoutable(type)) &&
+      (catalog || hidden || !isCatalogRoutable(type)) &&
       routes.some((route) => route === type || (route === 'home' && type === 'page')),
   );
   // In a transaction when the templates are saved (addressChanges).
   const entries = await allQueries(
     db,
-    types.map((type) => () => entriesOf(db, type)),
+    types.map((type) => () => entriesOf(db, type, { hidden })),
   );
   return entries
     .flat()
@@ -337,9 +350,10 @@ export async function contentAddresses(
   db: Executor,
   setup: RoutingSetup,
   ref: ContentRef,
+  { hidden = false }: AddressScope = {},
 ): Promise<Record<string, string>> {
-  if (!setup.catalog && isCatalogRoutable(ref.type)) return {};
-  const entries = await entriesOf(db, ref.type, { id: ref.id });
+  if (!setup.catalog && !hidden && isCatalogRoutable(ref.type)) return {};
+  const entries = await entriesOf(db, ref.type, { id: ref.id, hidden });
   const result: Record<string, string> = {};
   for (const locale of setup.languages) {
     const entry = entries.find((e) => e.locale === locale);
@@ -374,22 +388,23 @@ export async function addressesOf(
 export async function catalogAddresses(
   db: Executor,
   setup: RoutingSetup,
-  scope: { typeKey?: string; categoryId?: string } = {},
+  scope: { typeKey?: string; categoryId?: string } & AddressScope = {},
 ): Promise<ContentAddress[]> {
-  if (!setup.catalog) return [];
+  const { hidden = false } = scope;
+  if (!setup.catalog && !hidden) return [];
   const withPath = (entries: RouteEntry[]) =>
     entries.map((entry) => ({ ...entry, path: entryPath(setup.templates, entry) }));
   if (scope.categoryId !== undefined) {
-    const categories = await entriesOf(db, 'catalogCategory', { id: scope.categoryId });
+    const categories = await entriesOf(db, 'catalogCategory', { id: scope.categoryId, hidden });
     const typeKey = categories[0]?.typeKey;
     if (typeKey === undefined) return [];
     return withPath([
-      ...(await entriesOf(db, 'catalogType', { typeKey })),
+      ...(await entriesOf(db, 'catalogType', { typeKey, hidden })),
       ...categories,
-      ...(await entriesOf(db, 'catalogItem', { categoryId: scope.categoryId })),
+      ...(await entriesOf(db, 'catalogItem', { categoryId: scope.categoryId, hidden })),
     ]);
   }
-  const filter = scope.typeKey === undefined ? {} : { typeKey: scope.typeKey };
+  const filter = { hidden, ...(scope.typeKey !== undefined && { typeKey: scope.typeKey }) };
   const entries = await allQueries(
     db,
     CATALOG_TYPES.map((type) => () => entriesOf(db, type, filter)),
@@ -409,17 +424,16 @@ export interface AddressChange extends ContentRef {
 /**
  * Published addresses that a change of the templates moves (chapter 6: they get a 301, and the
  * admin confirms their number first). The 301s themselves are written by `seo` (docs/adr/0023).
+ * Catalog addresses count while their type or the module is switched off too (`hidden`).
  */
 export async function addressChanges(
   db: Executor,
   before: RouteTemplates,
   after: RouteTemplates,
-  /** Whether the catalog module is on: while it is off its content has no address to move. */
-  catalog = true,
 ): Promise<AddressChange[]> {
   const changed = ROUTE_KINDS.filter((kind) => before[kind] !== after[kind]);
   if (changed.length === 0) return [];
-  const addresses = await publishedAddresses(db, before, changed, catalog);
+  const addresses = await publishedAddresses(db, before, changed, true, { hidden: true });
   return addresses
     .map((a) => ({
       type: a.type,

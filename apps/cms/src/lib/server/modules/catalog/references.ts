@@ -364,6 +364,22 @@ export async function unknownCatalogReferences(
 }
 
 /**
+ * Keeps a change of a type's key apart from the pages that may name the type. Saving or
+ * publishing a page (`use`) locks its working copy and then the types its blocks name; the key
+ * change (`change`) locks the type and then rewrites the working copies that name it, so the two
+ * at once would wait for each other. Taken first in both, before any row; pages do not hold
+ * each other back (docs/adr/0041).
+ */
+export async function lockTypeKeys(tx: Executor, mode: 'use' | 'change'): Promise<void> {
+  const key = sql`hashtext('bluepax:catalog:type-keys')`;
+  await tx.execute(
+    mode === 'use'
+      ? sql`select pg_advisory_xact_lock_shared(${key})`
+      : sql`select pg_advisory_xact_lock(${key})`,
+  );
+}
+
+/**
  * Gives the blocks that name a catalog type by its key the new key: the category entry and the
  * Hero's selector bar, in the live blocks of pages, in their working copies and in their
  * version snapshots (so a rollback still finds the type). Returns how many live blocks changed.

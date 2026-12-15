@@ -460,7 +460,7 @@ export async function saveAuthor(
         const hidden = entity.publicPage && !shared.publicPage;
         await webhook?.emit(hidden ? 'content.unpublished' : 'content.published', {
           locale,
-          slugChange: locale,
+          moved: true,
         });
         // The main author is the publisher of `GET /site`.
         if ((await primaryAuthorId(tx)) === id) await emitSiteUpdated(tx);

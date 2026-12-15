@@ -722,6 +722,11 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
         ),
       ).toEqual(['hello']);
       expect((await get('/posts?category=nothing', postListSchema)).total).toBe(0);
+      // Too long for a slug: no such category, tag or author, not "no filter".
+      for (const filter of ['category', 'tag', 'author']) {
+        const body = await get(`/posts?${filter}=${'x'.repeat(201)}`, postListSchema);
+        expect(body.total, filter).toBe(0);
+      }
       expect((await get('/posts?locale=zh-CN', postListSchema)).total).toBe(0);
       const post = await get('/posts/hello', postSchema);
       expect(post).toMatchObject({

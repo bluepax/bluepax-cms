@@ -144,7 +144,10 @@ export async function viewOf(
       for (const [name, value] of [...filters]) if (value === '') filters.delete(name, value);
       if (chosen) redirect(303, `${chosen.path}${filters.size > 0 ? `?${filters}` : ''}`);
       const query = catalogListQuery(filters);
-      if (Object.keys(query).length === 0) return { kind: 'catalogType', catalog, items: null };
+      // `page` and `sort` alone choose nothing: the address is still that of the categories.
+      if (!query.q && !query.brand && !query.specs) {
+        return { kind: 'catalogType', catalog, items: null };
+      }
       const items = await client
         .listCatalogItems(slug, { ...query, locale, page, pageSize: ITEMS_PER_PAGE })
         .catch((cause: unknown) => {

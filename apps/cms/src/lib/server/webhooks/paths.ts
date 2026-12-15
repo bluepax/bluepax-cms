@@ -225,13 +225,15 @@ export async function snapshotPaths(
       related.push(...(await catalogShownOn(db, setup, ref.id)));
     }
   } else if (ref.type === 'catalogCategory') {
-    // The type's page lists its categories (with their covers).
+    // The type's page lists its categories with their covers, and so do the category entries of
+    // pages (`catalogShownOn` names every page with a catalog block).
     const [category] = await db
       .select({ typeId: schema.categories.catalogTypeId })
       .from(schema.categories)
       .where(eq(schema.categories.id, ref.id));
     if (category) {
       related.push(...values(await addressesOf(db, setup, 'catalogType', [category.typeId])));
+      related.push(...(await catalogShownOn(db, setup)));
     }
   } else if (ref.type === 'postCategory' || ref.type === 'tag' || ref.type === 'author') {
     const posts = await postsOf(db, { type: ref.type, id: ref.id });

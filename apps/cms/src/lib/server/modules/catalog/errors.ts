@@ -19,7 +19,7 @@ export const CATALOG_ERROR_CODES = [
   /** The key of a catalog type is the slug of pages or posts; `count` and the first `title`. */
   'key_in_use',
   /**
-   * Changing the key of a catalog type moves live addresses; `count` says how many and `moves`
+   * Changing the key of a catalog type moves addresses; `count` says how many and `moves`
    * shows the first, and the change must confirm the number (409).
    */
   'confirm_required',
@@ -81,7 +81,7 @@ export interface CatalogErrorDetails {
   /**
    * `in_use`, `referenced`, `has_categories`, `has_items`, `has_live_items`, `key_in_use`: how
    * many.
-   * `confirm_required`: how many live addresses move.
+   * `confirm_required`: how many addresses move.
    */
   count?: number;
   /** `referenced`: the places that use the record (the first 20). */

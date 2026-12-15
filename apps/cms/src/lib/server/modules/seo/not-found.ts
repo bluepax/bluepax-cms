@@ -30,6 +30,8 @@ function referrerOf(value: string | null | undefined): string | null {
   if (!value) return null;
   const trimmed = value.trim();
   if (!/^https?:\/\//i.test(trimmed) || trimmed.length > MAX_REFERRER) return null;
+  // No browser sends control characters, and PostgreSQL cannot store U+0000.
+  if (/\p{Cc}/u.test(trimmed)) return null;
   return trimmed;
 }
 
