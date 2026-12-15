@@ -64,6 +64,13 @@
       "when": 1797242050758,
       "tag": "0008_module_blocks_offer",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797342483592,
+      "tag": "0009_offline_addresses",
+      "breakpoints": true
     }
   ]
 }

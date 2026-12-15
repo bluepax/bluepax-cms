@@ -226,6 +226,27 @@ export const revisions = pgTable(
   ],
 );
 
+/**
+ * The address a language of publishable content had when it was taken offline (chapter 6;
+ * docs/adr/0041). Its parts may change until the language is published again or deleted — the
+ * slug, the route template, for catalog items the category and the type key too — so the whole
+ * path is kept: that is where the 301 or the 410 starts. Written by unpublishing, removed by
+ * publishing and with the content. Like `drafts`, shared by every module with publishable
+ * content and without a foreign key to the content tables.
+ */
+export const offlineAddresses = pgTable(
+  'offline_addresses',
+  {
+    /** Kind of content, e.g. `page` or `post`. */
+    entityType: text('entity_type').notNull(),
+    entityId: uuid('entity_id').notNull(),
+    locale: text('locale').notNull(),
+    path: text('path').notNull(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.entityType, t.entityId, t.locale] })],
+);
+
 /** State of a scheduled publication: waiting for its time, or refused when it came. */
 export const SCHEDULE_STATUSES = ['scheduled', 'failed'] as const;
 export type ScheduleStatus = (typeof SCHEDULE_STATUSES)[number];
