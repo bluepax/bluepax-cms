@@ -5,8 +5,9 @@
 // changes when a language is published; edits of a live language go into its working copy
 // (`ItemContent`), edits of the shared fields while any language is live into theirs
 // (`ItemShared`); publishing a language writes both and stores a version snapshot.
-// Items have no frontend address yet (item 4 of M4 adds the route templates), so publishing,
-// unpublishing and deleting send no webhook and record no redirect here.
+// An item's address is made of its type's key, its category's slug and its own (docs/adr/0039):
+// publishing, unpublishing and deleting record 301s and 410s (`modules/seo/auto.ts`) and send
+// `content.*` webhooks, in the same transaction.
 import {
   richTextCatalogItems,
   richTextMedia,
@@ -43,7 +44,6 @@ import {
   type ScheduleInfo,
   type ScheduleMark,
 } from '../../content/schedules.ts';
-import { contentAddresses, currentRouting, type AddressChange } from '../../content/routes.ts';
 import { emptySeo, seoSchema } from '../../content/seo.ts';
 import {
   TRANSITIONS,
@@ -75,7 +75,13 @@ import { richTextPlain } from '../../search/text.ts';
 import { trackContent } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
 import { sameJson } from '../pages/blocks.ts';
-import { claimAddresses, goneAddresses, recordGone, recordMoves } from '../seo/auto.ts';
+import {
+  addressesBefore,
+  goneAddresses,
+  keepAddress,
+  recordGone,
+  recordPublication,
+} from '../seo/auto.ts';
 import { contentLanguages } from '../site/settings.ts';
 import { localized, mergeLocalized, sortOrder } from '../site/values.ts';
 import {
@@ -1611,12 +1617,7 @@ async function publishLocked(
   const liveSlug = row.status === 'published' ? row.slug : (previous?.slug ?? null);
   const ref = { type: 'catalogItem' as const, id: itemId };
   const webhook = await trackContent(tx, ref);
-  const setup = await currentRouting(tx);
-  const addresses = await contentAddresses(tx, setup, ref);
-  if (row.status !== 'published') {
-    const [last] = await goneAddresses(tx, ref, [locale]);
-    if (last) addresses[locale] = last.path;
-  }
+  const addresses = await addressesBefore(tx, ref, locale);
 
   if (sharedCopy) {
     if (sharedChanged && resolved) await writeShared(tx, itemId, resolved);
@@ -1666,19 +1667,13 @@ async function publishLocked(
       ip: actor.ip,
     });
   }
-  // Live addresses that moved, with the slug or with the category: a 301 from each old one
-  // (docs/adr/0023).
-  const now = await contentAddresses(tx, setup, ref);
-  const moves: AddressChange[] = Object.entries(addresses).flatMap(([code, from]) => {
-    const to = now[code];
-    return to === undefined || to === from ? [] : [{ ...ref, locale: code, from, to }];
-  });
-  await recordMoves(tx, moves, actor, 'slug_change', { setup, content: ref });
-  // Content first: no redirect entry starts at a live address.
-  await claimAddresses(tx, ref, actor);
+  // Live addresses that moved, with the slug or with the category, and the last one of a
+  // language that was offline get a 301; no redirect entry starts at a live address
+  // (docs/adr/0023, 0041).
+  await recordPublication(tx, ref, locale, addresses, actor);
   // Its addresses in every language and the pages of its category and type, before and after,
-  // and the move of this language's address (docs/adr/0022).
-  await webhook?.emit('content.published', { locale, slugChange: locale });
+  // and the move of every language's address (docs/adr/0022).
+  await webhook?.emit('content.published', { locale, moved: true });
   return { revisionId, slugChanged };
 }
 
@@ -1722,6 +1717,7 @@ async function applyAction(
   const to = TRANSITIONS[action].to;
   const webhook =
     action === 'unpublish' ? await trackContent(tx, { type: 'catalogItem', id: itemId }) : null;
+  if (action === 'unpublish') await keepAddress(tx, { type: 'catalogItem', id: itemId }, locale);
   await tx
     .update(t)
     .set({

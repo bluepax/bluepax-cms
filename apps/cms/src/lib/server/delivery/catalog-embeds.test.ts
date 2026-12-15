@@ -27,7 +27,8 @@ import {
 import { freshTestDatabase, recordQueries } from '@bluepax/db/testing';
 import { configFromPreset } from '@bluepax/presets';
 import { createLocalDriver, type StorageDriver } from '@bluepax/storage';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { listAudit } from '../audit.ts';
@@ -41,7 +42,13 @@ import { previewSecret, rotatePreviewSecret } from '../modules/api/frontend.ts';
 import { createPreviewToken } from '../modules/api/preview.ts';
 import { issueDeliveryToken } from '../modules/api/tokens.ts';
 import { rotateWebhookSecret, saveWebhookSettings } from '../modules/api/webhooks.ts';
-import { createCategory, deleteCategory, saveCategory } from '../modules/catalog/categories.ts';
+import { createBrand, setBrandsEnabled } from '../modules/catalog/brands.ts';
+import {
+  createCategory,
+  deleteCategory,
+  deleteCategoryTranslation,
+  saveCategory,
+} from '../modules/catalog/categories.ts';
 import { CatalogError } from '../modules/catalog/errors.ts';
 import {
   changeItemStatus,
@@ -57,7 +64,7 @@ import {
   catalogTypeUses,
 } from '../modules/catalog/references.ts';
 import { deleteType, updateType } from '../modules/catalog/types.ts';
-import type { MediaContext } from '../modules/media/library.ts';
+import { replaceMedia, uploadMedia, type MediaContext } from '../modules/media/library.ts';
 import { PageError } from '../modules/pages/errors.ts';
 import {
   createPage,
@@ -65,6 +72,7 @@ import {
   getTranslation,
   pageRevisions,
   pagesSetup,
+  publishPage,
   rollbackTranslation,
   saveTranslation,
 } from '../modules/pages/pages.ts';
@@ -225,6 +233,16 @@ describe.skipIf(!baseUrl)('the catalog in pages, posts and menus', { timeout: 60
     newTab: false,
     sortOrder: 0,
     ...link,
+  });
+
+  const categoryFields = (name: string, slug: string) => ({
+    name,
+    slug,
+    description: '',
+    seo: {},
+    cover: null as string | null,
+    sortOrder: 9,
+    showFilters: true,
   });
 
   const events = async (event: string) =>
@@ -1104,6 +1122,56 @@ describe.skipIf(!baseUrl)('the catalog in pages, posts and menus', { timeout: 60
       );
       expect(entry!.details).toMatchObject({ blocks: 2 });
     });
+
+    it('and a page that names it, published at the same moment, do not wait for each other', async () => {
+      const [type] = await db
+        .insert(schema.catalogTypes)
+        .values({ key: 'race-a', name: { en: 'Race' }, sortOrder: 70 })
+        .returning({ id: schema.catalogTypes.id });
+      const blocks = [
+        { type: 'catalog-list', data: { mode: 'manual', itemIds: [ids.gamma!] } },
+        { type: 'category-entry', data: { catalogType: 'race-a' } },
+      ];
+      const id = await page('race', blocks);
+      await page('race', [...blocks, { type: 'hero', data: { title: 'More' } }], {
+        id,
+        draft: true,
+      });
+      const waiting = async (n: number) => {
+        await expect
+          .poll(async () => {
+            const { rows } = await db.execute<{ n: number }>(
+              sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+            );
+            return rows[0]!.n;
+          })
+          .toBe(n);
+      };
+      // Holding the item the page shows stops the publication between the two rows in question:
+      // it has locked the working copy and has not asked for the type yet.
+      let publishing: Promise<unknown>;
+      let renaming: Promise<unknown>;
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`select id from catalog_items where id = ${ids.gamma!} for update`);
+        publishing = publishPage(db, id, 'en', actor);
+        publishing.catch(() => {});
+        await waiting(1);
+        renaming = updateType(
+          db,
+          type!.id,
+          { key: 'race-b', name: { en: 'Race' }, sortOrder: 70, enabled: true },
+          actor,
+        );
+        renaming.catch(() => {});
+        await waiting(2);
+      });
+      await Promise.all([publishing!, renaming!]);
+      const live = (await delivered('race')).blocks;
+      expect(live).toHaveLength(3);
+      expect((live[1]!.data as { catalogType: string }).catalogType).toBe('race-b');
+      await page('race', [], { id });
+      await deleteType(db, type!.id, actor);
+    });
   });
 
   describe('webhook paths', () => {
@@ -1224,12 +1292,106 @@ describe.skipIf(!baseUrl)('the catalog in pages, posts and menus', { timeout: 60
       expect(site.navigation.footer.map((entry) => entry.href)).toEqual([
         '/en/products/spare-parts',
       ]);
+      // The same category without a new address changes no menu either.
+      await db.delete(schema.webhookDeliveries);
+      await rename(ids.spare!, 'spare-parts');
+      expect(await events('site.updated')).toHaveLength(0);
       // A category no menu links to changes no menu.
       await db.delete(schema.webhookDeliveries);
       await rename(ids.repairs!, 'repair-work');
       expect(await events('site.updated')).toHaveLength(0);
       expect(await events('catalog.updated')).toHaveLength(1);
       await deleteNavItem(db, menu, actor);
+    });
+
+    it('send `site.updated` when a menu leads to an item whose category gets a new slug', async () => {
+      const categoryId = await createCategory(
+        db,
+        { typeId: ids.products!, locale: 'en', name: 'Kits', slug: 'kits' },
+        actor,
+      );
+      const id = await item('kit', 'Kit', { categoryId });
+      const menu = await createNavItem(db, 'footer', navInput('Kit', { catalogItemId: id }), actor);
+      await db.delete(schema.webhookDeliveries);
+      await saveCategory(ctx, categoryId, 'en', categoryFields('Kits', 'sets'), actor);
+      expect(await events('site.updated')).toHaveLength(1);
+      expect(
+        (await get('/site?locale=en', siteSchema)).navigation.footer.map((entry) => entry.href),
+      ).toEqual(['/en/products/sets/kit']);
+      await deleteNavItem(db, menu, actor);
+      await deleteItem(db, id, actor);
+      await deleteCategory(db, categoryId, actor);
+    });
+
+    it('send `site.updated` when a type gets its first category in a language or loses the last', async () => {
+      const typePath = async () =>
+        (await get('/site?locale=zh-CN', siteSchema)).catalogTypes.find(
+          (type) => type.key === 'services',
+        )!.paths['zh-CN'] ?? null;
+      const name = { name: '维修', slug: 'weixiu' };
+      expect(await typePath()).toBeNull();
+      await db.delete(schema.webhookDeliveries);
+      await saveCategory(ctx, ids.repairs!, 'zh-CN', categoryFields(name.name, name.slug), actor);
+      expect(await typePath()).toBe('/zh-cn/services');
+      expect(await events('site.updated')).toHaveLength(1);
+      // The second category in the language changes nothing of `/site`.
+      const second = await createCategory(
+        db,
+        { typeId: ids.services!, locale: 'zh-CN', name: '培训', slug: 'peixun' },
+        actor,
+      );
+      expect(await events('site.updated')).toHaveLength(1);
+      await deleteCategory(db, second, actor);
+      expect(await events('site.updated')).toHaveLength(1);
+      await db.delete(schema.webhookDeliveries);
+      await deleteCategoryTranslation(db, ids.repairs!, 'zh-CN', actor);
+      expect(await typePath()).toBeNull();
+      expect(await events('site.updated')).toHaveLength(1);
+      // A whole category: the only one of its type.
+      const third = await createCategory(
+        db,
+        { typeId: ids.services!, locale: 'zh-CN', name: '培训', slug: 'peixun-2' },
+        actor,
+      );
+      await db.delete(schema.webhookDeliveries);
+      await deleteCategory(db, third, actor);
+      expect(await events('site.updated')).toHaveLength(1);
+    });
+
+    it('name the pages with catalog blocks when a category cover or a brand logo is replaced', async () => {
+      const limits = { image: 20, document: 50, video: 200 };
+      const png = (r: number) =>
+        sharp({ create: { width: 32, height: 32, channels: 3, background: { r, g: 0, b: 0 } } })
+          .png()
+          .toBuffer();
+      const upload = async (r: number) =>
+        (await uploadMedia(ctx, { name: `${r}.png`, data: await png(r) }, null, limits, actor)).id;
+      await page('covers', [{ type: 'category-entry', data: { catalogType: 'products' } }]);
+      await page('logos', [
+        { type: 'catalog-list', data: { mode: 'manual', itemIds: [ids.alpha!] } },
+      ]);
+      const cover = await upload(10);
+      await saveCategory(
+        ctx,
+        ids.valves!,
+        'en',
+        { ...categoryFields('Valves', 'valves'), cover, sortOrder: 2 },
+        actor,
+      );
+      await db.delete(schema.webhookDeliveries);
+      await replaceMedia(ctx, cover, { name: 'new.png', data: await png(200) }, limits, actor);
+      expect((await events('media.replaced'))[0]!.paths).toEqual(
+        expect.arrayContaining(['/en/products', '/en/products/valves', '/en/covers']),
+      );
+
+      const logo = await upload(30);
+      await createBrand(ctx, { key: 'acme', name: { en: 'Acme' }, logo, sortOrder: 0 }, actor);
+      await setBrandsEnabled(db, true, actor);
+      await db.delete(schema.webhookDeliveries);
+      await replaceMedia(ctx, logo, { name: 'new.png', data: await png(220) }, limits, actor);
+      expect((await events('media.replaced'))[0]!.paths).toEqual(
+        expect.arrayContaining(['/en/products', '/en/products/pumps/alpha', '/en/logos']),
+      );
     });
   });
 

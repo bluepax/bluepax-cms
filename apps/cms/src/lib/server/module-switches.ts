@@ -15,6 +15,7 @@ import { sql } from 'drizzle-orm';
 import { audit } from './audit.ts';
 import { enabledOptionalModules, grantEditorPermissions, offerModuleBlocks } from './instance.ts';
 import { blockUsage } from './modules/pages/block-usage.ts';
+import { claimCatalog } from './modules/seo/auto.ts';
 import { emitSiteUpdated } from './webhooks/outbox.ts';
 
 export type ModuleSwitchCode =
@@ -164,6 +165,8 @@ export async function switchModule(
       details: enabled ? { editorPermissions: granted, blocksAdded } : { pagesUsingBlocks: usage },
       ip: actor.ip,
     });
+    // The catalog's addresses are live again: redirects entered at them meanwhile go.
+    if (enabled && id === 'catalog') await claimCatalog(tx, actor);
     await emitSiteUpdated(tx);
     return { changed: true, granted, blocksAdded };
   });

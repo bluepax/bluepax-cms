@@ -23,13 +23,13 @@ import { instanceSettings } from '../../instance.ts';
 import { emitCatalogUpdated, emitSiteUpdated } from '../../webhooks/outbox.ts';
 import { pagesUsingSlugs } from '../pages/slugs.ts';
 import { postsUsingSlugs } from '../posts/slugs.ts';
-import { recordMoves } from '../seo/auto.ts';
+import { claimCatalog, recordMoves } from '../seo/auto.ts';
 import { checked, integer, localizedText, text } from '../site/forms.ts';
 import { contentLanguages } from '../site/settings.ts';
 import { localized, mergeLocalized, sortOrder } from '../site/values.ts';
 import type { Actor } from './common.ts';
 import { CatalogError, referenced } from './errors.ts';
-import { catalogTypeUses, renameTypeInBlocks } from './references.ts';
+import { catalogTypeUses, lockTypeKeys, renameTypeInBlocks } from './references.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Shared by types.ts, specs.ts and brands.ts
@@ -180,6 +180,7 @@ export async function createType(db: Database, input: TypeInput, actor: Actor): 
     });
     // `GET /site` lists the catalog types.
     await emitSiteUpdated(tx);
+    await emitCatalogUpdated(tx, { typeKey: value.key });
     return row!.id;
   });
 }
@@ -189,10 +190,11 @@ export async function createType(db: Database, input: TypeInput, actor: Actor): 
  *
  * A new key must be free and usable like a new type's. It moves every address of the type —
  * its page, its categories' and its items' — so the change is refused with `confirm_required`
- * (the number of live addresses that move and the first of them) until `confirmed` is that
- * number; then every old address gets a 301 (docs/adr/0023) and the change is audited as
+ * (the number of addresses that move and the first of them) until `confirmed` is that number;
+ * then every old address gets a 301 (docs/adr/0023) and the change is audited as
  * `catalog.type_key_change` with every moved address. Switching a type off or on moves nothing:
- * its addresses answer 404 while it is off.
+ * its addresses answer 404 while it is off. A new key moves them then too, after the same
+ * confirmation, so the old ones work again with the switch (docs/adr/0041).
  */
 export async function updateType(
   db: Database,
@@ -204,6 +206,9 @@ export async function updateType(
   requireId(id);
   const value = parseFields(changedTypeFields, input);
   await db.transaction(async (tx) => {
+    // Before the row: a page that names the type is saved or published with these two locks in
+    // the same order.
+    if (value.key !== undefined) await lockTypeKeys(tx, 'change');
     const { codes, primary } = await contentLanguages(tx);
     requirePrimary('name', value.name, primary);
     const [before] = await tx
@@ -215,7 +220,7 @@ export async function updateType(
     const key = value.key ?? before.key;
     const setup = await currentRouting(tx);
     // Before the change: what it moves, and what the webhook names besides the new addresses.
-    const addresses = await catalogAddresses(tx, setup, { typeKey: before.key });
+    const addresses = await catalogAddresses(tx, setup, { typeKey: before.key, hidden: true });
     if (key !== before.key) {
       await lockDefinitions(tx, 'types');
       const [taken] = await tx
@@ -246,7 +251,7 @@ export async function updateType(
     if (key !== before.key) {
       const moves: AddressChange[] = movedAddresses(
         addresses,
-        await catalogAddresses(tx, setup, { typeKey: key }),
+        await catalogAddresses(tx, setup, { typeKey: key, hidden: true }),
       );
       if (moves.length > 0 && options.confirmed !== moves.length) {
         // Thrown inside the transaction: nothing of the change stays.
@@ -268,6 +273,8 @@ export async function updateType(
       });
       await recordMoves(tx, moves, actor, 'type_key_change', { setup });
     }
+    // Its addresses are live again: redirects entered at them meanwhile go.
+    if (value.enabled && !before.enabled) await claimCatalog(tx, actor, { typeKey: key });
     await emitSiteUpdated(tx);
     await emitCatalogUpdated(
       tx,
@@ -311,5 +318,6 @@ export async function deleteType(db: Database, id: string, actor: Actor): Promis
       ip: actor.ip,
     });
     await emitSiteUpdated(tx);
+    await emitCatalogUpdated(tx, { typeKey: before.key });
   });
 }

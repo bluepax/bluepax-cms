@@ -6,8 +6,14 @@
 // and secret are set.
 import type { WebhookContentType, WebhookEvent, WebhookPayload } from '@bluepax/cms-client';
 import { schema, type Executor } from '@bluepax/db';
-import { and, eq, isNotNull, sql } from 'drizzle-orm';
-import { catalogAddresses, currentRouting, type ContentRef } from '../content/routes.ts';
+import { and, eq, isNotNull, or, sql } from 'drizzle-orm';
+import {
+  addressesOf,
+  catalogAddresses,
+  currentRouting,
+  type ContentRef,
+  type RoutingSetup,
+} from '../content/routes.ts';
 import {
   catalogShownOn,
   pagesWithBlocks,
@@ -183,9 +189,10 @@ export async function emitRegionsUpdated(tx: Executor): Promise<void> {
  * They are live once saved and show on many addresses, so one event names the addresses of the
  * `scope` — a catalog type (by key), what a category shows on, or the whole catalog — and
  * `extra` ones, such as addresses that existed before the change — and the addresses outside
- * the catalog that show it (docs/adr/0040). A change of a category that a menu links to sends
- * `site.updated` as well. Catalog items send `content.*` events instead. Written once per transaction: a second change adds its paths to the first
- * event (past MAX_PATHS it becomes `allPaths`).
+ * the catalog that show it (docs/adr/0040). Catalog items send `content.*` events instead; what
+ * changes `GET /site` sends `site.updated` as well (`trackCatalogSite`). Written once per
+ * transaction: a second change adds its paths to the first event (past MAX_PATHS it becomes
+ * `allPaths`).
  */
 export async function emitCatalogUpdated(
   tx: Executor,
@@ -193,15 +200,6 @@ export async function emitCatalogUpdated(
   extra: readonly string[] = [],
 ): Promise<void> {
   if (!(await webhooksEnabled(tx))) return;
-  // A menu item that links to the category has its address from it: the menus change too.
-  if (scope.categoryId) {
-    const [linked] = await tx
-      .select({ id: schema.navItems.id })
-      .from(schema.navItems)
-      .where(eq(schema.navItems.catalogCategoryId, scope.categoryId))
-      .limit(1);
-    if (linked) await emitSiteUpdated(tx);
-  }
   const routing = await currentRouting(tx);
   const addresses = await catalogAddresses(tx, routing, scope);
   // Pages and posts that show the catalog in blocks, cards or related items change with it.
@@ -235,17 +233,72 @@ export async function emitCatalogUpdated(
     .where(eq(d.id, already.id));
 }
 
+/** The catalog addresses `GET /site` gives, as one text to compare: see `trackCatalogSite`. */
+async function catalogSiteAddresses(tx: Executor, setup: RoutingSetup): Promise<string> {
+  const n = schema.navItems;
+  const types = await tx.select({ id: schema.catalogTypes.id }).from(schema.catalogTypes);
+  const links = await tx
+    .select({ category: n.catalogCategoryId, item: n.catalogItemId })
+    .from(n)
+    .where(or(isNotNull(n.catalogCategoryId), isNotNull(n.catalogItemId)));
+  const maps = [
+    await addressesOf(
+      tx,
+      setup,
+      'catalogType',
+      types.map((row) => row.id),
+    ),
+    await addressesOf(
+      tx,
+      setup,
+      'catalogCategory',
+      links.flatMap((row) => row.category ?? []),
+    ),
+    await addressesOf(
+      tx,
+      setup,
+      'catalogItem',
+      links.flatMap((row) => row.item ?? []),
+    ),
+  ];
+  return maps
+    .flatMap((map) => [...map.values()].flatMap((byLocale) => Object.values(byLocale)))
+    .sort()
+    .join('\n');
+}
+
+/**
+ * Watches the catalog addresses that `GET /site` gives while a category changes (docs/adr/0041):
+ * the page of each catalog type, which a language has from its first category to its last one,
+ * and the targets of the menus — a category, or an item of it. `emit` writes `site.updated` when
+ * any of them changed. Call it before the change; null while webhooks are off. Changes of types
+ * always send `site.updated`, and those of items are followed by `trackContent`.
+ */
+export async function trackCatalogSite(
+  tx: Executor,
+): Promise<{ emit: () => Promise<void> } | null> {
+  if (!(await webhooksEnabled(tx))) return null;
+  const setup = await currentRouting(tx);
+  const before = await catalogSiteAddresses(tx, setup);
+  return {
+    async emit() {
+      if ((await catalogSiteAddresses(tx, setup)) !== before) await emitSiteUpdated(tx);
+    },
+  };
+}
+
 /** Content events a tracker writes. */
 export type ContentEvent = 'content.published' | 'content.unpublished' | 'content.deleted';
 
 /** Records a content item's addresses before a change and writes its events after it. */
 export interface ContentTracker {
   /**
-   * Writes `event` with the paths before and after the change. With `slugChange`, a moved
-   * address of that language adds `content.slug_changed`; when the item's addresses changed
-   * and a menu links to it, `site.updated` follows (the menus of `GET /site` changed).
+   * Writes `event` with the paths before and after the change. With `moved`, every language
+   * whose live address moved adds a `content.slug_changed` of its own: a new slug moves one,
+   * another category of a catalog item all of them. When the item's addresses changed and a
+   * menu links to it, `site.updated` follows (the menus of `GET /site` changed).
    */
-  emit(event: ContentEvent, options: { locale: string | null; slugChange?: string }): Promise<void>;
+  emit(event: ContentEvent, options: { locale: string | null; moved?: boolean }): Promise<void>;
 }
 
 /** Menu items link to pages, posts, post categories and catalog records (`nav_items`). */
@@ -295,19 +348,13 @@ export async function trackContent(
         pathChange: null,
       };
       await writeDelivery(tx, webhookPayload(event, fields));
-      if (options.slugChange !== undefined) {
-        const from = before.own[options.slugChange];
-        const to = after.own[options.slugChange];
-        if (from && to && from !== to) {
-          await writeDelivery(
-            tx,
-            webhookPayload('content.slug_changed', {
-              ...fields,
-              locale: options.slugChange,
-              pathChange: { from, to },
-            }),
-          );
-        }
+      for (const [locale, from] of options.moved ? Object.entries(before.own) : []) {
+        const to = after.own[locale];
+        if (to === undefined || to === from) continue;
+        await writeDelivery(
+          tx,
+          webhookPayload('content.slug_changed', { ...fields, locale, pathChange: { from, to } }),
+        );
       }
       if (!sameAddresses(before.own, after.own) && (await linkedFromMenu(tx, ref))) {
         await emitSiteUpdated(tx);
@@ -368,12 +415,16 @@ async function mediaFields(tx: Executor, mediaId: string) {
         related: await pagesWithBlocks(tx, setup, [SERVICE_NETWORK_BLOCK]),
       });
     }
-    // A brand's logo shows on the items of the brand and on the lists with them; the event
-    // names every catalog address rather than look for them (docs/adr/0039).
+    // A brand's logo shows on the items of the brand, on the lists with them and on the pages
+    // and posts that show such items; the event names every address that shows the catalog
+    // rather than look for them (docs/adr/0039, 0041).
     if (usages.some((usage) => usage.module === 'catalog' && usage.targetType === 'brand')) {
       snapshots.push({
         own: {},
-        related: (await catalogAddresses(tx, setup)).map((a) => a.path),
+        related: [
+          ...(await catalogAddresses(tx, setup)).map((a) => a.path),
+          ...(await catalogShownOn(tx, setup)),
+        ],
       });
     }
   }

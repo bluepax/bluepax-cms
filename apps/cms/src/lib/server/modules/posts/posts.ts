@@ -90,7 +90,13 @@ import {
   type Language,
   type MediaUse,
 } from './common.ts';
-import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
+import {
+  addressesBefore,
+  goneAddresses,
+  keepAddress,
+  recordGone,
+  recordPublication,
+} from '../seo/auto.ts';
 import { postBodyText } from '../../search/text.ts';
 import { containsFolded } from '../../search/admin.ts';
 import { PostError } from './errors.ts';
@@ -1385,6 +1391,7 @@ async function publishLocked(
     await checkSlug(tx, 'post', locale, content.slug, postId, { copies: false });
   }
   const webhook = await trackContent(tx, { type: 'post', id: postId });
+  const addresses = await addressesBefore(tx, part, locale);
 
   const previous = await latestRevision(tx, 'post', postId, locale);
   if (!previous && row.status === 'published') {
@@ -1465,14 +1472,13 @@ async function publishLocked(
       details: { locale, from: liveSlug, to: content.slug, published: true },
       ip: actor.ip,
     });
-    // The live address moved: a 301 from the old one (docs/adr/0023).
-    await recordSlugMove(tx, part, { from: liveSlug, to: content.slug }, actor);
   }
-  // Content first: no redirect entry starts at a live address.
-  await claimAddresses(tx, { type: 'post', id: postId }, actor);
+  // A live address that moved, and the last one of a language that was offline, get a 301; no
+  // redirect entry starts at a live address (docs/adr/0023, 0041).
+  await recordPublication(tx, { type: 'post', id: postId }, locale, addresses, actor);
   // Its addresses in every language, the category, tag, author and post-list pages before and
   // after (shared fields may have changed them), and the move of this one's (docs/adr/0022).
-  await webhook?.emit('content.published', { locale, slugChange: locale });
+  await webhook?.emit('content.published', { locale, moved: true });
   return { revisionId, slugChanged };
 }
 
@@ -1516,6 +1522,7 @@ async function applyAction(
   const to = TRANSITIONS[action].to;
   const webhook =
     action === 'unpublish' ? await trackContent(tx, { type: 'post', id: postId }) : null;
+  if (action === 'unpublish') await keepAddress(tx, { type: 'post', id: postId }, locale);
   await tx
     .update(t)
     .set({

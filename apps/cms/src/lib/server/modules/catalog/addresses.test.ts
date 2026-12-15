@@ -29,9 +29,10 @@ import { migrationSetNames, registry } from '../../modules.ts';
 import { rotateWebhookSecret, saveWebhookSettings } from '../api/webhooks.ts';
 import type { MediaContext } from '../media/library.ts';
 import { PageError } from '../pages/errors.ts';
-import { createPage } from '../pages/pages.ts';
+import { changeStatus, createPage, deletePage } from '../pages/pages.ts';
 import { PostError } from '../posts/errors.ts';
-import { createPost } from '../posts/posts.ts';
+import { changePostStatus, createPost, deletePost } from '../posts/posts.ts';
+import { saveRedirect } from '../seo/redirects.ts';
 import { saveFrontend, saveRouteTemplates } from '../site/settings.ts';
 import { InvalidInputError } from '../site/values.ts';
 import { createBrand, updateBrand } from './brands.ts';
@@ -434,6 +435,67 @@ describe.skipIf(!baseUrl)('catalog addresses', { timeout: 60_000 }, () => {
       expect(await redirectOf('/en/products')).toBeNull();
     });
 
+    it('announces a new and a deleted type: the type list and its addresses', async () => {
+      const id = await type('leaflets', 'Leaflets');
+      expect(await events()).toEqual(['catalog.updated', 'site.updated']);
+      await db.delete(schema.webhookDeliveries);
+      await deleteType(db, id, actor);
+      expect(await events()).toEqual(['catalog.updated', 'site.updated']);
+    });
+
+    it('asks and leaves 301s while the type is off, and when it is switched off with the new key', async () => {
+      const change = (key: string, enabled: boolean, confirmed: number | null = null) =>
+        updateType(
+          db,
+          ids.products!,
+          { key, name: { en: 'Products' }, sortOrder: 0, enabled },
+          actor,
+          { confirmed },
+        );
+      // Off and renamed in one save: the addresses were live a moment ago.
+      expect(await refused(change('wares', false))).toMatchObject({
+        code: 'confirm_required',
+        details: { count: 7 },
+      });
+      expect((await getType(db, ids.products!))!.key).toBe('products');
+      await change('wares', false, 7);
+      expect(await redirectOf('/en/products/pumps/p-1')).toEqual({
+        to: '/en/wares/pumps/p-1',
+        status: 301,
+      });
+      // Nothing is live yet at the end of it.
+      expect(await at('/en/wares')).toBe('404');
+      // Renamed again while it is off.
+      expect(await refused(change('stock', false))).toMatchObject({
+        code: 'confirm_required',
+        details: { count: 7 },
+      });
+      await change('stock', false, 7);
+      await change('stock', true);
+      expect(await at('/en/stock/pumps/p-1')).toBe('200 catalogItem');
+      expect(await at('/en/wares/pumps/p-1')).toBe('301 /en/stock/pumps/p-1');
+      expect(await at('/en/products/pumps/p-1')).toBe('301 /en/stock/pumps/p-1');
+      expect(await at('/zh-cn/products/beng')).toBe('301 /zh-cn/stock/beng');
+      await change('products', true, 7);
+      expect(await at('/en/products/pumps/p-1')).toBe('200 catalogItem');
+    });
+
+    it('lets the addresses of a type win over entries written while it was off', async () => {
+      const set = (enabled: boolean) =>
+        updateType(db, ids.products!, { name: { en: 'Products' }, sortOrder: 0, enabled }, actor);
+      await set(false);
+      await saveRedirect(
+        db,
+        null,
+        { from: '/en/products/valves', to: '/en/about', status: '301' },
+        actor,
+      );
+      expect(await at('/en/products/valves')).toBe('301 /en/about');
+      await set(true);
+      expect(await at('/en/products/valves')).toBe('200 catalogCategory');
+      expect(await redirectOf('/en/products/valves')).toBeNull();
+    });
+
     it('moves nothing when a type is switched off or on: its addresses answer 404 meanwhile', async () => {
       const set = (enabled: boolean) =>
         updateType(db, ids.products!, { name: { en: 'Products' }, sortOrder: 0, enabled }, actor);
@@ -489,6 +551,25 @@ describe.skipIf(!baseUrl)('catalog addresses', { timeout: 60_000 }, () => {
       expect(await at('/en/products/seals')).toBe('410');
       ids.gaskets = id;
       ids.gasket = item.id;
+    });
+
+    it('leaves the same 301s and 410s while the type is off', async () => {
+      const set = (enabled: boolean) =>
+        updateType(db, ids.products!, { name: { en: 'Products' }, sortOrder: 0, enabled }, actor);
+      const create = (name: string, slug: string) =>
+        createCategory(db, { typeId: ids.products!, locale: 'en', name, slug }, actor);
+      const moved = await create('Belts', 'belts');
+      const item = await published(moved);
+      const removed = await create('Cords', 'cords');
+      await set(false);
+      await saveCategory(ctx, moved, 'en', category({ name: 'Belts', slug: 'straps' }), actor);
+      await deleteCategory(db, removed, actor);
+      await set(true);
+      expect(await at('/en/products/belts')).toBe('301 /en/products/straps');
+      expect(await at(`/en/products/belts/${item.slug}`)).toBe(
+        `301 /en/products/straps/${item.slug}`,
+      );
+      expect(await at('/en/products/cords')).toBe('410');
     });
 
     it('answers 410 where a deleted language or category was', async () => {
@@ -592,6 +673,218 @@ describe.skipIf(!baseUrl)('catalog addresses', { timeout: 60_000 }, () => {
       expect(await at('/en/products/pumps/rotor-3')).toBe('200 catalogItem');
     });
 
+    it('tells the frontend of every language that another category moves', async () => {
+      const item = await published(ids.valves!, 'twin');
+      await createItemTranslation(
+        ctx,
+        item.id,
+        { locale: 'zh-CN', name: '双子', slug: 'shuangzi' },
+        actor,
+      );
+      // Valves get a Chinese version, so the Chinese item has an address.
+      await saveCategory(ctx, ids.valves!, 'zh-CN', category({ name: '阀', slug: 'fa' }), actor);
+      await changeItemStatus(db, item.id, 'zh-CN', 'publish', actor);
+      await db.delete(schema.webhookDeliveries);
+      await saveItem(ctx, item.id, 'en', content('Twin', 'twin', ids.pumps!), actor, {
+        status: 'publish',
+        confirmShared: 'all',
+      });
+      const moves = (await deliveries()).filter((d) => d.event === 'content.slug_changed');
+      expect(moves.map((d) => [d.locale, d.pathChange]).sort()).toEqual([
+        ['en', { from: '/en/products/valves/twin', to: '/en/products/pumps/twin' }],
+        ['zh-CN', { from: '/zh-cn/products/fa/shuangzi', to: '/zh-cn/products/beng/shuangzi' }],
+      ]);
+      expect(await at('/zh-cn/products/fa/shuangzi')).toBe('301 /zh-cn/products/beng/shuangzi');
+      await deleteItem(db, item.id, actor);
+    });
+
+    describe('offline while its address changes', () => {
+      const TEMPLATE = '/{locale}/{type}/{category}/{slug}';
+      const template = async (catalogItem: string) => {
+        const input = { routes: { catalogItem } };
+        const error = await saveRouteTemplates(db, { ...input, confirmed: null }, actor).then(
+          () => null,
+          (e: unknown) => e as InvalidInputError,
+        );
+        if (!error) return;
+        const { count } = error.details as { count: number };
+        await saveRouteTemplates(db, { ...input, confirmed: count }, actor);
+      };
+      const renameType = async (key: string) => {
+        const input = { key, name: { en: 'Products' }, sortOrder: 0, enabled: true };
+        const { details } = await refused(updateType(db, ids.products!, input, actor));
+        await updateType(db, ids.products!, input, actor, { confirmed: details.count! });
+      };
+      /** An item of a category of its own that was live and is offline now. */
+      async function offline(slug: string) {
+        const categoryId = await createCategory(
+          db,
+          { typeId: ids.products!, locale: 'en', name: slug, slug: `${slug}-line` },
+          actor,
+        );
+        const item = await published(categoryId, slug);
+        await changeItemStatus(db, item.id, 'en', 'unpublish', actor);
+        return { ...item, categoryId, old: `/en/products/${slug}-line/${slug}` };
+      }
+
+      it('leads from the last live address to the new one after a new category slug', async () => {
+        const item = await offline('off-a');
+        await saveCategory(
+          ctx,
+          item.categoryId,
+          'en',
+          category({ name: 'A', slug: 'line-a' }),
+          actor,
+        );
+        expect(await at(item.old)).toBe('404');
+        await changeItemStatus(db, item.id, 'en', 'publish', actor);
+        expect(await at(item.old)).toBe('301 /en/products/line-a/off-a');
+      });
+
+      it('does after a new type key', async () => {
+        const item = await offline('off-b');
+        await renameType('wares');
+        await changeItemStatus(db, item.id, 'en', 'publish', actor);
+        expect(await at(item.old)).toBe('301 /en/wares/off-b-line/off-b');
+        await renameType('products');
+        expect(await at(item.old)).toBe('200 catalogItem');
+      });
+
+      it('does after a new template', async () => {
+        const item = await offline('off-c');
+        await template('/{locale}/{type}/{category}/i/{slug}');
+        await changeItemStatus(db, item.id, 'en', 'publish', actor);
+        expect(await at(item.old)).toBe('301 /en/products/off-c-line/i/off-c');
+        await template(TEMPLATE);
+        expect(await at(item.old)).toBe('200 catalogItem');
+      });
+
+      it('does after a move to another category from another language', async () => {
+        const item = await offline('off-d');
+        await createItemTranslation(
+          ctx,
+          item.id,
+          { locale: 'zh-CN', name: '丁', slug: 'ding' },
+          actor,
+        );
+        await saveItem(ctx, item.id, 'zh-CN', content('丁', 'ding', ids.pumps!), actor, {
+          status: 'publish',
+        });
+        expect(await at(item.old)).toBe('404');
+        await changeItemStatus(db, item.id, 'en', 'publish', actor);
+        expect(await at(item.old)).toBe('301 /en/products/pumps/off-d');
+      });
+
+      it('answers 410 at the last live address when it is deleted, not at the new one', async () => {
+        const item = await offline('off-e');
+        await saveCategory(
+          ctx,
+          item.categoryId,
+          'en',
+          category({ name: 'E', slug: 'line-e' }),
+          actor,
+        );
+        await deleteItem(db, item.id, actor);
+        expect(await at(item.old)).toBe('410');
+        expect(await redirectOf('/en/products/line-e/off-e')).toBeNull();
+        expect(await db.select().from(schema.offlineAddresses)).not.toContainEqual(
+          expect.objectContaining({ entityId: item.id }),
+        );
+      });
+
+      it('leaves an address alone that other content has taken meanwhile', async () => {
+        for (const end of ['publish', 'delete'] as const) {
+          const slug = `off-f-${end}`;
+          const item = await offline(slug);
+          // The old category slug and item slug go to others.
+          await saveCategory(
+            ctx,
+            item.categoryId,
+            'en',
+            category({ name: 'F', slug: `line-${slug}` }),
+            actor,
+          );
+          const taker = await createCategory(
+            db,
+            { typeId: ids.products!, locale: 'en', name: 'Taker', slug: `${slug}-line` },
+            actor,
+          );
+          // Item slugs are unique in a language, so the old one has to be free first.
+          await saveItem(ctx, item.id, 'en', content('F', `${slug}-new`), actor);
+          await published(taker, slug);
+          expect(await at(item.old)).toBe('200 catalogItem');
+          if (end === 'publish') await changeItemStatus(db, item.id, 'en', 'publish', actor);
+          else await deleteItem(db, item.id, actor);
+          expect(await at(item.old), end).toBe('200 catalogItem');
+          expect(await redirectOf(item.old), end).toBeNull();
+        }
+      });
+
+      it('keeps an entry that was made at the address meanwhile', async () => {
+        const item = await offline('off-g');
+        await saveRedirect(db, null, { from: item.old, to: '/en/about', status: '301' }, actor);
+        await saveCategory(
+          ctx,
+          item.categoryId,
+          'en',
+          category({ name: 'G', slug: 'line-g' }),
+          actor,
+        );
+        await changeItemStatus(db, item.id, 'en', 'publish', actor);
+        expect(await at(item.old)).toBe('301 /en/about');
+      });
+
+      it('falls back to the newest version for what went offline before addresses were kept', async () => {
+        const item = await offline('off-h');
+        // As an instance from before the table has it.
+        await db
+          .delete(schema.offlineAddresses)
+          .where(eq(schema.offlineAddresses.entityId, item.id));
+        await saveItem(ctx, item.id, 'en', content('H', 'off-h2'), actor, { status: 'publish' });
+        expect(await at(item.old)).toBe('301 /en/products/off-h-line/off-h2');
+      });
+
+      it('works the same for pages and posts when their template changes', async () => {
+        const page = await createPage(ctx, { locale: 'en', title: 'Terms', slug: 'terms' }, actor);
+        const gone = await createPage(ctx, { locale: 'en', title: 'Press', slug: 'press' }, actor);
+        const post = await createPost(ctx, { locale: 'en', title: 'News', slug: 'news' }, actor);
+        const lost = await createPost(ctx, { locale: 'en', title: 'Lost', slug: 'lost' }, actor);
+        for (const id of [page, gone]) {
+          await changeStatus(db, id, 'en', 'publish', actor);
+          await changeStatus(db, id, 'en', 'unpublish', actor);
+        }
+        for (const id of [post, lost]) {
+          await changePostStatus(db, id, 'en', 'publish', actor);
+          await changePostStatus(db, id, 'en', 'unpublish', actor);
+        }
+        const before = (await exportInstanceConfig(db)).frontend.routes;
+        await saveRouteTemplates(
+          db,
+          {
+            routes: { page: '/{locale}/p/{slug}', post: '/{locale}/stories/{slug}' },
+            confirmed: null,
+          },
+          actor,
+        );
+        await changeStatus(db, page, 'en', 'publish', actor);
+        await changePostStatus(db, post, 'en', 'publish', actor);
+        await deletePage(db, gone, actor);
+        await deletePost(db, lost, actor);
+        expect(await at('/en/terms')).toBe('301 /en/p/terms');
+        expect(await at('/en/blog/news')).toBe('301 /en/stories/news');
+        expect(await at('/en/press')).toBe('410');
+        expect(await at('/en/blog/lost')).toBe('410');
+        expect(await redirectOf('/en/p/press')).toBeNull();
+        expect(await redirectOf('/en/stories/lost')).toBeNull();
+        await saveRouteTemplates(
+          db,
+          { routes: { page: before.page, post: before.post }, confirmed: 2 },
+          actor,
+        );
+        expect(await at('/en/terms')).toBe('200 page');
+      });
+    });
+
     it('answers 410 where a deleted language or item was live', async () => {
       await createItemTranslation(
         ctx,
@@ -629,15 +922,14 @@ describe.skipIf(!baseUrl)('catalog addresses', { timeout: 60_000 }, () => {
       expect(await events()).toEqual([]);
     });
 
-    it('records no 410 for an item of a type that is off: it had no address', async () => {
+    it('answers 410 where an item was that is deleted while its type is off', async () => {
       const item = await published(ids.valves!, 'ghost');
       const set = (enabled: boolean) =>
         updateType(db, ids.products!, { name: { en: 'Products' }, sortOrder: 0, enabled }, actor);
       await set(false);
       await deleteItem(db, item.id, actor);
       await set(true);
-      expect(await redirectOf('/en/products/valves/ghost')).toBeNull();
-      expect(await at('/en/products/valves/ghost')).toBe('404');
+      expect(await at('/en/products/valves/ghost')).toBe('410');
     });
   });
 
@@ -663,23 +955,30 @@ describe.skipIf(!baseUrl)('catalog addresses', { timeout: 60_000 }, () => {
       );
     });
 
-    it('announces nothing of the catalog while its module is off', async () => {
+    it('moves the addresses of the catalog while its module is off, after the same confirmation', async () => {
       await switchModule(db, registry, { id: 'catalog', enabled: false }, actor);
       try {
         await db.delete(schema.webhookDeliveries);
         expect(await at('/en/products/pumps/p-1')).toBe('404');
-        // A template change moves no catalog address now.
+        const input = { routes: { catalogItem: '/{locale}/{type}/{category}/i/{slug}' } };
+        const asked = await invalid(saveRouteTemplates(db, { ...input, confirmed: null }, actor));
+        expect(asked.reason).toBe('confirm_required');
         await saveRouteTemplates(
           db,
-          { routes: { catalogItem: '/{locale}/{type}/{category}/i/{slug}' }, confirmed: null },
+          { ...input, confirmed: (asked.details as { count: number }).count },
           actor,
         );
-        expect(await redirectOf('/en/products/pumps/p-1')).toBeNull();
+        expect(await redirectOf('/en/products/pumps/p-1')).toEqual({
+          to: '/en/products/pumps/i/p-1',
+          status: 301,
+        });
+        expect(await events()).not.toContain('catalog.updated');
       } finally {
         await switchModule(db, registry, { id: 'catalog', enabled: true }, actor);
       }
       expect(await at('/en/products/pumps/i/p-1')).toBe('200 catalogItem');
-      // With the module on, the same change is asked about and leaves 301s.
+      expect(await at('/en/products/pumps/p-1')).toBe('301 /en/products/pumps/i/p-1');
+      // With the module on it is the same.
       const back = { routes: { catalogItem: '/{locale}/{type}/{category}/{slug}' } };
       const asked = await invalid(saveRouteTemplates(db, { ...back, confirmed: null }, actor));
       expect(asked.reason).toBe('confirm_required');

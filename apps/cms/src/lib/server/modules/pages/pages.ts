@@ -82,8 +82,15 @@ import {
 } from './blocks.ts';
 import { unknownBlockReferences } from '../posts/references.ts';
 import { unknownNetworkReferences } from '../regions/references.ts';
-import { unknownCatalogReferences } from '../catalog/references.ts';
-import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
+import { lockTypeKeys, unknownCatalogReferences } from '../catalog/references.ts';
+import {
+  addressesBefore,
+  claimAddresses,
+  goneAddresses,
+  keepAddress,
+  recordGone,
+  recordPublication,
+} from '../seo/auto.ts';
 import { pageBodyText } from '../../search/text.ts';
 import { containsFolded } from '../../search/admin.ts';
 import { PageError } from './errors.ts';
@@ -930,8 +937,12 @@ interface LanguageState {
   copy: CopyRow | undefined;
 }
 
-/** Locks a language (its translation row, then its working copy) for the transaction. */
+/**
+ * Locks a language (its translation row, then its working copy) for the transaction. Before
+ * that, the keys of the catalog types its blocks may name (`lockTypeKeys`).
+ */
 async function lockLanguage(tx: Executor, pageId: string, locale: string): Promise<LanguageState> {
+  await lockTypeKeys(tx, 'use');
   const row = await findTranslation(tx, pageId, locale, true);
   if (!row) throw new PageError('not_found');
   return { row, copy: await findCopy(tx, 'page', pageId, locale, true) };
@@ -1060,6 +1071,7 @@ async function publishLocked(
   const unknown = await unknownReferences(tx, content.blocks);
   if (unknown.length > 0) throw new PageError('invalid', { fields: unknown });
   const webhook = await trackContent(tx, { type: 'page', id: pageId });
+  const addresses = await addressesBefore(tx, part, locale);
 
   const previous = await latestRevision(tx, 'page', pageId, locale);
   if (!previous && row.status === 'published') {
@@ -1122,13 +1134,12 @@ async function publishLocked(
       details: { locale, from: liveSlug, to: content.slug, published: true },
       ip: actor.ip,
     });
-    // The live address moved: a 301 from the old one (docs/adr/0023).
-    await recordSlugMove(tx, part, { from: liveSlug, to: content.slug }, actor);
   }
-  // Content first: no redirect entry starts at a live address.
-  await claimAddresses(tx, { type: 'page', id: pageId }, actor);
+  // A live address that moved, and the last one of a language that was offline, get a 301; no
+  // redirect entry starts at a live address (docs/adr/0023, 0041).
+  await recordPublication(tx, { type: 'page', id: pageId }, locale, addresses, actor);
   // Its addresses in every language (hreflang), and the move of this one's (docs/adr/0022).
-  await webhook?.emit('content.published', { locale, slugChange: locale });
+  await webhook?.emit('content.published', { locale, moved: true });
   return { revisionId, slugChanged };
 }
 
@@ -1166,6 +1177,7 @@ async function applyAction(
   const to = TRANSITIONS[action].to;
   const webhook =
     action === 'unpublish' ? await trackContent(tx, { type: 'page', id: pageId }) : null;
+  if (action === 'unpublish') await keepAddress(tx, { type: 'page', id: pageId }, locale);
   await tx
     .update(schema.pagesTranslations)
     .set({ ...statusFields(action), updatedBy: actor.id, updatedAt: sql`now()` })
