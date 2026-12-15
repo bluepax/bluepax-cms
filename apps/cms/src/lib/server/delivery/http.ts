@@ -166,6 +166,10 @@ export async function handleDeliveryRequest(
     if (!ctx.active.has(operation.module)) {
       return errorResponse(404, 'not_found', 'Unknown endpoint', undefined, { ...cors, ...rate });
     }
+    if (Object.values(params).some((value) => value.includes('\0'))) {
+      return errorResponse(404, 'not_found', 'Not found', undefined, { ...cors, ...rate });
+    }
+    checkQuery(url.searchParams);
     const body = operation.method === 'POST' ? await readJson(request) : undefined;
     const result = await operation.handler(ctx, {
       query: url.searchParams,
@@ -187,6 +191,23 @@ export async function handleDeliveryRequest(
     }
     log('error', 'delivery request failed', { path, error: String(error) });
     return errorResponse(500, 'internal_error', 'Something went wrong', undefined, cors);
+  }
+}
+
+/**
+ * PostgreSQL text cannot hold U+0000, so a parameter with one would fail in whatever query reads
+ * it. No value the CMS stores has it: in a path it names nothing (404), in the query it is a
+ * mistake of the caller (400). Checked here, once for every endpoint.
+ */
+function checkQuery(query: URLSearchParams): void {
+  for (const [name, value] of query) {
+    if (!name.includes('\0') && !value.includes('\0')) continue;
+    // A frontend path, whatever a visitor typed: `/routes/resolve` answers that nothing is there.
+    if (name === 'path') continue;
+    const parameter = name.replaceAll('\0', '');
+    throw new DeliveryError(400, 'invalid_query', `${parameter} must not contain U+0000`, {
+      parameter,
+    });
   }
 }
 

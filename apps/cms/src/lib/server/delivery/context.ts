@@ -113,10 +113,12 @@ export function pagination(params: URLSearchParams): Pagination {
   return { page, pageSize, offset: (page - 1) * pageSize };
 }
 
-/** A slug filter or path parameter; anything that is not a slug cannot exist. */
+/**
+ * A slug filter, or null when it is not given (or empty). A value that cannot be a slug — too
+ * long, say — stays a filter: it matches nothing, instead of listing everything.
+ */
 export function slugParam(value: string | null): string | null {
-  if (value === null || value === '') return null;
-  return value.length <= 200 ? value : null;
+  return value === '' ? null : value;
 }
 
 export function iso(date: Date | null): string | null {

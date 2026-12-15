@@ -536,12 +536,14 @@ describe.skipIf(!baseUrl)('seo: redirects and the 404 log', { timeout: 60_000 },
             userAgent: 'Bot\u0000/1',
           },
           { path: '/missing', referrer: 'javascript:alert(1)' },
+          // PostgreSQL cannot store U+0000: the referrer is dropped, the report kept.
+          { path: '/missing', referrer: 'https://search.example/\u0000' },
           { path: 'nope' },
           { path: '/other' },
         ],
         day1,
       ),
-    ).toBe(3);
+    ).toBe(4);
     await recordNotFound(
       db,
       [{ path: '/missing', userAgent: 'Later' }],
@@ -552,7 +554,7 @@ describe.skipIf(!baseUrl)('seo: redirects and the 404 log', { timeout: 60_000 },
     expect(week).toMatchObject({ total: 2, overflow: 0 });
     expect(week.items[0]).toMatchObject({
       path: '/missing',
-      hits: 3,
+      hits: 4,
       days: 2,
       lastReferrer: 'https://search.example/q?x=1',
       lastUserAgent: 'Later',
