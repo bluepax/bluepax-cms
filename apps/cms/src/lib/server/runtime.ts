@@ -42,7 +42,10 @@ import { initializeInstance, instanceState } from './instance.ts';
 import { log } from './log.ts';
 import { grantArrivedModules, offerArrivedBlocks } from './module-switches.ts';
 import { migrationSetNames, registry } from './modules.ts';
+import type { MailServices } from './mail/deliver.ts';
+import { mailEnabled } from './mail/outbox.ts';
 import { UPLOADS_PATH } from './modules/media/files.ts';
+import { RESET_KEY_PURPOSE } from './modules/users/password-reset.ts';
 import type { Role } from './roles.ts';
 import { deriveKey, parseEncryptionKey } from './security/crypto.ts';
 import { replayRedirectHistory } from './modules/seo/replay.ts';
@@ -106,6 +109,27 @@ export function signingKey(purpose: string): Buffer {
 export function encryptionKey(): Buffer {
   if (!ENCRYPTION_KEY) throw new Error('ENCRYPTION_KEY is not set');
   return parseEncryptionKey(ENCRYPTION_KEY);
+}
+
+/**
+ * What sending a mail takes (docs/adr/0043). Links start with ORIGIN, which the operator sets:
+ * never with the address of a request, which its sender can choose.
+ */
+export function mailServices(): MailServices {
+  return {
+    db: getDatabase(),
+    key: encryptionKey(),
+    resetKey: signingKey(RESET_KEY_PURPOSE),
+    origin: ORIGIN,
+  };
+}
+
+/**
+ * Whether passwords can be reset by mail: SMTP is set up and ORIGIN is known (always so in
+ * production; `vite dev` runs without it).
+ */
+export async function resetByMail(): Promise<boolean> {
+  return Boolean(ORIGIN) && (await mailEnabled(getDatabase()));
 }
 
 /** True when the setup wizard is done: the instance is initialised and has an admin. */
@@ -276,6 +300,7 @@ export async function startup(): Promise<void> {
         encryptionKey: encryptionKey(),
         r2Endpoint: r2EndpointOverride(),
         userAgent: `BluePax-CMS-Webhook/${__BLUEPAX_BUILD_INFO__.version}`,
+        mail: { origin: ORIGIN, resetKey: signingKey(RESET_KEY_PURPOSE) },
       });
     }
     stopOnShutdown();

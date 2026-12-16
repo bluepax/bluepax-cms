@@ -77,8 +77,8 @@ export const variables = defineEnvVars({
   // Read by adapter-node itself; declared here so startup can check them (docs/adr/0015).
   ORIGIN: {
     description:
-      'Public URL of the CMS, e.g. https://cms.example.com (required in production): media URLs ' +
-      'and the CSRF check use it',
+      'Public URL of the CMS, e.g. https://cms.example.com (required in production): media URLs, ' +
+      'the links in mails and the CSRF check use it',
     schema: (value) => value || undefined,
   },
   BODY_SIZE_LIMIT: {

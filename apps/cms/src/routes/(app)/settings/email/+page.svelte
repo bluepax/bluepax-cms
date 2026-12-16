@@ -1,12 +1,22 @@
 <script lang="ts">
   import { enhance, type SubmitFunction } from '$app/forms';
+  import { invalidateAll } from '$app/navigation';
+  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
+  import * as Table from '#lib/components/ui/table/index.js';
+  import {
+    mailErrorLabel,
+    mailKindLabel,
+    mailStateLabel,
+    mailStateVariant,
+  } from '#lib/mail-labels.ts';
+  import { untrack } from 'svelte';
   import { m } from '#lib/paraglide/messages.js';
-  import { failedFields, selectClass } from '#lib/ui.ts';
+  import { failedFields, formatDate, selectClass } from '#lib/ui.ts';
   import Notice from '../notice.svelte';
   import type { PageProps } from './$types';
 
@@ -14,7 +24,17 @@
   const smtp = $derived(data.smtp);
   const bad = $derived(failedFields(form, 'smtp'));
 
-  // Keep the saved values in the form, but never keep a password in it.
+  // The fields have their own copy of the settings: sending a test mail reloads the page's data,
+  // which must not undo what is typed but not saved yet.
+  const saved = () => ({
+    host: data.smtp?.host ?? '',
+    port: String(data.smtp?.port ?? 587),
+    security: data.smtp?.security ?? 'starttls',
+    username: data.smtp?.username ?? '',
+    fromAddress: data.smtp?.fromAddress ?? '',
+  });
+  let fields = $state(untrack(saved));
+  // Never keep a password in the form.
   let password = $state('');
   let clearPassword = $state(false);
   const submit: SubmitFunction =
@@ -22,10 +42,32 @@
     async ({ update, result }) => {
       await update({ reset: false });
       if (result.type === 'success') {
+        fields = saved();
         password = '';
         clearPassword = false;
       }
     };
+
+  // The test mail is sent while the admin waits; the address stays in its field.
+  let sending = $state(false);
+  let testTo = $state(untrack(() => data.ownEmail));
+  const test = $derived(form && 'test' in form ? form.test : undefined);
+  const submitTest: SubmitFunction = () => {
+    sending = true;
+    return async ({ update, result }) => {
+      await update({ reset: false });
+      // A failed test is in the log too, but only a success reloads the page's data by itself.
+      if (result.type === 'failure') await invalidateAll();
+      sending = false;
+    };
+  };
+  const testFailure = $derived(
+    !test || test.ok
+      ? null
+      : test.error === 'limited'
+        ? m.settings_mail_test_limited({ minutes: String(test.minutes) })
+        : m.settings_mail_test_failed({ reason: mailErrorLabel(test.error ?? '') }),
+  );
 </script>
 
 <svelte:head>
@@ -57,10 +99,11 @@
             id="host"
             name="host"
             placeholder="smtp.example.com"
-            value={smtp?.host ?? ''}
+            bind:value={fields.host}
             required
             aria-invalid={bad('host')}
           />
+          <p class="text-muted-foreground text-xs">{m.settings_smtp_private_hint()}</p>
         </div>
         <div class="grid gap-2">
           <Label for="port">{m.settings_smtp_port()}</Label>
@@ -70,7 +113,7 @@
             type="number"
             min="1"
             max="65535"
-            value={String(smtp?.port ?? 587)}
+            bind:value={fields.port}
             required
             aria-invalid={bad('port')}
           />
@@ -78,12 +121,7 @@
       </div>
       <div class="grid gap-2">
         <Label for="security">{m.settings_smtp_security()}</Label>
-        <select
-          id="security"
-          name="security"
-          class={selectClass}
-          value={smtp?.security ?? 'starttls'}
-        >
+        <select id="security" name="security" class={selectClass} bind:value={fields.security}>
           <option value="starttls">{m.settings_smtp_starttls()}</option>
           <option value="tls">{m.settings_smtp_tls()}</option>
           <option value="none">{m.settings_smtp_none()}</option>
@@ -96,7 +134,7 @@
             id="username"
             name="username"
             autocomplete="off"
-            value={smtp?.username ?? ''}
+            bind:value={fields.username}
             aria-invalid={bad('username')}
           />
         </div>
@@ -128,7 +166,7 @@
           name="fromAddress"
           type="email"
           placeholder="noreply@example.com"
-          value={smtp?.fromAddress ?? ''}
+          bind:value={fields.fromAddress}
           required
           aria-invalid={bad('fromAddress')}
         />
@@ -145,3 +183,108 @@
     </Card.Content>
   </Card.Root>
 </form>
+
+{#if smtp}
+  <form method="POST" action="?/test" use:enhance={submitTest} class="mt-6 max-w-3xl">
+    <Card.Root>
+      <Card.Header>
+        <Card.Title>{m.settings_mail_test()}</Card.Title>
+        <Card.Description>{m.settings_mail_test_hint()}</Card.Description>
+      </Card.Header>
+      <Card.Content class="grid gap-4">
+        {#if test && !sending}
+          <Alert.Root variant={test.ok ? 'default' : 'destructive'} role="status">
+            <Alert.Description>
+              <p>{test.ok ? m.settings_mail_test_ok() : testFailure}</p>
+              {#if test.detail}
+                <p class="text-xs break-words">
+                  {m.settings_mail_server_said({ detail: test.detail })}
+                </p>
+              {/if}
+            </Alert.Description>
+          </Alert.Root>
+        {/if}
+        <div class="grid gap-2">
+          <Label for="to">{m.settings_mail_test_to()}</Label>
+          <Input id="to" name="to" type="email" bind:value={testTo} required />
+        </div>
+        <div>
+          <Button type="submit" variant="outline" disabled={sending}>
+            {sending ? m.settings_mail_test_sending() : m.settings_mail_test_submit()}
+          </Button>
+        </div>
+      </Card.Content>
+    </Card.Root>
+  </form>
+{/if}
+
+<Card.Root class="mt-6 max-w-5xl">
+  <Card.Header>
+    <Card.Title>{m.settings_mail_log()}</Card.Title>
+    <Card.Description>
+      {m.settings_mail_log_hint({
+        count: String(data.limits.count),
+        days: String(data.limits.days),
+      })}
+    </Card.Description>
+  </Card.Header>
+  <Card.Content class="grid gap-4">
+    <nav class="flex gap-4 text-sm">
+      <a
+        href="/settings/email"
+        data-sveltekit-noscroll
+        class={data.failedOnly ? 'text-muted-foreground underline' : 'font-medium'}
+        aria-current={data.failedOnly ? undefined : 'true'}
+      >
+        {m.settings_mail_log_all()}
+      </a>
+      <a
+        href="/settings/email?mails=failed"
+        data-sveltekit-noscroll
+        class={data.failedOnly ? 'font-medium' : 'text-muted-foreground underline'}
+        aria-current={data.failedOnly ? 'true' : undefined}
+      >
+        {m.settings_mail_log_failed()}
+      </a>
+    </nav>
+    {#if data.mails.length === 0}
+      <p class="text-muted-foreground text-sm">
+        {data.failedOnly ? m.settings_mail_log_empty_failed() : m.settings_mail_log_empty()}
+      </p>
+    {:else}
+      <Table.Root>
+        <Table.Header>
+          <Table.Row>
+            <Table.Head>{m.mail_log_time()}</Table.Head>
+            <Table.Head>{m.mail_log_kind()}</Table.Head>
+            <Table.Head>{m.mail_log_recipient()}</Table.Head>
+            <Table.Head>{m.mail_log_status()}</Table.Head>
+            <Table.Head class="text-right whitespace-nowrap">{m.mail_log_attempts()}</Table.Head>
+          </Table.Row>
+        </Table.Header>
+        <Table.Body>
+          {#each data.mails as mail (mail.id)}
+            <Table.Row>
+              <Table.Cell class="text-muted-foreground text-xs whitespace-nowrap">
+                {formatDate(mail.createdAt)}
+              </Table.Cell>
+              <Table.Cell class="whitespace-nowrap">
+                <a class="underline" href="/settings/email/{mail.id}">{mailKindLabel(mail.kind)}</a>
+              </Table.Cell>
+              <Table.Cell class="break-all">{mail.recipient}</Table.Cell>
+              <Table.Cell class="min-w-48">
+                <Badge variant={mailStateVariant(mail.state)}>{mailStateLabel(mail.state)}</Badge>
+                {#if mail.error}
+                  <p class="text-muted-foreground mt-1 text-xs whitespace-normal">
+                    {mailErrorLabel(mail.error)}
+                  </p>
+                {/if}
+              </Table.Cell>
+              <Table.Cell class="text-right tabular-nums">{mail.attemptCount}</Table.Cell>
+            </Table.Row>
+          {/each}
+        </Table.Body>
+      </Table.Root>
+    {/if}
+  </Card.Content>
+</Card.Root>

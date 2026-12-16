@@ -2,6 +2,7 @@
 // set of permission points, and the instance always keeps at least one active admin.
 import { schema, type Database, type Executor } from '@bluepax/db';
 import { and, asc, count, eq, isNull } from 'drizzle-orm';
+import { queueMail, type PasswordChangedBy } from '../../mail/outbox.ts';
 import { decrypt, encrypt } from '../../security/crypto.ts';
 import {
   checkPassword,
@@ -54,7 +55,7 @@ export function isEmailAddress(value: string): boolean {
 }
 const ROLE_KEY = /^[a-z][a-z0-9_-]{1,31}$/;
 
-function passwordError(problem: PasswordProblem): AccountError {
+export function passwordError(problem: PasswordProblem): AccountError {
   return new AccountError(problem === 'too_short' ? 'password_too_short' : 'password_too_long');
 }
 
@@ -282,7 +283,7 @@ export async function updateUser(
     .where(eq(schema.users.id, id));
 }
 
-/** Disabling ends every session of the account at once. */
+/** Disabling ends every session of the account at once, and the links to reset its password. */
 export async function setUserDisabled(
   db: Database,
   actorId: string,
@@ -296,11 +297,64 @@ export async function setUserDisabled(
     const admins = await activeAdminIds(db);
     if (admins.length === 1 && admins[0] === id) throw new AccountError('last_admin');
   }
-  await db
-    .update(schema.users)
-    .set({ disabledAt: disabled ? new Date() : null, updatedAt: new Date() })
-    .where(eq(schema.users.id, id));
-  if (disabled) await revokeUserSessions(db, id);
+  await db.transaction(async (tx) => {
+    const now = new Date();
+    await tx
+      .update(schema.users)
+      .set({ disabledAt: disabled ? now : null, updatedAt: now })
+      .where(eq(schema.users.id, id));
+    if (!disabled) return;
+    await revokeUserSessions(tx, id);
+    await invalidateResets(tx, id, now);
+  });
+}
+
+/** Ends every link to reset the account's password that still works (docs/adr/0043). */
+export async function invalidateResets(tx: Executor, userId: string, now: Date): Promise<void> {
+  const r = schema.passwordResets;
+  await tx
+    .update(r)
+    .set({ invalidatedAt: now })
+    .where(and(eq(r.userId, userId), isNull(r.usedAt), isNull(r.invalidatedAt)));
+}
+
+export interface PasswordChange {
+  /** Who changes it: the notice mail says so. */
+  by: PasswordChangedBy;
+  /** The caller's own session, which goes on. */
+  keepSessionId?: string;
+}
+
+/**
+ * Stores a new password's hash, ends the other sessions and every reset link, and queues the
+ * notice mail, all in the caller's transaction. False when there is no such account.
+ */
+export async function applyPassword(
+  tx: Executor,
+  id: string,
+  passwordHash: string,
+  change: PasswordChange,
+): Promise<boolean> {
+  const now = new Date();
+  const u = schema.users;
+  const [user] = await tx
+    .update(u)
+    .set({ passwordHash, passwordChangedAt: now, updatedAt: now })
+    .where(eq(u.id, id))
+    .returning({ email: u.email, locale: u.locale, totpEnabledAt: u.totpEnabledAt });
+  if (!user) return false;
+  // A lock also guards the second step: whoever only has the mailbox must not be able to lift it
+  // and go on guessing codes.
+  if (change.by !== 'reset' || !user.totpEnabledAt) await unlockUser(tx, id);
+  await revokeUserSessions(tx, id, change.keepSessionId);
+  await invalidateResets(tx, id, now);
+  await queueMail(tx, {
+    kind: 'password_changed',
+    to: user.email,
+    locale: user.locale === 'zh' ? 'zh' : 'en',
+    params: { by: change.by, at: now.toISOString() },
+  });
+  return true;
 }
 
 /** Sets a new password and ends every session except `keepSessionId` (the caller's own). */
@@ -308,27 +362,17 @@ export async function setPassword(
   db: Database,
   id: string,
   password: string,
-  keepSessionId?: string,
+  change: PasswordChange,
 ): Promise<void> {
   const problem = checkPassword(password);
   if (problem) throw passwordError(problem);
-  const result = await db
-    .update(schema.users)
-    .set({
-      passwordHash: await hashPassword(password),
-      passwordChangedAt: new Date(),
-      failedLoginCount: 0,
-      failedLoginAt: null,
-      lockedUntil: null,
-      updatedAt: new Date(),
-    })
-    .where(eq(schema.users.id, id))
-    .returning({ id: schema.users.id });
-  if (result.length === 0) throw new AccountError('not_found');
-  await revokeUserSessions(db, id, keepSessionId);
+  const passwordHash = await hashPassword(password);
+  await db.transaction(async (tx) => {
+    if (!(await applyPassword(tx, id, passwordHash, change))) throw new AccountError('not_found');
+  });
 }
 
-export async function unlockUser(db: Database, id: string): Promise<void> {
+export async function unlockUser(db: Executor, id: string): Promise<void> {
   await db
     .update(schema.users)
     .set({ lockedUntil: null, failedLoginCount: 0, failedLoginAt: null })

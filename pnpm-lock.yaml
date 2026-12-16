@@ -302,6 +302,9 @@ importers:
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
+      nodemailer:
+        specifier: ^10.6.7
+        version: 10.6.7
       shadcn-svelte:
         specifier: ^1.8.2
         version: 1.8.2(svelte@5.60.2(@typescript-eslint/types@8.75.0))
@@ -3010,6 +3013,10 @@ packages:
 
   node-fetch-native@1.6.7:
     resolution: {integrity: sha512-g9yhqoedzIUm0nTnTqAQvueMPVOuIY16bqgAJJC8XOOubYFNwz6IER9qs0Gq2Xd0+CecCKFjtdDTMA4u4xG06Q==}
+
+  nodemailer@10.6.7:
+    resolution: {integrity: sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==}
+    engines: {node: '>=20.0.0'}
 
   non-error@0.1.0:
     resolution: {integrity: sha512-TMB1uHiGsHRGv1uYclfhivcnf0/PdFp2pNqRxXjncaAsjYMoisaQJI+SSZCqRq+VliwRTC8tsMQfmrWjDMhkPQ==}
@@ -5802,6 +5809,8 @@ snapshots:
   natural-compare@1.4.0: {}
 
   node-fetch-native@1.6.7: {}
+
+  nodemailer@10.6.7: {}
 
   non-error@0.1.0: {}
 

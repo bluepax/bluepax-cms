@@ -1,10 +1,10 @@
 // The worker role (chapter 9, "接口与后台任务"; docs/adr/0019, 0021, 0022, 0028, 0029, 0030, 0031,
-// 0032): registers the job handlers — those of @bluepax/jobs with the services they need (backups
-// and their off-site sync), scheduled publishing, which calls the modules' publish functions,
-// webhook deliveries, the derived files of media, the R2 mirror, full verifications against R2,
-// origin checks of the frontend and the daily clean-up — hands written
-// webhook deliveries, pending media and mirror work to their queues and keeps the schedules in line
-// with the settings.
+// 0032, 0043): registers the job handlers — those of @bluepax/jobs with the services they need
+// (backups and their off-site sync), scheduled publishing, which calls the modules' publish
+// functions, webhook deliveries, mails, the derived files of media, the R2 mirror, full
+// verifications against R2, origin checks of the frontend and the daily clean-up — hands written
+// webhook deliveries and mails, pending media and mirror work to their queues and keeps the
+// schedules in line with the settings.
 // Started only after the migrations and only in processes whose BLUEPAX_ROLES include
 // `worker`; it never sees a request.
 import type { Database } from '@bluepax/db';
@@ -13,6 +13,8 @@ import type { StorageDriver } from '@bluepax/storage';
 import { readBackupSettings, retentionPolicy, syncBackupSchedule } from './backups.ts';
 import { instanceSettings } from './instance.ts';
 import { log } from './log.ts';
+import { runMailJob } from './mail/deliver.ts';
+import { cleanupMails, MAIL_RELAY_INTERVAL_MS, relayMails } from './mail/relay.ts';
 import {
   IMAGE_RELAY_INTERVAL_MS,
   relayImageJobs,
@@ -29,6 +31,7 @@ import { runOriginCheck } from './modules/media/origin-check.ts';
 import { r2Driver } from './modules/media/r2.ts';
 import { runVerification } from './modules/media/verification.ts';
 import { cleanupLogs } from './modules/seo/not-found.ts';
+import { cleanupResets } from './modules/users/password-reset.ts';
 import { offsiteDriver, offsiteSyncAllowed, requestOffsiteSync } from './offsite.ts';
 import { runScheduledPublication } from './scheduled-publishing.ts';
 import { cleanupWebhookDeliveries } from './webhooks/cleanup.ts';
@@ -44,6 +47,9 @@ const PUBLISH_CONCURRENCY = 2;
 /** Webhook attempts run side by side: a slow receiver holds one for at most 10 seconds. */
 const WEBHOOK_CONCURRENCY = 4;
 
+/** Mails sent side by side: few, as mail servers limit connections per account. */
+const MAIL_CONCURRENCY = 2;
+
 /** The daily clean-up (docs/adr/0022): 04:30 UTC, away from the default 03:00 backup. */
 export const CLEANUP_SCHEDULE = { key: 'daily', cron: '30 4 * * *', tz: 'UTC' } as const;
 
@@ -58,14 +64,16 @@ export interface WorkerOptions {
   backupsDir: string | undefined;
   databaseUrl: string;
   /**
-   * ENCRYPTION_KEY: the webhook secret and the R2 keys are stored with it; the off-site copies are
-   * encrypted with a key derived from it.
+   * ENCRYPTION_KEY: the webhook secret, the SMTP password and the R2 keys are stored with it; the
+   * off-site copies are encrypted with a key derived from it.
    */
   encryptionKey: Buffer;
   /** BLUEPAX_R2_ENDPOINT (development and tests): where R2 requests go instead of Cloudflare. */
   r2Endpoint: string | undefined;
   /** `BluePax-CMS-Webhook/<version>`. */
   userAgent: string;
+  /** Mails (docs/adr/0043): ORIGIN, with which their links start, and the key of reset tokens. */
+  mail: { origin: string | undefined; resetKey: Buffer };
 }
 
 export interface Worker {
@@ -75,7 +83,16 @@ export interface Worker {
 export async function startWorker(options: WorkerOptions): Promise<Worker> {
   const { jobs, db, backupsDir: dir } = options;
   const timers: NodeJS.Timeout[] = [];
-  const queues = ['publish', 'webhook', 'image', 'mirror', 'verify', 'origin-check', 'cleanup'];
+  const queues = [
+    'publish',
+    'webhook',
+    'mail',
+    'image',
+    'mirror',
+    'verify',
+    'origin-check',
+    'cleanup',
+  ];
 
   /** Runs `task` now and then every `ms`, never twice at once; errors are logged. */
   const every = async (ms: number, failure: string, task: () => Promise<unknown>) => {
@@ -116,6 +133,16 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     relayDeliveries(db, jobs),
   );
 
+  // Mails (docs/adr/0043): written like webhook deliveries and handed over the same way.
+  await jobs.work(
+    'mail',
+    (job) => runMailJob({ db, key: options.encryptionKey, ...options.mail }, job),
+    { concurrency: MAIL_CONCURRENCY },
+  );
+  await every(MAIL_RELAY_INTERVAL_MS, 'could not hand mails to the queue', () =>
+    relayMails(db, jobs),
+  );
+
   // Derived files of media (docs/adr/0028): pending items are handed to the queue here; how many
   // jobs run at once is this process's BLUEPAX_IMAGE_CONCURRENCY. A backlog (a bulk upload) is
   // worked through without waiting for each poll (docs/adr/0033).
@@ -146,16 +173,20 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   // Origin checks of the frontend (docs/adr/0031), one at a time: an admin or a token starts them.
   await jobs.work('origin-check', (job) => runOriginCheck({ db }, job));
 
-  // Daily: webhook deliveries (30 days), the 404 log and the audit log (the `logs` section of
-  // the configuration, chapter 13: 90 and 365 days; docs/adr/0023); failed mirror objects are
-  // tried once more (docs/adr/0029).
+  // Daily: webhook deliveries (30 days), mails (90 days), old reset links, the 404 log and the
+  // audit log (the `logs` section of the configuration, chapter 13: 90 and 365 days;
+  // docs/adr/0023); failed mirror objects are tried once more (docs/adr/0029).
   await jobs.work('cleanup', async () => {
     const webhookDeliveries = await cleanupWebhookDeliveries(db);
+    const mails = await cleanupMails(db);
+    const passwordResets = await cleanupResets(db);
     const { logs } = await instanceSettings(db);
     const removed = await cleanupLogs(db, logs);
     const retried = await retryMirrorFailures(db, { daily: true });
     log('info', 'cleaned up', {
       webhookDeliveries,
+      mails,
+      passwordResets,
       notFoundLog: removed.notFound,
       auditLog: removed.audit,
       mirrorRetried: retried.objects + retried.deletions,
