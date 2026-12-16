@@ -18,6 +18,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { initializeInstance, updateInstanceConfig } from '../instance.ts';
 import { migrationSetNames, registry } from '../modules.ts';
+import { saveSmtp } from '../modules/site/settings.ts';
 import { saveWebhookSettings, rotateWebhookSecret } from '../modules/api/webhooks.ts';
 import { systemStatus, type DiskSpace, type StatusDeps } from './status.ts';
 
@@ -49,7 +50,7 @@ function worker(heartbeatAgo: number, extra: Partial<QueueInstance> = {}): Queue
     pid: 42,
     live: true,
     worker: true,
-    queues: ['backup', 'cleanup', 'image', 'mirror', 'publish', 'webhook'],
+    queues: ['backup', 'cleanup', 'image', 'mail', 'mirror', 'publish', 'webhook'],
     startedAt: ago(HOUR),
     heartbeatAt: ago(heartbeatAgo),
     stoppedAt: null,
@@ -58,7 +59,7 @@ function worker(heartbeatAgo: number, extra: Partial<QueueInstance> = {}): Queue
 }
 
 const idle = (): QueueHealth[] =>
-  (['backup', 'cleanup', 'image', 'mirror', 'publish', 'webhook'] as const).map((name) => ({
+  (['backup', 'cleanup', 'image', 'mail', 'mirror', 'publish', 'webhook'] as const).map((name) => ({
     name,
     due: 0,
     oldestDueAt: null,
@@ -162,6 +163,7 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       'offsite',
       'disk',
       'webhooks',
+      'mail',
       'storageSync',
       'originCheck',
       'modules',
@@ -542,6 +544,63 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       last24h: { delivered: 2, failed: 1, pending: 1 },
     });
   });
+  it('counts mails of the last 24 hours and warns about failed ones (docs/adr/0043)', async () => {
+    const actor = { id: adminId, ip: null };
+    // Not set up is fine: no mail is written then.
+    expect(await check('mail')).toEqual({
+      status: 'ok',
+      reasons: [],
+      configured: false,
+      last24h: { sent: 0, failed: 0, pending: 0 },
+    });
+    await saveSmtp(
+      db,
+      {
+        host: 'smtp.example.com',
+        port: 587,
+        security: 'starttls',
+        username: '',
+        fromAddress: 'cms@example.com',
+      },
+      {},
+      Buffer.alloc(32, 3),
+      actor,
+    );
+    const mail = (
+      status: 'pending' | 'sent' | 'failed',
+      createdAgo: number,
+      kind = 'password_changed',
+    ) => ({
+      kind,
+      recipient: 'someone@example.com',
+      locale: 'en',
+      status,
+      createdAt: ago(createdAgo),
+    });
+    // A failed test mail was seen by the admin who sent it; an old failure is history.
+    await db
+      .insert(schema.notificationLog)
+      .values([
+        mail('sent', HOUR),
+        mail('sent', 23 * HOUR),
+        mail('pending', MIN),
+        mail('failed', HOUR, 'test'),
+        mail('failed', 25 * HOUR),
+      ]);
+    expect(await check('mail')).toEqual({
+      status: 'ok',
+      reasons: [],
+      configured: true,
+      last24h: { sent: 2, failed: 0, pending: 1 },
+    });
+    await db.insert(schema.notificationLog).values(mail('failed', 2 * HOUR));
+    expect(await check('mail')).toMatchObject({
+      status: 'warn',
+      reasons: ['failed_mails'],
+      last24h: { sent: 2, failed: 1, pending: 1 },
+    });
+  });
+
   it('follows the R2 mirror: backfill, pause, failures and stalls (docs/adr/0029)', async () => {
     const setting = (key: string, value: unknown) =>
       db
