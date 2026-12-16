@@ -26,8 +26,8 @@ describe.skipIf(!baseUrl)('runMigrations', { timeout: 30_000 }, () => {
   });
 
   it('only builds sets that have a journal and always starts with core', () => {
-    // `inquiries` has no migrations yet (it is built later in M4); `pages` has.
-    expect(migrationSets(root, ['inquiries', 'core']).map((s) => s.name)).toEqual(['core']);
+    // `insights` has no migrations yet (it is built in M5); `pages` has.
+    expect(migrationSets(root, ['insights', 'core']).map((s) => s.name)).toEqual(['core']);
     expect(migrationSets(root, ['pages', 'core']).map((s) => s.name)).toEqual(['core', 'pages']);
   });
 

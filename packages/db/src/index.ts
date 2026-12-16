@@ -3,6 +3,7 @@ import pg from 'pg';
 import * as api from './schema/api.ts';
 import * as catalog from './schema/catalog.ts';
 import * as core from './schema/core.ts';
+import * as inquiries from './schema/inquiries.ts';
 import * as media from './schema/media.ts';
 import * as pages from './schema/pages.ts';
 import * as posts from './schema/posts.ts';
@@ -25,6 +26,13 @@ export {
 export type { WebhookAttempt, WebhookDeliveryStatus } from './schema/api.ts';
 export { SPEC_TYPES, type ItemDownload, type SpecType } from './schema/catalog.ts';
 export type { DraftStatus, MailStatus, ScheduleStatus } from './schema/core.ts';
+export {
+  INQUIRY_STATUSES,
+  type InquiryCatalogItem,
+  type InquiryOffice,
+  type InquiryStatus,
+  type TurnstileState,
+} from './schema/inquiries.ts';
 export type {
   StorageCheckAddress,
   StorageCheckEnd,
@@ -56,6 +64,7 @@ export const fullSchema = {
   ...api,
   ...regions,
   ...catalog,
+  ...inquiries,
 };
 export type Database = NodePgDatabase<typeof fullSchema>;
 /** A database or a transaction on it; functions that write take this so callers can group writes. */
