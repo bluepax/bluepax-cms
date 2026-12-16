@@ -1,13 +1,14 @@
 // Instance configuration (docs/spec/README.md chapter 2, "实例配置项"): the YAML file in a
 // site's deployment repository and the admin settings are the same data. A config file can
 // initialise an empty instance unattended, and an instance can export its settings back.
-// Sections for modules that are not built yet (inquiries, ...) are added together with
+// Sections for modules that are not built yet (insights, ...) are added together with
 // those modules; unknown keys are rejected so typos never pass silently.
 import { isSlug, OPTIONAL_MODULES, type OptionalModuleId } from '@bluepax/core';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { BLOCK_KEYS } from './blocks.ts';
 import { catalogConfigSchema, normalizeCatalog } from './catalog.ts';
+import { inquiriesConfigSchema, normalizeInquiries } from './inquiries.ts';
 import {
   DEFAULT_ROUTE_TEMPLATES,
   ROUTE_TEMPLATE_MAX_LENGTH,
@@ -346,6 +347,8 @@ export const instanceConfigSchema = z
     regions: regionsConfigSchema,
     /** Chapter 2, "目录"; kept while the catalog module is off (docs/adr/0037). */
     catalog: catalogConfigSchema,
+    /** Chapter 2, "询盘"; kept while the inquiries module is off (docs/adr/0044). */
+    inquiries: inquiriesConfigSchema,
   })
   .transform((config, ctx) => {
     const codes = config.languages.content.map((l) => l.code);
@@ -387,6 +390,17 @@ export const instanceConfigSchema = z
     const categories = postCategories(config.posts.categories, codes, ctx);
     const relationTypes = relationTypeList(config.regions.relationTypes, codes, ctx);
     const catalog = normalizeCatalog(config.catalog, codes, ctx, canonicalLocale);
+    const inquiries = normalizeInquiries(config.inquiries, codes, ctx, canonicalLocale);
+    catalog.types.forEach((type, index) => {
+      const wanted = type.defaultBusinessType;
+      if (wanted !== null && !inquiries.businessTypes.some((entry) => entry.key === wanted)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['catalog', 'types', index, 'defaultBusinessType'],
+          message: 'is not a business type of the inquiries section',
+        });
+      }
+    });
     // A type key is the first segment of the catalog's addresses (docs/adr/0039).
     const taken = new Set([
       ...config.frontend.reservedSlugs,
@@ -421,6 +435,7 @@ export const instanceConfigSchema = z
       posts: { categories },
       regions: { relationTypes },
       catalog,
+      inquiries,
     };
   });
 
