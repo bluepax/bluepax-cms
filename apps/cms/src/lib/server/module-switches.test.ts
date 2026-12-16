@@ -170,23 +170,24 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
       'insights',
       'ai',
     ]);
-    // This version has the code of `catalog`, `regions` and `tracking`; the others keep what the
-    // preset stored.
+    // This version has no code of `insights` and `ai` yet; they keep what the preset stored.
     expect(list.filter((m) => m.available).map((m) => m.id)).toEqual([
       'catalog',
+      'inquiries',
       'regions',
       'tracking',
     ]);
     expect(list.find((m) => m.id === 'tracking')).toMatchObject({ enabled: true, active: true });
     expect(list.find((m) => m.id === 'catalog')).toMatchObject({ enabled: true, active: true });
-    expect(list.find((m) => m.id === 'inquiries')).toMatchObject({
+    expect(list.find((m) => m.id === 'inquiries')).toMatchObject({ enabled: true, active: true });
+    expect(list.find((m) => m.id === 'insights')).toMatchObject({
       available: false,
       enabled: true,
       active: false,
     });
 
     expect(
-      await refusal(switchModule(db, appRegistry, { id: 'inquiries', enabled: false }, actor)),
+      await refusal(switchModule(db, appRegistry, { id: 'insights', enabled: false }, actor)),
     ).toEqual({ code: 'module_unavailable', details: {} });
     expect(
       await refusal(switchModule(db, appRegistry, { id: 'pages', enabled: false }, actor)),
@@ -218,9 +219,10 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
     await rotateWebhookSecret(db, Buffer.alloc(32, 3), actor);
     const before = await siteUpdates(db);
     expect((await activeModules(db, appRegistry)).has('tracking')).toBe(true);
-    // A blog does not enable `catalog` and `regions`, the other optional modules this version
-    // has.
-    expect(await inactiveModules(db, appRegistry)).toEqual(new Set(['catalog', 'regions']));
+    // A blog does not enable the other optional modules this version has.
+    expect(await inactiveModules(db, appRegistry)).toEqual(
+      new Set(['catalog', 'inquiries', 'regions']),
+    );
 
     expect(await switchModule(db, appRegistry, { id: 'tracking', enabled: false }, actor)).toEqual({
       changed: true,
@@ -229,7 +231,7 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
     });
     expect((await activeModules(db, appRegistry)).has('tracking')).toBe(false);
     expect(await inactiveModules(db, appRegistry)).toEqual(
-      new Set(['catalog', 'regions', 'tracking']),
+      new Set(['catalog', 'inquiries', 'regions', 'tracking']),
     );
     const exported = await exportInstanceConfig(db);
     expect(exported.modules.enabled).toEqual(['ai', 'insights']);

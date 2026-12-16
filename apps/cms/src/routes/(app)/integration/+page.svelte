@@ -24,6 +24,9 @@
   const secret = $derived(
     result?.saved === 'preview' ? (result.result as { secret: string }).secret : null,
   );
+  const formKey = $derived(
+    result?.saved === 'formKey' ? (result.result as { formKey: string }).formKey : null,
+  );
   const webhookSecret = $derived(
     result?.saved === 'webhookSecret' ? (result.result as { secret: string }).secret : null,
   );
@@ -65,6 +68,11 @@
   // On the button: `use:enhance` submits whatever a submit listener does.
   const confirmRotate = (event: MouseEvent) => {
     if (data.frontend.previewSecretSet && !confirm(m.api_preview_rotate_confirm())) {
+      event.preventDefault();
+    }
+  };
+  const confirmFormKeyRotate = (event: MouseEvent) => {
+    if (data.frontend.formKeySet && !confirm(m.api_form_key_rotate_confirm())) {
       event.preventDefault();
     }
   };
@@ -208,6 +216,64 @@
       </form>
     </Card.Content>
   </Card.Root>
+
+  {#if data.inquiries}
+    <Card.Root>
+      <Card.Header>
+        <Card.Title class="flex items-center gap-2">
+          {m.api_form_key()}
+          {#if data.frontend.formKeySet}
+            <Badge variant="secondary">{m.api_preview_set()}</Badge>
+          {:else}
+            <Badge variant="outline">{m.api_preview_unset()}</Badge>
+          {/if}
+        </Card.Title>
+        <Card.Description>{m.api_form_key_hint()}</Card.Description>
+      </Card.Header>
+      <Card.Content class="grid gap-4">
+        {#if data.frontend.formKeyChangedAt}
+          <p class="text-muted-foreground text-sm">
+            {m.api_form_key_changed({
+              date: formatDate(data.frontend.formKeyChangedAt),
+              used: formatDate(data.frontend.formKeyLastUsedAt),
+            })}
+          </p>
+        {/if}
+        {#if formKey}
+          <Alert.Root role="status">
+            <Alert.Title>{m.api_form_key_created()}</Alert.Title>
+            <Alert.Description class="grid gap-2">
+              <code
+                class="bg-muted rounded px-2 py-1 font-mono text-xs break-all"
+                data-testid="form-key"
+              >
+                {formKey}
+              </code>
+              <span>{m.api_shown_once()}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="w-fit"
+                onclick={() => copy(formKey)}
+              >
+                {copied === formKey ? m.api_copied() : m.api_copy()}
+              </Button>
+            </Alert.Description>
+          </Alert.Root>
+        {/if}
+        <form method="POST" action="?/formKey" use:enhance>
+          <Button
+            type="submit"
+            variant={data.frontend.formKeySet ? 'outline' : 'default'}
+            onclick={confirmFormKeyRotate}
+          >
+            {data.frontend.formKeySet ? m.api_form_key_rotate() : m.api_form_key_create()}
+          </Button>
+        </form>
+      </Card.Content>
+    </Card.Root>
+  {/if}
 
   <Card.Root>
     <Card.Header>
@@ -386,13 +452,6 @@
 
   <Card.Root>
     <Card.Header>
-      <Card.Title>{m.api_later()}</Card.Title>
-      <Card.Description>{m.api_later_hint()}</Card.Description>
-    </Card.Header>
-  </Card.Root>
-
-  <Card.Root>
-    <Card.Header>
       <Card.Title>{m.api_docs()}</Card.Title>
       <Card.Description>{m.api_docs_hint()}</Card.Description>
     </Card.Header>
@@ -414,6 +473,16 @@
         >
           {m.api_docs_openapi_management()}
         </a>
+        {#if data.inquiries}
+          <a
+            class="text-primary w-fit text-sm underline underline-offset-4"
+            href="/api/inquiry/v1/openapi.json"
+            target="_blank"
+            rel="noopener"
+          >
+            {m.api_docs_openapi_inquiry()}
+          </a>
+        {/if}
       </div>
       <ApiConsole apis={data.apis} />
     </Card.Content>

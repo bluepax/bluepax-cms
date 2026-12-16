@@ -348,6 +348,9 @@ importers:
       '@types/jsdom':
         specifier: ^30.0.0
         version: 30.0.0
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
       svelte:
         specifier: ^5.60.2
         version: 5.60.2(@typescript-eslint/types@8.75.0)

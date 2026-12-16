@@ -5,8 +5,8 @@ export const API_MANAGE = 'api.manage';
 
 // api module (chapter 3): the frontend (its base URL), its secrets and its webhook (docs/adr/0022),
 // the OpenAPI document and the Delivery API layer (tokens, rate limits, CORS; docs/adr/0012). The
-// content endpoints and webhook events are declared by the modules that own them. Management
-// Tokens and the form key follow with the Management API (M2) and `inquiries` (M4).
+// content endpoints and webhook events are declared by the modules that own them. The form
+// key of the inquiries module is issued on the same page while that module is on (docs/adr/0044).
 export const apiModule = defineModule({
   id: 'api',
   version: '1.0.0',

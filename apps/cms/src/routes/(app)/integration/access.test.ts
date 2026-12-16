@@ -61,6 +61,7 @@ describe('integration page access', () => {
       '?/issueManagement',
       '?/revokeManagement',
       '?/preview',
+      '?/formKey',
       '?/webhook',
       '?/webhookSecret',
       '?/webhookTest',

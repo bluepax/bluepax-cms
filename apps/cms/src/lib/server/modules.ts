@@ -2,6 +2,7 @@
 import { ModuleRegistry } from '@bluepax/core';
 import { apiModule } from './modules/api/manifest.ts';
 import { catalogModule } from './modules/catalog/manifest.ts';
+import { inquiriesModule } from './modules/inquiries/manifest.ts';
 import { mediaModule } from './modules/media/manifest.ts';
 import { pagesModule } from './modules/pages/manifest.ts';
 import { postsModule } from './modules/posts/manifest.ts';
@@ -16,6 +17,7 @@ export const registry = new ModuleRegistry()
   .register(pagesModule)
   .register(postsModule)
   .register(catalogModule)
+  .register(inquiriesModule)
   // Before the settings in the admin menu.
   .register(seoModule)
   .register(regionsModule)

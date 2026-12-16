@@ -74,6 +74,17 @@ export const variables = defineEnvVars({
       .optional()
       .or(z.literal('').transform(() => undefined)),
   },
+  BLUEPAX_TURNSTILE_ENDPOINT: {
+    description:
+      'Development and tests only: address asked instead of ' +
+      'https://challenges.cloudflare.com/turnstile/v0/siteverify to check the Turnstile token of ' +
+      'an inquiry (docs/adr/0044)',
+    schema: z
+      .string()
+      .regex(/^https?:\/\/[^\s]+$/, 'must be an http(s) URL')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+  },
   // Read by adapter-node itself; declared here so startup can check them (docs/adr/0015).
   ORIGIN: {
     description:

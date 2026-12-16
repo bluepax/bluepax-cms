@@ -67,7 +67,8 @@ TEST_S3_ENDPOINT=http://127.0.0.1:7070 pnpm test
 The dev server sends R2 requests to the emulator when `.env` has `BLUEPAX_R2_ENDPOINT` (see
 `.env.example`); enter the bucket printed by `dev:bucket` in Media → Storage settings. Never set
 `BLUEPAX_R2_ENDPOINT` in production: it also allows http and private addresses for the public
-domain. No real Cloudflare account is needed for development.
+domain. No real Cloudflare account is needed for development. `BLUEPAX_TURNSTILE_ENDPOINT` does the same
+for the Turnstile check of inquiries: an address that answers like Cloudflare's `siteverify`.
 
 Integration tests also fail on a query sent while another one still runs on the same database
 client, which pg 9 refuses. A transaction holds one client, so code that may run in one reads in
