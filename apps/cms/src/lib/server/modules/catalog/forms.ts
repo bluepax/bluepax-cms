@@ -1,5 +1,6 @@
 // Turns the catalog item editor's form into the service input. Validation happens in the
 // service; this only reads fields, so it stays free of SvelteKit.
+import { parseJson } from '../../null-characters.ts';
 import { seoInput } from '../pages/forms.ts';
 import { lines, text } from '../site/forms.ts';
 import { CatalogError } from './errors.ts';
@@ -9,7 +10,7 @@ function json(form: FormData, name: string): unknown {
   const value = text(form, name);
   if (!value) return undefined;
   try {
-    return JSON.parse(value);
+    return parseJson(value);
   } catch {
     throw new CatalogError('invalid', { fields: [name] });
   }
