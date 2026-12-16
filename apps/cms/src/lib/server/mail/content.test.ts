@@ -62,7 +62,9 @@ describe('renderMail', () => {
   );
 
   it('escapes everything in the HTML version', () => {
-    expect(mail.html).not.toMatch(/<script|<img|La<b>|<CMS>/);
+    for (const raw of ['<script', '<img', 'La<b>', '<CMS>']) {
+      expect(mail.html.toLowerCase()).not.toContain(raw.toLowerCase());
+    }
     expect(mail.html).toContain(
       '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;q&#39;<br>second line',
     );
