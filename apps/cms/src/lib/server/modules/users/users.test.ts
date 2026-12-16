@@ -222,7 +222,7 @@ describe.skipIf(!baseUrl)('users module', { timeout: 30_000 }, () => {
     const a = await createSession(db, id, {}, now);
     const b = await createSession(db, id, {}, now);
     const keep = (await validateSession(db, a.token, now))!.id;
-    await setPassword(db, id, 'another long password', keep);
+    await setPassword(db, id, 'another long password', { by: 'self', keepSessionId: keep });
     expect(await validateSession(db, a.token, now)).not.toBeNull();
     expect(await validateSession(db, b.token, now)).toBeNull();
 
@@ -252,8 +252,11 @@ describe.skipIf(!baseUrl)('users module', { timeout: 30_000 }, () => {
       userId: id,
     });
     const code = totpCode(secret, totpStep(later));
-    expect(await checkTotpLogin(db, id, code, later, key)).toEqual({ kind: 'ok', userId: id });
-    expect(await checkTotpLogin(db, id, code, later, key)).toEqual({ kind: 'invalid' });
+    expect(await checkTotpLogin(db, id, code, later, key, new Date())).toEqual({
+      kind: 'ok',
+      userId: id,
+    });
+    expect(await checkTotpLogin(db, id, code, later, key, new Date())).toEqual({ kind: 'invalid' });
     expect((await loadAuthUser(db, id))?.totpEnabled).toBe(true);
   });
 

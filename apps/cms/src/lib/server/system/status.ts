@@ -2,8 +2,9 @@
 // `GET /api/manage/v1/system/status` answers and the admins' "关于" page shows. Every check is
 // worked out afresh from small, indexed reads; each has a state, the reasons for it (codes the
 // admin UI translates) and its values. The overall state is the worst check. Checks for features
-// that are not there yet (mail, data-source sync, AI usage) are left out until those features ship;
-// the origin check of the frontend (docs/adr/0031) and the off-site sync (docs/adr/0032) joined in M3.
+// that are not there yet (data-source sync, AI usage) are left out until those features ship;
+// the origin check of the frontend (docs/adr/0031) and the off-site sync (docs/adr/0032) joined in M3,
+// mail (docs/adr/0043) in M4.
 import { stat, statfs } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import {
@@ -13,6 +14,7 @@ import {
   type DatabaseCheck,
   type DiskCheck,
   type DiskVolume,
+  type MailCheck,
   type ModulesCheck,
   type OffsiteCheck,
   type OriginCheckCheck,
@@ -28,6 +30,8 @@ import type { Jobs } from '@bluepax/jobs';
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
 import { readBackupSettings } from '../backups.ts';
 import { activeModules } from '../instance.ts';
+import { mailCounts } from '../mail/log.ts';
+import { mailEnabled } from '../mail/outbox.ts';
 import { webhookState } from '../modules/api/webhooks.ts';
 import { mirrorState, mirrorStats } from '../modules/media/mirror.ts';
 import { checkRunning, latestFinishedCheck } from '../modules/media/origin-check.ts';
@@ -49,7 +53,7 @@ export const STATUS_LIMITS = {
   queueWarnMs: 5 * MINUTE,
   /** …and after this long `fail`. */
   queueFailMs: 30 * MINUTE,
-  /** Failed jobs, scheduled publications and webhook deliveries count for this long. */
+  /** Failed jobs, scheduled publications, webhook deliveries and mails count for this long. */
   recentMs: 24 * HOUR,
   /** The latest successful daily backup is late (`warn`) after this long… */
   backupWarnMs: 26 * HOUR,
@@ -377,6 +381,14 @@ async function webhooksCheck(db: Database, since: Date): Promise<WebhooksCheck> 
   return { ...findings, configured, last24h };
 }
 
+/** Without SMTP settings no mail is written: nothing to warn about (docs/adr/0043). */
+async function mailCheck(db: Database, since: Date): Promise<MailCheck> {
+  const [configured, last24h] = await Promise.all([mailEnabled(db), mailCounts(db, since)]);
+  const findings = new Findings<MailCheck['reasons'][number]>();
+  if (last24h.failed > 0) findings.add('warn', 'failed_mails');
+  return { ...findings, configured, last24h };
+}
+
 async function storageSyncCheck(db: Database, now: Date): Promise<StorageSyncCheck> {
   const state = await mirrorState(db);
   const [stats, distribution, { finished, done }] = await Promise.all([
@@ -495,13 +507,14 @@ export async function systemStatus(deps: StatusDeps): Promise<SystemStatus> {
   const database = await databaseCheck(deps.db);
   const processes = await workerProcesses(deps.jobs, now);
   const worker = workerCheck(processes, now);
-  const [queues, backups, offsite, disk, webhooks, storageSync, originCheck, modules] =
+  const [queues, backups, offsite, disk, webhooks, mail, storageSync, originCheck, modules] =
     await Promise.all([
       queuesCheck(deps, processes.alive, now, since),
       backupsCheck(deps, now),
       offsiteCheck(deps, now),
       diskCheck(deps),
       webhooksCheck(deps.db, since),
+      mailCheck(deps.db, since),
       storageSyncCheck(deps.db, now),
       originCheckCheck(deps.db),
       modulesCheck(deps),
@@ -514,6 +527,7 @@ export async function systemStatus(deps: StatusDeps): Promise<SystemStatus> {
     offsite,
     disk,
     webhooks,
+    mail,
     storageSync,
     originCheck,
     modules,

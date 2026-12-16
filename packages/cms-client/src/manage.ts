@@ -76,6 +76,7 @@ export const BACKUPS_REASONS = [
 ] as const;
 export const DISK_REASONS = ['low_space', 'unavailable'] as const;
 export const WEBHOOKS_REASONS = ['failed_deliveries'] as const;
+export const MAIL_REASONS = ['failed_mails'] as const;
 export const STORAGE_SYNC_REASONS = [
   'not_enabled',
   'backfilling',
@@ -135,7 +136,7 @@ export const queueStateSchema = z
   .object({
     name: z
       .string()
-      .describe('The queue, e.g. `backup`, `cleanup`, `offsite`, `publish` or `webhook`'),
+      .describe('The queue, e.g. `backup`, `cleanup`, `mail`, `offsite`, `publish` or `webhook`'),
     due: z.int().describe('Jobs whose start time has passed but that no worker has taken yet'),
     oldestDueAt: isoDate.nullable().describe('The earliest start time among them'),
     failed: z.int().describe('Jobs that failed for good in the last 24 hours'),
@@ -224,6 +225,17 @@ export const webhooksCheckSchema = z
       .describe('Deliveries created in the last 24 hours, by state'),
   })
   .register(managementRegistry, { id: 'WebhooksCheck' });
+
+export const mailCheckSchema = z
+  .object({
+    status: checkStatus,
+    reasons: reasons(MAIL_REASONS),
+    configured: z.boolean().describe('The SMTP settings are saved; without them no mail is sent'),
+    last24h: z
+      .object({ sent: z.int(), failed: z.int(), pending: z.int() })
+      .describe('Mails written in the last 24 hours, by state; test mails do not count'),
+  })
+  .register(managementRegistry, { id: 'MailCheck' });
 
 export const storageSyncCheckSchema = z
   .object({
@@ -425,6 +437,7 @@ export const systemStatusSchema = z
       offsite: offsiteCheckSchema,
       disk: diskCheckSchema,
       webhooks: webhooksCheckSchema,
+      mail: mailCheckSchema,
       storageSync: storageSyncCheckSchema,
       originCheck: originCheckCheckSchema,
       modules: modulesCheckSchema,
@@ -443,6 +456,7 @@ export type OffsiteCheck = z.infer<typeof offsiteCheckSchema>;
 export type DiskVolume = z.infer<typeof diskVolumeSchema>;
 export type DiskCheck = z.infer<typeof diskCheckSchema>;
 export type WebhooksCheck = z.infer<typeof webhooksCheckSchema>;
+export type MailCheck = z.infer<typeof mailCheckSchema>;
 export type StorageSyncCheck = z.infer<typeof storageSyncCheckSchema>;
 export type StorageCheckCounts = z.infer<typeof storageCheckCountsSchema>;
 export type StorageCheckPage = z.infer<typeof storageCheckPageSchema>;

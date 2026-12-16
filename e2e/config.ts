@@ -16,6 +16,8 @@ export const E2E = {
    */
   receiver: 'http://127.0.0.1:4175',
   receiverPort: 4175,
+  /** A mail server in the test process (docs/adr/0043): no mail ever leaves the machine. */
+  smtpPort: 4176,
   installToken: 'e2e-install-token-not-a-secret',
   /** The instance's backups folder, emptied on every start; tests put backup files there. */
   backupsDir: join(tmpdir(), 'bluepax-e2e-backups'),

@@ -44,6 +44,10 @@
         <Alert.Root variant="destructive" class="mb-4">
           <Alert.Description>{error}</Alert.Description>
         </Alert.Root>
+      {:else if data.resetDone && !totp}
+        <Alert.Root class="mb-4" role="status">
+          <Alert.Description>{m.login_reset_done()}</Alert.Description>
+        </Alert.Root>
       {/if}
 
       {#if totp}
@@ -86,6 +90,11 @@
             />
           </div>
           <Button type="submit" class="w-full">{m.login_submit()}</Button>
+          {#if data.canReset}
+            <a class="text-muted-foreground text-center text-sm underline" href="/forgot-password">
+              {m.login_forgot()}
+            </a>
+          {/if}
         </form>
       {/if}
     </Card.Content>

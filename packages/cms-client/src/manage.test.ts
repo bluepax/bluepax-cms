@@ -64,6 +64,12 @@ const status: SystemStatus = {
       reasons: [],
       volumes: [{ uses: ['uploads', 'backups'], freeBytes: 5e10, totalBytes: 1e11 }],
     },
+    mail: {
+      status: 'ok',
+      reasons: [],
+      configured: true,
+      last24h: { sent: 1, failed: 0, pending: 0 },
+    },
     webhooks: {
       status: 'ok',
       reasons: [],

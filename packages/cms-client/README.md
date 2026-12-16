@@ -297,7 +297,7 @@ if (status.status !== 'ok') {
 ```
 
 `getSystemStatus()` (`GET /system/status`, scope `system:read`) returns every check (`database`,
-`worker`, `queues`, `backups`, `offsite`, `disk`, `webhooks`, `storageSync`, `originCheck`,
+`worker`, `queues`, `backups`, `offsite`, `disk`, `webhooks`, `mail`, `storageSync`, `originCheck`,
 `modules`) with
 its `status` (`ok`, `warn`, `fail`), the `reasons` codes and its values; `status` at the top is the
 worst of them. A failing check is still a 200; only an unreachable database makes the call fail

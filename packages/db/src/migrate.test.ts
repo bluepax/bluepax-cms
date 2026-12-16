@@ -42,10 +42,10 @@ describe.skipIf(!baseUrl)('runMigrations', { timeout: 30_000 }, () => {
 
     const applied = [a, b].filter((r) => r.length > 0);
     expect(applied).toHaveLength(1);
-    expect(applied[0]).toEqual([{ name: 'core', count: 10 }]);
+    expect(applied[0]).toEqual([{ name: 'core', count: 11 }]);
     expect(beforeMigrate).toHaveBeenCalledTimes(1);
     // Nothing was applied before: a new database needs no backup.
-    expect(beforeMigrate).toHaveBeenCalledWith([{ name: 'core', count: 10 }], { fresh: true });
+    expect(beforeMigrate).toHaveBeenCalledWith([{ name: 'core', count: 11 }], { fresh: true });
 
     const p = pool();
     expect(await pendingMigrations(p, sets)).toEqual([{ name: 'core', count: 0 }]);
@@ -57,7 +57,9 @@ describe.skipIf(!baseUrl)('runMigrations', { timeout: 30_000 }, () => {
       'backup_runs',
       'drafts',
       'instance_modules',
+      'notification_log',
       'offline_addresses',
+      'password_resets',
       'publish_schedules',
       'revisions',
       'role_permissions',

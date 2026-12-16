@@ -54,12 +54,10 @@ export const actions: Actions = {
     }
     try {
       // Every other session ends; this one stays logged in.
-      await setPassword(
-        db,
-        user.id,
-        secretField(form, 'next'),
-        event.locals.sessionId ?? undefined,
-      );
+      await setPassword(db, user.id, secretField(form, 'next'), {
+        by: 'self',
+        keepSessionId: event.locals.sessionId ?? undefined,
+      });
     } catch (error) {
       return accountFailure(error, { section: 'password' });
     }

@@ -288,3 +288,77 @@ export const publishSchedules = pgTable(
     check('publish_schedules_status_check', sql`${t.status} in ('scheduled', 'failed')`),
   ],
 );
+
+/**
+ * Password resets by mail (chapter 3, "账号"; docs/adr/0043): one row per link that was asked
+ * for. A link works while it is neither used, replaced nor expired; the table keeps only the
+ * hash of its token. Rows of the last hour also count towards the limit per account.
+ */
+export const passwordResets = pgTable(
+  'password_resets',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** SHA-256 of the token in the link, hex. */
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    usedAt: timestamptz('used_at'),
+    /** A newer link, another change of the password or switching the account off ended it. */
+    invalidatedAt: timestamptz('invalidated_at'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('password_resets_user_idx').on(t.userId, t.createdAt.desc())],
+);
+
+export const MAIL_STATUSES = ['pending', 'sent', 'failed'] as const;
+export type MailStatus = (typeof MAIL_STATUSES)[number];
+
+/**
+ * Mail notifications (chapter 8, "邮件发送"; docs/adr/0043): the outbox and the log in one table,
+ * one row per recipient. A row is written in the transaction of the change it tells of; the
+ * worker hands it to the `mail` queue (the job ID is the row ID) and writes the mail when it
+ * sends it. The row holds what is needed to write it — never its text, a reset link or any
+ * other secret. Kept 90 days.
+ */
+export const notificationLog = pgTable(
+  'notification_log',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Kind of mail, e.g. `password_reset`; see `MailParams` in the CMS. */
+    kind: text('kind').notNull(),
+    recipient: text('recipient').notNull(),
+    /** Language of the mail: `zh` or `en`. */
+    locale: text('locale').notNull(),
+    /** What the kind needs to write the mail, e.g. record IDs; nothing secret. */
+    params: jsonb('params').$type<Record<string, unknown>>().notNull().default({}),
+    status: text('status').$type<MailStatus>().notNull().default('pending'),
+    attemptCount: integer('attempt_count').notNull().default(0),
+    /** Error code of the latest attempt, if it failed. */
+    error: text('error'),
+    /** What the mail server or the connection said about it, shortened and without secrets. */
+    errorDetail: text('error_detail'),
+    /** When the worker handed it to the queue. */
+    queuedAt: timestamptz('queued_at'),
+    /** Set while an attempt is running, so no two run at once. */
+    claimedAt: timestamptz('claimed_at'),
+    lastAttemptAt: timestamptz('last_attempt_at'),
+    sentAt: timestamptz('sent_at'),
+    failedAt: timestamptz('failed_at'),
+    /** A manual resend: the first mail it repeats, also for the resend of a resend. */
+    resendOf: uuid('resend_of'),
+    /** The admin who sent the test mail or resent it; null for mails of changes. */
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('notification_log_created_idx').on(t.createdAt.desc()),
+    index('notification_log_status_idx').on(t.status, t.createdAt.desc()),
+    // The worker's hand-over looks for these.
+    index('notification_log_unqueued_idx')
+      .on(t.createdAt)
+      .where(sql`${t.status} = 'pending' and ${t.queuedAt} is null`),
+    check('notification_log_status_check', sql`${t.status} in ('pending', 'sent', 'failed')`),
+  ],
+);

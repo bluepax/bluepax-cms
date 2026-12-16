@@ -40,6 +40,7 @@
     offsite: m.status_check_offsite,
     disk: m.status_check_disk,
     webhooks: m.status_check_webhooks,
+    mail: m.status_check_mail,
     storageSync: m.status_check_storage_sync,
     originCheck: m.status_check_origin_check,
     modules: m.status_check_modules,
@@ -59,6 +60,7 @@
     low_space: m.status_reason_low_space,
     unavailable: m.status_reason_unavailable,
     failed_deliveries: m.status_reason_failed_deliveries,
+    failed_mails: m.status_reason_failed_mails,
     not_enabled: m.status_reason_not_enabled,
     backfilling: m.status_reason_backfilling,
     paused: m.status_reason_paused,
@@ -184,6 +186,19 @@
         return [
           m.status_webhooks_detail({
             delivered: String(last24h.delivered),
+            failed: String(last24h.failed),
+            pending: String(last24h.pending),
+          }),
+        ];
+      }
+      case 'mail': {
+        const { configured, last24h } = checks.mail;
+        if (!configured && last24h.sent + last24h.failed + last24h.pending === 0) {
+          return [m.status_mail_off()];
+        }
+        return [
+          m.status_mail_detail({
+            sent: String(last24h.sent),
             failed: String(last24h.failed),
             pending: String(last24h.pending),
           }),

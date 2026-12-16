@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import { addressChanges, catalogTypeKeys, routingSetup } from '../../content/routes.ts';
 import { instanceSettings, updateInstanceConfig, type ConfigSection } from '../../instance.ts';
+import { SMTP_KEY } from '../../mail/outbox.ts';
 import { decrypt, encrypt } from '../../security/crypto.ts';
 import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import { MediaError } from '../media/errors.ts';
@@ -585,7 +586,6 @@ export const saveBranding = (media: MediaContext, input: unknown, actor: Actor) 
 // SMTP (chapter 8: notification mail is sent with these settings; the sender name is always
 // "BluePax CMS", chapter 1). The password is encrypted with ENCRYPTION_KEY and never shown.
 
-const SMTP_KEY = 'site.smtp';
 export const SMTP_SECURITY = ['starttls', 'tls', 'none'] as const;
 
 const smtpSchema = z.strictObject({
