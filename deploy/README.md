@@ -304,6 +304,34 @@ A copy downloaded some other way (the Cloudflare dashboard, rclone) is decrypted
 Restoring in place works the same as from a local backup (above) once `download` has put the file
 into `/data/backups`.
 
+## Mail (SMTP)
+
+Enter the SMTP settings under "Settings → Email" (admins only). The CMS uses them to send links to
+reset a password and notices that a password was changed. It works without them: the login page then
+has no "Forgot your password?", and an admin resets passwords under "Users".
+
+1. Get the server, port, encryption, user name and password from your mail provider. Many mailboxes
+   need a separate "app password" instead of the one you log in with. Port 587 usually goes with
+   STARTTLS, port 465 with TLS. "None" is only for a relay in the same private network.
+2. The sender address usually has to be the mailbox you log in with, or belong to a domain verified
+   with the provider. Set up SPF and DKIM for that domain, or mails are likely to end up as spam.
+3. Save, then click "Send test mail": the page shows the result and the reason of a failure.
+
+- The worker sends the mails. The server must be able to reach the SMTP port: many cloud providers
+  block port 25, so use 587 or 465. A process with only the `web` role sends nothing but test mails.
+- The mail server's certificate must be valid. For an internal relay with its own CA, mount the CA
+  certificate into the container and point `NODE_EXTRA_CA_CERTS` at it.
+- Temporary failures are retried 8 times (over about 2–4 hours); a wrong password or a refused
+  address is not. The mail log under "Settings → Email" goes back 90 days, and failed mails can be
+  sent again from it. The "Mail" check of the system status warns about failures of the last 24
+  hours.
+- Reset links start with `ORIGIN`, so it must be an address your users can open. A link works once,
+  within 30 minutes. The access log of a reverse proxy contains the links: do not publish it.
+- Reset requests are limited per visitor IP. Behind a reverse proxy, pass the real visitor IP on as
+  described under "Gateway".
+- After changing `ENCRYPTION_KEY`, enter the SMTP password again. After changing `APP_SECRET`, reset
+  links not used yet stop working.
+
 ## Cloudflare R2
 
 Media files always live in the `uploads` volume; that copy stays the primary one. Cloudflare R2
