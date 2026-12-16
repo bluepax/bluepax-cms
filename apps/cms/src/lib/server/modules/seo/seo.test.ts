@@ -40,9 +40,16 @@ import {
   saveTranslation,
   type ContentInput,
 } from '../pages/pages.ts';
-import { createAuthor, deleteAuthor, saveAuthor, type AuthorInput } from '../posts/authors.ts';
+import {
+  createAuthor,
+  deleteAuthor,
+  deleteAuthorTranslation,
+  saveAuthor,
+  type AuthorInput,
+} from '../posts/authors.ts';
 import { createPost, deletePost, savePost, type PostInput } from '../posts/posts.ts';
 import { createTerm, deleteTerm, saveTerm } from '../posts/terms.ts';
+import { saveRouteTemplates } from '../site/settings.ts';
 import { InvalidInputError } from '../site/values.ts';
 import { SeoError, type SeoErrorCode, type SeoErrorDetails } from './errors.ts';
 import {
@@ -288,11 +295,16 @@ describe.skipIf(!baseUrl)('seo: redirects and the 404 log', { timeout: 60_000 },
       to: '/en/authors/the-writer',
       contentType: 'author',
     });
-    // A private author page has no address to move.
+    // A private author page has no address to move; deleting the author leaves the last one it
+    // had live behind, never one it only had while private.
     await saveAuthor(ctx, writer, 'en', author({ slug: 'quiet', publicPage: false }), admin);
     expect(await entry('/en/authors/the-writer')).toBeUndefined();
     await deleteAuthor(db, writer, admin);
     expect(await entry('/en/authors/quiet')).toBeUndefined();
+    expect(await table()).toMatchObject({
+      '/en/authors/writer': 410,
+      '/en/authors/the-writer': 410,
+    });
 
     const postId = await createPost(ctx, { locale: 'en', title: 'Hello', slug: 'hello' }, admin);
     await savePost(ctx, postId, 'en', post(), admin, { status: 'publish' });
@@ -300,6 +312,87 @@ describe.skipIf(!baseUrl)('seo: redirects and the 404 log', { timeout: 60_000 },
     expect(await entry('/en/blog/hello')).toMatchObject({ to: '/en/blog/hello-again' });
     await deletePost(db, postId, admin);
     expect(await table()).toMatchObject({ '/en/blog/hello': 410, '/en/blog/hello-again': 410 });
+  });
+
+  it('moves an author page that was switched off from the last addresses it had live', async () => {
+    const zh = { name: '编辑', slug: 'bianji' };
+    const save = (locale: string, patch: Partial<AuthorInput>) =>
+      saveAuthor(ctx, id, locale, author(patch), admin);
+    const kept = async () =>
+      (await db.select().from(schema.offlineAddresses))
+        .filter((row) => row.entityType === 'author' && row.entityId === id)
+        .map((row) => row.path)
+        .sort();
+    const id = await createAuthor(db, { locale: 'en', name: 'Editor', slug: 'editor' }, admin);
+    await save('zh-CN', zh);
+
+    // Switched off and renamed in the same save, renamed again, and in the other language.
+    await save('en', { slug: 'editor-2', publicPage: false });
+    expect(await kept()).toEqual(['/en/authors/editor', '/zh-cn/authors/bianji']);
+    await save('en', { slug: 'editor-3', publicPage: false });
+    await save('zh-CN', { ...zh, slug: 'zhubian', publicPage: false });
+    expect(await entry('/en/authors/editor')).toBeUndefined();
+    expect(await kept()).toEqual(['/en/authors/editor', '/zh-cn/authors/bianji']);
+
+    // Switched on with one more slug: every language moves, from its last live address only.
+    await save('en', { slug: 'chief-editor' });
+    expect(await entry('/en/authors/editor')).toMatchObject({
+      to: '/en/authors/chief-editor',
+      status: 301,
+      contentType: 'author',
+      contentId: id,
+      locale: 'en',
+    });
+    expect(await entry('/zh-cn/authors/bianji')).toMatchObject({ to: '/zh-cn/authors/zhubian' });
+    expect(await entry('/en/authors/editor-2')).toBeUndefined();
+    expect(await entry('/en/authors/editor-3')).toBeUndefined();
+    expect(await kept()).toEqual([]);
+
+    // Off and on again without a change: nothing new, nothing left behind.
+    const before = await table();
+    await save('en', { slug: 'chief-editor', publicPage: false });
+    await save('en', { slug: 'chief-editor' });
+    expect(await table()).toEqual(before);
+    expect(await kept()).toEqual([]);
+
+    // The author page's template changes while it is off.
+    await save('en', { slug: 'chief-editor', publicPage: false });
+    const setAuthorRoute = (author: string) =>
+      saveRouteTemplates(db, { routes: { author }, confirmed: null }, admin);
+    const { templates } = await currentRouting(db);
+    await setAuthorRoute('/{locale}/team/{slug}');
+    await save('en', { slug: 'chief-editor' });
+    expect(await table()).toMatchObject({
+      '/en/authors/chief-editor': '/en/team/chief-editor',
+      '/en/authors/editor': '/en/team/chief-editor',
+      '/zh-cn/authors/zhubian': '/zh-cn/team/zhubian',
+    });
+
+    // Another author took the address meanwhile: it stays with that one.
+    await save('en', { slug: 'chief-editor', publicPage: false });
+    await save('en', { slug: 'retired-editor', publicPage: false });
+    const heir = await createAuthor(
+      db,
+      { locale: 'en', name: 'Heir', slug: 'chief-editor' },
+      admin,
+    );
+    await save('en', { slug: 'retired-editor' });
+    expect(await entry('/en/team/chief-editor')).toBeUndefined();
+    expect((await resolve('/en/team/chief-editor')).status).toBe(200);
+    await deleteAuthor(db, heir, admin);
+
+    // Deleted while off: 410 at the last live addresses, language by language.
+    await save('en', { slug: 'retired-editor', publicPage: false });
+    await save('en', { slug: 'never-live', publicPage: false });
+    await deleteAuthorTranslation(db, id, 'zh-CN', admin);
+    expect(await entry('/zh-cn/team/zhubian')).toMatchObject({ status: 410 });
+    expect(await entry('/en/team/retired-editor')).toBeUndefined();
+    expect(await kept()).toEqual(['/en/team/retired-editor']);
+    await deleteAuthor(db, id, admin);
+    expect(await entry('/en/team/retired-editor')).toMatchObject({ status: 410 });
+    expect(await entry('/en/team/never-live')).toBeUndefined();
+    expect(await kept()).toEqual([]);
+    await setAuthorRoute(templates.author);
   });
 
   it('checks manual entries: form, taken and live sources, loops and gone targets', async () => {

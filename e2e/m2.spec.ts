@@ -1247,3 +1247,77 @@ test('Cancel in a confirmation changes nothing, and OK goes ahead', async ({ pag
   await expect(redirectRow('/confirm-check-page')).toHaveCount(0);
   expect((await page.goto(entry))?.status()).toBe(404);
 });
+
+// PostgreSQL text cannot hold U+0000, so whatever carries one is refused before it reaches a
+// query (docs/adr/0042): 400 for a parameter or a form, 404 for an address.
+test('a null character in an address, a parameter or a form is refused, not a server error', async ({
+  page,
+}) => {
+  await logIn(page, E2E.admin);
+  const status = async (path: string) => (await page.request.get(path)).status();
+  const parameters = [
+    '/pages?q=%00',
+    '/pages?locale=%00',
+    '/posts?q=a%00b',
+    '/posts/picker?locale=en&q=%00',
+    '/media?q=%00',
+    '/media/picker?mime=%00',
+    '/seo/redirects?q=%00',
+    '/seo/not-found?q=%00',
+  ];
+  const addresses = ['/pages/%00', '/posts/tags/a%00', '/settings/backups/%00', '/no%00such'];
+  expect(
+    Object.fromEntries(
+      await Promise.all(
+        [...parameters, ...addresses].map(async (path) => [path, await status(path)]),
+      ),
+    ),
+  ).toEqual(
+    Object.fromEntries([
+      ...parameters.map((path) => [path, 400]),
+      ...addresses.map((path) => [path, 404]),
+    ]),
+  );
+
+  // A form as the admin's own pages post it: an ordinary field, a field's name, a JSON field
+  // (where the character is an escape) and a file's name.
+  const post = async (action: string, form: FormData) => {
+    const response = await page.request.post(action, {
+      headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
+      multipart: form,
+    });
+    const body = (await response.json()) as { type: string; status?: number; location?: string };
+    return { type: body.type, status: body.status ?? response.status(), location: body.location };
+  };
+  const form = (fields: Record<string, string | File>) => {
+    const data = new FormData();
+    for (const [name, value] of Object.entries(fields)) data.append(name, value);
+    return data;
+  };
+  const draft = { locale: 'en', title: 'Null characters', slug: 'null-characters' };
+  const refused = { type: 'error', status: 400 };
+  expect(await post('/pages/new?/create', form({ ...draft, title: 'a\0b' }))).toMatchObject(
+    refused,
+  );
+  expect(await post('/pages/new?/create', form({ ...draft, locale: '\0' }))).toMatchObject(refused);
+  const created = await post('/pages/new?/create', form(draft));
+  expect(created.type).toBe('redirect');
+  const address = new URL(created.location!, E2E.cms).pathname;
+  const save = (text: string) => {
+    const content = [{ type: 'paragraph', content: [{ type: 'text', text }] }];
+    const blocks = [{ type: 'rich-text', data: { body: { type: 'doc', content } } }];
+    return post(`${address}?/save`, form({ ...draft, blocks: JSON.stringify(blocks) }));
+  };
+  expect(await save('ab')).toMatchObject({ type: 'success' });
+  expect(await save('a\0b')).toMatchObject({ type: 'failure', status: 400 });
+  expect(await post(`${address}?/deletePage`, form({ locale: draft.locale }))).toMatchObject({
+    type: 'redirect',
+  });
+
+  // Anyone can reach the login form.
+  await page.context().clearCookies();
+  expect(
+    await post('/login?/password', form({ email: 'a\0@e2e.example.com', password: 'x' })),
+  ).toMatchObject(refused);
+  expect(await status('/login?next=%00')).toBe(400);
+});

@@ -205,6 +205,7 @@
   "error_last_admin": "实例至少需要一位启用的管理员。",
   "error_self": "不能修改自己的角色或停用自己。",
   "error_not_found": "未找到。",
+  "error_null_character": "请求里有无法保存的字符（U+0000）。",
   "error_role_key_taken": "已存在相同标识的角色。",
   "error_invalid_role_key": "请使用 2–32 位小写字母、数字、- 或 _，并以字母开头。",
   "error_role_in_use": "仍有用户使用该角色。",

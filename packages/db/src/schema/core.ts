@@ -231,13 +231,14 @@ export const revisions = pgTable(
  * docs/adr/0041). Its parts may change until the language is published again or deleted — the
  * slug, the route template, for catalog items the category and the type key too — so the whole
  * path is kept: that is where the 301 or the 410 starts. Written by unpublishing, removed by
- * publishing and with the content. Like `drafts`, shared by every module with publishable
+ * publishing and with the content; for an `author`, by switching the public page off and on
+ * (docs/adr/0042). Like `drafts`, shared by every module with publishable
  * content and without a foreign key to the content tables.
  */
 export const offlineAddresses = pgTable(
   'offline_addresses',
   {
-    /** Kind of content, e.g. `page` or `post`. */
+    /** Kind of content: `page`, `post`, `catalog_item` or `author`. */
     entityType: text('entity_type').notNull(),
     entityId: uuid('entity_id').notNull(),
     locale: text('locale').notNull(),

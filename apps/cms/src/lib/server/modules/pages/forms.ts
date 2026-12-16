@@ -1,5 +1,6 @@
 // Turns the page editor's form into service inputs. Validation happens in the services; these
 // helpers only read fields, so they stay free of SvelteKit and are easy to test.
+import { parseJson } from '../../null-characters.ts';
 import { checked, lines, text } from '../site/forms.ts';
 import { PageError } from './errors.ts';
 import type { ContentInput } from './pages.ts';
@@ -26,7 +27,7 @@ export function seoInput(form: FormData) {
 export function contentInput(form: FormData): ContentInput {
   let blocks: unknown;
   try {
-    blocks = JSON.parse(text(form, 'blocks') || '[]');
+    blocks = parseJson(text(form, 'blocks') || '[]');
   } catch {
     throw new PageError('invalid', { fields: ['blocks'] });
   }

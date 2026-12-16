@@ -3,7 +3,8 @@
 //
 // - a live address moves (a slug at publication or on saving a category, tag or public author;
 //   a change of the route templates): 301 from the old address, and the entries that led there
-//   follow; content that was offline meanwhile moves from the last address it had live;
+//   follow; content that was offline meanwhile (an author: whose public page was switched off)
+//   moves from the last address it had live;
 // - content goes live: entries starting at its addresses are removed (content first);
 // - content or a language of it is deleted for good: 410 at the addresses it had live, the last
 //   live one for a language that was published once and is offline now; entries that led there
@@ -116,14 +117,15 @@ async function routeOf(tx: Executor, ref: ContentRef): Promise<RouteKind> {
 /**
  * The 301 of a slug change of a live address: from the address with the old slug to the one
  * with the new slug (none for the home page, whose address has no slug). For content
- * without a publication (categories, tags, authors); pages, posts and catalog items compare
- * their addresses before and after one (`recordPublication`), catalog types and categories
- * theirs before and after a save (`recordMoves` with `movedAddresses`).
+ * without a publication (categories, tags); pages, posts and catalog items compare their
+ * addresses before and after one (`recordPublication`), authors theirs before and after a save
+ * (`recordAuthorSave`), as do catalog types and categories (`recordMoves` with
+ * `movedAddresses`).
  */
 export async function recordSlugMove(
   tx: Executor,
   part: {
-    type: Exclude<RoutableType, CatalogRoutable | 'page' | 'post'>;
+    type: Exclude<RoutableType, CatalogRoutable | 'page' | 'post' | 'author'>;
     id: string;
     locale: string;
   },
@@ -270,10 +272,55 @@ export async function recordPublication(
 }
 
 /**
+ * The addresses saving an author may move, by language: the live ones while the author page is
+ * public, else the ones kept when it was switched off (docs/adr/0042). Call it before anything is
+ * written, and `recordAuthorSave` after.
+ */
+export async function authorAddressesBefore(
+  tx: Executor,
+  id: string,
+): Promise<Record<string, string>> {
+  const kept = await offlineAddresses(tx, 'author', id);
+  const live = await contentAddresses(tx, await currentRouting(tx), { type: 'author', id });
+  return { ...Object.fromEntries(kept), ...live };
+}
+
+/**
+ * After saving an author. While the author page is public: a 301 from every address that moved —
+ * a new slug that of its language, a page that was switched on again those of every language —
+ * and content first. While it is not: the addresses it had live are kept for that.
+ */
+export async function recordAuthorSave(
+  tx: Executor,
+  id: string,
+  before: Readonly<Record<string, string>>,
+  publicPage: boolean,
+  actor: RedirectActor,
+): Promise<void> {
+  if (!publicPage) {
+    for (const [locale, path] of Object.entries(before)) {
+      await keepOfflineAddress(tx, 'author', id, locale, path);
+    }
+    return;
+  }
+  const ref = { type: 'author', id } as const;
+  const setup = await currentRouting(tx);
+  const now = await contentAddresses(tx, setup, ref);
+  const moves = Object.entries(before).flatMap(([locale, from]) => {
+    const to = now[locale];
+    return to === undefined || to === from ? [] : [{ ...ref, locale, from, to }];
+  });
+  await recordMoves(tx, moves, actor, 'slug_change', { setup, content: ref });
+  await claimAddresses(tx, ref, actor);
+  await forgetOfflineAddresses(tx, 'author', id);
+}
+
+/**
  * The addresses deleted content leaves behind; call it before deleting. Pages, posts and catalog
  * items: the address of a published language, and of one that is offline now the last address it
  * had live (`lastAddress`). Categories and tags: every language (saved is live). Authors: every
- * language while the author page is public. Catalog categories: every language. Catalog content
+ * language while the author page is public, else the addresses kept when it was switched off.
+ * Catalog categories: every language. Catalog content
  * leaves its addresses behind while its type or the module is switched off too (docs/adr/0041).
  * A catalog type has none: it is deleted without categories, so its page was gone before.
  * `locales` limits it to the languages being deleted.
@@ -331,11 +378,16 @@ export async function goneAddresses(
     case 'author': {
       const t = schema.authorsTranslations;
       const rows = await tx
-        .select({ locale: t.locale, slug: t.slug })
+        .select({ locale: t.locale, slug: t.slug, publicPage: schema.authors.publicPage })
         .from(t)
         .innerJoin(schema.authors, eq(schema.authors.id, t.entityId))
-        .where(and(eq(t.entityId, ref.id), eq(schema.authors.publicPage, true)));
-      return only(rows).map((row) => at('author', row.locale, row.slug));
+        .where(eq(t.entityId, ref.id));
+      const kept = await offlineAddresses(tx, 'author', ref.id);
+      return only(rows).flatMap(({ locale, slug, publicPage }) => {
+        if (publicPage) return [at('author', locale, slug)];
+        const path = kept.get(locale);
+        return path === undefined ? [] : [gone(locale, path)];
+      });
     }
     case 'catalogType':
       return [];

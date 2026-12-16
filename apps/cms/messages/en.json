@@ -205,6 +205,7 @@
   "error_last_admin": "The instance needs at least one active administrator.",
   "error_self": "You cannot change your own role or disable yourself.",
   "error_not_found": "Not found.",
+  "error_null_character": "The request contains a character that cannot be stored (U+0000).",
   "error_role_key_taken": "A role with this key already exists.",
   "error_invalid_role_key": "Use 2–32 lowercase letters, digits, - or _, starting with a letter.",
   "error_role_in_use": "This role is still assigned to users.",
