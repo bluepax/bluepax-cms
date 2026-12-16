@@ -86,7 +86,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 | 模块 ID | 类型 | 功能 | 编辑 |
 | --- | --- | --- | --- |
 | `dashboard` | 核心 | 待审草稿、近期发布及各模块提供的卡片；默认布局随站点类型 | ✓ |
-| `site` | 核心 | 站点类型、名称、语言、发布者（含标志或头像、主作者）、法律主体与地点（可空）、联系方式、即时通讯（渠道、号码、各语言预填文案）、社媒、导航、页脚、标志、网站图标（由正方形 PNG 自动生成 favicon / Apple Touch / PWA 图标）与 theme-color、时区、SMTP 发件设置、数据库备份 | ✗ |
+| `site` | 核心 | 站点类型、名称、语言、发布者（含标志或头像、主作者）、法律主体与地点（可空）、联系方式、即时通讯（渠道、号码、各语言预填文案）、社媒、导航、页脚、标志、网站图标（由正方形 PNG 自动生成 favicon / Apple Touch / PWA 图标）与 theme-color、时区、SMTP 发件设置与发信记录、数据库备份 | ✗ |
 | `pages` | 核心 | 区块页编排、版本、预览、发布 | ✓ |
 | `posts` | 核心 | 文章、分类、标签、作者资料、定时发布 | ✓ |
 | `media` | 核心 | 上传、文件夹、多语言 alt、衍生图、引用关系；存储设置仅管理员 | ✓ |
@@ -111,7 +111,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 - SEO 面板（页面、文章、目录项、品类、作者，按语言）：slug、meta title / description、canonical、robots、OG、目标关键词、一句话结论、搜索结果与 schema 预览。OG 留空时回退：OG 文字 → meta → 全局默认；OG 图 → 封面或首图 → 全局默认分享图。
 - 富文本只允许语义元素（H2–H4、段落、列表、表格、引用、图片、链接、目录项卡片），存 JSON，不允许内联样式和自定义 HTML。目录项卡片是独占一行的块，只记目录项，不能放进列表、引用或表格；页面的富文本、文章正文与目录项描述都可以插入（需 `catalog`），一篇最多 24 张。
 - slug 修改自动写入 301；301 表保存与导入时拒绝循环、合并多级跳转为一次直达。地址重新被已发布内容占用时，以它为起点的条目自动删除；指向被移走地址的条目自动改指新地址。CSV 导入为 UTF-8、表头 `from,to,status`：status 为 301 或 410（留空为 301，410 不填 to），from 为前台路径，to 为前台路径或外站 http(s) 地址；整批校验，有一行出错即逐行列出错误、整批不导入，from 已存在时覆盖。
-- 账号：Argon2id、密码至少 12 位、可选 TOTP、登录限速与锁定、会话存库；配置 SMTP 后可邮件重置密码，否则由管理员重置。
+- 账号：Argon2id、密码至少 12 位、可选 TOTP 两步验证（只支持验证器动态码，不提供短信验证码）、登录限速与锁定、会话存库；配置 SMTP 后可邮件重置密码，否则由管理员重置。重置链接 30 分钟内有效、只能用一次，新链接使旧链接失效；无论账号是否存在，申请后的反应都一样；停用的账号不能重置。重置后该账号的全部会话失效，开启两步验证的账号登录时仍要输入动态码。密码被重置或修改后，向该账号发提醒邮件（已配置 SMTP 时）。
 
 ## 4. 内容模型、区块与数据库
 
@@ -151,11 +151,11 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 
 | 模块 | 表 |
 | --- | --- |
-| 核心 | users、roles、role\_permissions、sessions、audit\_log、drafts、revisions、instance\_modules、settings、任务队列表 |
+| 核心 | users、roles、role\_permissions、sessions、audit\_log、drafts、revisions、instance\_modules、settings、password\_resets、notification\_log、任务队列表 |
 | site / pages / posts | legal\_entities、entity\_locations、nav\_items；pages、page\_blocks；posts、post\_categories、tags、authors |
 | media / seo / api | media、media\_objects、media\_usages、storage\_checks；redirects、not\_found\_log；frontends、api\_tokens、webhook\_deliveries |
 | catalog | catalog\_types、categories、catalog\_items、spec\_definitions、spec\_options、catalog\_item\_specs、brands |
-| inquiries | business\_types、inquiry\_field\_definitions、inquiries（自定义字段值存 JSONB `fields`）、inquiry\_notes、inquiry\_routing\_rules、notification\_log |
+| inquiries | business\_types、inquiry\_field\_definitions、inquiries（自定义字段值存 JSONB `fields`）、inquiry\_notes、inquiry\_routing\_rules |
 | regions / insights / ai | regions、regional\_offices；gsc\_daily、ga4\_daily、crawler\_hits\_daily、geo\_prompts、geo\_runs、geo\_results；ai\_providers、ai\_prompt\_templates、ai\_jobs、brand\_facts |
 
 - 索引：外键 B-tree；列表 (locale, status, published\_at DESC)；目录 (catalog\_type\_id, category\_id, sort\_order)；`catalog_item_specs` 的 (spec\_id, num\_value) 与 (spec\_id, text\_value)；`inquiries.fields` GIN；`redirects.from_path` 唯一。
@@ -331,6 +331,8 @@ CMS 提供前台输出 SEO 与 GEO 所需的全部数据（`seo` 对象与 `/seo
 ## 8. 询盘、通知与追踪
 
 询盘是可选模块 `inquiries`（企业默认开启，博客默认关闭，可作联系表单）。关闭时 Inquiry API 返回 404、`/site` 不下发表单 schema、仪表盘与看板不显示询盘内容；即时通讯属于 `site` 模块，不受影响。邮件与 Webhook 由 worker 异步发送。
+
+**邮件发送**：属于系统核心，关闭询盘不受影响；只发不收，用站点设置中的 SMTP，每个收件人单独一封。邮件与触发它的改动在同一事务里登记，再由 worker 发送：网络故障、对方暂时拒绝等按指数退避最多重试 8 次，认证失败、收件地址被拒绝等重试无用的立即判为失败。发信记录保存收件人、类型、状态、次数与失败原因，不保存正文与重置链接，只有能修改站点设置的账号可以查看，并可重发失败的邮件。设置页可发测试邮件，当场显示结果。邮件按收件人的界面语言（zh / en）书写，含 HTML 与纯文本两种格式，不放图片、不追踪是否打开，其中由访客或用户填写的内容一律转义。
 
 **表单字段**
 
@@ -602,9 +604,11 @@ Fix ... #121
 | 媒体缓存 | 365 天（存储设置中按天修改） |
 | 会话 | 7 天滑动过期；改密码或停用账号时全部失效 |
 | 登录锁定 | 同一账号 15 分钟内失败 5 次锁定 15 分钟 |
+| 邮件重置密码 | 链接 30 分钟有效；同一账号每小时最多 3 封，每 IP 10 次 / 10 分钟 |
 | 预览链接 | 1 小时有效 |
 | 版本历史 | 每条内容每种语言保留最近 50 个版本 |
 | Webhook | 超时 10 秒，指数退避最多 8 次，投递记录保留 30 天；接收端时间戳容差 5 分钟，投递 ID 去重 24 小时 |
+| 邮件 | 暂时失败时指数退避最多重试 8 次（约 2–4 小时）；重置密码的邮件在链接过期后不再发送 |
 | 日志保留 | 404 日志 90 天、审计日志 365 天、邮件通知记录 90 天 |
 | 备份 | 每天 03:00（站点时区）备份一次；保留最近 7 天的每日备份，另保留最近 4 周每周日的那份，最多共 11 份；异地备份默认关闭 |
 | 限速 | Delivery Token 1200 次 / 分钟；询盘每 IP 5 次 / 10 分钟；登录每 IP 20 次 / 10 分钟；Event API 每 Token 120 次 / 分钟；站内搜索每 Token 600 次 / 分钟；Management API 每 Token 120 次 / 分钟 |
