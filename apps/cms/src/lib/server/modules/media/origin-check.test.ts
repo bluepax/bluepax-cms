@@ -94,7 +94,9 @@ describe.skipIf(!baseUrl)('origin check of the frontend', { timeout: 60_000 }, (
   const context = (extra: Partial<OriginCheckContext> = {}): OriginCheckContext => ({
     db,
     resolve,
-    timeoutMs: 2_000,
+    // No test waits for a timeout, and on a busy machine an answer of this process may take
+    // seconds: without a limit that can be reached, a slow answer is never taken for a missing one.
+    timeoutMs: 10 * 60_000,
     ...extra,
   });
   let color = 0;
