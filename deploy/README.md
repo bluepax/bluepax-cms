@@ -332,6 +332,28 @@ has no "Forgot your password?", and an admin resets passwords under "Users".
 - After changing `ENCRYPTION_KEY`, enter the SMTP password again. After changing `APP_SECRET`, reset
   links not used yet stop working.
 
+## Inquiries
+
+With the inquiries module on (corporate preset, or "Settings → Modules"):
+
+1. Create the form key under "接入与 API" and put it into the frontend's server environment. It is
+   shown once. There is only one: replacing it stops the old one at once, so change the frontend right
+   after.
+2. Business types, custom fields, built-in fields and the limit per visitor are under "Inquiries"
+   (admins only).
+3. The frontend has to pass on the visitor's address. Behind Cloudflare that is `CF-Connecting-IP`;
+   otherwise the address your gateway reports. Without it the CMS refuses the inquiry; with the
+   frontend server's own address all visitors share one limit.
+
+- Cloudflare Turnstile is optional: enter the site key and the secret key under "Inquiries → Form
+  settings". The CMS then has to reach `https://challenges.cloudflare.com`; while it cannot, inquiries
+  are taken and marked "Not verified".
+- The secret key is encrypted with `ENCRYPTION_KEY` and is not part of the exported configuration.
+  Enter it again after changing `ENCRYPTION_KEY` and on an instance rebuilt from a configuration.
+- Inquiries, with the visitor's address and browser, are kept until someone deletes them. Robots
+  caught by the hidden field are deleted after 30 days. Backups keep deleted inquiries until they
+  expire themselves.
+
 ## Cloudflare R2
 
 Media files always live in the `uploads` volume; that copy stays the primary one. Cloudflare R2

@@ -271,6 +271,21 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 - 申请重置按访客 IP 限制次数。前面有反向代理时，请照“网关”一节让 CMS 得到真实的访客 IP。
 - 更换 `ENCRYPTION_KEY` 后要重新填写 SMTP 密码。更换 `APP_SECRET` 后，还没用的重置链接全部失效。
 
+## 询盘
+
+询盘模块开启后（企业预设默认开启，或在“设置 → 模块”里开）：
+
+1. 在“接入与 API”生成表单 Key，放进前台服务器的环境变量。它只显示一次，而且只有一把：更换后旧的立即失效，要马上改前台。
+2. 业务类型、自定义字段、固定字段与同一访客的次数限制在“询盘”里设置（仅管理员）。
+3. 前台必须转交访客的 IP。Cloudflare 后面是 `CF-Connecting-IP`，否则用网关给出的地址。没有它，CMS 会拒绝这条询盘；传成前台
+   服务器自己的地址，所有访客就会共用一份次数限制。
+
+- Cloudflare Turnstile 可选：在“询盘 → 表单设置”填站点密钥与私钥。CMS 要能连到 `https://challenges.cloudflare.com`；连不上时
+  照常收下询盘，并标记“未经人机验证”。
+- 私钥用 `ENCRYPTION_KEY` 加密保存，不在导出的配置里。更换 `ENCRYPTION_KEY` 后，或用配置重建实例后，要重新填写。
+- 询盘连同访客 IP 与浏览器信息一直保存，直到有人删除。被隐藏字段拦下的机器提交 30 天后删除。已删除的询盘仍在旧备份里，直到
+  那些备份过期。
+
 ## Cloudflare R2
 
 媒体文件始终存放在 `uploads` 卷里，这份是主副本。Cloudflare R2 在 Cloudflare 上再放一份：媒体经 R2 的公开域名
