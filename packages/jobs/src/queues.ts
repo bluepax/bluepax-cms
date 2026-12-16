@@ -13,6 +13,8 @@ export interface JobData {
   publish: { scheduleId: string };
   /** A webhook delivery (docs/adr/0022); the job ID is the delivery's ID as well. */
   webhook: { deliveryId: string };
+  /** A mail (docs/adr/0043); the job ID is the ID of its row in `notification_log` as well. */
+  mail: { mailId: string };
   /** The daily clean-up of logs past their retention (docs/adr/0022). */
   cleanup: Record<string, never>;
   /**
@@ -58,6 +60,15 @@ export const WEBHOOK_RETRY_LIMIT = 8;
 
 /** Seconds one webhook attempt may take in all (chapter 13: 10 s), well below the job's expiry. */
 export const WEBHOOK_TIMEOUT_SECONDS = 10;
+
+/**
+ * Retries of a mail after the first attempt (chapter 13: exponential backoff, at most 8 times);
+ * the last one records the failure.
+ */
+export const MAIL_RETRY_LIMIT = 8;
+
+/** Seconds one attempt to send a mail may take in all, well below the job's expiry. */
+export const MAIL_TIMEOUT_SECONDS = 45;
 
 /** Retries of an image job after an unexpected error; the last one records the failure. */
 export const IMAGE_RETRY_LIMIT = 2;
@@ -135,6 +146,19 @@ export const QUEUES = {
     retryBackoff: true,
     retryDelayMax: 60 * 60,
     expireInSeconds: 60,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  mail: {
+    name: 'mail',
+    // One job per mail and recipient, its ID the row's ID: handing it over twice adds nothing.
+    policy: 'standard',
+    // The delays of webhook deliveries: 8 retries span roughly 2 to 4 hours. What retrying cannot
+    // fix (a wrong password, a refused address) fails at once (docs/adr/0043).
+    retryLimit: MAIL_RETRY_LIMIT,
+    retryDelay: 60,
+    retryBackoff: true,
+    retryDelayMax: 60 * 60,
+    expireInSeconds: 120,
     deleteAfterSeconds: 7 * 24 * 60 * 60,
   },
   image: {
