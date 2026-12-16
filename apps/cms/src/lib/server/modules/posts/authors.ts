@@ -15,11 +15,18 @@ import { httpUrl } from '@bluepax/presets';
 import { and, asc, count, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
+import { forgetOfflineAddresses } from '../../content/offline-addresses.ts';
 import { emptySeo } from '../../content/seo.ts';
 import { isUuid, pgError } from '../../content/status.ts';
 import { emitSiteUpdated, trackContent } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
-import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
+import {
+  authorAddressesBefore,
+  claimAddresses,
+  goneAddresses,
+  recordAuthorSave,
+  recordGone,
+} from '../seo/auto.ts';
 import {
   changedFields,
   checkSlug,
@@ -365,6 +372,7 @@ export async function saveAuthor(
       }
       if (shared.userId !== entity.userId) await checkAccount(tx, shared.userId, id);
       const webhook = await trackContent(tx, { type: 'author', id });
+      const addresses = await authorAddressesBefore(tx, id);
       const [before] = await tx
         .select()
         .from(t)
@@ -445,17 +453,11 @@ export async function saveAuthor(
           details: { locale, from: before.slug, to: input.slug, public: current.publicPage },
           ip: actor.ip,
         });
-        // The public author page moved: a 301 from the old address (docs/adr/0023).
-        if (entity.publicPage && shared.publicPage) {
-          await recordSlugMove(
-            tx,
-            { type: 'author', id, locale },
-            { from: before.slug, to: input.slug },
-            actor,
-          );
-        }
       }
       if (!before || fields.length > 0) {
+        // A 301 from every address of the public author page that moved, also while the page was
+        // switched off (docs/adr/0023, 0042).
+        await recordAuthorSave(tx, id, addresses, shared.publicPage, actor);
         // Shown on the posts that credit it, and on its own page while that is public.
         const hidden = entity.publicPage && !shared.publicPage;
         await webhook?.emit(hidden ? 'content.unpublished' : 'content.published', {
@@ -464,7 +466,6 @@ export async function saveAuthor(
         });
         // The main author is the publisher of `GET /site`.
         if ((await primaryAuthorId(tx)) === id) await emitSiteUpdated(tx);
-        if (shared.publicPage) await claimAddresses(tx, { type: 'author', id }, actor);
       }
       return { created: !before };
     });
@@ -503,6 +504,7 @@ export async function deleteAuthorTranslation(
     const webhook = await trackContent(tx, { type: 'author', id });
     const gone = await goneAddresses(tx, { type: 'author', id }, [locale]);
     await tx.delete(t).where(eq(t.id, row.id));
+    await forgetOfflineAddresses(tx, 'author', id, locale);
     await tx
       .update(schema.authors)
       .set({ updatedAt: sql`now()` })
@@ -559,6 +561,7 @@ export async function deleteAuthor(db: Database, id: string, actor: Actor): Prom
       if (pgError(error).code === '23503') throw new PostError('has_posts', { count: 1 });
       throw error;
     }
+    await forgetOfflineAddresses(tx, 'author', id);
     await audit(tx, {
       action: 'posts.author_delete',
       actorId: actor.id,

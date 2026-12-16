@@ -1,13 +1,14 @@
-// The addresses of languages that were taken offline (docs/spec/README.md chapter 6; docs/adr/0041).
-// Taking a language offline keeps its whole address, since any part of it can change before the
+// The addresses of languages that were taken offline (docs/spec/README.md chapter 6; docs/adr/0041,
+// 0042). Taking a language offline keeps its whole address, since any part of it can change before the
 // language is published again or deleted: the slug, the route template, and for a catalog item
-// its category, the category's slug and the type key. The redirect table starts its 301 or 410
+// its category, the category's slug and the type key. Authors have no publication: switching their
+// public page off takes every language of it offline at once. The redirect table starts its 301 or 410
 // there (`modules/seo/auto.ts`).
 import { schema, type Executor } from '@bluepax/db';
 import { and, eq, sql } from 'drizzle-orm';
 
-/** Kinds of content that are published per language, as in `drafts` and `revisions`. */
-type EntityType = 'page' | 'post' | 'catalog_item';
+/** Content published per language (as in `drafts` and `revisions`), and authors. */
+type EntityType = 'page' | 'post' | 'catalog_item' | 'author';
 
 const o = schema.offlineAddresses;
 
