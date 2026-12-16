@@ -156,6 +156,51 @@ export async function POST({ request }: { request: Request }) {
 - 签名：`X-BluePax-Signature: sha256=<hex>`，即以密钥的 UTF-8 字节为 key，对 `{X-BluePax-Timestamp}.{请求体}` 计算的
   HMAC-SHA256，每次尝试重新签名。
 
+## 询盘
+
+询盘模块开启时，`getSite()` 的 `inquiryForm` 描述表单（关闭时为 `null`）：`fields` 是按顺序排列的字段，带当前语言的名称、
+选项与限制；`schema` 是 JSON Schema 2020-12；`version` 是表单版本。固定字段的 `label` 为空，“姓名”“邮箱”“留言”这些字由前台
+自己写。浏览器把表单交给前台的服务器，前台服务器再用“接入与 API”里的**表单 Key**（`bpxf_…`）转交给 CMS：
+
+```ts
+import { createInquiryClient, readInquiryValues, validateInquiry } from '@bluepax/cms-client';
+
+const inquiries = createInquiryClient({
+  baseUrl: 'https://cms.example.com',
+  formKey: process.env.BLUEPAX_FORM_KEY!,
+});
+
+const { inquiryForm } = await cms.getSite({ locale });
+// 输入框的 name 与字段同名：email、message、fields.<key>；日期范围是 .from 与 .to 两个。
+const values = readInquiryValues(inquiryForm!, formData);
+const errors = validateInquiry(inquiryForm!.schema, values); // 可选，CMS 会再校验一遍
+const result = await inquiries.submit(
+  {
+    formVersion: String(formData.get('formVersion')), // 访客看到的那一版
+    locale,
+    values,
+    sourceUrl: 'https://www.example.com/zh/contact',
+    honeypot: String(formData.get('website') ?? ''), // 访客看不见的输入框
+    turnstileToken: String(formData.get('cf-turnstile-response') ?? ''),
+  },
+  { ip: visitorIp, userAgent: request.headers.get('user-agent') },
+);
+```
+
+- `received`：已存下。`invalid`：`errors` 逐条给出 `field` 与 `code`（`required`、`not_allowed`、`type`、`too_short`、
+  `too_long`、`too_small`、`too_large`、`option`、`format`）。`outdated`：表单已改动，重新读 `getSite()`，请访客重填。
+  `unverified`：Turnstile 没有通过，重新显示验证。
+- 其余情况抛出 `CmsError`：`rate_limited`（带 `retryAfter`）、Key 不对 401、模块关闭 404。不会自动重发：`timeout` 之后询盘
+  可能已经存下。
+- **`ip` 必须是访客的地址**：Cloudflare 后面用 `CF-Connecting-IP`，否则用网关给出的地址。传成前台服务器自己的地址，所有访客
+  就会共用一份次数限制。
+- `inquiryFieldsFor(form, businessType)` 给出所选业务类型该显示的字段；`COUNTRY_CODES` 是国家字段的可选值。有
+  `inquiryForm.turnstileSiteKey` 时显示 Turnstile 组件。
+- `attribution` 放首次访问的 UTM 参数、最近的广告点击 ID、首次访问页面与来路网站；`catalogItemId` 与 `officeId` 说明询盘
+  关于什么。
+- 换用别的 JSON Schema 校验器，加上 `INQUIRY_FORMATS` 里的格式后结论相同。OpenAPI 文档在
+  `GET /api/inquiry/v1/openapi.json`。
+
 ## Management API
 
 `@bluepax/cms-client/manage` 给运维与内部系统使用，不给前台。它用 **Management Token**（`bpxm_…`）调用

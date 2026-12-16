@@ -1,12 +1,14 @@
-// @bluepax/cms-client: typed SDK of the BluePax CMS Delivery API v1 (docs/spec/README.md
-// chapter 6, docs/adr/0013). This entry has no runtime dependency on Zod; the response schemas
-// are in `@bluepax/cms-client/contract`.
+// @bluepax/cms-client: typed SDK of the BluePax CMS Delivery API v1 and Inquiry API v1
+// (docs/spec/README.md chapter 6, docs/adr/0013, 0044). This entry has no runtime dependency on
+// Zod; the response schemas are in `@bluepax/cms-client/contract`.
 export * from './client.ts';
 export * from './errors.ts';
 export * from './cache.ts';
 export * from './endpoints.ts';
 export * from './preview.ts';
 export * from './webhooks.ts';
+export * from './inquiry-client.ts';
+export * from './inquiry-form.ts';
 export * from './json-ld.ts';
 export * from './routes.ts';
 export * from './blocks.ts';
@@ -18,6 +20,7 @@ export type {
   AuthorList,
   AuthorRef,
   BlockSchemas,
+  BusinessTypeOption,
   CatalogBrand,
   CatalogCategory,
   CatalogCategoryCard,
@@ -36,6 +39,11 @@ export type {
   EventsRequest,
   EventsResult,
   Feed,
+  InquiryAttribution,
+  InquiryForm,
+  InquiryFormField,
+  InquiryReceipt,
+  InquiryRequest,
   LegalEntity,
   List,
   Llms,

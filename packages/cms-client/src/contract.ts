@@ -622,6 +622,56 @@ const routeTemplates = z.object({
   catalogItem: z.string(),
 });
 
+export const businessTypeSchema = z
+  .object({ key: z.string(), name: z.string() })
+  .meta({ id: 'BusinessType' });
+
+export const inquiryFormFieldSchema = z
+  .object({
+    name: z
+      .string()
+      .describe('`name`, `email`, … for built-in fields, `fields.<key>` for custom ones'),
+    builtIn: z.boolean(),
+    type: z
+      .string()
+      .describe(
+        '`text`, `textarea`, `email`, `phone`, `country`, `select`, `multiSelect`, `number`, `date` or `dateRange`; show unknown types as a text input',
+      ),
+    label: z
+      .string()
+      .describe(
+        'Empty for built-in fields: the frontend names them. In the primary language where the requested one has none',
+      ),
+    hint: z.string(),
+    required: z.boolean(),
+    options: z.array(z.object({ key: z.string(), label: z.string() })),
+    min: z.number().nullable().describe('Least characters of a text, or the smallest number'),
+    max: z.number().nullable().describe('Most characters of a text, or the largest number'),
+    integer: z.boolean(),
+    businessTypes: z
+      .array(z.string())
+      .describe('Show the field only for these business types; empty for all'),
+  })
+  .meta({ id: 'InquiryFormField' });
+
+export const inquiryFormSchema = z
+  .object({
+    version: z
+      .string()
+      .describe('Send it with every submission; it changes when the form definition does'),
+    schema: z
+      .record(z.string(), z.unknown())
+      .describe(
+        'JSON Schema (2020-12) of the `values` of a submission; the Inquiry API checks with the same one. Formats: `email`, `date`, `date-range`, `country`',
+      ),
+    fields: z.array(inquiryFormFieldSchema).describe('The fields in order, for rendering'),
+    turnstileSiteKey: z
+      .string()
+      .nullable()
+      .describe('Cloudflare Turnstile site key when submissions need a token, otherwise null'),
+  })
+  .meta({ id: 'InquiryForm' });
+
 export const siteSchema = z
   .object({
     type: z.enum(['corporate', 'blog']),
@@ -657,6 +707,12 @@ export const siteSchema = z
         }),
       )
       .describe('Enabled catalog types in their order; empty while the catalog module is off'),
+    businessTypes: z
+      .array(businessTypeSchema)
+      .describe('Business types in their order; empty while the inquiries module is off'),
+    inquiryForm: inquiryFormSchema
+      .nullable()
+      .describe('The inquiry form; null while the inquiries module is off'),
     frontend: z.object({
       baseUrl: z.url(),
       routes: routeTemplates,
@@ -970,6 +1026,9 @@ export type Term = z.infer<typeof termSchema>;
 export type Author = z.infer<typeof authorSchema>;
 export type Publisher = z.infer<typeof publisherSchema>;
 export type Site = z.infer<typeof siteSchema>;
+export type BusinessTypeOption = z.infer<typeof businessTypeSchema>;
+export type InquiryForm = z.infer<typeof inquiryFormSchema>;
+export type InquiryFormField = z.infer<typeof inquiryFormFieldSchema>;
 export type LegalEntity = z.infer<typeof legalEntitySchema>;
 export type RelationTypeOption = z.infer<typeof relationTypeSchema>;
 export type RegionalOffice = z.infer<typeof regionalOfficeSchema>;
@@ -1011,6 +1070,7 @@ export interface List<T> {
   pageSize: number;
   total: number;
 }
+export * from './inquiry-contract.ts';
 export * from './seo-constants.ts';
 export * from './search.ts';
 export {
