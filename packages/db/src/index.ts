@@ -24,7 +24,7 @@ export {
 } from './schema/api.ts';
 export type { WebhookAttempt, WebhookDeliveryStatus } from './schema/api.ts';
 export { SPEC_TYPES, type ItemDownload, type SpecType } from './schema/catalog.ts';
-export type { DraftStatus, ScheduleStatus } from './schema/core.ts';
+export type { DraftStatus, MailStatus, ScheduleStatus } from './schema/core.ts';
 export type {
   StorageCheckAddress,
   StorageCheckEnd,
