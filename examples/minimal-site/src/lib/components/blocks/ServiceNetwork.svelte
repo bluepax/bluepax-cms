@@ -2,14 +2,15 @@
   import type { RegionalOffice } from '@bluepax/cms-client';
   import type { BlockContext, BlockOf } from '#lib/blocks.ts';
   import { countryName, messages } from '#lib/i18n.ts';
+  import { inquiryPath } from '#lib/inquiry.ts';
   import { safeHref } from '#lib/links.ts';
   import MediaImage from '../MediaImage.svelte';
 
   // 10 Service network (regions module): the site's legal entities and the offices grouped by
   // region, as the CMS resolved them into the block (`legalEntities`, `regions`). The block is
   // not delivered while the module is off. An office's link is one of three: none, an external
-  // address, or "contact this office" — its e-mail address and phone number here, until the
-  // inquiries module brings the inquiry form.
+  // address, or "contact this office" — the inquiry form with the office filled in, or its
+  // e-mail address and phone number while there is no form.
   let { block, ctx }: { block: BlockOf<'service-network'>; ctx: BlockContext } = $props();
   const t = $derived(messages(ctx.locale));
   const entities = $derived(block.legalEntities ?? []);
@@ -76,9 +77,15 @@
               {/if}
               {#if office.link.type === 'contact'}
                 <p class="contact">
-                  <strong>{t.contactOffice}</strong>
-                  {#if office.email}<a href="mailto:{office.email}">{office.email}</a>{/if}
-                  {#if office.phone}<a href={tel(office.phone)}>{office.phone}</a>{/if}
+                  {#if ctx.site.inquiryForm}
+                    <a class="button" href={inquiryPath(ctx.site, { office: office.id })}>
+                      {t.contactOffice}
+                    </a>
+                  {:else}
+                    <strong>{t.contactOffice}</strong>
+                    {#if office.email}<a href="mailto:{office.email}">{office.email}</a>{/if}
+                    {#if office.phone}<a href={tel(office.phone)}>{office.phone}</a>{/if}
+                  {/if}
                 </p>
               {:else}
                 {#if office.phone}<p>{office.phone}</p>{/if}

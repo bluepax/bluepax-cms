@@ -27,6 +27,11 @@ export const variables = defineEnvVars({
       'Delivery Token (scopes delivery:read and events:write) from the CMS page "接入与 API" (required)',
     schema: optional,
   },
+  BLUEPAX_FORM_KEY: {
+    description:
+      'Form key from "接入与 API"; when set, the site shows the inquiry form and passes inquiries on',
+    schema: optional,
+  },
   BLUEPAX_PREVIEW_SECRET: {
     description: 'Preview secret from "接入与 API"; when set, preview links are checked first',
     schema: optional,

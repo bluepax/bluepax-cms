@@ -5,6 +5,7 @@
 //   phone_click  a click on a `tel:` link
 //   email_click  a click on a `mailto:` link
 //   search       a search results page (`data-track-search` holds the words searched for)
+//   inquiry_submit  the page after an inquiry was sent (`data-track-inquiry` holds its ID), once
 /* global document, window, Element */
 (function () {
   var script = document.currentScript;
@@ -34,12 +35,29 @@
     push(name, name === 'im_click' ? { channel: link.getAttribute('data-channel') || '' } : {});
   });
 
+  function sent() {
+    var page = document.querySelector('[data-track-inquiry]');
+    if (!page || !on('inquiry_submit')) return;
+    // Opening the page again is no new inquiry.
+    var key = 'inquiry:' + page.getAttribute('data-track-inquiry');
+    try {
+      if (window.sessionStorage.getItem(key)) return;
+      window.sessionStorage.setItem(key, '1');
+    } catch {
+      // No storage: counted each time.
+    }
+    push('inquiry_submit', {});
+  }
   function searched() {
     var results = document.querySelector('[data-track-search]');
     if (results && on('search')) {
       push('search', { search_term: results.getAttribute('data-track-search') || '' });
     }
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', searched);
-  else searched();
+  function loaded() {
+    searched();
+    sent();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loaded);
+  else loaded();
 })();

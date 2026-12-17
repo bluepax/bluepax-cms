@@ -2,6 +2,7 @@ import type { Media } from '@bluepax/cms-client';
 import { describe, expect, it } from 'vitest';
 import { formatDate, formatDateTime, htmlLang, pageParam } from './format.ts';
 import { languageName, messages } from './i18n.ts';
+import { businessTypeRules, inquiryPath } from './inquiry.ts';
 import { imHref, isLocalPath, redirectTarget, safeHref } from './links.ts';
 import { altOf, srcsetOf, variantUrl } from './media.ts';
 
@@ -148,5 +149,48 @@ describe('i18n', () => {
     expect(messages(undefined).notFound).toBe('Page not found');
     expect(languageName('en')).toBe('English');
     expect(languageName('!!')).toBe('!!');
+  });
+});
+
+describe('inquiry form', () => {
+  const field = (name: string, change: object = {}) => ({
+    name,
+    builtIn: false,
+    type: 'text',
+    label: name,
+    hint: '',
+    required: false,
+    options: [],
+    min: null,
+    max: null,
+    integer: false,
+    businessTypes: [],
+    ...change,
+  });
+  const types = field('businessType', {
+    type: 'select',
+    options: [
+      { key: 'parts', label: 'Parts' },
+      { key: 'x"]{}', label: 'Odd' },
+    ],
+  });
+
+  it('hides the fields of other business types, and needs no rules without any', () => {
+    expect(businessTypeRules({ fields: [types, field('message')] }, 'f')).toBe('');
+    const rules = businessTypeRules(
+      { fields: [types, field('fields.size', { businessTypes: ['parts'] })] },
+      'f',
+    );
+    expect(rules.split('\n')).toEqual([
+      '#f:has([name="businessType"] option[value=""]:checked) [data-types]{display:none}',
+      '#f:has([name="businessType"] option[value="parts"]:checked) [data-types]:not([data-types~="parts"]){display:none}',
+    ]);
+  });
+
+  it('leads to the form with the office or the item', () => {
+    const site = { locale: 'zh-CN' };
+    expect(inquiryPath(site)).toBe('/inquiry?locale=zh-CN');
+    expect(inquiryPath(site, { office: 'a&b' })).toBe('/inquiry?locale=zh-CN&office=a%26b');
+    expect(inquiryPath(site, { item: 'pumps/a' })).toBe('/inquiry?locale=zh-CN&item=pumps%2Fa');
   });
 });
