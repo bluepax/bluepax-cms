@@ -95,6 +95,16 @@ test('the admin adds a push address and tests it', async ({ page }) => {
   await page.goto('/integration');
   await page.getByRole('button', { name: 'Replace form key' }).click();
   formKey = (await page.getByTestId('form-key').innerText()).trim();
+  // The specs before this one may have issued the ten Delivery Tokens an instance allows; they
+  // are done with them, so the oldest goes.
+  const active = page
+    .getByRole('row')
+    .filter({ hasText: 'bpxd_' })
+    .filter({ has: page.getByRole('button', { name: 'Revoke' }) });
+  if ((await active.count()) >= 10) {
+    await active.first().getByRole('button', { name: 'Revoke' }).click();
+    await expect(page.getByText('Token revoked.')).toBeVisible();
+  }
   const issue = page.locator('main form[action="?/issue"]');
   await issue.locator('input[name=name]').fill('e2e pushes');
   await issue.getByRole('button', { name: 'Issue token' }).click();
