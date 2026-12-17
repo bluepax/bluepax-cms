@@ -728,6 +728,90 @@ export interface PickedItem {
   status: ContentStatus | null;
 }
 
+/** One language of a catalog item for the Management API: the version and its working copy. */
+export interface ItemLanguageVersions {
+  locale: string;
+  status: ContentStatus;
+  publishedAt: Date | null;
+  modifiedAt: Date | null;
+  unpublishedAt: Date | null;
+  updatedAt: Date;
+  content: ItemContent;
+  workingCopy: {
+    status: DraftStatus;
+    createdAt: Date;
+    updatedAt: Date;
+    content: ItemContent;
+  } | null;
+  schedule: ScheduleInfo | null;
+}
+
+/**
+ * A catalog item with its live shared fields and every language as stored, each next to its
+ * working copy (docs/adr/0049); null when there is no such item. Reads only.
+ */
+export async function itemVersions(
+  db: Executor,
+  id: string,
+): Promise<{
+  id: string;
+  catalogTypeId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  shared: ItemShared;
+  sharedWorkingCopy: {
+    status: DraftStatus;
+    createdAt: Date;
+    updatedAt: Date;
+    content: ItemShared;
+  } | null;
+  translations: ItemLanguageVersions[];
+} | null> {
+  const item = await findItem(db, id);
+  if (!item) return null;
+  const t = schema.catalogItemsTranslations;
+  const rows = await db.select().from(t).where(eq(t.entityId, id)).orderBy(asc(t.locale));
+  const sharedCopy = await findCopy(db, TYPE, id, SHARED);
+  const translations: ItemLanguageVersions[] = [];
+  for (const row of rows) {
+    const copy = await findCopy(db, TYPE, id, row.locale);
+    translations.push({
+      locale: row.locale,
+      status: row.status,
+      publishedAt: row.publishedAt,
+      modifiedAt: row.modifiedAt,
+      unpublishedAt: row.unpublishedAt,
+      updatedAt: row.updatedAt,
+      content: rowContent(row),
+      workingCopy: copy
+        ? {
+            status: copy.status,
+            createdAt: copy.createdAt,
+            updatedAt: copy.updatedAt,
+            content: contentOf(readContent(copy.content)),
+          }
+        : null,
+      schedule: await scheduleInfo(db, TYPE, id, row.locale),
+    });
+  }
+  return {
+    id: item.id,
+    catalogTypeId: item.catalogTypeId,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    shared: await sharedOf(db, item),
+    sharedWorkingCopy: sharedCopy
+      ? {
+          status: sharedCopy.status,
+          createdAt: sharedCopy.createdAt,
+          updatedAt: sharedCopy.updatedAt,
+          content: readShared(sharedCopy.content),
+        }
+      : null,
+    translations,
+  };
+}
+
 /**
  * Items for the related-items picker: by IDs (in that order; deleted ones are left out), or
  * the latest ones matching a search, with the name in the given language where there is one.

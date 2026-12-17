@@ -2,7 +2,8 @@
 // 0025): server-side calls with a Management Token and the scope the endpoint needs, 120 requests
 // a minute per token, no CORS (a browser request from another origin is refused), JSON errors
 // `{ error: { code, message, details } }`. Unknown endpoints answer 404, wrong methods 405; when
-// the database cannot be reached, 503. Every answer is `Cache-Control: no-store`.
+// the database cannot be reached, 503. Every answer is `Cache-Control: no-store`. Operations of an
+// optional module answer 404 while it is off (docs/adr/0035, 0049).
 import { MANAGEMENT_API_PREFIX, MANAGEMENT_RATE_LIMIT } from '@bluepax/cms-client/manage';
 import type { SystemStatus } from '@bluepax/cms-client/manage';
 import type { Database } from '@bluepax/db';
@@ -11,9 +12,12 @@ import { bearer, errorResponse, jsonResponse, rateLimited } from '../api-http.ts
 import { log } from '../log.ts';
 import { authenticateToken } from '../modules/api/tokens.ts';
 import { SlidingWindowLimiter } from '../security/rate-limit.ts';
+import { activeModules } from '../instance.ts';
+import { registry } from '../modules.ts';
 import { databaseReachable } from '../system/status.ts';
+import { ManageError } from './errors.ts';
 import { manageOpenApiDocument } from './openapi.ts';
-import { ManageError, matchManageOperation } from './operations.ts';
+import { matchManageOperation } from './operations.ts';
 
 export const MANAGEMENT_PREFIX = MANAGEMENT_API_PREFIX;
 /** Requests with an unknown token per client address and minute, against guessing. */
@@ -99,6 +103,15 @@ export async function handleManageRequest(request: Request, deps: ManageDeps): P
       'X-RateLimit-Limit': String(limiter.limit),
       'X-RateLimit-Remaining': String(limit.remaining),
     };
+    // Like the Delivery API: once the token is known, a module that is off has no endpoints.
+    const active = await activeModules(deps.db, registry);
+    if (operation.module && !active.has(operation.module)) {
+      return errorResponse(404, 'not_found', 'Unknown endpoint', undefined, rateHeaders);
+    }
+    // PostgreSQL text cannot hold U+0000: a path parameter with one names nothing.
+    if (Object.values(params).some((value) => value.includes('\0'))) {
+      return errorResponse(404, 'not_found', 'Not found', undefined, rateHeaders);
+    }
     let result;
     try {
       result = await operation.handler({
@@ -108,7 +121,9 @@ export async function handleManageRequest(request: Request, deps: ManageDeps): P
         clientIp: deps.clientIp,
         tokenId: auth.id,
         params,
+        active,
         request,
+        query: url.searchParams,
         systemStatus: deps.systemStatus,
       });
     } catch (error) {
@@ -119,7 +134,7 @@ export async function handleManageRequest(request: Request, deps: ManageDeps): P
       request,
       result.body,
       { 'Cache-Control': 'no-store', ...rateHeaders, ...result.headers },
-      false,
+      operation.etag === true,
       operation.status,
     );
   } catch (error) {
