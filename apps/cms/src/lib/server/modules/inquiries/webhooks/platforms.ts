@@ -9,7 +9,7 @@ import { webhookUrl } from '../../../webhooks/target.ts';
 import {
   bytes,
   characters,
-  cleanText,
+  cleanPushText,
   fitText,
   jsonBytes,
   rowLines,
@@ -154,8 +154,8 @@ export interface BuiltRequest {
   body: string;
 }
 
-/** Feishu's limit is 20 KB for the whole request; the text gets this much of it. */
-const FEISHU_TEXT_BYTES = 15_000;
+/** Feishu's limit is 20 KB for the whole request body, signature and all. */
+export const FEISHU_BODY_BYTES = 20_000;
 /** DingTalk does not say; the same as Feishu. */
 const DINGTALK_TEXT_BYTES = 15_000;
 /** WeCom: text content at most 2048 bytes. */
@@ -187,8 +187,7 @@ export interface PushContent {
 /** The text of a chat message: title, rows, then notes and the link, which always stay. */
 function chatText(content: PushContent, fit: Fit, withLink: boolean): string {
   const { text, separator } = content;
-  const title = cleanText(text.title).replace(/\s*\n\s*/g, ' ');
-  const body = `${title}\n\n${rowLines(text.rows, separator).join('\n')}`;
+  const body = `${text.title}\n\n${rowLines(text.rows, separator).join('\n')}`;
   const tailLines = [...text.notes];
   if (withLink && text.link) tailLines.push(`${text.link.label}${separator}${text.link.url}`);
   const tail = tailLines.length ? `\n\n${tailLines.join('\n')}` : '';
@@ -207,6 +206,8 @@ export function buildRequest(
     'User-Agent': context.userAgent,
   };
   const url = new URL(context.url.href);
+  // Cleaned first: the defusing of each template then sees the text as it is sent.
+  content = { ...content, text: cleanPushText(content.text) };
   switch (template) {
     case 'generic': {
       const body = json(content.payload);
@@ -224,38 +225,25 @@ export function buildRequest(
       };
     }
     case 'feishu': {
-      const text = chatText(
-        { ...content, text: defuseAll(content.text, defuseFeishu) },
-        { escape: same, measure: jsonBytes, budget: FEISHU_TEXT_BYTES },
-        false,
-      );
-      // A post: the title, then every line as a text node, so nothing in it is read as a tag;
-      // the link is a link node. Keyword checks read the title and the text nodes.
-      const [title = '', ...lines] = text.split('\n');
-      if (lines[0] === '') lines.shift();
-      const paragraphs: unknown[][] = lines.map((line) => [{ tag: 'text', text: line }]);
-      const link = content.text.link;
-      if (link) {
-        paragraphs.push([
-          { tag: 'text', text: `${link.label}${content.separator}` },
-          { tag: 'a', text: link.url, href: link.url },
-        ]);
-      }
+      const defused = { ...content, text: defuseAll(content.text, defuseFeishu) };
       const timestamp = Math.floor(context.now.getTime() / 1000);
-      const signed = context.secret
+      const signed: Record<string, string> = context.secret
         ? { timestamp: String(timestamp), sign: feishuSign(context.secret, timestamp) }
         : {};
-      return {
+      const request = (budget: number) => ({
         url,
         headers,
-        body: json({
-          ...signed,
-          msg_type: 'post',
-          content: {
-            post: { [context.locale === 'zh' ? 'zh_cn' : 'en_us']: { title, content: paragraphs } },
-          },
-        }),
-      };
+        body: feishuBody(chatText(defused, feishuFit(budget), false), defused, signed, context),
+      });
+      // The text's measure counts each line's node; what is around it is measured as built, and
+      // the whole body is checked, so it stays within the limit whatever the lines.
+      let budget = FEISHU_BODY_BYTES - bytes(feishuBody('', defused, signed, context));
+      let built = request(budget);
+      while (bytes(built.body) > FEISHU_BODY_BYTES && budget > 0) {
+        budget -= bytes(built.body) - FEISHU_BODY_BYTES;
+        built = request(budget);
+      }
+      return built;
     }
     case 'dingtalk': {
       const content_ = chatText(
@@ -297,6 +285,45 @@ export function buildRequest(
       return { url, headers, body: json({ text, mrkdwn: false }) };
     }
   }
+}
+
+/** A Feishu line becomes a paragraph of its own: `,[{"tag":"text","text":""}]`. */
+const FEISHU_LINE_BYTES = bytes(JSON.stringify([[{ tag: 'text', text: '' }]])) - 2 + 1;
+
+/** Feishu text measured as its paragraphs: each line break costs a node, not two bytes. */
+const feishuFit = (budget: number): Fit => ({
+  escape: same,
+  measure: (text) => jsonBytes(text) + (text.split('\n').length - 1) * (FEISHU_LINE_BYTES - 2),
+  budget,
+});
+
+/**
+ * A post: the title, then every line as a text node, so nothing in it is read as a tag; the link
+ * is a link node. Keyword checks read the title and the text nodes.
+ */
+function feishuBody(
+  text: string,
+  content: PushContent,
+  signed: Record<string, string>,
+  context: BuildContext,
+): string {
+  const [title = '', ...lines] = text.split('\n');
+  if (lines[0] === '') lines.shift();
+  const paragraphs: unknown[][] = lines.map((line) => [{ tag: 'text', text: line }]);
+  const link = content.text.link;
+  if (link) {
+    paragraphs.push([
+      { tag: 'text', text: `${link.label}${content.separator}` },
+      { tag: 'a', text: link.url, href: link.url },
+    ]);
+  }
+  return json({
+    ...signed,
+    msg_type: 'post',
+    content: {
+      post: { [context.locale === 'zh' ? 'zh_cn' : 'en_us']: { title, content: paragraphs } },
+    },
+  });
 }
 
 /** A text with every part a visitor wrote defused. */

@@ -2,7 +2,7 @@
 // only: at most 10, each with a template; URLs and secrets stored encrypted and never shown again,
 // the record of pushes with resends. The audit log names addresses, never their URL or secret.
 import { schema, type Database, type Executor, type InquiryWebhookTemplate } from '@bluepax/db';
-import { and, count, desc, eq, gte, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../../audit.ts';
 import { encrypt, randomToken } from '../../../security/crypto.ts';
@@ -10,7 +10,7 @@ import { WEBHOOK_SECRET_PREFIX } from '../../../webhooks/signing.ts';
 import { checked, text } from '../../site/forms.ts';
 import { InvalidInputError } from '../../site/values.ts';
 import type { Actor } from '../definitions.ts';
-import { failWaiting } from './deliveries.ts';
+import { failWaiting, lockDeliveries } from './deliveries.ts';
 import { checkWebhookUrl, urlHint, type PushError } from './platforms.ts';
 
 const w = schema.inquiryWebhooks;
@@ -171,6 +171,20 @@ export async function createWebhook(
   });
 }
 
+/** Locks rows against deletion (and key changes) until the transaction ends. */
+async function keyShare(
+  tx: Executor,
+  table: typeof schema.inquiryWebhooks | typeof schema.inquiries,
+  ids: string[],
+): Promise<void> {
+  await tx
+    .select({ id: table.id })
+    .from(table)
+    .where(inArray(table.id, ids))
+    .orderBy(table.id)
+    .for('key share');
+}
+
 async function lockWebhook(tx: Executor, id: string) {
   if (!z.uuid().safeParse(id).success) throw new InvalidInputError(['not_found']);
   const [row] = await tx.select().from(w).where(eq(w.id, id)).for('update');
@@ -240,6 +254,8 @@ export async function updateWebhook(
 export async function deleteWebhook(db: Database, id: string, actor: Actor): Promise<void> {
   await db.transaction(async (tx) => {
     const before = await lockWebhook(tx, id);
+    // All its pushes, which the foreign key then updates as well.
+    await lockDeliveries(tx, eq(d.webhookId, id));
     const stopped = await failWaiting(tx, eq(d.webhookId, id), 'webhook_deleted');
     await tx.delete(w).where(eq(w.id, id));
     await audit(tx, {
@@ -371,6 +387,14 @@ export async function resendPush(db: Database, id: string, actor: Actor): Promis
   if (!z.uuid().safeParse(id).success) throw new InvalidInputError(['not_found']);
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('inquiry_webhook_resend'))`);
+    // Its address and inquiry are locked against deletion first; one deleted meanwhile makes the
+    // row below not resendable instead of failing the foreign key.
+    const [refs] = await tx
+      .select({ webhookId: d.webhookId, inquiryId: d.inquiryId })
+      .from(d)
+      .where(eq(d.id, id));
+    if (refs?.webhookId) await keyShare(tx, w, [refs.webhookId]);
+    if (refs?.inquiryId) await keyShare(tx, schema.inquiries, [refs.inquiryId]);
     const [row] = await tx
       .select({
         id: d.id,
@@ -416,6 +440,12 @@ export async function resendPush(db: Database, id: string, actor: Actor): Promis
 export async function resendAllFailed(db: Database, actor: Actor): Promise<number> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('inquiry_webhook_resend'))`);
+    // As for one resend: what is deleted meanwhile is left out, the rest goes.
+    await tx.execute(sql`select id from ${w} where enabled order by id for key share`);
+    await tx.execute(sql`select id from ${schema.inquiries} where id in (
+      select inquiry_id from ${d} where kind = 'inquiry' and status = 'failed'
+        and created_at > now() - interval '30 days')
+      order by id for key share`);
     const result = await tx.execute<{ id: string }>(sql`
       insert into ${d} (webhook_id, webhook_name, template, inquiry_id, resend_of, created_by)
       select distinct on (f.inquiry_id, f.webhook_id)
