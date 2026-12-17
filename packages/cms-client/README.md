@@ -400,6 +400,33 @@ accepted are a 400 (`check_urls`, with `details.invalid`, `details.foreign` or `
 `getStorageCheck(id)` (`GET /storage/checks/{id}`) reads a check with its progress, or when it is
 finished its pages, addresses and counts; a 404 when there is no such check. The last 20 are kept.
 
+### Content and inquiries
+
+With the scope `content:read` a token reads what the admin sees: pages, posts and catalog items in
+every state (drafts, in review, published, unpublished) with their working copies and scheduled
+publications, the admin search, and inquiries with their notes, assignee and the visitor's IP
+address and browser. The scope is personal data, so the issue form leaves it unticked; tokens
+issued before do not get it. Everything is read only.
+
+```ts
+const pages = await manage.listPages({ locale: 'en', status: 'draft', pageSize: 50 });
+const page = await manage.getPage(pages.items[0]!.id); // every language, working copy, schedule
+const hits = await manage.searchContent({ q: 'pump', type: ['page', 'catalog_item'] });
+const inquiries = await manage.listInquiries({ status: 'new', from: '2026-12-01' });
+const inquiry = await manage.getInquiry(inquiries.items[0]!.id);
+```
+
+`listPages`, `listPosts` and `listCatalogItems` (also `type`, a catalog type key) take `locale`
+(the primary language when left out), `status` (a status, `scheduled` or `missing`), `q` (title or
+slug), `page` and `pageSize` (1–100, default 20); a page beyond the last is an empty list.
+`getPage`, `getPost` and `getCatalogItem` give each language as stored (blocks and rich text as
+JSON with IDs, not rendered like the Delivery API), its working copy and schedule.
+`searchContent` looks at titles and slugs (and models) of every language version, published or
+not. `listInquiries` takes the filters of the admin list (without `status`, everything but spam).
+Unknown or repeated parameters are a 400 (`invalid_query`, the parameter in `details.parameter`);
+the endpoints of the catalog and of inquiries are a 404 while that module is off. Answers carry an
+`ETag`. No account e-mail addresses are given: assignees and note authors are display names.
+
 ## License
 
 MIT

@@ -31,6 +31,40 @@ export const MANAGEMENT_ENDPOINTS = {
     query: [],
     scope: 'storage:check',
   },
+  listPages: {
+    method: 'GET',
+    path: '/pages',
+    query: ['locale', 'status', 'q', 'page', 'pageSize'],
+    scope: 'content:read',
+  },
+  getPage: { method: 'GET', path: '/pages/{id}', query: [], scope: 'content:read' },
+  listPosts: {
+    method: 'GET',
+    path: '/posts',
+    query: ['locale', 'status', 'q', 'page', 'pageSize'],
+    scope: 'content:read',
+  },
+  getPost: { method: 'GET', path: '/posts/{id}', query: [], scope: 'content:read' },
+  listCatalogItems: {
+    method: 'GET',
+    path: '/catalog/items',
+    query: ['locale', 'status', 'type', 'q', 'page', 'pageSize'],
+    scope: 'content:read',
+  },
+  getCatalogItem: { method: 'GET', path: '/catalog/items/{id}', query: [], scope: 'content:read' },
+  searchContent: {
+    method: 'GET',
+    path: '/search',
+    query: ['q', 'locale', 'type', 'page', 'pageSize'],
+    scope: 'content:read',
+  },
+  listInquiries: {
+    method: 'GET',
+    path: '/inquiries',
+    query: ['status', 'businessType', 'assignee', 'from', 'to', 'q', 'page', 'pageSize'],
+    scope: 'content:read',
+  },
+  getInquiry: { method: 'GET', path: '/inquiries/{id}', query: [], scope: 'content:read' },
 } as const satisfies Record<
   string,
   { method: 'GET' | 'POST'; path: string; query: readonly string[]; scope: string }
@@ -456,6 +490,396 @@ export const systemStatusSchema = z
   })
   .register(managementRegistry, { id: 'SystemStatus' });
 
+// ---------------------------------------------------------------------------------------------
+// Content and inquiries (scope `content:read`, docs/adr/0049): read only. Pages, posts and catalog
+// items in every state with their working copies and scheduled publications, the admin search,
+// and inquiries with their notes and the visitor's address and browser.
+
+/** Language versions: draft, in review, published, taken offline. */
+export const CONTENT_STATUSES = ['draft', 'in_review', 'published', 'unpublished'] as const;
+export type ManagedContentStatus = (typeof CONTENT_STATUSES)[number];
+/** List filters by state: a status, `scheduled` (with a scheduled publication) or `missing`. */
+export const CONTENT_STATUS_FILTERS = [...CONTENT_STATUSES, 'scheduled', 'missing'] as const;
+export const INQUIRY_STATUSES = ['new', 'in_progress', 'done', 'spam'] as const;
+export type ManagedInquiryStatus = (typeof INQUIRY_STATUSES)[number];
+/** Kinds of content the admin search looks through (`catalog_item` only with the catalog). */
+export const SEARCH_TYPES = ['page', 'post', 'catalog_item'] as const;
+export type ManagedSearchType = (typeof SEARCH_TYPES)[number];
+
+const contentStatus = z.enum(CONTENT_STATUSES);
+const copyStatus = z
+  .enum(['draft', 'in_review'])
+  .nullable()
+  .describe('State of the unpublished changes (working copy); null without');
+const uuid = z.uuid();
+
+export const scheduleMarkSchema = z
+  .object({
+    publishAt: isoDate,
+    status: z.enum(['scheduled', 'failed']),
+    overdue: z.boolean().describe('Still waiting well after its time'),
+  })
+  .register(managementRegistry, { id: 'ScheduleMark' });
+
+export const scheduleSchema = z
+  .object({
+    publishAt: isoDate,
+    status: z.enum(['scheduled', 'failed']),
+    overdue: z.boolean().describe('Still waiting well after its time: is a worker running?'),
+    error: z.string().nullable().describe('Why it was refused, when `failed`'),
+    failedAt: isoDate.nullable(),
+  })
+  .register(managementRegistry, { id: 'Schedule' });
+
+export const languageStateSchema = z
+  .object({
+    locale: z.string(),
+    status: contentStatus,
+    workingCopy: copyStatus,
+    schedule: scheduleMarkSchema.nullable(),
+  })
+  .register(managementRegistry, { id: 'LanguageState' });
+
+export const seoFieldsSchema = z
+  .object({
+    metaTitle: z.string(),
+    metaDescription: z.string(),
+    canonical: z.string().describe('Empty: the address the route templates give'),
+    robots: z.object({ index: z.boolean(), follow: z.boolean() }),
+    ogTitle: z.string(),
+    ogDescription: z.string(),
+    ogImage: uuid.nullable().describe('Media ID'),
+    keywords: z.array(z.string()),
+    summary: z.string(),
+  })
+  .register(managementRegistry, { id: 'SeoFields' });
+
+export const storedBlockSchema = z
+  .object({
+    id: z.string(),
+    type: z.string(),
+    data: z
+      .record(z.string(), z.unknown())
+      .describe('As stored: media and content are named by their IDs'),
+  })
+  .register(managementRegistry, { id: 'StoredBlock' });
+
+export const richTextJsonSchema = z
+  .looseObject({ type: z.literal('doc'), content: z.array(z.unknown()).optional() })
+  .describe('Rich text as stored (Tiptap / ProseMirror JSON)')
+  .register(managementRegistry, { id: 'RichTextJson' });
+
+const pagination = {
+  page: z.int().min(1),
+  pageSize: z.int().min(1).max(100),
+  total: z.int().min(0),
+};
+
+const listItemBase = {
+  id: uuid,
+  locale: z.string().nullable().describe('The language listed; null with `status=missing`'),
+  slug: z.string().nullable(),
+  status: contentStatus.nullable(),
+  workingCopy: copyStatus,
+  schedule: scheduleMarkSchema.nullable(),
+  publishedAt: isoDate.nullable(),
+  updatedAt: isoDate,
+  languages: z.array(languageStateSchema).describe('Every language version'),
+};
+
+const workingCopyBase = {
+  status: z.enum(['draft', 'in_review']),
+  createdAt: isoDate,
+  updatedAt: isoDate,
+};
+
+// Pages
+
+export const managedPageContentSchema = z
+  .object({
+    title: z.string(),
+    slug: z.string(),
+    seo: seoFieldsSchema,
+    blocks: z.array(storedBlockSchema),
+  })
+  .register(managementRegistry, { id: 'ManagedPageContent' });
+
+export const managedPageListSchema = z
+  .object({
+    items: z.array(z.object({ ...listItemBase, isHome: z.boolean(), title: z.string() })),
+    ...pagination,
+  })
+  .register(managementRegistry, { id: 'ManagedPageList' });
+
+export const managedPageSchema = z
+  .object({
+    id: uuid,
+    isHome: z.boolean(),
+    createdAt: isoDate,
+    updatedAt: isoDate,
+    translations: z.array(
+      z.object({
+        locale: z.string(),
+        status: contentStatus,
+        publishedAt: isoDate.nullable(),
+        unpublishedAt: isoDate.nullable(),
+        updatedAt: isoDate.describe('When the language version itself last changed'),
+        content: managedPageContentSchema.describe(
+          'The language version itself: the live one when published',
+        ),
+        workingCopy: z
+          .object({ ...workingCopyBase, content: managedPageContentSchema })
+          .nullable()
+          .describe('Unpublished changes of a published language; null without'),
+        schedule: scheduleSchema.nullable(),
+      }),
+    ),
+  })
+  .register(managementRegistry, { id: 'ManagedPage' });
+
+// Posts
+
+export const managedPostContentSchema = z
+  .object({
+    title: z.string(),
+    slug: z.string(),
+    excerpt: z.string(),
+    body: richTextJsonSchema,
+    keyTakeaways: z.array(z.string()),
+    seo: seoFieldsSchema,
+  })
+  .register(managementRegistry, { id: 'ManagedPostContent' });
+
+export const managedPostSharedSchema = z
+  .object({
+    cover: uuid.nullable().describe('Media ID'),
+    categoryIds: z.array(uuid).describe('In order; the first is the main category'),
+    tagIds: z.array(uuid),
+    authorIds: z.array(uuid),
+    catalogItemIds: z.array(uuid).describe('Related catalog items, in order'),
+  })
+  .register(managementRegistry, { id: 'ManagedPostShared' });
+
+export const managedPostListSchema = z
+  .object({
+    items: z.array(z.object({ ...listItemBase, title: z.string(), categoryIds: z.array(uuid) })),
+    ...pagination,
+  })
+  .register(managementRegistry, { id: 'ManagedPostList' });
+
+export const managedPostSchema = z
+  .object({
+    id: uuid,
+    createdAt: isoDate,
+    updatedAt: isoDate,
+    shared: managedPostSharedSchema.describe('The live fields shared by every language'),
+    sharedWorkingCopy: z
+      .object({ ...workingCopyBase, content: managedPostSharedSchema })
+      .nullable()
+      .describe('Unpublished changes of the shared fields; null without'),
+    translations: z.array(
+      z.object({
+        locale: z.string(),
+        status: contentStatus,
+        source: z.enum(['manual', 'ai']),
+        publishedAt: isoDate.nullable(),
+        modifiedAt: isoDate.nullable(),
+        unpublishedAt: isoDate.nullable(),
+        updatedAt: isoDate,
+        content: managedPostContentSchema,
+        workingCopy: z
+          .object({
+            ...workingCopyBase,
+            publishedAt: isoDate
+              .nullable()
+              .describe('A publication date that applies when it is published'),
+            content: managedPostContentSchema,
+          })
+          .nullable(),
+        schedule: scheduleSchema.nullable(),
+      }),
+    ),
+  })
+  .register(managementRegistry, { id: 'ManagedPost' });
+
+// Catalog items
+
+export const managedItemContentSchema = z
+  .object({
+    name: z.string(),
+    slug: z.string(),
+    description: richTextJsonSchema,
+    applications: z.array(z.string()),
+    seo: seoFieldsSchema,
+  })
+  .register(managementRegistry, { id: 'ManagedCatalogItemContent' });
+
+export const managedItemSharedSchema = z
+  .object({
+    categoryId: uuid,
+    model: z.string(),
+    brandId: uuid.nullable(),
+    gallery: z.array(uuid).describe('Media IDs in order; the first is the main image'),
+    downloads: z.array(
+      z.object({ mediaId: uuid, title: z.record(z.string(), z.string()).describe('By language') }),
+    ),
+    relatedIds: z.array(uuid),
+    sortOrder: z.number(),
+    defaultBusinessType: z.string().nullable(),
+    specs: z
+      .record(
+        z.string(),
+        z.union([
+          z.object({ num: z.number() }),
+          z.object({ options: z.array(z.string()).describe('Option IDs') }),
+          z.object({ text: z.record(z.string(), z.string()).describe('By language') }),
+        ]),
+      )
+      .describe('Values by spec ID, also of specs that no longer apply to the category'),
+  })
+  .register(managementRegistry, { id: 'ManagedCatalogItemShared' });
+
+export const managedItemListSchema = z
+  .object({
+    items: z.array(
+      z.object({
+        ...listItemBase,
+        name: z.string(),
+        model: z.string(),
+        categoryId: uuid,
+        catalogTypeId: uuid,
+        sortOrder: z.number(),
+      }),
+    ),
+    ...pagination,
+  })
+  .register(managementRegistry, { id: 'ManagedCatalogItemList' });
+
+export const managedItemSchema = z
+  .object({
+    id: uuid,
+    catalogTypeId: uuid.describe('Catalog type of the live category'),
+    createdAt: isoDate,
+    updatedAt: isoDate,
+    shared: managedItemSharedSchema,
+    sharedWorkingCopy: z
+      .object({ ...workingCopyBase, content: managedItemSharedSchema })
+      .nullable(),
+    translations: z.array(
+      z.object({
+        locale: z.string(),
+        status: contentStatus,
+        publishedAt: isoDate.nullable(),
+        modifiedAt: isoDate.nullable(),
+        unpublishedAt: isoDate.nullable(),
+        updatedAt: isoDate,
+        content: managedItemContentSchema,
+        workingCopy: z.object({ ...workingCopyBase, content: managedItemContentSchema }).nullable(),
+        schedule: scheduleSchema.nullable(),
+      }),
+    ),
+  })
+  .register(managementRegistry, { id: 'ManagedCatalogItem' });
+
+// Search
+
+export const managedSearchSchema = z
+  .object({
+    items: z.array(
+      z.object({
+        type: z.enum(SEARCH_TYPES),
+        id: uuid,
+        locale: z.string(),
+        title: z.string().describe('Title, or the name of a catalog item'),
+        slug: z.string(),
+        status: contentStatus,
+        workingCopy: copyStatus,
+        updatedAt: isoDate,
+      }),
+    ),
+    ...pagination,
+  })
+  .register(managementRegistry, { id: 'ManagedSearch' });
+
+// Inquiries
+
+const person = z.object({ id: uuid, name: z.string() }).describe('An account of the admin');
+
+export const managedInquiryListSchema = z
+  .object({
+    items: z.array(
+      z.object({
+        id: uuid,
+        status: z.enum(INQUIRY_STATUSES),
+        name: z.string(),
+        company: z.string(),
+        email: z.string(),
+        phone: z.string(),
+        excerpt: z.string().describe('The first 160 characters of the message'),
+        locale: z.string(),
+        businessType: z.string(),
+        assignee: person.nullable(),
+        unverified: z.boolean().describe('Taken while Turnstile could not verify the visitor'),
+        createdAt: isoDate,
+      }),
+    ),
+    ...pagination,
+  })
+  .register(managementRegistry, { id: 'ManagedInquiryList' });
+
+export const managedInquirySchema = z
+  .object({
+    id: uuid,
+    status: z.enum(INQUIRY_STATUSES),
+    locale: z.string().describe('Content language of the form'),
+    name: z.string(),
+    message: z.string(),
+    email: z.string(),
+    phone: z.string(),
+    company: z.string(),
+    country: z.string().describe('ISO 3166-1 alpha-2; empty when not given'),
+    city: z.string(),
+    businessType: z.string(),
+    fields: z
+      .record(z.string(), z.unknown())
+      .describe('Custom fields by key, as `/site` describes them'),
+    catalogItem: z
+      .object({ id: uuid.nullable(), name: z.string(), model: z.string(), type: z.string() })
+      .nullable()
+      .describe('The catalog item asked about, as it was then'),
+    office: z.object({ id: uuid.nullable(), name: z.string() }).nullable(),
+    legalEntity: z.object({ name: z.string() }).nullable().describe('As it was called then'),
+    sourceUrl: z.string(),
+    attribution: z.object({
+      utmSource: z.string(),
+      utmMedium: z.string(),
+      utmCampaign: z.string(),
+      utmTerm: z.string(),
+      utmContent: z.string(),
+      clickIds: z.record(z.string(), z.string()),
+      landingUrl: z.string(),
+      referrerDomain: z.string(),
+    }),
+    visitor: z
+      .object({ ip: z.string(), userAgent: z.string() })
+      .describe("Personal data: the visitor's address and browser"),
+    turnstile: z.enum(['off', 'passed', 'unverified']),
+    honeypotAt: isoDate.nullable().describe('When the honeypot stopped it'),
+    releasedAt: isoDate.nullable().describe('When it was first taken out of the spam'),
+    assignee: person.nullable(),
+    notes: z.array(
+      z.object({
+        id: uuid,
+        body: z.string(),
+        author: z.string().nullable().describe('Display name; null when the account is gone'),
+        createdAt: isoDate,
+      }),
+    ),
+    createdAt: isoDate,
+    updatedAt: isoDate,
+  })
+  .register(managementRegistry, { id: 'ManagedInquiry' });
+
 export type ManagementErrorBody = z.infer<typeof managementErrorSchema>;
 export type DatabaseCheck = z.infer<typeof databaseCheckSchema>;
 export type WorkerProcess = z.infer<typeof workerProcessSchema>;
@@ -477,11 +901,52 @@ export type OriginCheckCheck = z.infer<typeof originCheckCheckSchema>;
 export type ModulesCheck = z.infer<typeof modulesCheckSchema>;
 export type SystemStatus = z.infer<typeof systemStatusSchema>;
 export type SystemCheckName = keyof SystemStatus['checks'];
+export type ScheduleMark = z.infer<typeof scheduleMarkSchema>;
+export type Schedule = z.infer<typeof scheduleSchema>;
+export type ManagedPageList = z.infer<typeof managedPageListSchema>;
+export type ManagedPage = z.infer<typeof managedPageSchema>;
+export type ManagedPostList = z.infer<typeof managedPostListSchema>;
+export type ManagedPost = z.infer<typeof managedPostSchema>;
+export type ManagedCatalogItemList = z.infer<typeof managedItemListSchema>;
+export type ManagedCatalogItem = z.infer<typeof managedItemSchema>;
+export type ManagedSearch = z.infer<typeof managedSearchSchema>;
+export type ManagedInquiryList = z.infer<typeof managedInquiryListSchema>;
+export type ManagedInquiry = z.infer<typeof managedInquirySchema>;
 
 /** The worse of two states. */
 export function worseStatus(a: CheckStatus, b: CheckStatus): CheckStatus {
   return CHECK_STATUSES.indexOf(a) >= CHECK_STATUSES.indexOf(b) ? a : b;
 }
+
+/** Filters of the content lists. */
+export interface ManagedListQuery {
+  /** A content language; the primary one when left out. */
+  locale?: string | undefined;
+  status?: (typeof CONTENT_STATUS_FILTERS)[number] | undefined;
+  /** Part of a title or slug. */
+  q?: string | undefined;
+  page?: number | undefined;
+  /** 1–100, default 20. */
+  pageSize?: number | undefined;
+}
+
+/** Filters of the inquiry list. */
+export interface ManagedInquiryQuery {
+  /** Without it, every status but spam. */
+  status?: ManagedInquiryStatus | 'all' | undefined;
+  businessType?: string | undefined;
+  /** An account's ID, or `none` for inquiries nobody follows up. */
+  assignee?: string | undefined;
+  /** Days `YYYY-MM-DD` in the site's time zone, both included. */
+  from?: string | undefined;
+  to?: string | undefined;
+  /** Part of the name, e-mail, phone, company, city or message. */
+  q?: string | undefined;
+  page?: number | undefined;
+  pageSize?: number | undefined;
+}
+
+const withId = (path: string, id: string) => path.replace('{id}', encodeURIComponent(id));
 
 export interface ManagementClientOptions {
   /** The CMS's public URL, e.g. `https://cms.example.com`; the client adds `/api/manage/v1`. */
@@ -561,6 +1026,101 @@ export class ManagementClient {
       options,
       true,
     );
+  }
+
+  /**
+   * `GET /pages` (scope `content:read`): pages in one content language (`locale`, default the
+   * primary one) in every state, newest change first; `status` filters (`scheduled`, `missing`
+   * too), `q` looks in titles and slugs.
+   */
+  listPages(query?: ManagedListQuery, options?: RequestOptions): Promise<ManagedPageList> {
+    return this.#get(MANAGEMENT_ENDPOINTS.listPages.path, query, options);
+  }
+
+  /** `GET /pages/{id}` (scope `content:read`): every language with its working copy and schedule. */
+  getPage(id: string, options?: RequestOptions): Promise<ManagedPage> {
+    return this.#get(withId(MANAGEMENT_ENDPOINTS.getPage.path, id), undefined, options);
+  }
+
+  /** `GET /posts` (scope `content:read`): like `listPages`. */
+  listPosts(query?: ManagedListQuery, options?: RequestOptions): Promise<ManagedPostList> {
+    return this.#get(MANAGEMENT_ENDPOINTS.listPosts.path, query, options);
+  }
+
+  /** `GET /posts/{id}` (scope `content:read`): shared fields and every language, with copies. */
+  getPost(id: string, options?: RequestOptions): Promise<ManagedPost> {
+    return this.#get(withId(MANAGEMENT_ENDPOINTS.getPost.path, id), undefined, options);
+  }
+
+  /**
+   * `GET /catalog/items` (scope `content:read`): like `listPages`, `type` a catalog type key; `q`
+   * also looks in model numbers. 404 while the catalog is off.
+   */
+  listCatalogItems(
+    query?: ManagedListQuery & { type?: string | undefined },
+    options?: RequestOptions,
+  ): Promise<ManagedCatalogItemList> {
+    return this.#get(MANAGEMENT_ENDPOINTS.listCatalogItems.path, query, options);
+  }
+
+  /** `GET /catalog/items/{id}` (scope `content:read`); 404 while the catalog is off. */
+  getCatalogItem(id: string, options?: RequestOptions): Promise<ManagedCatalogItem> {
+    return this.#get(withId(MANAGEMENT_ENDPOINTS.getCatalogItem.path, id), undefined, options);
+  }
+
+  /**
+   * `GET /search` (scope `content:read`): titles and slugs of pages, posts and catalog items that
+   * contain `q`, in every state and language (or one `locale`); `type` narrows it.
+   */
+  searchContent(
+    query: {
+      q: string;
+      locale?: string | undefined;
+      type?: readonly ManagedSearchType[] | undefined;
+      page?: number | undefined;
+      pageSize?: number | undefined;
+    },
+    options?: RequestOptions,
+  ): Promise<ManagedSearch> {
+    return this.#get(
+      MANAGEMENT_ENDPOINTS.searchContent.path,
+      { ...query, type: query.type?.join(',') },
+      options,
+    );
+  }
+
+  /**
+   * `GET /inquiries` (scope `content:read`): newest first, without spam unless `status` says
+   * `spam` or `all`. 404 while inquiries are off.
+   */
+  listInquiries(
+    query?: ManagedInquiryQuery,
+    options?: RequestOptions,
+  ): Promise<ManagedInquiryList> {
+    return this.#get(MANAGEMENT_ENDPOINTS.listInquiries.path, query, options);
+  }
+
+  /**
+   * `GET /inquiries/{id}` (scope `content:read`): everything the visitor sent, the notes, and the
+   * visitor's address and browser. 404 while inquiries are off.
+   */
+  getInquiry(id: string, options?: RequestOptions): Promise<ManagedInquiry> {
+    return this.#get(withId(MANAGEMENT_ENDPOINTS.getInquiry.path, id), undefined, options);
+  }
+
+  #get<T>(
+    path: string,
+    query: object | undefined,
+    options: RequestOptions | undefined,
+  ): Promise<T> {
+    const params = new URLSearchParams();
+    for (const [name, value] of Object.entries(query ?? {}) as [string, unknown][]) {
+      if (typeof value === 'string' ? value !== '' : typeof value === 'number') {
+        params.set(name, String(value));
+      }
+    }
+    const search = params.size > 0 ? `?${params}` : '';
+    return this.#request(`${path}${search}`, options, true);
   }
 
   /** `GET /openapi.json`: the OpenAPI 3.1 document of the Management API (no token needed). */
