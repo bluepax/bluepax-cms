@@ -62,7 +62,7 @@ BluePax CMS 是开源（MIT）的通用 Headless CMS，面向企业官网与博�
 | 模块与区块 | 启用的可选模块；可用区块及区块内可选功能 |
 | 存储 | 模式（仅本地 / 本地 + R2）与分发源 |
 | 目录 | 目录类型、品类种子（所属类型、各语言名称与 slug、排序、是否显示筛选栏）、规格字典（含选项与适用范围）、品牌字典及其开关（见第 4 章）；目录项、封面与 Logo、品类的简介与 SEO 是内容，不进配置 |
-| 询盘 | 业务类型、表单字段、归属规则（见第 8 章） |
+| 询盘 | 业务类型、表单字段（含内置字段的开关与必填）、提交限速、Turnstile 站点 Key、归属规则（见第 8 章）；Turnstile 密钥不进配置 |
 | 文章 | 预置分类 |
 | 区域 | 分部的关系类型选项（见第 4 章） |
 | 运营 | 追踪、看板（默认国家、品牌词）、AI（默认起稿语言）、日志保留天数、备份（开关、时间与保留份数） |
@@ -94,7 +94,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 | `api` | 核心 | 前台（基础 URL）及其密钥、Management Token、OpenAPI 文档 | ✗ |
 | `users` | 核心 | 账号、角色、权限点、两步验证、操作日志 | ✗ |
 | `catalog` | 可选 | 目录类型、品类、目录项、规格字典、品牌字典；类型与字典定义仅管理员 | ✓ |
-| `inquiries` | 可选 | 询盘列表、状态、备注、指派、导出；字段、归属、通知设置仅管理员 | ✓ |
+| `inquiries` | 可选 | 询盘列表与统计、状态、备注、指派、导出、删除；业务类型、字段、防护、归属、通知设置仅管理员 | ✓ |
 | `regions` | 可选 | 区域与分部；关系类型的选项 | ✗ |
 | `tracking` | 可选 | GTM、自定义代码、转化事件开关 | ✗ |
 | `insights` | 可选 | SEO / GEO 看板；数据源凭证与费用上限仅管理员 | ✓ |
@@ -155,7 +155,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 | site / pages / posts | legal\_entities、entity\_locations、nav\_items；pages、page\_blocks；posts、post\_categories、tags、authors |
 | media / seo / api | media、media\_objects、media\_usages、storage\_checks；redirects、not\_found\_log；frontends、api\_tokens、webhook\_deliveries |
 | catalog | catalog\_types、categories、catalog\_items、spec\_definitions、spec\_options、catalog\_item\_specs、brands |
-| inquiries | business\_types、inquiry\_field\_definitions、inquiries（自定义字段值存 JSONB `fields`）、inquiry\_notes、inquiry\_routing\_rules |
+| inquiries | inquiries（业务类型与表单字段的定义在实例配置中；自定义字段值存 JSONB `fields`）、inquiry\_notes、inquiry\_routing\_rules |
 | regions / insights / ai | regions、regional\_offices；gsc\_daily、ga4\_daily、crawler\_hits\_daily、geo\_prompts、geo\_runs、geo\_results；ai\_providers、ai\_prompt\_templates、ai\_jobs、brand\_facts |
 
 - 索引：外键 B-tree；列表 (locale, status, published\_at DESC)；目录 (catalog\_type\_id, category\_id, sort\_order)；`catalog_item_specs` 的 (spec\_id, num\_value) 与 (spec\_id, text\_value)；`inquiries.fields` GIN；`redirects.from_path` 唯一。
@@ -192,7 +192,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 
 **约定**
 
-- 只允许服务端调用，Token 与表单 Key 不下发到浏览器。提交询盘时，前台把访客 IP 放入 `X-BluePax-Client-IP`（取自 Cloudflare 的 `CF-Connecting-IP`；前台不在 Cloudflare 后面时取网关给出的真实 IP），把访客 User-Agent 放入 `X-BluePax-Client-UA`；CMS 只在表单 Key 有效时信任这两个头，询盘限速、Turnstile 校验与询盘记录都以它们为准。
+- 只允许服务端调用，Token 与表单 Key 不下发到浏览器。提交询盘时，前台把访客 IP 放入 `X-BluePax-Client-IP`（取自 Cloudflare 的 `CF-Connecting-IP`；前台不在 Cloudflare 后面时取网关给出的真实 IP），把访客 User-Agent 放入 `X-BluePax-Client-UA`；CMS 只在表单 Key 有效时信任这两个头，询盘限速、Turnstile 校验与询盘记录都以它们为准；没有给出有效访客 IP 的提交返回 400。表单 Key 只有一个，轮换后旧 Key 立即失效。
 - JSON、camelCase、ISO 8601（UTC）；按 `locale` 返回单语版本，未发布返回 404；未填字段返回空值。
 - 列表分页 `page` / `pageSize`（默认 20，上限 100）；错误为 `{ error: { code, message, details } }`；响应带 `ETag` / `Last-Modified`。409 表示唯一性冲突（slug、key）或编辑冲突（工作副本已被他人更新），410 表示内容已永久删除。
 - 富文本同时返回 JSON 与安全 HTML；媒体返回绝对 URL（按当前分发源）、宽高、各语言 alt 与衍生图。页面接口在区块中直接给出目录数据：品类入口带目录类型及其品类（名称、简介、封面、已上线目录项数、地址）；目录项列表带目录项卡片；Hero 选型条带目录类型、它的品类，以及标为“可筛选”且已被已发布目录项用到的枚举型规格及选项，前台据此跳到该类型的列表并带上 `category` 与 `spec.<key>` 参数。富文本中的目录项卡片在 HTML 中输出名称、编号 / 型号、首图、地址与“上卡片”的规格，卡片数据另在 `catalogItems` 中按目录项 ID 给出；文章接口另以卡片输出关联目录项 `relatedItems`。这些地方只输出该语言已发布的目录项，`catalog` 关闭时都不输出。
@@ -336,21 +336,22 @@ CMS 提供前台输出 SEO 与 GEO 所需的全部数据（`seo` 对象与 `/seo
 
 **表单字段**
 
-- 固定字段：姓名、留言、语言、来源页面、归因参数、关联目录项（可空）、归属、状态、备注。
-- 可选内置字段（可开关、可设必填）：公司、邮箱、电话、国家 / 城市、业务类型；邮箱与电话至少必填一项。
+- 固定字段：姓名与留言必填；语言、来源页面、归因参数、关联目录项（可空）与所联系的分部（可空）随提交记录；归属、状态、备注在后台产生。
+- 可选内置字段（可开关、可设必填）：公司、邮箱、电话、国家 / 城市、业务类型；邮箱与电话至少有一项设为必填。
 - 自定义字段：key（保存后不可改）、各语言标签与提示、类型（单行 / 多行文本、数字、日期、日期范围、单选、多选、国家）、选项、必填、校验规则、排序、仅对哪些业务类型显示。停用后不再出现，历史值保留。
-- 字段定义以 JSON Schema 经 `/site` 下发，Inquiry API 用同一份 schema 校验；不支持附件。
+- 字段定义以 JSON Schema 经 `/site` 下发，Inquiry API 用同一份 schema 校验；不支持附件。`/site` 同时给出表单版本，提交必须带上它：版本或内容与最新定义有任何不符即返回 422，访客刷新后重新填写。
 
 **处理与通知**
 
+- 处理：状态固定为新询盘、处理中、已完成、垃圾四种。编辑可以查看全部询盘，改状态、写备注、指派、导出与删除；指派只表示由谁跟进。列表可筛选与搜索，统计页按状态、业务类型、语言与来源给出数量。访客 IP 与浏览器信息随询盘永久保存，只有管理员能看到。
 - 业务类型：实例定义的选项列表，可为空；目录类型与目录项可设默认业务类型。
-- 归属：规则表按优先级匹配（条件为业务类型、目录类型或任一单选字段的值），得出归属主体（可空）与通知收件人；未命中用默认规则。
-- 邮件：入库后发给收件人，含字段内容、来源页面与后台链接；只发不收，用站点设置中的 SMTP，失败重试并记日志。
+- 归属：规则表按优先级匹配（条件为业务类型、目录类型或任一单选字段的值），得出归属主体（可空）与通知收件人；未命中用默认规则。收件人可以是后台账号、任意邮箱或“全部管理员”，企业预设的默认规则通知全部管理员。联系某个分部的询盘只记录该分部，不自动发给分部的邮箱。
+- 邮件：入库后发给收件人，含全部表单内容、来源页面与后台链接，直接回复即回给访客；询盘指派给他人时给被指派的人发一封；只发不收，用站点设置中的 SMTP，失败重试并记日志。
 - Webhook：`inquiry.created` 推送到一个或多个地址；通用 JSON 模板按第 6 章方式签名（时间戳 + 投递 ID），飞书、钉钉模板按各自机器人的加签规则，企业微信与 Slack 模板以 Webhook 地址中的密钥鉴权。
-- 防护：schema 校验（422）、表单 Key、限速（429）、蜜罐字段、可选 Cloudflare Turnstile。
+- 防护：schema 校验（422）、表单 Key、限速（429）、蜜罐字段、可选 Cloudflare Turnstile。填了蜜罐字段的提交照常回答成功，但直接存入“垃圾”、不通知任何人，30 天后自动删除。Turnstile 明确判定未通过时拒绝；它的服务不可用或设置有误时照常接收，并标记“未经人机验证”。
 - 归因：UTM 五参数（首次触点）、广告点击 ID（`gclid` / `gbraid` / `wbraid` / `fbclid` / `ttclid` / `msclkid`，最近一次）、首次着陆页与来源域名。
 - 即时通讯在 `site` 模块配置（关闭询盘不受影响）：渠道（如 WhatsApp）、号码与各语言预填文案经 `/site` 下发；点击不入库、不发邮件。
-- 询盘永久保存，可导出 CSV，支持按请求删除单条（个人数据）。
+- 询盘永久保存（蜜罐拦下的垃圾除外），可导出 CSV，支持按请求删除单条（个人数据）：备注一并删除、不可恢复，审计日志只记谁在何时删除了哪一条，不含访客资料。
 
 **追踪**（`tracking`，仅管理员，与询盘相互独立）
 
@@ -609,7 +610,7 @@ Fix ... #121
 | 版本历史 | 每条内容每种语言保留最近 50 个版本 |
 | Webhook | 超时 10 秒，指数退避最多 8 次，投递记录保留 30 天；接收端时间戳容差 5 分钟，投递 ID 去重 24 小时 |
 | 邮件 | 暂时失败时指数退避最多重试 8 次（约 2–4 小时）；重置密码的邮件在链接过期后不再发送 |
-| 日志保留 | 404 日志 90 天、审计日志 365 天、邮件通知记录 90 天 |
+| 日志保留 | 404 日志 90 天、审计日志 365 天、邮件通知记录 90 天；蜜罐拦下的询盘 30 天 |
 | 备份 | 每天 03:00（站点时区）备份一次；保留最近 7 天的每日备份，另保留最近 4 周每周日的那份，最多共 11 份；异地备份默认关闭 |
 | 限速 | Delivery Token 1200 次 / 分钟；询盘每 IP 5 次 / 10 分钟；登录每 IP 20 次 / 10 分钟；Event API 每 Token 120 次 / 分钟；站内搜索每 Token 600 次 / 分钟；Management API 每 Token 120 次 / 分钟 |
 | AI | 未设月度费用上限时不允许调用；引用监测每周一次 |

@@ -13,6 +13,7 @@ import { field, requirePermission } from '#lib/server/guard.ts';
 import { clientIp } from '#lib/server/http.ts';
 import {
   frontendState,
+  rotateFormKey,
   rotatePreviewSecret,
   saveFrontendBaseUrl,
 } from '#lib/server/modules/api/frontend.ts';
@@ -34,11 +35,13 @@ import {
   type Actor,
 } from '#lib/server/modules/api/tokens.ts';
 import { InvalidInputError } from '#lib/server/modules/site/values.ts';
+import { activeModules } from '#lib/server/instance.ts';
+import { registry } from '#lib/server/modules.ts';
 import { encryptionKey, getDatabase } from '#lib/server/runtime.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // "接入与 API" (chapter 6, docs/adr/0012, 0022, 0025): the frontend base URL, Delivery Tokens,
-// Management Tokens, the preview secret, the webhook with its deliveries, and the API
+// Management Tokens, the preview secret, the form key (docs/adr/0044), the webhook with its deliveries, and the API
 // documentation with a console. Admin only (`api.manage`): editors get 403, also for every form.
 export const load: PageServerLoad = async ({ locals, url }) => {
   requirePermission(locals, API_MANAGE);
@@ -46,6 +49,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   const failedOnly = url.searchParams.get('deliveries') === 'failed';
   return {
     frontend: await frontendState(db),
+    /** The form key belongs to the inquiries module and is shown while that is on. */
+    inquiries: (await activeModules(db, registry)).has('inquiries'),
     webhook: await webhookState(db),
     deliveries: await listDeliveries(db, { failedOnly }),
     failedOnly,
@@ -160,6 +165,13 @@ export const actions: Actions = {
     apiAction(event, 'preview', async (_form, actor) => ({
       secret: await rotatePreviewSecret(getDatabase(), encryptionKey(), actor),
     })),
+  formKey: (event) =>
+    apiAction(event, 'formKey', async (_form, actor) => {
+      const db = getDatabase();
+      if (!(await activeModules(db, registry)).has('inquiries')) error(404, m.error_not_found());
+      // Shown once, in this response only.
+      return { formKey: await rotateFormKey(db, actor) };
+    }),
   webhook: (event) =>
     apiAction(event, 'webhook', async (form, actor) => {
       await saveWebhookSettings(

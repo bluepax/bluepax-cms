@@ -21,6 +21,7 @@ import { SMTP_KEY } from '../../mail/outbox.ts';
 import { decrypt, encrypt } from '../../security/crypto.ts';
 import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import { MediaError } from '../media/errors.ts';
+import { inquiriesInLanguages } from '../inquiries/form.ts';
 import { pagesUsingSlugs } from '../pages/slugs.ts';
 import { postsUsingSlugs } from '../posts/slugs.ts';
 import { recordMoves } from '../seo/auto.ts';
@@ -204,8 +205,8 @@ export interface LanguagesInput {
 
 /**
  * Content languages, primary language and the default admin language. Instant messaging
- * texts and relation type names of removed languages are dropped with it, since the configuration only allows texts
- * for content languages; site data keeps them (see mergeLocalized).
+ * texts, relation type names and the texts of the inquiry form in removed languages are dropped
+ * with it, since the configuration only allows texts for content languages; site data keeps them (see mergeLocalized).
  */
 export function saveLanguages(db: Database, input: LanguagesInput, actor: Actor) {
   return saveConfig(db, 'languages', actor, (c) => {
@@ -229,6 +230,7 @@ export function saveLanguages(db: Database, input: LanguagesInput, actor: Actor)
       site: { ...c.site, im },
       posts: { ...c.posts, categories },
       regions: { ...c.regions, relationTypes },
+      inquiries: inquiriesInLanguages(c.inquiries, keep),
     };
   });
 }

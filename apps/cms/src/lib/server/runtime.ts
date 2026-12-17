@@ -25,6 +25,7 @@ import {
   BLUEPAX_MIGRATIONS_DIR,
   BLUEPAX_R2_ENDPOINT,
   BLUEPAX_ROLES,
+  BLUEPAX_TURNSTILE_ENDPOINT,
   BLUEPAX_UPLOADS_DIR,
   BODY_SIZE_LIMIT,
   DATABASE_URL,
@@ -88,6 +89,11 @@ export function getStorage(): StorageDriver {
  */
 export function r2EndpointOverride(): string | undefined {
   return BLUEPAX_R2_ENDPOINT;
+}
+
+/** What stands in for Cloudflare's Turnstile check in development and tests (docs/adr/0044). */
+export function turnstileEndpointOverride(): string | undefined {
+  return BLUEPAX_TURNSTILE_ENDPOINT;
 }
 
 /** The job queue: every role sends jobs; only the worker role takes them. Ready after startup. */

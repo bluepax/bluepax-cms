@@ -16,6 +16,10 @@ describe('default editor role', () => {
       'catalog.delete',
       'catalog.edit',
       'catalog.publish',
+      'inquiries.delete',
+      'inquiries.edit',
+      'inquiries.export',
+      'inquiries.view',
       'media.edit',
       'pages.delete',
       'pages.edit',
@@ -36,7 +40,7 @@ describe('default editor role', () => {
 
   it('sees only the content modules in the menu', () => {
     const menu = adminMenu(editor, registry.all()).map((item) => item.href);
-    expect(menu).toEqual(['/media', '/pages', '/posts', '/catalog', '/seo']);
+    expect(menu).toEqual(['/media', '/pages', '/posts', '/catalog', '/inquiries', '/seo']);
   });
 
   it('leads a role with part of the catalog to the section it may open', () => {

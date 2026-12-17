@@ -298,10 +298,10 @@ test('switching tracking off removes it everywhere, and switching it on brings i
   await expect(page.locator('li[data-module]')).toHaveCount(6);
   await expect(row('tracking').getByText('On', { exact: true })).toBeVisible();
   // Modules this version has no code for are listed and cannot be switched.
-  await expect(row('inquiries').getByText('Not available yet')).toBeVisible();
-  await expect(row('inquiries').getByRole('button')).toHaveCount(0);
+  await expect(row('insights').getByText('Not available yet')).toBeVisible();
+  await expect(row('insights').getByRole('button')).toHaveCount(0);
   const refused = await post(page, '/settings/modules?/switch', {
-    id: 'inquiries',
+    id: 'insights',
     enabled: 'true',
   });
   expect(refused.status()).toBe(400);

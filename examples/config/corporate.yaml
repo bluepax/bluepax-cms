@@ -118,3 +118,41 @@ regions:
       label: { zh-CN: 代理商, en: Distributor, ar: موزع }
     - key: service-partner
       label: { zh-CN: 服务伙伴, en: Service partner, ar: شريك خدمة }
+inquiries:
+  # The inquiry form. Business types visitors choose from (may be empty): a key and a name per
+  # content language; enabled: false stops offering one without touching earlier inquiries.
+  businessTypes:
+    - key: quotation
+      name: { zh-CN: 询价, en: Quotation, ar: عرض سعر }
+    - key: service
+      name: { zh-CN: 售后服务, en: After-sales service, ar: خدمة ما بعد البيع }
+  # Name and message are always in the form and required. E-mail or phone has to be required.
+  builtIn:
+    company: { enabled: true, required: false }
+    email: { enabled: true, required: true }
+    phone: { enabled: true, required: false }
+    country: { enabled: true, required: false }
+    city: { enabled: false, required: false }
+    businessType: { enabled: true, required: true }
+  # Custom fields in the order of the form. Types: text, textarea, number, date, dateRange,
+  # select, multiSelect, country. min and max limit characters or numbers; businessTypes limits
+  # the field to some types. The key and the type of a field must not change later.
+  fields:
+    - key: quantity
+      type: number
+      label: { zh-CN: 数量, en: Quantity, ar: الكمية }
+      integer: true
+      min: 1
+      businessTypes: [quotation]
+    - key: warranty
+      type: select
+      label: { zh-CN: 是否在保, en: Under warranty, ar: ضمن الضمان }
+      hint: { zh-CN: 见保修卡, en: See the warranty card }
+      businessTypes: [service]
+      options:
+        - { key: in-warranty, label: { zh-CN: 在保, en: 'Yes', ar: نعم } }
+        - { key: expired, label: { zh-CN: 已过保, en: 'No', ar: لا } }
+  # Submissions per visitor address within so many minutes.
+  rateLimit: { max: 5, windowMinutes: 10 }
+  # Public site key of Cloudflare Turnstile ('' for none); its secret key is entered in the admin.
+  turnstileSiteKey: ''

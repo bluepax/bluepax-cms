@@ -2,12 +2,13 @@
 // language. Texts per language come in the requested language only (empty when not filled in);
 // menu items that point at content carry that content's address in the language, or null when
 // it has none there; an item that points at the catalog is left out instead (docs/adr/0040).
-// Sections of modules that are not built yet (business types, the inquiry form schema) are added
-// with those modules; `tracking` is null while its module is off (docs/adr/0035).
+// `tracking` and `inquiryForm` are null while their modules are off (docs/adr/0035, 0044).
 import { schema } from '@bluepax/db';
 import { asc, max } from 'drizzle-orm';
 import { addressesOf, type RoutableType } from '../content/routes.ts';
 import { UPLOADS_PATH } from '../modules/media/files.ts';
+import { inquiryForm, textIn } from '../modules/inquiries/form.ts';
+import { activeSiteKey } from '../modules/inquiries/turnstile.ts';
 import { listNav, type NavNode } from '../modules/site/navigation.ts';
 import { readSeoData, verificationTags } from '../modules/seo/settings.ts';
 import { siteTracking } from '../modules/tracking/settings.ts';
@@ -150,6 +151,29 @@ function mediaOrigin(ctx: DeliveryContext): Site['mediaOrigin'] {
   };
 }
 
+/** The inquiry form and its business types (docs/adr/0044); nothing while the module is off. */
+async function inquirySection(
+  ctx: DeliveryContext,
+  locale: string,
+): Promise<Pick<Site, 'businessTypes' | 'inquiryForm'>> {
+  if (!ctx.active.has('inquiries')) return { businessTypes: [], inquiryForm: null };
+  const { inquiries, languages } = ctx.config;
+  return {
+    businessTypes: inquiries.businessTypes
+      .filter((type) => type.enabled)
+      .map((type) => ({
+        key: type.key,
+        name: textIn(type.name, locale, languages.primary, type.key),
+      })),
+    inquiryForm: inquiryForm(
+      inquiries,
+      locale,
+      languages.primary,
+      await activeSiteKey(ctx.db, inquiries),
+    ),
+  };
+}
+
 export async function getSite(ctx: DeliveryContext, params: URLSearchParams) {
   const locale = requestLocale(ctx, params.get('locale'));
   const { config } = ctx;
@@ -184,6 +208,7 @@ export async function getSite(ctx: DeliveryContext, params: URLSearchParams) {
     },
     modules: [...ctx.active].sort(),
     catalogTypes: catalog.types,
+    ...(await inquirySection(ctx, locale)),
     frontend: {
       baseUrl: config.frontend.baseUrl,
       routes: { ...config.frontend.routes },

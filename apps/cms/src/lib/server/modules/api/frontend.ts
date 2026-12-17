@@ -1,13 +1,14 @@
 // The one frontend of the instance (docs/spec/README.md chapter 6, "一个实例只对接一个前台";
 // docs/adr/0012): its base URL is the `frontend.baseUrl` configuration item, edited on the
-// "接入与 API" page; its preview secret is stored encrypted, shown once and rotated there.
+// "接入与 API" page; its preview secret is stored encrypted, shown once and rotated there,
+// and so is the form key of the Inquiry API, as a hash (docs/adr/0044).
 import { httpUrl } from '@bluepax/presets';
 import { schema, type Database, type Executor } from '@bluepax/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import { instanceSettings, updateInstanceConfig } from '../../instance.ts';
-import { decrypt, encrypt, randomToken } from '../../security/crypto.ts';
+import { decrypt, encrypt, randomToken, sha256Hex } from '../../security/crypto.ts';
 import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import { configInputError, InvalidInputError } from '../site/values.ts';
 import { createPreviewToken, previewUrl, type PreviewTarget } from './preview.ts';
@@ -16,11 +17,18 @@ import type { Actor } from './tokens.ts';
 export const FRONTEND_KEY = 'default';
 /** Preview secrets start with this, so they are easy to recognise. */
 export const PREVIEW_SECRET_PREFIX = 'bpxp_';
+/** Form keys of the Inquiry API start with this. */
+export const FORM_KEY_PREFIX = 'bpxf_';
+/** `form_key_last_used_at` is written at most this often. */
+const LAST_USED_INTERVAL_MS = 60_000;
 
 export interface FrontendState {
   baseUrl: string;
   previewSecretSet: boolean;
   previewSecretChangedAt: Date | null;
+  formKeySet: boolean;
+  formKeyChangedAt: Date | null;
+  formKeyLastUsedAt: Date | null;
 }
 
 async function frontendRow(db: Executor) {
@@ -38,6 +46,9 @@ export async function frontendState(db: Executor): Promise<FrontendState> {
     baseUrl: config.frontend.baseUrl,
     previewSecretSet: Boolean(row?.previewSecret),
     previewSecretChangedAt: row?.previewSecretChangedAt ?? null,
+    formKeySet: Boolean(row?.formKeyHash),
+    formKeyChangedAt: row?.formKeyChangedAt ?? null,
+    formKeyLastUsedAt: row?.formKeyLastUsedAt ?? null,
   };
 }
 
@@ -111,6 +122,59 @@ export async function rotatePreviewSecret(
 export async function previewSecret(db: Executor, key: Buffer): Promise<string | null> {
   const row = await frontendRow(db);
   return row?.previewSecret ? decrypt(row.previewSecret, key) : null;
+}
+
+/**
+ * Creates or replaces the form key of the Inquiry API and returns it; this is the only time it
+ * is shown, and only its hash is stored. There is one key: submissions with the old one are
+ * refused from now on (docs/adr/0044).
+ */
+export async function rotateFormKey(db: Database, actor: Actor, now = new Date()): Promise<string> {
+  const formKey = FORM_KEY_PREFIX + randomToken(32);
+  await db.transaction(async (tx) => {
+    const value = {
+      formKeyHash: sha256Hex(formKey),
+      formKeyChangedAt: now,
+      formKeyLastUsedAt: null,
+    };
+    const [row] = await tx
+      .insert(schema.frontends)
+      .values({ key: FRONTEND_KEY, ...value })
+      .onConflictDoUpdate({
+        target: schema.frontends.key,
+        set: { ...value, updatedAt: sql`now()` },
+      })
+      .returning({ id: schema.frontends.id });
+    await audit(tx, {
+      action: 'api.form_key_rotate',
+      actorId: actor.id,
+      targetType: 'frontend',
+      targetId: row!.id,
+      ip: actor.ip,
+    });
+  });
+  return formKey;
+}
+
+/** Whether a request presents the current form key; looked up by its hash, like tokens. */
+export async function validFormKey(
+  db: Database,
+  formKey: string,
+  now = new Date(),
+): Promise<boolean> {
+  if (!formKey.startsWith(FORM_KEY_PREFIX) || formKey.length > 200) return false;
+  const [row] = await db
+    .select({ id: schema.frontends.id, lastUsedAt: schema.frontends.formKeyLastUsedAt })
+    .from(schema.frontends)
+    .where(eq(schema.frontends.formKeyHash, sha256Hex(formKey)));
+  if (!row) return false;
+  if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_INTERVAL_MS) {
+    await db
+      .update(schema.frontends)
+      .set({ formKeyLastUsedAt: now })
+      .where(eq(schema.frontends.id, row.id));
+  }
+  return true;
 }
 
 /** Thrown when a preview link is asked for before an admin has created the preview secret. */

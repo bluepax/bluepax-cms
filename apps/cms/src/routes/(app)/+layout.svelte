@@ -5,6 +5,7 @@
   import GlobeIcon from '@lucide/svelte/icons/globe';
   import HouseIcon from '@lucide/svelte/icons/house';
   import ImageIcon from '@lucide/svelte/icons/image';
+  import InboxIcon from '@lucide/svelte/icons/inbox';
   import InfoIcon from '@lucide/svelte/icons/info';
   import LogOutIcon from '@lucide/svelte/icons/log-out';
   import MapPinIcon from '@lucide/svelte/icons/map-pin';
@@ -26,6 +27,8 @@
     '/pages': FileTextIcon,
     '/posts': NewspaperIcon,
     '/seo': GlobeIcon,
+    '/inquiries': InboxIcon,
+    '/inquiries/fields': InboxIcon,
     '/regions': MapPinIcon,
     '/tracking': ActivityIcon,
     '/media': ImageIcon,

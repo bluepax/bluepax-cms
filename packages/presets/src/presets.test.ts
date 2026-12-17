@@ -291,6 +291,61 @@ describe('instance config', () => {
   });
 });
 
+describe('inquiries section', () => {
+  const base = configFromPreset({ ...answers, type: 'corporate' });
+  const parse = (inquiries: Record<string, unknown>) =>
+    validateConfig({ ...base, inquiries }).inquiries;
+  const fails = (inquiries: Record<string, unknown>, message: RegExp) =>
+    expect(() => parse(inquiries)).toThrow(message);
+  const text = { key: 'po', type: 'text', label: { en: 'PO' } };
+
+  it('has defaults, also in a file written before it existed', () => {
+    expect(validateConfig({ ...base, inquiries: undefined }).inquiries).toEqual(base.inquiries);
+    expect(base.inquiries).toMatchObject({
+      businessTypes: [],
+      fields: [],
+      rateLimit: { max: 5, windowMinutes: 10 },
+      turnstileSiteKey: '',
+    });
+  });
+
+  it('takes texts in content languages only, whatever the spelling of the tag', () => {
+    expect(
+      parse({ fields: [{ ...text, label: { EN: 'PO', 'zh-hans': '单号' } }] }).fields[0]!.label,
+    ).toEqual({ en: 'PO', 'zh-Hans': '单号' });
+    fails({ fields: [{ ...text, label: { fr: 'x' } }] }, /inquiries.fields.0.label.fr/);
+    fails({ businessTypes: [{ key: 'a', name: { fr: 'x' } }] }, /businessTypes.0.name.fr/);
+  });
+
+  it('refuses definitions that contradict themselves', () => {
+    const types = [{ key: 'a' }, { key: 'b' }];
+    fails({ businessTypes: [{ key: 'a' }, { key: 'a' }] }, /businessTypes.1.key/);
+    fails({ fields: [text, text] }, /fields.1.key/);
+    fails({ fields: [{ ...text, key: 'Upper' }] }, /fields.0.key/);
+    fails({ fields: [{ ...text, type: 'file' }] }, /fields.0.type/);
+    fails({ fields: [{ ...text, type: 'select' }] }, /fields.0.options/);
+    fails({ fields: [{ ...text, options: [{ key: 'x' }] }] }, /fields.0.options/);
+    fails({ fields: [{ ...text, min: 5, max: 4 }] }, /fields.0.max/);
+    fails({ fields: [{ ...text, max: 501 }] }, /fields.0.max/);
+    fails({ fields: [{ ...text, type: 'date', min: 1 }] }, /fields.0.min/);
+    fails({ businessTypes: types, fields: [{ ...text, businessTypes: ['c'] }] }, /businessTypes.0/);
+    fails(
+      {
+        businessTypes: types,
+        builtIn: { businessType: { enabled: false } },
+        fields: [{ ...text, businessTypes: ['a'] }],
+      },
+      /fields.0.businessTypes/,
+    );
+    fails({ builtIn: { email: { required: false } } }, /builtIn.email.required/);
+    expect(
+      parse({ builtIn: { email: { enabled: false }, phone: { required: true } } }).builtIn.phone,
+    ).toEqual({ enabled: true, required: true });
+    fails({ rateLimit: { max: 0 } }, /rateLimit.max/);
+    fails({ turnstileSiteKey: '<script>' }, /turnstileSiteKey/);
+  });
+});
+
 describe('example configs', () => {
   it('stay valid and match their presets', async () => {
     const { readFile } = await import('node:fs/promises');

@@ -272,6 +272,55 @@ export async function POST({ request }: { request: Request }) {
 - Signature: `X-BluePax-Signature: sha256=<hex>`, the HMAC-SHA256 of `{X-BluePax-Timestamp}.{body}`
   keyed with the secret's UTF-8 bytes, signed anew for every attempt.
 
+## Inquiries
+
+While the inquiries module is on, `getSite()` describes the form in `inquiryForm` (otherwise it is
+`null`): `fields` in their order with labels, options and limits for the language asked for, `schema`
+(JSON Schema 2020-12) and `version`. Built-in fields have an empty `label`: the frontend has its own
+words for name, e-mail, message and so on. The browser posts the form to the frontend's server,
+which passes it on with the **form key** (`bpxf_…`) from "接入与 API":
+
+```ts
+import { createInquiryClient, readInquiryValues, validateInquiry } from '@bluepax/cms-client';
+
+const inquiries = createInquiryClient({
+  baseUrl: 'https://cms.example.com',
+  formKey: process.env.BLUEPAX_FORM_KEY!,
+});
+
+const { inquiryForm } = await cms.getSite({ locale });
+// Inputs are named like the fields: email, message, fields.<key>; a date range has .from and .to.
+const values = readInquiryValues(inquiryForm!, formData);
+const errors = validateInquiry(inquiryForm!.schema, values); // optional, the CMS checks again
+const result = await inquiries.submit(
+  {
+    formVersion: String(formData.get('formVersion')), // the version the visitor was shown
+    locale,
+    values,
+    sourceUrl: 'https://www.example.com/en/contact',
+    honeypot: String(formData.get('website') ?? ''), // an input visitors cannot see
+    turnstileToken: String(formData.get('cf-turnstile-response') ?? ''),
+  },
+  { ip: visitorIp, userAgent: request.headers.get('user-agent') },
+);
+```
+
+- `received`: stored. `invalid`: `errors` has a `field` and a `code` each (`required`, `not_allowed`,
+  `type`, `too_short`, `too_long`, `too_small`, `too_large`, `option`, `format`). `outdated`: the form
+  has changed, so read `getSite()` again and let the visitor fill it in anew. `unverified`: Turnstile
+  refused the visitor; show the widget again.
+- Anything else is thrown as a `CmsError`: `rate_limited` (with `retryAfter`), 401 for a wrong key, 404
+  while the module is off. Nothing is sent twice: after a `timeout` the inquiry may have been stored.
+- **`ip` must be the visitor's address**: `CF-Connecting-IP` behind Cloudflare, otherwise what your
+  gateway reports. Passing the frontend server's own address makes all visitors share one limit.
+- `inquiryFieldsFor(form, businessType)` gives the fields for the chosen business type;
+  `COUNTRY_CODES` the values of country fields. Show the Turnstile widget when
+  `inquiryForm.turnstileSiteKey` is set.
+- `attribution` takes the first visit's UTM parameters, the latest ad click IDs, the landing page
+  and the referrer's host; `catalogItemId` and `officeId` say what the inquiry is about.
+- Another JSON Schema validator gives the same verdicts once it knows the formats in
+  `INQUIRY_FORMATS`. The OpenAPI document is `GET /api/inquiry/v1/openapi.json`.
+
 ## Management API
 
 `@bluepax/cms-client/manage` is for operations and internal systems, not for the frontend. It calls
