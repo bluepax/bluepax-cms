@@ -4,8 +4,21 @@
 // inquiry are kept as an ID and a copy of their names without a foreign key: an inquiry is a
 // record of what a visitor asked, whatever becomes of the item, the office or their modules.
 import { sql } from 'drizzle-orm';
-import { check, index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { users } from './core.ts';
+import { legalEntities } from './site.ts';
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -29,6 +42,11 @@ export interface InquiryCatalogItem {
 
 /** The office as it was when the inquiry came in. */
 export interface InquiryOffice {
+  name: string;
+}
+
+/** The legal entity a routing rule gave the inquiry to, as it was called then. */
+export interface InquiryEntity {
   name: string;
 }
 
@@ -58,6 +76,9 @@ export const inquiries = pgTable(
     catalogItem: jsonb('catalog_item').$type<InquiryCatalogItem>(),
     officeId: uuid('office_id'),
     office: jsonb('office').$type<InquiryOffice>(),
+    /** Null when no rule names an entity (docs/adr/0045). */
+    legalEntityId: uuid('legal_entity_id'),
+    legalEntity: jsonb('legal_entity').$type<InquiryEntity>(),
     /** The page with the form. */
     sourceUrl: text('source_url').notNull().default(''),
     /** First touch (chapter 8, "归因"). */
@@ -102,4 +123,64 @@ export const inquiryNotes = pgTable(
     createdAt: timestamptz('created_at').notNull().defaultNow(),
   },
   (t) => [index('inquiry_notes_inquiry_idx').on(t.inquiryId, t.createdAt)],
+);
+
+/** What a routing rule looks at; the default rule looks at nothing. */
+export const ROUTING_CONDITIONS = ['business_type', 'catalog_type', 'field'] as const;
+export type RoutingCondition = (typeof ROUTING_CONDITIONS)[number];
+
+/**
+ * Routing rules (chapter 8, "归属"; docs/adr/0045): which legal entity an inquiry belongs to and
+ * who gets the mail. The first rule in the order that matches decides, else the default one.
+ */
+export const inquiryRoutingRules = pgTable(
+  'inquiry_routing_rules',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    isDefault: boolean('is_default').notNull().default(false),
+    /** Null for the default rule only. */
+    condition: text('condition').$type<RoutingCondition>(),
+    /** Key of a single-choice custom field; only for the condition `field`. */
+    fieldKey: text('field_key').notNull().default(''),
+    /**
+     * Any of them matches: keys of business types or of the field's options, or IDs of catalog
+     * types, whose keys can change.
+     */
+    values: jsonb('values').$type<string[]>().notNull().default([]),
+    /** An entity a rule names cannot be deleted (docs/adr/0007). */
+    legalEntityId: uuid('legal_entity_id').references(() => legalEntities.id, {
+      onDelete: 'restrict',
+    }),
+    /** Mail every admin account. */
+    toAdmins: boolean('to_admins').notNull().default(false),
+    /** Further addresses; accounts are in `inquiry_routing_users`. */
+    emails: jsonb('emails').$type<string[]>().notNull().default([]),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('inquiry_routing_default_unique')
+      .on(t.isDefault)
+      .where(sql`${t.isDefault}`),
+    check('inquiry_routing_condition_check', sql`(${t.condition} is null) = ${t.isDefault}`),
+    check(
+      'inquiry_routing_condition_values',
+      sql`${t.condition} in ('business_type', 'catalog_type', 'field')`,
+    ),
+  ],
+);
+
+/** Accounts a routing rule mails. */
+export const inquiryRoutingUsers = pgTable(
+  'inquiry_routing_users',
+  {
+    ruleId: uuid('rule_id')
+      .notNull()
+      .references(() => inquiryRoutingRules.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.ruleId, t.userId] })],
 );
