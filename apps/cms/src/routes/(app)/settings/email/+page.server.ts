@@ -1,7 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import { field, requirePermission } from '#lib/server/guard.ts';
 import { clientIp } from '#lib/server/http.ts';
-import { listMails, MAIL_LIST_LIMIT, MailLogError, sendTestMail } from '#lib/server/mail/log.ts';
+import { listMails, MailLogError, resendAllFailed, sendTestMail } from '#lib/server/mail/log.ts';
 import { MAIL_RETENTION_DAYS } from '#lib/server/mail/relay.ts';
 import { smtpInput } from '#lib/server/modules/site/forms.ts';
 import { clearSmtp, readSmtp, saveSmtp } from '#lib/server/modules/site/settings.ts';
@@ -13,13 +13,14 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals, url }) => {
   const user = requirePermission(locals, SITE_PERMISSION);
   const db = getDatabase();
+  const page = Number(url.searchParams.get('page') ?? 1);
   const failedOnly = url.searchParams.get('mails') === 'failed';
-  const [smtp, mails] = await Promise.all([readSmtp(db), listMails(db, { failedOnly })]);
+  const [smtp, mails] = await Promise.all([readSmtp(db), listMails(db, { failedOnly, page })]);
   return {
     smtp,
     mails,
     failedOnly,
-    limits: { count: MAIL_LIST_LIMIT, days: MAIL_RETENTION_DAYS },
+    retentionDays: MAIL_RETENTION_DAYS,
     ownEmail: user.email,
   };
 };
@@ -31,6 +32,16 @@ export const actions: Actions = {
       return saveSmtp(getDatabase(), settings, password, encryptionKey(), actor);
     }),
   clear: (event) => siteAction(event, 'clear', (_form, actor) => clearSmtp(getDatabase(), actor)),
+  resendAll: async (event) => {
+    const user = requirePermission(event.locals, SITE_PERMISSION);
+    try {
+      const resent = await resendAllFailed(getDatabase(), { id: user.id, ip: clientIp(event) });
+      return { resent };
+    } catch (err) {
+      if (err instanceof MailLogError) return fail(409, { resendError: err.code });
+      throw err;
+    }
+  },
   // Sends with the saved settings while the admin waits, see docs/adr/0043.
   test: async (event) => {
     const user = requirePermission(event.locals, SITE_PERMISSION);

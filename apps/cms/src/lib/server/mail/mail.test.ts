@@ -47,7 +47,15 @@ import { sha256Hex } from '../security/crypto.ts';
 import { totpCode } from '../security/totp.ts';
 import { runMailJob, type MailServices } from './deliver.ts';
 import { FakeSmtp, selfSignedCertificate, type FakeSmtpOptions } from './fake-smtp.ts';
-import { getMail, listMails, mailCounts, resendMail, sendTestMail } from './log.ts';
+import {
+  getMail,
+  listMails,
+  MAIL_PAGE_SIZE,
+  mailCounts,
+  resendAllFailed,
+  resendMail,
+  sendTestMail,
+} from './log.ts';
 import { queueMail } from './outbox.ts';
 import { cleanupMails, relayMails } from './relay.ts';
 
@@ -59,6 +67,13 @@ const SMTP_PASSWORD = 'smtp password of the tests';
 const OLD_PASSWORD = 'the old password 1';
 const NEW_PASSWORD = 'the new password 2';
 const MINUTE = 60_000;
+/** A mail that needs no other record, as it is stored. */
+const WRITTEN = {
+  kind: 'password_changed',
+  recipient: 'someone@example.com',
+  locale: 'en',
+  params: { by: 'self', at: '2026-12-16T08:00:00.000Z' },
+};
 
 describe.skipIf(!baseUrl)('mail', { timeout: 60_000 }, () => {
   let pool: ReturnType<typeof createPool>;
@@ -460,17 +475,17 @@ describe.skipIf(!baseUrl)('mail', { timeout: 60_000 }, () => {
       expect(
         await sendTestMail(services, { to: 'me@example.com', locale: 'zh' }, admin),
       ).toMatchObject({ code: 'temporary', detail: '451 later' });
-      expect(await listMails(db)).toMatchObject([
+      expect((await listMails(db)).items).toMatchObject([
         { kind: 'test', state: 'failed', error: 'temporary', attemptCount: 1 },
         { kind: 'test', state: 'sent', error: null },
       ]);
-      expect(await listMails(db, { failedOnly: true })).toHaveLength(1);
+      expect((await listMails(db, { failedOnly: true })).items).toHaveLength(1);
       // Handed over already: the worker takes neither.
       expect(await relayMails(db, { send: async () => null } as never)).toBe(0);
       expect((await listAudit(db))[0]).toMatchObject({ action: 'mail.test' });
       // Test mails say nothing about the state of the system.
       expect(await mailCounts(db, new Date(0))).toEqual({ sent: 0, failed: 0, pending: 0 });
-      const [failed] = await listMails(db, { failedOnly: true });
+      const [failed] = (await listMails(db, { failedOnly: true })).items;
       await expect(resendMail(db, failed!.id, admin)).rejects.toThrow('not_failed');
       await expect(
         sendTestMail(services, { to: 'a@example.com, b@example.com', locale: 'en' }, admin),
@@ -530,6 +545,198 @@ describe.skipIf(!baseUrl)('mail', { timeout: 60_000 }, () => {
       }
       await run(third);
       expect(smtp.mails).toHaveLength(1);
+    });
+
+    it('is listed in pages', async () => {
+      const made = new Date('2026-12-16T08:00:00Z').getTime();
+      await db.insert(n).values(
+        Array.from({ length: 2 * MAIL_PAGE_SIZE + 3 }, (_, index) => ({
+          ...WRITTEN,
+          recipient: `r${index}@example.com`,
+          status: index % 2 === 0 ? ('failed' as const) : ('sent' as const),
+          // Several at the same moment: their order must not change between two pages.
+          createdAt: new Date(made + Math.floor(index / 10) * 1000),
+        })),
+      );
+      const seen = new Set<string>();
+      for (const page of [1, 2, 3]) {
+        const list = await listMails(db, { page });
+        expect(list).toMatchObject({ page, total: 103, failed: 52, pageSize: MAIL_PAGE_SIZE });
+        for (const { id } of list.items) seen.add(id);
+      }
+      expect(seen.size).toBe(103);
+      expect((await listMails(db, { page: 3 })).items).toHaveLength(3);
+      for (const [page, shown] of [
+        [99, 3],
+        [0, 1],
+        [Number.NaN, 1],
+      ]) {
+        expect((await listMails(db, { page: page! })).page).toBe(shown);
+      }
+      const failed = await listMails(db, { failedOnly: true, page: 2 });
+      expect(failed).toMatchObject({ total: 52, page: 2 });
+      expect(failed.items.map(({ state }) => state)).toEqual(['failed', 'failed']);
+    });
+
+    describe('sending all failed again', () => {
+      const failed = (values: Partial<typeof n.$inferInsert> = {}) =>
+        db
+          .insert(n)
+          .values({ ...WRITTEN, status: 'failed', error: 'auth_failed', ...values })
+          .returning({ id: n.id })
+          .then(([made]) => made!.id);
+      const resends = () =>
+        db
+          .select()
+          .from(n)
+          .where(sql`${n.resendOf} is not null`);
+      const all = (now?: Date) => resendAllFailed(db, admin, now);
+
+      it('takes every mail once and says what it left out', async () => {
+        const user = await account();
+        await request(user.email);
+        const [reset] = await rows();
+        await db.update(n).set({ status: 'failed' }).where(eq(n.id, reset!.id));
+        const [inquiry] = await db
+          .insert(schema.inquiries)
+          .values({
+            locale: 'en',
+            name: 'Ada Example',
+            message: 'Hello',
+            clientIp: '203.0.113.50',
+            turnstile: 'off',
+          })
+          .returning({ id: schema.inquiries.id });
+        const about = (inquiryId: string) =>
+          failed({ kind: 'inquiry_received', params: { inquiryId }, locale: 'zh' });
+        const told = await about(inquiry!.id);
+        const gone = await about('11111111-1111-4111-8111-111111111111');
+        await failed({ kind: 'password_reset', params: { resetId: gone } });
+        await failed({ kind: 'test' });
+        const plain = await failed({ recipient: 'plain@example.com' });
+        // Failed, sent again, failed again: still one mail to send.
+        const twice = await failed({ recipient: 'twice@example.com' });
+        await failed({ recipient: 'twice@example.com', resendOf: twice });
+        const done = await failed();
+        await failed({ status: 'sent', resendOf: done });
+        await failed({ status: 'sent' });
+
+        expect(await all()).toEqual({ queued: 4, resent: 1, expired: 2, test: 1 });
+        const made = (await resends()).filter(({ status }) => status === 'pending');
+        expect(made.map(({ resendOf }) => resendOf).sort()).toEqual(
+          [reset!.id, told, plain, twice].sort(),
+        );
+        expect(made.find(({ resendOf }) => resendOf === told)).toMatchObject({
+          kind: 'inquiry_received',
+          locale: 'zh',
+          params: { inquiryId: inquiry!.id },
+          createdBy: admin.id,
+          attemptCount: 0,
+          queuedAt: null,
+        });
+        expect((await listAudit(db))[0]).toMatchObject({
+          action: 'mail.resend_all',
+          details: { queued: 4, resent: 1, expired: 2, test: 1 },
+        });
+
+        // Once more finds them on their way, and is nothing to write down.
+        const audits = (await listAudit(db)).length;
+        expect(await all()).toEqual({ queued: 0, resent: 5, expired: 2, test: 1 });
+        expect(await listAudit(db)).toHaveLength(audits);
+        await expect(resendMail(db, gone, admin)).rejects.toThrow('inquiry_gone');
+        await db.delete(schema.inquiries);
+      });
+
+      it('leaves out a reset link that is over by then', async () => {
+        const user = await account();
+        await request(user.email);
+        await db.update(n).set({ status: 'failed' });
+        expect(await all(new Date(Date.now() + RESET_TTL_MS + 1000))).toMatchObject({
+          queued: 0,
+          expired: 1,
+        });
+        expect(await all()).toMatchObject({ queued: 1, expired: 0 });
+      });
+
+      it('sends each once when several click at the same moment', async () => {
+        for (let round = 0; round < 5; round++) {
+          await db.delete(n);
+          const ids: string[] = [];
+          for (let index = 0; index < 5; index++) ids.push(await failed());
+          const results = await Promise.allSettled([
+            all(),
+            all(),
+            ...ids.map((id) => resendMail(db, id, admin)),
+          ]);
+          const queued = results.flatMap((result) =>
+            result.status === 'fulfilled'
+              ? [typeof result.value === 'string' ? 1 : result.value.queued]
+              : [],
+          );
+          expect(queued.reduce((sum, count) => sum + count, 0)).toBe(5);
+          expect((await resends()).map(({ resendOf }) => resendOf).sort()).toEqual(ids.sort());
+        }
+      });
+
+      it('needs SMTP', async () => {
+        await failed();
+        await clearSmtp(db, admin);
+        await expect(all()).rejects.toThrow('not_configured');
+        expect(await resends()).toEqual([]);
+      });
+
+      it('takes thousands at once, and they let new mails go first', async () => {
+        await db.execute(sql`
+          insert into notification_log (kind, recipient, locale, params, status)
+          select 'password_changed', 'r' || g || '@example.com', 'en', '{}', 'failed'
+          from generate_series(1, 20000) g`);
+        const started = performance.now();
+        expect(await all()).toEqual({ queued: 20_000, resent: 0, expired: 0, test: 0 });
+        expect(performance.now() - started).toBeLessThan(10_000);
+
+        const handed: { id: string; priority: number | undefined }[] = [];
+        const jobs = {
+          send: async (
+            _queue: string,
+            _data: unknown,
+            options: { id: string; priority?: number },
+          ) => {
+            handed.push({ id: options.id, priority: options.priority });
+            return options.id;
+          },
+        } as unknown as Parameters<typeof relayMails>[1];
+        const fresh = await queue('fresh@example.com');
+        expect(await relayMails(db, jobs)).toBe(100);
+        expect(handed[0]).toEqual({ id: fresh, priority: undefined });
+        expect(handed.slice(1).every(({ priority }) => priority === -1)).toBe(true);
+      });
+    });
+
+    it('keeps the address of a visitor out of what the server said', async () => {
+      const [inquiry] = await db
+        .insert(schema.inquiries)
+        .values({
+          locale: 'en',
+          name: 'Ada Example',
+          message: 'Hello',
+          email: 'Ada.Visitor+x@Example.com',
+          clientIp: '203.0.113.50',
+          turnstile: 'off',
+        })
+        .returning({ id: schema.inquiries.id });
+      const id = await queueMail(db, {
+        kind: 'inquiry_received',
+        to: 'sales@example.com',
+        locale: 'en',
+        params: { inquiryId: inquiry!.id },
+      });
+      smtp.options.reply = (command) =>
+        command === 'DATA' ? '550 Reply-To <ada.visitor+x@example.com> is not welcome' : undefined;
+      await run(id!);
+      const { status, errorDetail } = await row(id!);
+      expect(status).toBe('failed');
+      expect(errorDetail).toContain('Reply-To <…> is not welcome');
+      await db.delete(schema.inquiries);
     });
 
     it('counts for the system status, leaving out reset mails replaced before they were sent', async () => {

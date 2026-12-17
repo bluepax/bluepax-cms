@@ -22,6 +22,7 @@
     already_resent: m.mail_resend_already,
     not_configured: m.mail_resend_not_configured,
     expired: m.mail_resend_expired,
+    inquiry_gone: m.mail_resend_inquiry_gone,
   };
   const refusal = $derived(form?.reason ? refusals[form.reason]?.() : undefined);
 </script>

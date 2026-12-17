@@ -61,6 +61,40 @@
       sending = false;
     };
   };
+  // Sending everything failed again: how many are on their way, and why others are not.
+  const resent = $derived.by(() => {
+    if (form && 'resendError' in form && form.resendError) {
+      return { error: true, lines: [m.mail_resend_not_configured()] };
+    }
+    const done = form && 'resent' in form ? form.resent : undefined;
+    if (!done) return null;
+    const lines = [
+      done.queued > 0
+        ? m.settings_mail_resent_queued({ count: String(done.queued) })
+        : m.settings_mail_resent_none(),
+    ];
+    if (done.resent > 0) lines.push(m.settings_mail_resent_before({ count: String(done.resent) }));
+    if (done.expired > 0) {
+      lines.push(m.settings_mail_resent_expired({ count: String(done.expired) }));
+    }
+    if (done.test > 0) lines.push(m.settings_mail_resent_test({ count: String(done.test) }));
+    return { error: false, lines };
+  });
+  let resending = $state(false);
+  const submitResend: SubmitFunction = () => {
+    resending = true;
+    return async ({ update }) => {
+      await update({ reset: false });
+      resending = false;
+    };
+  };
+  const confirmResend = (event: MouseEvent) => {
+    if (!confirm(m.settings_mail_resend_all_confirm())) event.preventDefault();
+  };
+
+  const lastPage = $derived(Math.max(Math.ceil(data.mails.total / data.mails.pageSize), 1));
+  const pageHref = (page: number) =>
+    `/settings/email?${data.failedOnly ? 'mails=failed&' : ''}page=${page}`;
   const testFailure = $derived(
     !test || test.ok
       ? null
@@ -222,10 +256,7 @@
   <Card.Header>
     <Card.Title>{m.settings_mail_log()}</Card.Title>
     <Card.Description>
-      {m.settings_mail_log_hint({
-        count: String(data.limits.count),
-        days: String(data.limits.days),
-      })}
+      {m.settings_mail_log_hint({ days: String(data.retentionDays) })}
     </Card.Description>
   </Card.Header>
   <Card.Content class="grid gap-4">
@@ -247,7 +278,27 @@
         {m.settings_mail_log_failed()}
       </a>
     </nav>
-    {#if data.mails.length === 0}
+    {#if resent}
+      <Alert.Root variant={resent.error ? 'destructive' : 'default'} role="status">
+        <Alert.Description>
+          {#each resent.lines as line (line)}<p>{line}</p>{/each}
+        </Alert.Description>
+      </Alert.Root>
+    {/if}
+    {#if smtp && data.mails.failed > 0}
+      <form
+        method="POST"
+        action="?/resendAll"
+        use:enhance={submitResend}
+        class="flex flex-wrap items-center gap-x-3 gap-y-1"
+      >
+        <Button type="submit" variant="outline" disabled={resending} onclick={confirmResend}>
+          {m.settings_mail_resend_all()}
+        </Button>
+        <p class="text-muted-foreground text-xs">{m.settings_mail_resend_all_hint()}</p>
+      </form>
+    {/if}
+    {#if data.mails.items.length === 0}
       <p class="text-muted-foreground text-sm">
         {data.failedOnly ? m.settings_mail_log_empty_failed() : m.settings_mail_log_empty()}
       </p>
@@ -263,7 +314,7 @@
           </Table.Row>
         </Table.Header>
         <Table.Body>
-          {#each data.mails as mail (mail.id)}
+          {#each data.mails.items as mail (mail.id)}
             <Table.Row>
               <Table.Cell class="text-muted-foreground text-xs whitespace-nowrap">
                 {formatDate(mail.createdAt)}
@@ -285,6 +336,21 @@
           {/each}
         </Table.Body>
       </Table.Root>
+      {#if lastPage > 1}
+        <nav class="flex items-center gap-2 text-sm" aria-label={m.pages_pagination()}>
+          {#if data.mails.page > 1}
+            <a href={pageHref(data.mails.page - 1)} data-sveltekit-noscroll class="underline">
+              {m.pages_previous()}
+            </a>
+          {/if}
+          <span>{data.mails.page} / {lastPage}</span>
+          {#if data.mails.page < lastPage}
+            <a href={pageHref(data.mails.page + 1)} data-sveltekit-noscroll class="underline">
+              {m.pages_next()}
+            </a>
+          {/if}
+        </nav>
+      {/if}
     {/if}
   </Card.Content>
 </Card.Root>
