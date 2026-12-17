@@ -62,6 +62,7 @@
         languages={data.languages}
         primary={data.primaryLanguage}
         values={data.type}
+        businessTypes={data.businessTypes}
         invalid={confirmation ? () => false : bad}
       />
       {#if confirmation}

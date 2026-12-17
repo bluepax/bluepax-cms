@@ -38,6 +38,8 @@ export const CATALOG_ERROR_CODES = [
   'referenced',
   /** The catalog type still has categories; `count` says how many. */
   'has_categories',
+  /** A routing rule of inquiries names the catalog type (docs/adr/0045). */
+  'in_routing',
   /** The category still has items; `count` says how many. */
   'has_items',
   /**

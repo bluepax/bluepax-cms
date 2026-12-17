@@ -19,8 +19,9 @@ import {
   movedAddresses,
   type AddressChange,
 } from '../../content/routes.ts';
-import { instanceSettings } from '../../instance.ts';
+import { holdInstanceConfig, instanceSettings } from '../../instance.ts';
 import { emitCatalogUpdated, emitSiteUpdated } from '../../webhooks/outbox.ts';
+import { routedValues } from '../inquiries/routing.ts';
 import { pagesUsingSlugs } from '../pages/slugs.ts';
 import { postsUsingSlugs } from '../posts/slugs.ts';
 import { claimCatalog, recordMoves } from '../seo/auto.ts';
@@ -77,7 +78,13 @@ export async function lockDefinitions(
 // ---------------------------------------------------------------------------------------------
 // Catalog types
 
-const typeFields = z.object({ name: catalogName, sortOrder, enabled: z.boolean() });
+const typeFields = z.object({
+  name: catalogName,
+  sortOrder,
+  enabled: z.boolean(),
+  /** Left out (the inquiries module is off): unchanged. */
+  defaultBusinessType: z.string().max(40).nullable().optional(),
+});
 const newTypeFields = typeFields.extend({ key: catalogKey });
 /** Without a key the type keeps the one it has. */
 const changedTypeFields = typeFields.extend({ key: catalogKey.optional() });
@@ -110,6 +117,22 @@ async function checkTypeKey(tx: Executor, key: string): Promise<void> {
   }
 }
 
+/**
+ * A default business type has to be one the form offers; what the type had before may stay
+ * although it was switched off. Callers hold the configuration.
+ */
+async function checkBusinessType(
+  tx: Executor,
+  key: string | null | undefined,
+  before: string | null,
+): Promise<void> {
+  if (!key || key === before) return;
+  const { inquiries } = await instanceSettings(tx);
+  if (!inquiries.businessTypes.some((type) => type.key === key && type.enabled)) {
+    throw new CatalogError('invalid', { fields: ['defaultBusinessType'] });
+  }
+}
+
 /** What the type form holds. */
 export function typeInput(form: FormData, languages: readonly string[]): TypeInput {
   return {
@@ -117,6 +140,9 @@ export function typeInput(form: FormData, languages: readonly string[]): TypeInp
     name: localizedText(form, 'name', languages),
     sortOrder: integer(form, 'sortOrder'),
     enabled: checked(form, 'enabled'),
+    ...(form.has('defaultBusinessType') && {
+      defaultBusinessType: text(form, 'defaultBusinessType') || null,
+    }),
   };
 }
 
@@ -158,6 +184,7 @@ export async function getType(db: Executor, id: string): Promise<TypeRow | null>
 export async function createType(db: Database, input: TypeInput, actor: Actor): Promise<string> {
   const value = parseFields(newTypeFields, input);
   return db.transaction(async (tx) => {
+    if (value.defaultBusinessType) await holdInstanceConfig(tx);
     requirePrimary('name', value.name, (await contentLanguages(tx)).primary);
     await lockDefinitions(tx, 'types');
     const existing = await tx.select({ key: schema.catalogTypes.key }).from(schema.catalogTypes);
@@ -166,6 +193,7 @@ export async function createType(db: Database, input: TypeInput, actor: Actor): 
     }
     if (existing.length >= CATALOG_TYPES_MAX) throw new CatalogError('too_many');
     await checkTypeKey(tx, value.key);
+    await checkBusinessType(tx, value.defaultBusinessType, null);
     const [row] = await tx
       .insert(schema.catalogTypes)
       .values(value)
@@ -206,6 +234,7 @@ export async function updateType(
   requireId(id);
   const value = parseFields(changedTypeFields, input);
   await db.transaction(async (tx) => {
+    if (value.defaultBusinessType) await holdInstanceConfig(tx);
     // Before the row: a page that names the type is saved or published with these two locks in
     // the same order.
     if (value.key !== undefined) await lockTypeKeys(tx, 'change');
@@ -217,6 +246,7 @@ export async function updateType(
       .where(eq(schema.catalogTypes.id, id))
       .for('update');
     if (!before) throw new CatalogError('not_found');
+    await checkBusinessType(tx, value.defaultBusinessType, before.defaultBusinessType);
     const key = value.key ?? before.key;
     const setup = await currentRouting(tx);
     // Before the change: what it moves, and what the webhook names besides the new addresses.
@@ -237,6 +267,9 @@ export async function updateType(
         name: mergeLocalized(before.name, value.name, codes),
         sortOrder: value.sortOrder,
         enabled: value.enabled,
+        ...(value.defaultBusinessType !== undefined && {
+          defaultBusinessType: value.defaultBusinessType,
+        }),
         updatedAt: sql`now()`,
       })
       .where(eq(schema.catalogTypes.id, id));
@@ -287,7 +320,7 @@ export async function updateType(
 /**
  * Deletes a catalog type. Refused while it has categories (`has_categories`, and so while it
  * has items) and while category entries, selector bars or menus use it (`referenced`,
- * docs/adr/0040); the scopes of specs that name it go with it.
+ * docs/adr/0040), or a routing rule of inquiries names it (`in_routing`); the scopes of specs that name it go with it.
  */
 export async function deleteType(db: Database, id: string, actor: Actor): Promise<void> {
   requireId(id);
@@ -308,6 +341,9 @@ export async function deleteType(db: Database, id: string, actor: Actor): Promis
     }
     const uses = await catalogTypeUses(tx, before, (await contentLanguages(tx)).primary);
     if (uses.length > 0) throw referenced(uses);
+    if ((await routedValues(tx, 'catalog_type', [id])).length > 0) {
+      throw new CatalogError('in_routing');
+    }
     await tx.delete(schema.catalogTypes).where(eq(schema.catalogTypes.id, id));
     await audit(tx, {
       action: 'catalog.type_delete',

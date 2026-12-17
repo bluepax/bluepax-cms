@@ -25,6 +25,7 @@
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
   import PlusIcon from '@lucide/svelte/icons/plus';
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
+  import BusinessTypeSelect from '#lib/components/business-type-select.svelte';
   import ItemPicker, { type PickedItem } from '#lib/components/item-picker.svelte';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import MediaPicker from '#lib/components/media-picker.svelte';
@@ -53,6 +54,7 @@
     network,
     posts = $bindable(),
     catalog,
+    businessTypes,
     items = $bindable(),
     invalid,
     onchange,
@@ -68,6 +70,8 @@
     posts: Record<string, PickedPost>;
     /** Catalog types and categories; null while the catalog module is off. */
     catalog: CatalogOptions | null;
+    /** Business types of the inquiry form. */
+    businessTypes: { key: string; name: Record<string, string>; enabled: boolean }[];
     /** Catalog items shown in catalog lists and cards, by ID; the pickers add to it. */
     items: Record<string, PickedItem>;
     offered: string[];
@@ -811,6 +815,19 @@
               <input type="checkbox" bind:checked={d.showForm} {onchange} />
               {m.blocks_show_form()}
             </label>
+            {#if d.showForm && (businessTypes.length > 0 || d.businessType)}
+              <div class="max-w-sm">
+                <BusinessTypeSelect
+                  id="{uid}-business-type"
+                  bind:value={d.businessType}
+                  types={businessTypes}
+                  {primary}
+                  hint={m.blocks_business_type_hint()}
+                  invalid={invalid(field(i, 'businessType'))}
+                  {onchange}
+                />
+              </div>
+            {/if}
           {/if}
           <label class="flex items-center gap-2 text-sm">
             <input type="checkbox" bind:checked={d.showIm} {onchange} />

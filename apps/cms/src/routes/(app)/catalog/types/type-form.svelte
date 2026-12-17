@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BusinessTypeSelect from '#lib/components/business-type-select.svelte';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
@@ -11,13 +12,25 @@
     languages,
     primary,
     values,
+    businessTypes,
     invalid,
   }: {
     languages: { code: string; dir: 'ltr' | 'rtl' }[];
     primary: string;
-    values?: { key: string; name: Record<string, string>; sortOrder: number; enabled: boolean };
+    values?: {
+      key: string;
+      name: Record<string, string>;
+      sortOrder: number;
+      enabled: boolean;
+      defaultBusinessType: string | null;
+    };
+    /** Null while the inquiries module is off: the form then leaves the default alone. */
+    businessTypes: { key: string; name: Record<string, string>; enabled: boolean }[] | null;
     invalid: (field: string) => boolean;
   } = $props();
+
+  // svelte-ignore state_referenced_locally
+  let defaultBusinessType = $state(values?.defaultBusinessType ?? null);
 </script>
 
 <KeyField value={values?.key} invalid={invalid('key')} editable />
@@ -43,6 +56,19 @@
     aria-invalid={invalid('sortOrder')}
   />
 </div>
+{#if businessTypes && (businessTypes.length > 0 || defaultBusinessType)}
+  <div class="max-w-sm">
+    <BusinessTypeSelect
+      id="defaultBusinessType"
+      name="defaultBusinessType"
+      bind:value={defaultBusinessType}
+      types={businessTypes}
+      {primary}
+      hint={m.catalog_types_business_type_hint()}
+      invalid={invalid('defaultBusinessType')}
+    />
+  </div>
+{/if}
 <div class="grid gap-1">
   <label class="flex items-center gap-2 text-sm">
     <input type="checkbox" name="enabled" checked={values?.enabled ?? true} />

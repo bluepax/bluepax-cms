@@ -5,6 +5,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import { emitSiteUpdated } from '../../webhooks/outbox.ts';
+import { entityRouted } from '../inquiries/routing.ts';
 import { networkBlockUses } from '../regions/references.ts';
 import { contentLanguages, type Actor } from './settings.ts';
 import {
@@ -166,7 +167,7 @@ export async function updateEntity(db: Database, id: string, input: EntityInput,
 
 /**
  * Deletes the entity with its locations. Refused while a service network block of a page names
- * it (docs/adr/0036).
+ * it (docs/adr/0036), or a routing rule of inquiries (docs/adr/0045).
  */
 export async function deleteEntity(db: Database, id: string, actor: Actor): Promise<void> {
   checkId(id);
@@ -180,6 +181,9 @@ export async function deleteEntity(db: Database, id: string, actor: Actor): Prom
     const pages = await networkBlockUses(tx, { legalEntityId: id });
     if (pages.length > 0) {
       throw new InvalidInputError(['form'], 'a block names the entity', 'in_blocks', { pages });
+    }
+    if (await entityRouted(tx, id)) {
+      throw new InvalidInputError(['form'], 'a routing rule names the entity', 'in_routing');
     }
     const removed = await tx
       .delete(schema.legalEntities)

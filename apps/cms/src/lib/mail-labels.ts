@@ -5,6 +5,8 @@ const kinds: Record<string, () => string> = {
   test: m.mail_kind_test,
   password_reset: m.mail_kind_password_reset,
   password_changed: m.mail_kind_password_changed,
+  inquiry_received: m.mail_kind_inquiry_received,
+  inquiry_assigned: m.mail_kind_inquiry_assigned,
 };
 const states: Record<string, () => string> = {
   pending: m.mail_state_pending,

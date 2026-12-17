@@ -26,6 +26,7 @@ import {
 } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
+import { queueMail } from '../../mail/outbox.ts';
 import { InvalidInputError } from '../site/values.ts';
 import { ADMIN_ROLE } from '../users/auth.ts';
 import type { Actor } from './definitions.ts';
@@ -270,7 +271,10 @@ export interface InquiryUpdate {
   assigneeId: string;
 }
 
-/** Sets the status and who follows up. Assigning is open to anyone who may edit. */
+/**
+ * Sets the status and who follows up. Assigning is open to anyone who may edit; the new assignee
+ * gets a mail, unless they took the inquiry themselves.
+ */
 export async function updateInquiry(
   db: Database,
   id: string,
@@ -293,6 +297,21 @@ export async function updateInquiry(
       .update(i)
       .set({ status, assigneeId, updatedAt: sql`now()` })
       .where(eq(i.id, id));
+    if (assigneeId && assigneeId !== before.assigneeId && assigneeId !== actor.id) {
+      const { users } = schema;
+      const [user] = await tx
+        .select({ email: users.email, locale: users.locale })
+        .from(users)
+        .where(eq(users.id, assigneeId));
+      if (user) {
+        await queueMail(tx, {
+          kind: 'inquiry_assigned',
+          to: user.email,
+          locale: user.locale === 'zh' ? 'zh' : 'en',
+          params: { inquiryId: id, by: actor.id },
+        });
+      }
+    }
     await audit(tx, {
       action: 'inquiries.update',
       actorId: actor.id,

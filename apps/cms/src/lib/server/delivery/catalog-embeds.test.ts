@@ -153,6 +153,7 @@ describe.skipIf(!baseUrl)('the catalog in pages, posts and menus', { timeout: 60
     downloads: [],
     relatedIds: [],
     sortOrder: 0,
+    defaultBusinessType: null,
     specs: {},
     ...patch,
   });

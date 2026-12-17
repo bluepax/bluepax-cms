@@ -23,6 +23,10 @@ export interface MailParams {
   password_reset: { resetId: string };
   /** Tells an account that its password was changed. */
   password_changed: { by: PasswordChangedBy; at: string };
+  /** A new inquiry, to the recipients of its routing rule (docs/adr/0045). */
+  inquiry_received: { inquiryId: string };
+  /** An inquiry was assigned to the recipient's account, by the account `by`. */
+  inquiry_assigned: { inquiryId: string; by: string };
 }
 
 /** Who set the new password: the owner of the mailbox, an admin, or the signed-in user. */

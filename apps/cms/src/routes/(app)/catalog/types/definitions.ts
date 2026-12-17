@@ -25,6 +25,8 @@ export function definitionError(code: string, form: unknown): string {
       return m.catalog_error_referenced({ count: details.count ?? 0 });
     case 'has_categories':
       return m.catalog_error_has_categories({ count: details.count ?? 0 });
+    case 'in_routing':
+      return m.catalog_error_in_routing();
     case 'too_many':
       return m.catalog_error_too_many();
     case 'media':

@@ -1,10 +1,12 @@
 // What each kind of mail says (docs/adr/0043). A mail is written when it is sent, from its
 // parameters and the records as they are then, in the recipient's language. A kind answers null
-// when there is nothing left to say (the reset link expired or was used): the mail then fails as
+// when there is nothing left to say (the reset link expired or was used, the inquiry was deleted): the mail then fails as
 // `expired` instead of arriving too late.
-import type { Executor } from '@bluepax/db';
+import { schema, type Executor } from '@bluepax/db';
+import { eq } from 'drizzle-orm';
 import { m } from '#lib/paraglide/messages.js';
 import { siteTimeZone } from '../instance.ts';
+import { inquiryMail } from '../modules/inquiries/mail.ts';
 import type { AdminLocale } from '../modules/users/auth.ts';
 import {
   resetLink,
@@ -92,6 +94,16 @@ const KINDS: { [K in MailKindName]: Writer<K> } = {
         { type: 'note', text: m.mail_changed_warning({}, { locale }) },
       ],
     };
+  },
+
+  inquiry_received: ({ inquiryId }, context) => inquiryMail(inquiryId, context),
+
+  async inquiry_assigned({ inquiryId, by }, context) {
+    const [user] = await context.db
+      .select({ name: schema.users.displayName })
+      .from(schema.users)
+      .where(eq(schema.users.id, by));
+    return inquiryMail(inquiryId, context, user?.name ?? null);
   },
 };
 

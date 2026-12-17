@@ -1099,6 +1099,8 @@ const itemColumns = {
   applications: it.applications,
   downloads: i.downloads,
   typeName: types.name,
+  itemBusinessType: i.defaultBusinessType,
+  typeBusinessType: types.defaultBusinessType,
 };
 
 interface ItemRow extends CardRow {
@@ -1107,6 +1109,8 @@ interface ItemRow extends CardRow {
   applications: string[];
   downloads: ItemDownload[];
   typeName: Localized;
+  itemBusinessType: string | null;
+  typeBusinessType: string | null;
 }
 
 function itemQuery(ctx: DeliveryContext) {
@@ -1125,6 +1129,14 @@ const DESCRIPTION_LENGTH = 160;
  * The full item of a language version (published, or any status for previews). A preview of a
  * working copy passes its content in `row` and the shared fields' working copy in `shared`.
  */
+/** The business type an inquiry about the item starts with, if the form offers it. */
+function defaultBusinessType(ctx: DeliveryContext, row: ItemRow): string | null {
+  if (!ctx.active.has('inquiries')) return null;
+  const offered = (key: string | null) =>
+    ctx.config.inquiries.businessTypes.some((type) => type.key === key && type.enabled);
+  return [row.itemBusinessType, row.typeBusinessType].find(offered) ?? null;
+}
+
 async function itemBody(
   ctx: DeliveryContext,
   row: ItemRow,
@@ -1237,6 +1249,7 @@ async function itemBody(
       (id) => catalogItems[id] ?? null,
     ),
     applications: row.applications,
+    defaultBusinessType: defaultBusinessType(ctx, row),
     gallery,
     downloads: row.downloads.flatMap((download) => {
       const file: Media | null = ctx.media.get(download.mediaId);
@@ -1312,6 +1325,7 @@ export async function catalogItemForPreview(ctx: DeliveryContext, id: string, lo
       brandId: shared.brandId,
       gallery: shared.gallery,
       downloads: shared.downloads,
+      itemBusinessType: shared.defaultBusinessType,
     }),
   };
   return {

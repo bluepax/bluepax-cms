@@ -27,11 +27,13 @@ export interface BlockOffer {
   blocks: BlockKey[];
   /** Active modules, for block features. */
   modules: ReadonlySet<string>;
+  /** Business types the inquiry form block may start with (docs/adr/0045). */
+  businessTypes: ReadonlySet<string>;
 }
 
 /** The blocks and features this instance offers (chapter 2, "可用区块"; chapter 3). */
 export function blockOffer(
-  config: Pick<InstanceConfig, 'blocks'>,
+  config: Pick<InstanceConfig, 'blocks' | 'inquiries'>,
   registry: ModuleRegistry,
   active: ReadonlySet<ModuleId>,
 ): BlockOffer {
@@ -44,6 +46,9 @@ export function blockOffer(
   return {
     blocks: BLOCK_KEYS.filter((key) => config.blocks.available.includes(key) && provided.has(key)),
     modules: active,
+    businessTypes: new Set(
+      config.inquiries.businessTypes.filter((type) => type.enabled).map((type) => type.key),
+    ),
   };
 }
 
@@ -137,6 +142,16 @@ export function parseBlocks(
       if (!sameJson(data[field], off) && !sameJson(data[field], previous[field])) {
         fields.push(`${at}.data.${field}`);
       }
+    }
+    const { businessType } = data;
+    // One that was switched off since stays until another is chosen.
+    if (
+      type === 'contact-cta' &&
+      typeof businessType === 'string' &&
+      !offer.businessTypes.has(businessType) &&
+      businessType !== previous.businessType
+    ) {
+      fields.push(`${at}.data.businessType`);
     }
     blocks.push({ id, type, data: parsed.data } as Block);
   });

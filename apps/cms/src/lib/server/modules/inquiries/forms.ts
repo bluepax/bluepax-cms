@@ -1,13 +1,14 @@
 // Turns the forms of the inquiries pages into service inputs. Validation happens in the
 // services; these helpers only read fields.
 import type { InquiryFieldType } from '@bluepax/presets';
-import { all, checked, integer, localizedText, numberOrNull, text } from '../site/forms.ts';
+import { all, checked, integer, lines, localizedText, numberOrNull, text } from '../site/forms.ts';
 import type {
   BusinessTypeInput,
   FieldInput,
   FormSettingsInput,
   TurnstileInput,
 } from './definitions.ts';
+import type { DefaultRuleInput, RuleInput } from './routing.ts';
 
 /**
  * Rows of a key, a name per content language and a switch: `<name>Key`, `<name>Label.<language>`
@@ -76,4 +77,24 @@ export function formSettingsInput(form: FormData): FormSettingsInput {
 
 export function turnstileInput(form: FormData): TurnstileInput {
   return { siteKey: text(form, 'turnstileSiteKey'), secret: text(form, 'turnstileSecret') };
+}
+
+export function defaultRuleInput(form: FormData): DefaultRuleInput {
+  return {
+    legalEntityId: text(form, 'legalEntityId') || null,
+    toAdmins: checked(form, 'toAdmins'),
+    emails: lines(form, 'emails'),
+    userIds: all(form, 'userIds').filter(Boolean),
+  };
+}
+
+/** `looksAt` is the condition, with the field's key for the condition `field`: `field:<key>`. */
+export function ruleInput(form: FormData): RuleInput {
+  const [condition = '', fieldKey = ''] = text(form, 'looksAt').split(':', 2);
+  return {
+    condition,
+    fieldKey: condition === 'field' ? fieldKey : '',
+    values: all(form, 'values').filter(Boolean),
+    ...defaultRuleInput(form),
+  };
 }

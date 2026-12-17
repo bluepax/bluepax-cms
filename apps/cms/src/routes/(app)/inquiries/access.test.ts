@@ -18,6 +18,9 @@ import * as exporting from './export/+server.ts';
 import * as fields from './fields/+page.server.ts';
 import * as editField from './fields/[key]/+page.server.ts';
 import * as newField from './fields/new/+page.server.ts';
+import * as routing from './routing/+page.server.ts';
+import * as editRule from './routing/[id]/+page.server.ts';
+import * as newRule from './routing/new/+page.server.ts';
 import * as settings from './settings/+page.server.ts';
 import * as stats from './stats/+page.server.ts';
 
@@ -72,6 +75,9 @@ const closed = collect([
   ['/inquiries/fields', fields],
   ['/inquiries/fields/new', newField],
   ['/inquiries/fields/[key]', editField],
+  ['/inquiries/routing', routing],
+  ['/inquiries/routing/new', newRule],
+  ['/inquiries/routing/[id]', editRule],
   ['/inquiries/settings', settings],
 ]);
 
@@ -96,6 +102,14 @@ describe('inquiries access', () => {
       '/inquiries/fields/[key] load',
       '/inquiries/fields/[key] ?/update',
       '/inquiries/fields/[key] ?/delete',
+      '/inquiries/routing load',
+      '/inquiries/routing ?/default_rule',
+      '/inquiries/routing ?/move',
+      '/inquiries/routing/new load',
+      '/inquiries/routing/new ?/default',
+      '/inquiries/routing/[id] load',
+      '/inquiries/routing/[id] ?/rule',
+      '/inquiries/routing/[id] ?/delete',
       '/inquiries/settings load',
       '/inquiries/settings ?/form',
       '/inquiries/settings ?/turnstile',

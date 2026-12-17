@@ -103,7 +103,7 @@ describe('pages module (unit)', () => {
       'rich-text',
     ]);
     const blog = blockOffer(
-      { blocks: { available: ['hero', 'rich-text'] } },
+      { ...corporate, blocks: { available: ['hero', 'rich-text'] } },
       registry,
       registry.resolveEnabled([]),
     );
@@ -136,6 +136,7 @@ describe('pages module (unit)', () => {
     const offer: BlockOffer = {
       blocks: ['hero', 'rich-text', 'contact-cta'],
       modules: new Set(['pages', 'media']),
+      businessTypes: new Set(['parts']),
     };
     const id = '11111111-1111-4111-8111-111111111111';
 
@@ -213,6 +214,22 @@ describe('pages module (unit)', () => {
       expect(
         parseBlocks([{ type: 'contact-cta', data: { showForm: true } }], withInquiries, new Map()),
       ).toHaveLength(1);
+    });
+
+    it('starts the inquiry form with a business type that is offered', () => {
+      const withInquiries = { ...offer, modules: new Set(['inquiries']) };
+      const block = (businessType: string) => ({
+        type: 'contact-cta',
+        data: { showForm: true, businessType },
+      });
+      const parse = (type: string, stored = new Map()) =>
+        parseBlocks([{ id, ...block(type) }], withInquiries, stored);
+      expect(parse('parts')).toHaveLength(1);
+      expect(() => parse('old')).toThrow(
+        expect.objectContaining({ details: { fields: ['blocks.0.data.businessType'] } }),
+      );
+      // One that was switched off since stays until another is chosen.
+      expect(parse('old', new Map([[id, block('old')]]))).toHaveLength(1);
     });
   });
 });

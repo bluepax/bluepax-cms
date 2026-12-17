@@ -147,6 +147,8 @@ export interface ItemShared {
   /** In the editor's order. */
   relatedIds: string[];
   sortOrder: number;
+  /** Business type an inquiry about the item starts with; null: its catalog type's. */
+  defaultBusinessType: string | null;
   /**
    * Spec values by spec ID. Values of specs that do not apply to the category (any more) stay
    * here and are neither shown nor given out (docs/adr/0037).
@@ -262,6 +264,8 @@ export function readShared(value: unknown): ItemShared {
     downloads,
     relatedIds: storedIds(stored.relatedIds),
     sortOrder: typeof stored.sortOrder === 'number' ? stored.sortOrder : 0,
+    defaultBusinessType:
+      typeof stored.defaultBusinessType === 'string' ? stored.defaultBusinessType : null,
     specs,
   };
 }
@@ -342,6 +346,7 @@ async function sharedOf(db: Executor, item: ItemRow): Promise<ItemShared> {
     downloads: item.downloads,
     relatedIds: related.map((r) => r.id),
     sortOrder: item.sortOrder,
+    defaultBusinessType: item.defaultBusinessType,
     specs,
   };
 }
@@ -809,6 +814,7 @@ const sharedSchema = z.strictObject({
     ),
   relatedIds: idList(MAX_RELATED),
   sortOrder,
+  defaultBusinessType: z.string().max(40).nullable().default(null),
   specs: z.record(z.uuid(), specValueSchema),
 });
 
@@ -995,6 +1001,16 @@ async function resolveShared(
     relatedIds = relatedIds.filter((id) => found.has(id));
   }
 
+  let { defaultBusinessType } = submitted;
+  if (defaultBusinessType !== null) {
+    const type = setup.businessTypes.find((entry) => entry.key === defaultBusinessType);
+    // One that was switched off stays until another is chosen; a removed one is left out.
+    if (strict && !type?.enabled && previous?.defaultBusinessType !== defaultBusinessType) {
+      failed.push('defaultBusinessType');
+    }
+    if (!type) defaultBusinessType = null;
+  }
+
   // Spec values.
   const applicable = await applicableSpecIds(tx, category);
   const candidates: Record<string, SpecValue> = {};
@@ -1086,6 +1102,7 @@ async function resolveShared(
       downloads: submitted.downloads,
       relatedIds,
       sortOrder: submitted.sortOrder,
+      defaultBusinessType,
       specs,
     },
     catalogTypeId: category.catalogTypeId,
@@ -1110,6 +1127,7 @@ async function writeShared(tx: Executor, itemId: string, resolved: Resolved): Pr
       gallery: shared.gallery,
       downloads: shared.downloads,
       sortOrder: shared.sortOrder,
+      defaultBusinessType: shared.defaultBusinessType,
       updatedAt: sql`now()`,
     })
     .where(eq(schema.catalogItems.id, itemId));
@@ -1193,6 +1211,7 @@ const emptyShared = (categoryId: string): ItemShared => ({
   downloads: [],
   relatedIds: [],
   sortOrder: 0,
+  defaultBusinessType: null,
   specs: {},
 });
 
@@ -2003,6 +2022,7 @@ const sharedFieldsOf = (s: ItemShared): ItemShared => ({
   downloads: s.downloads,
   relatedIds: s.relatedIds,
   sortOrder: s.sortOrder,
+  defaultBusinessType: s.defaultBusinessType,
   specs: s.specs,
 });
 

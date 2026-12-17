@@ -96,6 +96,17 @@ async function openResend(db: Executor, first: string): Promise<boolean> {
   return row !== undefined;
 }
 
+/** The mails of one inquiry, newest first, for admins on its page (docs/adr/0045). */
+export async function inquiryMails(db: Executor, inquiryId: string): Promise<MailSummary[]> {
+  const rows = await db
+    .select(columns)
+    .from(n)
+    .where(sql`${n.kind} like 'inquiry\\_%' and ${n.params} ->> 'inquiryId' = ${inquiryId}`)
+    .orderBy(desc(n.createdAt), desc(n.id))
+    .limit(MAIL_LIST_LIMIT);
+  return rows.map(({ status, ...row }) => ({ ...row, state: stateOf({ status, ...row }) }));
+}
+
 export async function getMail(db: Executor, id: string): Promise<MailDetail | null> {
   if (!z.uuid().safeParse(id).success) return null;
   const [row] = await db

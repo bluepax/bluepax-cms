@@ -11,6 +11,7 @@
     INQUIRY_STATUS_TEXT,
     inquiryStatusClass,
   } from '#lib/inquiries.ts';
+  import { mailKindLabel, mailStateLabel, mailStateVariant } from '#lib/mail-labels.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { failedFields, formatDateIn, keepValues, selectClass, textareaClass } from '#lib/ui.ts';
   import Notice from '../../settings/notice.svelte';
@@ -54,6 +55,7 @@
     [
       { label: m.inquiries_item(), value: item },
       { label: m.inquiries_office(), value: office },
+      { label: m.inquiries_entity(), value: inquiry.legalEntity?.name ?? '' },
       { label: m.inquiries_language(), value: inquiry.locale },
       { label: m.inquiries_source_url(), value: inquiry.sourceUrl },
       { label: m.inquiries_landing_url(), value: inquiry.landingUrl },
@@ -229,6 +231,32 @@
         {/if}
       </Card.Content>
     </Card.Root>
+
+    {#if data.mails}
+      <Card.Root data-inquiry-mails>
+        <Card.Header><Card.Title>{m.inquiries_mails()}</Card.Title></Card.Header>
+        <Card.Content class="grid gap-3 text-sm">
+          {#each data.mails as mail (mail.id)}
+            <div class="grid gap-1 border-b pb-3 last:border-0 last:pb-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <a
+                  href="/settings/email/{mail.id}"
+                  class="min-w-0 break-all underline underline-offset-4"
+                >
+                  {mail.recipient}
+                </a>
+                <Badge variant={mailStateVariant(mail.state)}>{mailStateLabel(mail.state)}</Badge>
+              </div>
+              <p class="text-muted-foreground text-xs">
+                {mailKindLabel(mail.kind)} · {formatDateIn(mail.createdAt, data.timeZone)}
+              </p>
+            </div>
+          {:else}
+            <p class="text-muted-foreground">{m.inquiries_mails_none()}</p>
+          {/each}
+        </Card.Content>
+      </Card.Root>
+    {/if}
 
     {#if data.may.delete}
       <form method="POST" action="?/delete" use:enhance class="grid gap-2">
