@@ -278,8 +278,10 @@ describe('reading an HTML form', () => {
 
   it('makes values the schema takes', () => {
     const values = read([
-      ...base,
+      ...base.filter(([name]) => name !== 'message'),
       ['company', ''],
+      // As browsers post a line break in a text area.
+      ['message', 'Hello\r\nthere'],
       ['businessType', 'parts'],
       ['fields.size', 'small'],
       ['fields.amount', '7'],
@@ -291,7 +293,7 @@ describe('reading an HTML form', () => {
     ]);
     expect(values).toEqual({
       name: 'Ada',
-      message: 'Hello',
+      message: 'Hello\nthere',
       email: 'ada@example.com',
       businessType: 'parts',
       fields: {

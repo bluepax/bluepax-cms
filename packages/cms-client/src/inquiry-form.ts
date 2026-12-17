@@ -262,7 +262,8 @@ export function readInquiryValues(
 ): InquiryValues {
   const text = (name: string) => {
     const value = data.get(name);
-    return typeof value === 'string' ? value.trim() : '';
+    // Browsers post a line break as two characters, but `maxlength` counts it as one.
+    return typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : '';
   };
   const values: InquiryValues = {};
   const custom: Record<string, unknown> = {};
