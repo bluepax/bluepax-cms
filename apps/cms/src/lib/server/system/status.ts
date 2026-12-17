@@ -33,6 +33,7 @@ import { activeModules } from '../instance.ts';
 import { mailCounts } from '../mail/log.ts';
 import { mailEnabled } from '../mail/outbox.ts';
 import { webhookState } from '../modules/api/webhooks.ts';
+import { pushCounts } from '../modules/inquiries/webhooks/addresses.ts';
 import { mirrorState, mirrorStats } from '../modules/media/mirror.ts';
 import { checkRunning, latestFinishedCheck } from '../modules/media/origin-check.ts';
 import { mediaDistribution } from '../modules/media/origin.ts';
@@ -362,8 +363,10 @@ async function diskCheck(deps: StatusDeps): Promise<DiskCheck> {
   return { ...findings, volumes: [...volumes.values()] };
 }
 
-async function webhooksCheck(db: Database, since: Date): Promise<WebhooksCheck> {
-  const [{ configured }, rows] = await Promise.all([
+/** With the pushes of inquiries while that module is on (docs/adr/0048). */
+async function webhooksCheck(deps: StatusDeps, since: Date): Promise<WebhooksCheck> {
+  const { db } = deps;
+  const [{ configured }, rows, inquiries] = await Promise.all([
     webhookState(db),
     db
       .select({
@@ -373,12 +376,16 @@ async function webhooksCheck(db: Database, since: Date): Promise<WebhooksCheck> 
       .from(schema.webhookDeliveries)
       .where(gte(schema.webhookDeliveries.createdAt, since))
       .groupBy(schema.webhookDeliveries.status),
+    activeModules(db, deps.registry).then((active) =>
+      active.has('inquiries') ? pushCounts(db, since) : null,
+    ),
   ]);
   const last24h = { delivered: 0, failed: 0, pending: 0 };
   for (const row of rows) last24h[row.status] = row.n;
   const findings = new Findings<WebhooksCheck['reasons'][number]>();
   if (last24h.failed > 0) findings.add('warn', 'failed_deliveries');
-  return { ...findings, configured, last24h };
+  if (inquiries && inquiries.last24h.failed > 0) findings.add('warn', 'failed_inquiry_deliveries');
+  return { ...findings, configured, last24h, inquiries };
 }
 
 /** Without SMTP settings no mail is written: nothing to warn about (docs/adr/0043). */
@@ -513,7 +520,7 @@ export async function systemStatus(deps: StatusDeps): Promise<SystemStatus> {
       backupsCheck(deps, now),
       offsiteCheck(deps, now),
       diskCheck(deps),
-      webhooksCheck(deps.db, since),
+      webhooksCheck(deps, since),
       mailCheck(deps.db, since),
       storageSyncCheck(deps.db, now),
       originCheckCheck(deps.db),

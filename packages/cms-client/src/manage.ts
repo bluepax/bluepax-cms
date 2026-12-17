@@ -75,7 +75,7 @@ export const BACKUPS_REASONS = [
   'last_failed',
 ] as const;
 export const DISK_REASONS = ['low_space', 'unavailable'] as const;
-export const WEBHOOKS_REASONS = ['failed_deliveries'] as const;
+export const WEBHOOKS_REASONS = ['failed_deliveries', 'failed_inquiry_deliveries'] as const;
 export const MAIL_REASONS = ['failed_mails'] as const;
 export const STORAGE_SYNC_REASONS = [
   'not_enabled',
@@ -223,6 +223,17 @@ export const webhooksCheckSchema = z
     last24h: z
       .object({ delivered: z.int(), failed: z.int(), pending: z.int() })
       .describe('Deliveries created in the last 24 hours, by state'),
+    inquiries: z
+      .object({
+        addresses: z.int().describe('Enabled push addresses'),
+        last24h: z
+          .object({ delivered: z.int(), failed: z.int(), pending: z.int() })
+          .describe('Pushes of inquiries created in the last 24 hours, by state; tests left out'),
+      })
+      .nullable()
+      .describe(
+        'Pushes of inquiries to their own addresses; null while the inquiries module is off',
+      ),
   })
   .register(managementRegistry, { id: 'WebhooksCheck' });
 
