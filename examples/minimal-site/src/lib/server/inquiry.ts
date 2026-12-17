@@ -4,6 +4,7 @@
 import {
   ATTRIBUTION_DAYS,
   createInquiryClient,
+  inquiryMayHaveArrived,
   isCmsError,
   readAttribution,
   updateAttribution,
@@ -86,8 +87,10 @@ export type InquiryProblem =
 export function submitProblem(cause: unknown): { status: number; problem: InquiryProblem } {
   if (!isCmsError(cause)) throw cause;
   if (cause.kind === 'rate_limited') return { status: 429, problem: 'rate_limited' };
-  console.error(`[cms] inquiry not sent: ${cause.kind} ${cause.code} (${cause.message})`);
-  // It may have arrived: sending it again could make two of it.
-  if (cause.kind === 'timeout') return { status: 504, problem: 'unsure' };
-  return { status: 503, problem: 'unavailable' };
+  const unsure = inquiryMayHaveArrived(cause);
+  const what = unsure ? 'not confirmed' : 'not sent';
+  console.error(`[cms] inquiry ${what}: ${cause.kind} ${cause.code} (${cause.message})`);
+  // "Not sent" only when that is certain. Otherwise the visitor is asked to send it once more:
+  // with the same `submissionId` the CMS keeps one of it.
+  return unsure ? { status: 504, problem: 'unsure' } : { status: 503, problem: 'unavailable' };
 }

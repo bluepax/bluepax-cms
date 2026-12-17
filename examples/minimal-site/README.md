@@ -60,7 +60,8 @@ robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
   address and passes it on with the form key; mistakes come back field by field with 422. Behind a
   proxy set `ADDRESS_HEADER` (e.g. `cf-connecting-ip`), or all visitors share one limit. With
   Turnstile set up in the CMS the widget is shown, which does need JavaScript, and the policy allows
-  `challenges.cloudflare.com` on pages with a form only.
+  `challenges.cloudflare.com` on pages with a form only. Every form has a number of its own, so a
+  visitor who got no confirmation can send it again and the CMS keeps one inquiry.
 - **Where visitors come from**: while there is a form, the first campaign (UTM), landing page and
   referring site and the latest ad click IDs are kept for 90 days in the first-party, HttpOnly cookie
   `bluepax_attribution` and sent along with an inquiry. Responses that set it are

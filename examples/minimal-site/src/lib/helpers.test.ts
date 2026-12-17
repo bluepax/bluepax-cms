@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { formatDate, formatDateTime, htmlLang, pageParam } from './format.ts';
 import { languageName, messages } from './i18n.ts';
 import { businessTypeRules, inquiryPath } from './inquiry.ts';
-import { imHref, isLocalPath, redirectTarget, safeHref } from './links.ts';
+import { imHref, isLocalPath, mailtoHref, redirectTarget, safeHref } from './links.ts';
 import { altOf, srcsetOf, variantUrl } from './media.ts';
 
 const CMS = 'http://cms.example.test';
@@ -25,6 +25,13 @@ describe('links', () => {
     ]) {
       expect(safeHref(bad), String(bad)).toBeNull();
     }
+  });
+
+  it('encodes what an e-mail address may contain', () => {
+    expect(mailtoHref('hello@example.test')).toBe('mailto:hello@example.test');
+    expect(mailtoHref('a?cc=b&c%d+e@example.test')).toBe(
+      'mailto:a%3Fcc%3Db%26c%25d%2Be@example.test',
+    );
   });
 
   it('tells own paths from other hosts', () => {

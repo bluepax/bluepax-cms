@@ -10,6 +10,11 @@ export function safeHref(value: string | null | undefined): string | null {
   return ['https://', 'http://', 'mailto:', 'tel:'].some((p) => lower.startsWith(p)) ? value : null;
 }
 
+/** A `mailto:` link. What an address has before the `@` may contain `?`, `&` and `%`. */
+export function mailtoHref(address: string): string {
+  return `mailto:${encodeURIComponent(address).replaceAll('%40', '@')}`;
+}
+
 /** A path of this frontend: no other host, no scheme. */
 export function isLocalPath(value: string): boolean {
   return value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\');

@@ -7,6 +7,9 @@ export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 /** On the element the widget goes into; hooks.server.ts looks for it. */
 export const TURNSTILE_MARK = 'class="cf-turnstile"';
 
+/** Name of the input that only robots fill in; it stands for nothing a browser would offer. */
+export const TRAP = 'leave-empty';
+
 const KEY = /^[a-z][a-z0-9-]*$/;
 
 /**

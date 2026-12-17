@@ -3,7 +3,7 @@
   import type { BlockContext, BlockOf } from '#lib/blocks.ts';
   import { countryName, messages } from '#lib/i18n.ts';
   import { inquiryPath } from '#lib/inquiry.ts';
-  import { safeHref } from '#lib/links.ts';
+  import { mailtoHref, safeHref } from '#lib/links.ts';
   import MediaImage from '../MediaImage.svelte';
 
   // 10 Service network (regions module): the site's legal entities and the offices grouped by
@@ -46,7 +46,7 @@
               </p>
             {/each}
             {#if entity.phone}<p><a href={tel(entity.phone)}>{entity.phone}</a></p>{/if}
-            {#if entity.email}<p><a href="mailto:{entity.email}">{entity.email}</a></p>{/if}
+            {#if entity.email}<p><a href={mailtoHref(entity.email)}>{entity.email}</a></p>{/if}
           </li>
         {/each}
       </ul>
@@ -83,7 +83,7 @@
                     </a>
                   {:else}
                     <strong>{t.contactOffice}</strong>
-                    {#if office.email}<a href="mailto:{office.email}">{office.email}</a>{/if}
+                    {#if office.email}<a href={mailtoHref(office.email)}>{office.email}</a>{/if}
                     {#if office.phone}<a href={tel(office.phone)}>{office.phone}</a>{/if}
                   {/if}
                 </p>
