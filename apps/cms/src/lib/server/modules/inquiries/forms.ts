@@ -82,9 +82,7 @@ export function turnstileInput(form: FormData): TurnstileInput {
 export function defaultRuleInput(form: FormData): DefaultRuleInput {
   return {
     legalEntityId: text(form, 'legalEntityId') || null,
-    toAdmins: checked(form, 'toAdmins'),
     emails: lines(form, 'emails'),
-    userIds: all(form, 'userIds').filter(Boolean),
   };
 }
 

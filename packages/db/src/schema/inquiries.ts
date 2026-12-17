@@ -11,7 +11,6 @@ import {
   integer,
   jsonb,
   pgTable,
-  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -162,9 +161,7 @@ export const inquiryRoutingRules = pgTable(
     legalEntityId: uuid('legal_entity_id').references(() => legalEntities.id, {
       onDelete: 'restrict',
     }),
-    /** Mail every admin account. */
-    toAdmins: boolean('to_admins').notNull().default(false),
-    /** Further addresses; accounts are in `inquiry_routing_users`. */
+    /** Who gets the mail: addresses only, which have nothing to do with accounts (docs/adr/0047). */
     emails: jsonb('emails').$type<string[]>().notNull().default([]),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
@@ -180,18 +177,4 @@ export const inquiryRoutingRules = pgTable(
       sql`${t.condition} in ('business_type', 'catalog_type', 'field')`,
     ),
   ],
-);
-
-/** Accounts a routing rule mails. */
-export const inquiryRoutingUsers = pgTable(
-  'inquiry_routing_users',
-  {
-    ruleId: uuid('rule_id')
-      .notNull()
-      .references(() => inquiryRoutingRules.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-  },
-  (t) => [primaryKey({ columns: [t.ruleId, t.userId] })],
 );

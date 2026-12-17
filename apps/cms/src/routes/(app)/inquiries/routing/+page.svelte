@@ -41,21 +41,9 @@
     );
     return `${named(field?.label, rule.fieldKey)}: ${names.join(separator)}`;
   }
-  const who = (rule: Rule) =>
-    [
-      ...(rule.toAdmins ? [m.inquiries_routing_admins()] : []),
-      ...rule.userIds.map(
-        (id) => data.options.accounts.find((account) => account.id === id)?.name ?? '—',
-      ),
-      ...rule.emails,
-    ].join(m.list_separator());
   const entityName = (id: string | null) =>
     id ? named(data.options.entities.find((entity) => entity.id === id)?.names, '—') : '—';
-  const nobody = $derived(
-    !data.fallback.toAdmins &&
-      data.fallback.userIds.length === 0 &&
-      data.fallback.emails.length === 0,
-  );
+  const nobody = $derived(data.fallback.emails.length === 0);
 </script>
 
 <svelte:head>
@@ -112,7 +100,9 @@
                 {when(rule)}
               </a>
             </Table.Cell>
-            <Table.Cell class="break-words whitespace-normal">{who(rule)}</Table.Cell>
+            <Table.Cell class="break-words whitespace-normal">
+              {rule.emails.join(m.list_separator())}
+            </Table.Cell>
             <Table.Cell class="whitespace-normal">{entityName(rule.legalEntityId)}</Table.Cell>
             <Table.Cell>
               <form method="POST" action="?/move" use:enhance class="flex justify-end gap-1">

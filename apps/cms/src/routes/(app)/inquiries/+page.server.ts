@@ -6,6 +6,7 @@ import {
   listInquiries,
 } from '#lib/server/modules/inquiries/inquiries.ts';
 import { INQUIRIES_EXPORT, INQUIRIES_VIEW } from '#lib/server/modules/inquiries/manifest.ts';
+import { defaultRuleEmpty } from '#lib/server/modules/inquiries/routing.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
 import { getDatabase } from '#lib/server/runtime.ts';
 import type { PageServerLoad } from './$types';
@@ -20,6 +21,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     filter,
     list: await listInquiries(db, filter, site.timezone, Number(url.searchParams.get('page')) || 1),
     assignees: await assignees(db),
+    // Most inquiries are handled by mail: say so as long as nobody would get one.
+    nobodyTold: await defaultRuleEmpty(db),
     canExport: can(user, INQUIRIES_EXPORT),
   };
 };
