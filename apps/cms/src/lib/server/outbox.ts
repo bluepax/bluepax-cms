@@ -1,5 +1,6 @@
-// What the webhook, mail and inquiry push outboxes share (docs/adr/0022, 0043, 0048): their rows are written in the
-// transaction of a change, handed to a queue by the worker and kept for a while once finished.
+// What the outboxes of webhooks, mails and inquiry pushes share (docs/adr/0022, 0043, 0048): their
+// rows are written in the transaction of a change, handed to a queue by the worker and kept for a
+// while once finished.
 import { schema, type Database, type Executor } from '@bluepax/db';
 import { and, asc, eq, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
 
