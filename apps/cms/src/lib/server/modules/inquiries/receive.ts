@@ -3,6 +3,7 @@
 // and the inquiry is stored together with the mails its routing rule asks for (docs/adr/0045).
 // The HTTP layer (lib/server/inquiry/http.ts) has checked the form
 // key, so the visitor's address and browser it passes on can be trusted.
+import { createHash } from 'node:crypto';
 import {
   CLICK_IDS,
   validateInquiry,
@@ -24,8 +25,8 @@ import { canonicalLocale } from '@bluepax/presets';
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { InstanceSettings } from '../../instance.ts';
-import { queueMail } from '../../mail/outbox.ts';
-import { formVersion, inquirySchema } from './form.ts';
+import { formVersion, inquirySchema, unorderedJson } from './form.ts';
+import { announceInquiry } from './notify.ts';
 import { routeInquiry } from './routing.ts';
 import { activeSiteKey, verifyTurnstile, type TurnstileOptions } from './turnstile.ts';
 
@@ -96,6 +97,30 @@ async function officeSnapshot(
   return office ? { name: office.name[locale] ?? Object.values(office.name)[0] ?? '' } : null;
 }
 
+/**
+ * What makes two submissions the same one sent twice: the number the frontend gave the form and
+ * what the visitor sent with it. A visitor who changed something sends another inquiry, also when
+ * a cached page gave two of them the same number.
+ */
+function submissionKey(submission: Submission, locale: string, honeypot: boolean): string | null {
+  const { submissionId, values, catalogItemId = null, officeId = null } = submission;
+  if (!submissionId) return null;
+  const content = [locale, honeypot, catalogItemId, officeId].map((part) => JSON.stringify(part));
+  return createHash('sha256')
+    .update([submissionId.toLowerCase(), ...content, unorderedJson(values)].join('\n'))
+    .digest('hex');
+}
+
+/** The answer an earlier submission with this key got; null when there was none. */
+async function earlierReceipt(db: Executor, key: string): Promise<InquiryReceipt | null> {
+  const { inquiries } = schema;
+  const [row] = await db
+    .select({ id: inquiries.id, createdAt: inquiries.createdAt })
+    .from(inquiries)
+    .where(eq(inquiries.submissionKey, key));
+  return row ? { id: row.id, receivedAt: row.createdAt.toISOString() } : null;
+}
+
 export async function receiveInquiry(
   submission: Submission,
   visitor: Visitor,
@@ -105,6 +130,12 @@ export async function receiveInquiry(
   const codes = config.languages.content.map((language) => language.code);
   const locale = canonicalLocale(submission.locale);
   if (!locale || !codes.includes(locale)) return { status: 'invalid_locale', languages: codes };
+
+  const honeypot = text(submission.honeypot) !== '';
+  const key = submissionKey(submission, locale, honeypot);
+  // Before everything that could refuse it now: the Turnstile token was used up the first time.
+  const earlier = key && (await earlierReceipt(db, key));
+  if (earlier) return { status: 'received', inquiry: earlier };
 
   const form = inquirySchema(config.inquiries);
   if (submission.formVersion !== formVersion(form)) return { status: 'outdated' };
@@ -116,14 +147,17 @@ export async function receiveInquiry(
   const limited = options.limit();
   if (limited) return { status: 'limited', retryAfterMs: limited.retryAfterMs };
 
-  const honeypot = text(submission.honeypot) !== '';
   let turnstile: TurnstileState = 'off';
   // A robot in the honeypot gets its success without asking Cloudflare.
   if (!honeypot && (await activeSiteKey(db, config.inquiries))) {
     const token = text(submission.turnstileToken);
     if (!token) return { status: 'turnstile' };
     const verdict = await verifyTurnstile(db, token, visitor.ip, options.turnstile);
-    if (verdict === 'failed') return { status: 'turnstile' };
+    if (verdict === 'failed') {
+      // A double click sends one token twice, and it is good for one of them only.
+      const stored = key && (await earlierReceipt(db, key));
+      return stored ? { status: 'received', inquiry: stored } : { status: 'turnstile' };
+    }
     turnstile = verdict;
   }
 
@@ -140,7 +174,7 @@ export async function receiveInquiry(
 
   const fields = Object.fromEntries(
     Object.entries(values.fields ?? {})
-      .map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value] as const)
+      .map(([name, value]) => [name, typeof value === 'string' ? value.trim() : value] as const)
       .filter(([, value]) => value !== ''),
   );
   const businessType = text(values.businessType);
@@ -160,6 +194,7 @@ export async function receiveInquiry(
       .values({
         status: honeypot ? 'spam' : 'new',
         honeypotAt: honeypot ? now : null,
+        submissionKey: key,
         locale,
         name: text(values.name),
         message: text(values.message),
@@ -192,18 +227,18 @@ export async function receiveInquiry(
         createdAt: now,
         updatedAt: now,
       })
+      // The same one sent twice at once: this waits for the other and then stores nothing.
+      .onConflictDoNothing({ target: schema.inquiries.submissionKey })
       .returning({ id: schema.inquiries.id });
-    for (const { to, locale: language } of route?.recipients ?? []) {
-      await queueMail(tx, {
-        kind: 'inquiry_received',
-        to,
-        locale: language,
-        params: { inquiryId: row!.id },
-      });
+    if (!row) {
+      const stored = key && (await earlierReceipt(tx, key));
+      if (!stored) throw new Error('the same submission was stored and deleted meanwhile');
+      return { status: 'received', inquiry: stored };
     }
+    if (route) await announceInquiry(tx, row.id, route);
     return {
       status: 'received',
-      inquiry: { id: row!.id, receivedAt: now.toISOString() },
+      inquiry: { id: row.id, receivedAt: now.toISOString() },
     };
   });
 }

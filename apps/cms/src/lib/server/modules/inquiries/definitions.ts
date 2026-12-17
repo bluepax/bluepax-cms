@@ -5,6 +5,7 @@
 //
 // Keys cannot change once saved, nor can a field's type: inquiries hold values under them. What
 // is in use can be switched off but not removed, so old inquiries keep their labels.
+import { createHash } from 'node:crypto';
 import { schema, type Database, type Executor } from '@bluepax/db';
 import {
   hasOptions,
@@ -125,11 +126,21 @@ async function businessTypesInUse(tx: Executor, keys: readonly string[]): Promis
 
 export type BusinessTypeInput = Pick<BusinessType, 'key' | 'name' | 'enabled'>;
 
-/** Replaces the list of business types; its order is the order of the form. */
+/** Stands for the list of business types as a page showed it. */
+export function businessTypesStamp(types: readonly BusinessType[]): string {
+  return createHash('sha256').update(JSON.stringify(types)).digest('hex').slice(0, 16);
+}
+
+/**
+ * Replaces the list of business types; its order is the order of the form. `seen` is the stamp of
+ * the list the admin worked on: when somebody saved another one since, nothing is written
+ * (`changed_since`), or the type they added would be gone (docs/adr/0046).
+ */
 export async function saveBusinessTypes(
   db: Database,
   input: readonly BusinessTypeInput[],
   actor: Actor,
+  seen?: string,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const { primary } = await contentLanguages(tx);
@@ -138,20 +149,22 @@ export async function saveBusinessTypes(
     );
     if (missing.length > 0) throw new InvalidInputError(missing);
     const kept = new Set(input.map((type) => type.key));
-    const current = (await instanceSettings(tx)).inquiries;
-    const removed = current.businessTypes.map((type) => type.key).filter((key) => !kept.has(key));
-    const inFields = removed.filter((key) =>
-      current.fields.some((field) => field.businessTypes.includes(key)),
-    );
-    if (inFields.length > 0) {
-      throw new InvalidInputError(['businessTypes'], 'business types in use', 'type_in_field', {
-        keys: inFields,
-      });
-    }
-    const { before, after, changed } = await change(tx, (section) => ({
-      ...section,
-      businessTypes: input,
-    }));
+    let removed: string[] = [];
+    const { before, after, changed } = await change(tx, (section) => {
+      if (seen !== undefined && seen !== businessTypesStamp(section.businessTypes)) {
+        throw new InvalidInputError(['businessTypes'], 'changed by someone else', 'changed_since');
+      }
+      removed = section.businessTypes.map((type) => type.key).filter((key) => !kept.has(key));
+      const inFields = removed.filter((key) =>
+        section.fields.some((field) => field.businessTypes.includes(key)),
+      );
+      if (inFields.length > 0) {
+        throw new InvalidInputError(['businessTypes'], 'business types in use', 'type_in_field', {
+          keys: inFields,
+        });
+      }
+      return { ...section, businessTypes: input };
+    });
     if (!changed) return;
     // After the configuration's lock, so nothing starts to use one in between unseen.
     const routed = await routedValues(tx, 'business_type', removed);

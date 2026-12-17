@@ -16,8 +16,8 @@ const EMAIL_MAX = 254;
 const PHONE_MAX = 64;
 export const MESSAGE_MAX = 10_000;
 
-/** Digits and what people write between them, `ext` and `x` included. */
-const PHONE = '^[0-9+()./#,;*xXeEtT -]+$';
+/** Digits and what people write between them, `ext` and `x` included; at least one digit. */
+const PHONE = '^[+()./#,;*xXeEtT -]*[0-9][0-9+()./#,;*xXeEtT -]*$';
 const ONE_LINE = '^[^\\r\\n]*$';
 
 const line = (max: number, required: boolean, min: number | null = null): InquirySchema => ({
@@ -71,6 +71,17 @@ export function offeredBusinessTypes(config: InquiriesConfig) {
   return config.builtIn.businessType.enabled
     ? config.businessTypes.filter((type) => type.enabled)
     : [];
+}
+
+/**
+ * The business type a form opens with: one the form offers, else none. For whatever the content
+ * names — a catalog type or item, or an inquiry block.
+ */
+export function preselectedBusinessType(
+  config: InquiriesConfig,
+  key: string | null,
+): string | null {
+  return offeredBusinessTypes(config).some((type) => type.key === key) ? key : null;
 }
 
 /** Custom fields that can appear: switched on, and for a business type that is offered. */
@@ -140,8 +151,25 @@ export function inquirySchema(config: InquiriesConfig): InquirySchema {
   };
 }
 
+/**
+ * JSON that is the same for the same content in any order. Only for values whose lists are sets:
+ * in the form's schema (`enum`, `required`, `allOf`) and in the answers of an inquiry.
+ */
+export function unorderedJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(unorderedJson).sort().join(',')}]`;
+  if (typeof value === 'object' && value !== null) {
+    const entries = Object.entries(value).filter(([, inner]) => inner !== undefined);
+    return `{${entries
+      .map(([key, inner]) => `${JSON.stringify(key)}:${unorderedJson(inner)}`)
+      .sort()
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/** Changes with the rules only: moving fields, business types or options around keeps it. */
 export function formVersion(schema: InquirySchema): string {
-  return createHash('sha256').update(JSON.stringify(schema)).digest('hex').slice(0, 16);
+  return createHash('sha256').update(unorderedJson(schema)).digest('hex').slice(0, 16);
 }
 
 /** A text in a language, else in the primary one, else `fallback`. */

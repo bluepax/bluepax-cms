@@ -484,6 +484,94 @@ describe.skipIf(!baseUrl)('inquiry routing', { timeout: 60_000 }, () => {
     });
   });
 
+  describe('an inquiry the honeypot stopped', () => {
+    const kinds = async (id: string) =>
+      (await inquiryMails(db, id)).map((mail) => `${mail.kind} ${mail.recipient}`).sort();
+    const set = (id: string, status: string, assigneeId = '') =>
+      updateInquiry(db, id, { status, assigneeId }, actor);
+
+    it('goes by the rules once it is taken out of the spam, and is told about once', async () => {
+      await saveRule(
+        db,
+        null,
+        rule({ condition: 'catalog_type', values: [pumps], legalEntityId: entityId }),
+        actor,
+      );
+      const id = await submit({ honeypot: 'x', catalogItemId: pumpItem });
+      await set(id, 'spam', editor);
+      expect(await kinds(id)).toEqual(['inquiry_assigned editor@example.com']);
+      await set(id, 'in_progress', editor);
+      const told = ['inquiry_assigned editor@example.com', 'inquiry_received parts@example.com'];
+      expect(await kinds(id)).toEqual(told);
+      expect(await row(id)).toMatchObject({
+        legalEntityId: entityId,
+        legalEntity: { name: 'Example Trading Ltd' },
+      });
+      const released = (await listAudit(db, { limit: 1 }))[0]!;
+      expect(released.details).toMatchObject({ released: true });
+
+      await set(id, 'spam', editor);
+      await set(id, 'new', editor);
+      expect(await kinds(id)).toEqual(told);
+    });
+
+    it('is told about once when two take it out together', async () => {
+      for (let round = 0; round < 5; round++) {
+        const id = await submit({ honeypot: 'x' });
+        const seen = { status: 'spam', assigneeId: '' };
+        const results = await Promise.allSettled(
+          ['new', 'in_progress'].map((status) =>
+            updateInquiry(db, id, { ...seen, status, seen }, actor),
+          ),
+        );
+        expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+        expect(await kinds(id)).toEqual(['inquiry_received owner@example.com']);
+      }
+    });
+
+    it('sends one mail to whoever it is assigned to in the same step', async () => {
+      await saveRule(
+        db,
+        null,
+        rule({ values: ['service'], emails: ['EDITOR@example.com', 'sales@example.com'] }),
+        actor,
+      );
+      const id = await submit({ honeypot: 'x' });
+      await set(id, 'new', editor);
+      expect(await kinds(id)).toEqual([
+        'inquiry_assigned editor@example.com',
+        'inquiry_received sales@example.com',
+      ]);
+    });
+
+    it('changes nothing when the mails cannot be queued', async () => {
+      const id = await submit({ honeypot: 'x' });
+      await db.execute(sql`alter table notification_log rename to notification_log_away`);
+      try {
+        await expect(set(id, 'new')).rejects.toThrow();
+      } finally {
+        await db.execute(sql`alter table notification_log_away rename to notification_log`);
+      }
+      expect(await row(id)).toMatchObject({ status: 'spam', releasedAt: null });
+      await set(id, 'new');
+      expect(await kinds(id)).toEqual(['inquiry_received owner@example.com']);
+    });
+
+    it('is no different from others when a person marked it', async () => {
+      const id = await submit();
+      await set(id, 'spam');
+      await set(id, 'new');
+      expect(await kinds(id)).toEqual(['inquiry_received owner@example.com']);
+    });
+  });
+
+  it('tells about an inquiry sent twice once', async () => {
+    const twice = { submissionId: '22222222-2222-4222-8222-222222222222' };
+    const ids = await Promise.all([submit(twice), submit(twice), submit(twice)]);
+    expect(new Set(ids).size).toBe(1);
+    expect(await told(ids[0]!)).toEqual(['owner@example.com']);
+  });
+
   describe('rules', () => {
     it('refuses what does not exist and rules without a recipient', async () => {
       await createField(db, { ...region, key: 'note', type: 'text', options: [] }, actor);
@@ -614,6 +702,90 @@ describe.skipIf(!baseUrl)('inquiry routing', { timeout: 60_000 }, () => {
       } finally {
         await other.end();
       }
+    });
+  });
+
+  describe('rebuilding from the configuration', () => {
+    const rebuild = async (config: InstanceConfig, email = 'owner@example.com') => {
+      const other = createPool(await freshTestDatabase(baseUrl!, 'inquiry_routing_copy'), 2);
+      try {
+        await runMigrations(other, migrationSets(migrations, migrationSetNames()));
+        const copy = createDatabase(other);
+        const { adminId } = await initializeInstance(
+          copy,
+          validateConfig(JSON.parse(JSON.stringify(config))),
+          {
+            registry,
+            source: 'wizard',
+            admin: {
+              email,
+              displayName: 'Owner',
+              password: 'a long enough password',
+              locale: 'en',
+            },
+          },
+        );
+        return { adminId, routing: await readRouting(copy) };
+      } finally {
+        await other.end();
+      }
+    };
+
+    it('leaves out disabled accounts, and never leaves a rule without anybody', async () => {
+      await saveRule(db, null, rule({ emails: [], userIds: [editor] }), actor);
+      await saveRule(
+        db,
+        null,
+        rule({
+          values: ['service'],
+          emails: ['sales@example.com'],
+          userIds: [editor, otherEditor],
+        }),
+        actor,
+      );
+      const nobody = { legalEntityId: null, toAdmins: false, emails: [], userIds: [] };
+      await saveDefaultRule(db, { ...nobody, userIds: [editor] }, actor);
+      await setUserDisabled(db, actor.id, editor, true);
+      const config = await exportInstanceConfig(db);
+      expect(config.inquiryRouting).toEqual({
+        rules: [
+          { when: 'businessType', values: ['parts'], admins: true, emails: [] },
+          {
+            when: 'businessType',
+            values: ['service'],
+            admins: false,
+            emails: ['sales@example.com', 'other@example.com'],
+          },
+        ],
+        default: { admins: true, emails: [] },
+      });
+      validateConfig(JSON.parse(JSON.stringify(config)));
+
+      // Nobody on purpose stays nobody.
+      await saveDefaultRule(db, nobody, actor);
+      expect((await exportInstanceConfig(db)).inquiryRouting.default).toEqual({
+        admins: false,
+        emails: [],
+      });
+    });
+
+    it('finds the accounts that exist by their address', async () => {
+      await saveRule(
+        db,
+        null,
+        rule({ emails: ['Owner@Example.com', 'sales@example.com'], userIds: [editor] }),
+        actor,
+      );
+      await saveDefaultRule(
+        db,
+        { legalEntityId: null, toAdmins: false, emails: [], userIds: [actor.id] },
+        actor,
+      );
+      const { adminId, routing } = await rebuild(await exportInstanceConfig(db));
+      expect(routing.rules).toMatchObject([
+        { userIds: [adminId], emails: ['sales@example.com', 'editor@example.com'] },
+      ]);
+      expect(routing.fallback).toMatchObject({ userIds: [adminId], emails: [], toAdmins: false });
     });
   });
 

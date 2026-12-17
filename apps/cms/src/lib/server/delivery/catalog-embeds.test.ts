@@ -35,7 +35,12 @@ import { listAudit } from '../audit.ts';
 import { setAvailableBlocks } from '../available-blocks.ts';
 import { emptySeo } from '../content/seo.ts';
 import { InvalidInputError } from '../modules/site/values.ts';
-import { activeModules, exportInstanceConfig, initializeInstance } from '../instance.ts';
+import {
+  activeModules,
+  exportInstanceConfig,
+  initializeInstance,
+  instanceSettings,
+} from '../instance.ts';
 import { offerArrivedBlocks, switchModule } from '../module-switches.ts';
 import { migrationSetNames, registry } from '../modules.ts';
 import { previewSecret, rotatePreviewSecret } from '../modules/api/frontend.ts';
@@ -65,6 +70,7 @@ import {
 } from '../modules/catalog/references.ts';
 import { deleteType, updateType } from '../modules/catalog/types.ts';
 import { replaceMedia, uploadMedia, type MediaContext } from '../modules/media/library.ts';
+import { saveBusinessTypes, saveFormSettings } from '../modules/inquiries/definitions.ts';
 import { PageError } from '../modules/pages/errors.ts';
 import {
   createPage,
@@ -75,6 +81,7 @@ import {
   publishPage,
   rollbackTranslation,
   saveTranslation,
+  deletePage,
 } from '../modules/pages/pages.ts';
 import { PostError } from '../modules/posts/errors.ts';
 import { createPost, getPost, savePost } from '../modules/posts/posts.ts';
@@ -610,6 +617,29 @@ describe.skipIf(!baseUrl)('the catalog in pages, posts and menus', { timeout: 60
       // and the cards of all rich text with one read of the items and one of their specs.
       expect((await counted('full')) - plain).toBe(FULL_PAGE_QUERIES);
     });
+  });
+
+  it('starts the form of a contact block with a business type it offers, or none', async () => {
+    const types = (enabled: boolean) => [{ key: 'parts', name: { en: 'Parts' }, enabled }];
+    const data = { showForm: true, businessType: 'parts' };
+    await saveBusinessTypes(db, types(true), actor);
+    const id = await page('contact-form', [{ type: 'contact-cta', data }]);
+    const given = async () => (await delivered('contact-form')).blocks[0]!.data.businessType;
+    try {
+      expect(await given()).toBe('parts');
+      await saveBusinessTypes(db, types(false), actor);
+      expect(await given()).toBeNull();
+      await saveBusinessTypes(db, types(true), actor);
+      const { builtIn, rateLimit } = (await instanceSettings(db)).inquiries;
+      const off = { ...builtIn, businessType: { ...builtIn.businessType, enabled: false } };
+      await saveFormSettings(db, { builtIn: off, rateLimit }, actor);
+      expect(await given()).toBeNull();
+      await saveFormSettings(db, { builtIn, rateLimit }, actor);
+      expect(await given()).toBe('parts');
+    } finally {
+      await deletePage(db, id, actor);
+      await saveBusinessTypes(db, [], actor);
+    }
   });
 
   describe('catalog item cards in rich text', () => {

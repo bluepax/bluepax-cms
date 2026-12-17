@@ -2,6 +2,7 @@
 // `POST /api/inquiry/v1/inquiries` — called through the published SDK — to the list, the export
 // and the deletion. Turnstile is a local stand-in; nothing leaves the machine. Integration
 // test: needs a PostgreSQL server (TEST_DATABASE_URL).
+import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +37,7 @@ import { saveLanguages } from '../site/settings.ts';
 import { InvalidInputError } from '../site/values.ts';
 import { createUser } from '../users/accounts.ts';
 import {
+  businessTypesStamp,
   createField,
   deleteField,
   moveField,
@@ -69,6 +71,15 @@ const migrations = fileURLToPath(
 const CMS = 'https://cms.example.com';
 const KEY = Buffer.alloc(32, 7);
 const DAY = 24 * 60 * 60 * 1000;
+/** The columns of an inquiry that have no default. */
+const BLANK = {
+  locale: 'en',
+  name: 'Ada Example',
+  message: 'Hello',
+  email: 'ada@example.com',
+  clientIp: '203.0.113.50',
+  turnstile: 'off' as const,
+};
 
 describe.skipIf(!baseUrl)('inquiries module', { timeout: 60_000 }, () => {
   let pool: ReturnType<typeof createPool>;
@@ -422,6 +433,152 @@ describe.skipIf(!baseUrl)('inquiries module', { timeout: 60_000 }, () => {
     });
   });
 
+  describe('texts nobody typed like that', () => {
+    const half = '\ud83d';
+
+    it('takes half a character anywhere, and never fails on it', async () => {
+      await createField(db, field({ key: 'po' }), actor);
+      const id = await submit({
+        values: { name: `Ada ${half}`, message: `Hello ${half}`, fields: { po: `A${half}` } },
+        sourceUrl: `https://www.example.com/${half}`,
+        attribution: {
+          utm: { source: `news${half}`, campaign: `${'x'.repeat(299)}😀` },
+          clickIds: { gclid: `abc${half}` },
+          landingUrl: `https://www.example.com/?q=${half}`,
+          referrerDomain: `search${half}.example`,
+        },
+      });
+      expect(await row(id)).toMatchObject({
+        name: 'Ada \ufffd',
+        message: 'Hello \ufffd',
+        fields: { po: 'A\ufffd' },
+        utmSource: 'news\ufffd',
+        // Cut before the character that does not fit, not in it.
+        utmCampaign: 'x'.repeat(299),
+        clickIds: { gclid: 'abc\ufffd' },
+      });
+    });
+
+    it('drops what is wrong about the origin piece by piece, and takes the inquiry', async () => {
+      const id = await submit({
+        sourceUrl: 7,
+        attribution: {
+          utm: { source: 5, medium: 'cpc\0', campaign: null },
+          clickIds: { gclid: ['x'], msclkid: 'm\0s' },
+          landingUrl: {},
+          referrerDomain: 'search.example',
+        },
+      } as never);
+      expect(await row(id)).toMatchObject({
+        sourceUrl: '',
+        utmSource: '',
+        utmMedium: 'cpc',
+        clickIds: { msclkid: 'ms' },
+        landingUrl: '',
+        referrerDomain: 'search.example',
+      });
+      for (const attribution of ['x', [1], { utm: 'x', clickIds: 3 }, null]) {
+        limiters = new InquiryLimiters();
+        expect((await row(await submit({ attribution } as never))).utmSource).toBe('');
+      }
+    });
+
+    it('refuses a body nested without end', async () => {
+      const deep = `${'['.repeat(50_000)}${']'.repeat(50_000)}`;
+      const body = JSON.stringify(await inquiry()).replace('"Ada Example"', deep);
+      const response = await handle(
+        new Request(`${CMS}/api/inquiry/v1/inquiries`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${formKey}`, 'X-BluePax-Client-IP': '203.0.113.60' },
+          body,
+        }),
+      );
+      expect(response.status).toBe(400);
+    });
+
+    it('needs a digit in a phone number', async () => {
+      for (const phone of ['---', '( )', 'ext']) {
+        expect(await client().submit(await inquiry({ values: { phone } }), visitor)).toMatchObject({
+          status: 'invalid',
+          errors: [{ field: 'phone', code: 'format' }],
+        });
+      }
+      expect((await row(await submit({ values: { phone: '(+1) 555 ext. 7' } }))).phone).toBe(
+        '(+1) 555 ext. 7',
+      );
+    });
+  });
+
+  describe('the same submission sent again', () => {
+    const submissionId = '22222222-2222-4222-8222-222222222222';
+    const send = async (change: Partial<InquiryRequest> = {}) => {
+      const result = await client().submit(await inquiry({ submissionId, ...change }), visitor);
+      if (result.status !== 'received') throw new Error(JSON.stringify(result));
+      return result.inquiry;
+    };
+    const stored = () => db.$count(schema.inquiries);
+
+    it('gets the first answer and is stored once', async () => {
+      const first = await send();
+      expect(await send()).toEqual(first);
+      // Where it came from is no part of it, nor is the order of the answers.
+      const { values, ...rest } = await inquiry({ submissionId, sourceUrl: null });
+      const backwards = Object.fromEntries(Object.entries(values).reverse());
+      expect(await client().submit({ ...rest, values: backwards }, visitor)).toEqual({
+        status: 'received',
+        inquiry: first,
+      });
+      expect(await stored()).toBe(1);
+      expect(await row(first.id)).toMatchObject({ sourceUrl: expect.stringContaining('/contact') });
+    });
+
+    it('is another inquiry with anything changed, or without a number', async () => {
+      const ids = [await send()];
+      ids.push(await send({ values: { message: 'Please send two quotes.' } }));
+      ids.push(await send({ locale: 'zh-CN' }));
+      ids.push(await send({ submissionId: '33333333-3333-4333-8333-333333333333' }));
+      ids.push(await send({ submissionId: null }));
+      limiters = new InquiryLimiters();
+      ids.push(await send({ submissionId: 'not a number' }));
+      ids.push(await send({ submissionId: 'not a number' }));
+      expect(new Set(ids.map(({ id }) => id)).size).toBe(7);
+      expect(await stored()).toBe(7);
+    });
+
+    it('is stored once when both come at the same moment', async () => {
+      for (let round = 0; round < 5; round++) {
+        limiters = new InquiryLimiters();
+        await db.delete(schema.inquiries);
+        const answers = await Promise.all([send(), send(), send(), send()]);
+        expect(new Set(answers.map(({ id }) => id)).size).toBe(1);
+        expect(await stored()).toBe(1);
+      }
+    });
+
+    it('is answered although the form has changed, the limit is reached or the token is used', async () => {
+      await saveTurnstile(db, { siteKey: '0x4AAA', secret: 'test-secret' }, KEY, actor);
+      const body = await inquiry({ submissionId, turnstileToken: 'once' });
+      const first = await client().submit(body, visitor);
+      expect(first.status).toBe('received');
+      verdict.body = JSON.stringify({ success: false, 'error-codes': ['timeout-or-duplicate'] });
+      await createField(db, field({ key: 'new', required: true }), actor);
+      for (let n = 0; n < 8; n++) expect(await client().submit(body, visitor)).toEqual(first);
+      expect(asked).toHaveLength(1);
+      // They did not use up the visitor's submissions.
+      await saveTurnstile(db, { siteKey: '', secret: '' }, KEY, actor);
+      for (let n = 0; n < 4; n++) {
+        await submit({ values: { fields: { new: 'x' } } });
+      }
+    });
+
+    it('never gives the key out with the inquiry list', async () => {
+      const { id } = await send();
+      expect(JSON.stringify(await listInquiries(db, all(), 'UTC'))).not.toContain(
+        (await row(id)).submissionKey!,
+      );
+    });
+  });
+
   describe('limit', () => {
     it('counts per visitor, not per frontend server', async () => {
       now = new Date('2027-01-05T10:00:00Z');
@@ -500,6 +657,78 @@ describe.skipIf(!baseUrl)('inquiries module', { timeout: 60_000 }, () => {
       const left = await db.select({ id: schema.inquiries.id }).from(schema.inquiries);
       // What a person marked as spam stays, and so does what a person took out of it.
       expect(left.map((r) => r.id).sort()).toEqual([rescued, marked].sort());
+    });
+  });
+
+  describe('released from the honeypot', () => {
+    const cleanup = () => cleanupHoneypot(db, new Date(Date.now() + 31 * DAY));
+
+    it('is never deleted by itself, also when someone marks it as spam again', async () => {
+      const id = await submit({ honeypot: 'x' });
+      await updateInquiry(db, id, { status: 'new', assigneeId: '' }, actor);
+      const { releasedAt } = await row(id);
+      expect(releasedAt).not.toBeNull();
+      await updateInquiry(db, id, { status: 'spam', assigneeId: '' }, actor);
+      expect(await cleanup()).toBe(0);
+      await updateInquiry(db, id, { status: 'done', assigneeId: '' }, actor);
+      expect((await row(id)).releasedAt).toEqual(releasedAt);
+    });
+
+    it('is kept when the cleanup runs while somebody takes it out', async () => {
+      const id = await submit({ honeypot: 'x' });
+      const holder = await pool.connect();
+      try {
+        await holder.query('begin');
+        await holder.query(
+          `update inquiries set status = 'new', released_at = now() where id = $1`,
+          [id],
+        );
+        const cleaned = cleanup();
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        await holder.query('commit');
+        expect(await cleaned).toBe(0);
+      } finally {
+        holder.release();
+      }
+      expect((await row(id)).status).toBe('new');
+    });
+
+    it('counts for what was released before the CMS kept track of it', async () => {
+      const ago = new Date(Date.now() - 40 * DAY);
+      const trapped = async (status: 'spam' | 'done') => {
+        const [made] = await db
+          .insert(schema.inquiries)
+          .values({ ...BLANK, status, honeypotAt: ago, createdAt: ago, updatedAt: ago })
+          .returning({ id: schema.inquiries.id });
+        return made!.id;
+      };
+      const untouched = await trapped('spam');
+      const kept = await trapped('done');
+      const again = await trapped('spam');
+      const assigned = await trapped('spam');
+      const log = (targetId: string, details: Record<string, unknown>) =>
+        db.insert(schema.auditLog).values({
+          action: 'inquiries.update',
+          targetType: 'inquiry',
+          targetId,
+          details,
+          at: ago,
+        });
+      await log(again, { status: { from: 'spam', to: 'new' } });
+      await log(again, { status: { from: 'new', to: 'spam' } });
+      await log(assigned, { assignee: { from: null, to: actor.id } });
+
+      const migration = await readFile(`${migrations}/inquiries/0002_review_fixes.sql`, 'utf8');
+      const backfill = migration.split('--> statement-breakpoint').at(-1)!;
+      expect(backfill).toContain('UPDATE "inquiries"');
+      await pool.query(backfill);
+      expect((await row(untouched)).releasedAt).toBeNull();
+      expect((await row(assigned)).releasedAt).toBeNull();
+      expect((await row(kept)).releasedAt).toEqual(ago);
+      expect((await row(again)).releasedAt).toEqual(ago);
+      await cleanupHoneypot(db);
+      const left = await db.select({ id: schema.inquiries.id }).from(schema.inquiries);
+      expect(left.map(({ id }) => id).sort()).toEqual([kept, again].sort());
     });
   });
 
@@ -594,6 +823,24 @@ describe.skipIf(!baseUrl)('inquiries module', { timeout: 60_000 }, () => {
       expect(
         await refused(saveFormSettings(db, { builtIn, rateLimit: inquiries.rateLimit }, actor)),
       ).toMatchObject({ fields: ['builtIn.email.required'] });
+    });
+
+    it('does not lose a business type somebody else added meanwhile', async () => {
+      await saveBusinessTypes(db, TYPES, actor);
+      const listed = async () => (await instanceSettings(db)).inquiries.businessTypes;
+      const seen = businessTypesStamp(await listed());
+      const added = (key: string) => [...TYPES, { key, name: { en: key }, enabled: true }];
+      await saveBusinessTypes(db, added('first'), actor, seen);
+      expect(await refused(saveBusinessTypes(db, added('second'), actor, seen))).toMatchObject({
+        reason: 'changed_since',
+      });
+      expect((await listed()).map(({ key }) => key)).toEqual(['parts', 'service', 'first']);
+
+      const current = businessTypesStamp(await listed());
+      const results = await Promise.allSettled(
+        ['third', 'fourth'].map((key) => saveBusinessTypes(db, added(key), actor, current)),
+      );
+      expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
     });
 
     it('does not let go of what is in use, and leaves old values readable', async () => {
@@ -725,6 +972,68 @@ describe.skipIf(!baseUrl)('inquiries module', { timeout: 60_000 }, () => {
       expect(log).toContain('inquiries.delete');
       expect(log).not.toContain('Private Person');
       expect(await getInquiry(db, 'not-an-id')).toBeNull();
+    });
+
+    it('writes only what was changed on the page, and never over somebody else', async () => {
+      const [role] = await db.select().from(schema.roles).where(eq(schema.roles.key, 'editor'));
+      const colleague = await createUser(db, {
+        email: 'colleague@example.com',
+        displayName: 'Colleague',
+        password: 'a long enough password',
+        roleId: role!.id,
+        locale: 'en',
+      });
+      const id = await submit();
+      const seen = { status: 'new', assigneeId: '' };
+      const save = (change: Partial<typeof seen>) =>
+        updateInquiry(db, id, { ...seen, ...change, seen }, actor);
+      await save({ assigneeId: colleague });
+      // This page was opened before: it changes the status and leaves the assignee alone.
+      await save({ status: 'in_progress' });
+      expect(await row(id)).toMatchObject({ status: 'in_progress', assigneeId: colleague });
+
+      for (const [change, field] of [
+        [{ status: 'done' }, 'status'],
+        [{ assigneeId: actor.id }, 'assigneeId'],
+      ] as const) {
+        expect(await refused(save(change))).toMatchObject({
+          fields: [field],
+          reason: 'changed_since',
+        });
+      }
+      expect(await row(id)).toMatchObject({ status: 'in_progress', assigneeId: colleague });
+      // Both wanted the same: nothing to complain about, and nothing to write down.
+      const before = (await audits('inquiries.update')).length;
+      await save({ status: 'in_progress' });
+      await save({});
+      expect((await audits('inquiries.update')).length).toBe(before);
+
+      // At the same moment only one of two gets through.
+      const now = { status: 'in_progress', assigneeId: colleague };
+      const results = await Promise.allSettled(
+        ['done', 'spam'].map((status) =>
+          updateInquiry(db, id, { ...now, status, seen: now }, actor),
+        ),
+      );
+      expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+    });
+
+    it('takes days of a sensible range only', async () => {
+      await submit();
+      const filter = (query: string) => inquiryFilter(new URLSearchParams(`status=all&${query}`));
+      for (const day of ['0000-01-01', '0000-12-31', '1969-12-31', '2026-02-30', 'x']) {
+        for (const name of ['from', 'to']) {
+          const dated = filter(`${name}=${day}`);
+          expect(dated).toMatchObject({ from: '', to: '' });
+          expect((await listInquiries(db, dated, 'Asia/Shanghai')).total).toBe(1);
+          for await (const rows of exportRows(db, dated, 'Asia/Shanghai')) {
+            expect(rows).toHaveLength(1);
+          }
+        }
+      }
+      for (const query of ['from=1970-01-01', 'to=9999-12-31']) {
+        expect((await listInquiries(db, filter(query), 'Asia/Shanghai')).total).toBe(1);
+      }
     });
 
     it('filters and searches', async () => {

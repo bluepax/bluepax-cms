@@ -18,7 +18,6 @@ import { log } from '../log.ts';
 import { validFormKey } from '../modules/api/frontend.ts';
 import { receiveInquiry, type Submission } from '../modules/inquiries/receive.ts';
 import type { TurnstileOptions } from '../modules/inquiries/turnstile.ts';
-import { parseJson } from '../null-characters.ts';
 import { SlidingWindowLimiter } from '../security/rate-limit.ts';
 import { databaseReachable } from '../system/status.ts';
 import { canonicalIp, limitKey } from './client-ip.ts';
@@ -64,6 +63,40 @@ export interface InquiryDeps {
   limiters?: InquiryLimiters;
 }
 
+/** Deeper than anything a form has; a body nested thousands of times would exhaust the stack. */
+const MAX_DEPTH = 10;
+
+/** A copy of a JSON value with every text replaced by what `change` makes of it. */
+function mapTexts(value: unknown, change: (text: string) => string, depth = 0): unknown {
+  if (depth > MAX_DEPTH) throw new SyntaxError('nested too deeply');
+  if (typeof value === 'string') return change(value);
+  if (Array.isArray(value)) return value.map((item) => mapTexts(item, change, depth + 1));
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [change(key), mapTexts(item, change, depth + 1)]),
+  );
+}
+
+/**
+ * Texts PostgreSQL can store (docs/adr/0046). Half a character — a lone surrogate, as left by a
+ * script that cuts a text in an emoji — is nothing the visitor could correct: it becomes U+FFFD.
+ * U+0000 is no accident and refuses the body, except in what only says where the visitor came
+ * from, which never stands in the way of an inquiry.
+ */
+function readBody(text: string): unknown {
+  const body: unknown = JSON.parse(text);
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return body;
+  const { attribution, sourceUrl, ...rest } = body as Record<string, unknown>;
+  const origin = mapTexts({ attribution, sourceUrl }, (value) =>
+    value.replaceAll('\0', '').toWellFormed(),
+  );
+  const inquiry = mapTexts(rest, (value) => {
+    if (value.includes('\0')) throw new SyntaxError('U+0000 in JSON');
+    return value.toWellFormed();
+  });
+  return { ...(inquiry as object), ...(origin as object) };
+}
+
 /** The body, or the answer that refuses it. */
 async function readSubmission(request: Request): Promise<Submission | Response> {
   const tooLarge = () => errorResponse(413, 'payload_too_large', 'The request body is too large');
@@ -74,7 +107,7 @@ async function readSubmission(request: Request): Promise<Submission | Response> 
   if (Buffer.byteLength(text) > MAX_INQUIRY_BODY_BYTES) return tooLarge();
   let value: unknown;
   try {
-    value = parseJson(text);
+    value = readBody(text);
   } catch {
     return errorResponse(400, 'invalid_body', 'The request body is not JSON');
   }
