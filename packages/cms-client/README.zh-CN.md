@@ -198,6 +198,12 @@ const result = await inquiries.submit(
   `inquiryForm.turnstileSiteKey` 时显示 Turnstile 组件。
 - `attribution` 放首次访问的 UTM 参数、最近的广告点击 ID、首次访问页面与来路网站；`catalogItemId` 与 `officeId` 说明询盘
   关于什么。
+- 采集 `attribution`：放在前台自己的 cookie 里（`ATTRIBUTION_DAYS` 为 90）。每次打开页面调用
+  `updateAttribution(readAttribution(cookie), { url, referrer })`，返回新的内容；没有变化时返回传进去的同一个对象。用
+  `writeAttribution(state)` 写入，已做 URL 编码，长度不会超出 cookie 的限制。设置它的响应不要让 CDN 缓存；当地法律要求时先
+  征得同意。
+- `getCatalogItem()` 的 `defaultBusinessType` 与 `contact-cta` 区块的 `data.businessType` 是表单预先选好的业务类型，表单里
+  没有这一项时为 `null`。
 - 换用别的 JSON Schema 校验器，加上 `INQUIRY_FORMATS` 里的格式后结论相同。OpenAPI 文档在
   `GET /api/inquiry/v1/openapi.json`。
 

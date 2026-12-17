@@ -343,8 +343,17 @@ With the inquiries module on (corporate preset, or "Settings → Modules"):
    (admins only).
 3. The frontend has to pass on the visitor's address. Behind Cloudflare that is `CF-Connecting-IP`;
    otherwise the address your gateway reports. Without it the CMS refuses the inquiry; with the
-   frontend server's own address all visitors share one limit.
+   frontend server's own address all visitors share one limit. `examples/minimal-site` takes it from
+   the header named in `ADDRESS_HEADER`.
+4. Set up "Settings → Email" and decide under "Inquiries → Routing and mail" who is told about which
+   inquiry. Without SMTP inquiries are still stored, but nobody gets a mail.
 
+- The first rule that matches decides; the default rule takes the rest. If every account of a rule is
+  disabled, all admins are told. The corporate preset starts with all admins, the blog preset with
+  nobody.
+- The worker sends the mails and tries again when the mail server cannot be reached. "Settings → Email"
+  lists them, and admins see those of one inquiry on its page. A reply to the mail goes to the
+  visitor.
 - Cloudflare Turnstile is optional: enter the site key and the secret key under "Inquiries → Form
   settings". The CMS then has to reach `https://challenges.cloudflare.com`; while it cannot, inquiries
   are taken and marked "Not verified".
