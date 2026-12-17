@@ -451,6 +451,7 @@ describe.skipIf(!baseUrl)('inquiry routing', { timeout: 60_000 }, () => {
       // For admins only, on the inquiry's page.
       expect(mail!.text).not.toContain('203.0.113.50');
       expect(mail!.headers.get('reply-to')).toContain('ada@example.com');
+      expect(mail!.text).not.toContain('do not reply');
     });
 
     it('is not sent any more once the inquiry is deleted', async () => {
@@ -525,6 +526,18 @@ describe.skipIf(!baseUrl)('inquiry routing', { timeout: 60_000 }, () => {
         })),
       );
       expect((await refused(saveRule(db, null, rule(), actor))).reason).toBe('too_many_rules');
+    });
+
+    it('never name what is removed at the same moment', async () => {
+      for (let i = 0; i < 10; i += 1) {
+        await saveBusinessTypes(db, TYPES, actor);
+        const results = await Promise.allSettled([
+          saveRule(db, null, rule(), actor),
+          saveBusinessTypes(db, TYPES.slice(1), actor),
+        ]);
+        expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+        for (const entry of (await readRouting(db)).rules) await deleteRule(db, entry.id, actor);
+      }
     });
 
     it('keeps what they name from being removed', async () => {

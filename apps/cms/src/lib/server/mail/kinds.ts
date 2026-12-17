@@ -119,6 +119,12 @@ export async function writeMail(
   return writer(params as MailParams[MailKindName], context);
 }
 
-/** The line that closes every mail. */
-export const mailFooter = (context: Pick<MailContext, 'locale' | 'origin'>): string =>
-  m.mail_footer({ site: host(context.origin) }, { locale: context.locale });
+/** The line that closes every mail; it asks for no answer unless the mail has somewhere for one. */
+export const mailFooter = (
+  context: Pick<MailContext, 'locale' | 'origin'>,
+  replyTo?: string,
+): string =>
+  (replyTo ? m.mail_footer_reply : m.mail_footer)(
+    { site: host(context.origin) },
+    { locale: context.locale },
+  );

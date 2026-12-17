@@ -454,6 +454,7 @@
   "mail_resend_not_configured": "Set up SMTP first.",
   "mail_resend_expired": "The reset link no longer works, so the mail cannot be sent again. Ask the person to request a new one on the login page.",
   "mail_footer": "Sent automatically by BluePax CMS at {site}. Please do not reply.",
+  "mail_footer_reply": "Sent automatically by BluePax CMS at {site}.",
   "mail_test_subject": "Test mail: {site}",
   "mail_test_body": "If you can read this, the mail settings of {site} work.",
   "mail_test_note": "An administrator sent this test from Settings → Email. There is nothing to do.",

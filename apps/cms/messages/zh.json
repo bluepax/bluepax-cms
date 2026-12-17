@@ -454,6 +454,7 @@
   "mail_resend_not_configured": "请先配置 SMTP。",
   "mail_resend_expired": "重置链接已失效，不能重发。请让对方在登录页重新申请。",
   "mail_footer": "这封邮件由 {site} 的 BluePax CMS 自动发送，请不要直接回复。",
+  "mail_footer_reply": "这封邮件由 {site} 的 BluePax CMS 自动发送。",
   "mail_test_subject": "测试邮件：{site}",
   "mail_test_body": "收到这封邮件，说明 {site} 的发信设置可以正常使用。",
   "mail_test_note": "这是管理员在“设置 → 邮件”中发送的测试邮件，不需要处理。",
