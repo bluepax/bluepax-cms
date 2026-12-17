@@ -25,6 +25,20 @@ export function cleanText(value: string): string {
   );
 }
 
+/**
+ * The text cleaned before anything else reads it: what the cleaning removes cannot hide a mention
+ * from the defusing that follows. Title and labels are one line each; values keep their lines.
+ */
+export function cleanPushText(text: PushText): PushText {
+  const line = (value: string) => cleanText(value).replace(/\s*\n\s*/g, ' ');
+  return {
+    title: line(text.title),
+    rows: text.rows.map((row) => ({ label: line(row.label), value: cleanText(row.value) })),
+    notes: text.notes.map(cleanText),
+    link: text.link,
+  };
+}
+
 /** Continuation lines of a value start with this, so no line a visitor wrote looks like ours. */
 export const CONTINUATION = '    ';
 

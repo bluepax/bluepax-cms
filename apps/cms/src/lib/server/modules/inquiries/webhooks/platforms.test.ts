@@ -226,6 +226,68 @@ describe('text', () => {
     expect(slack.text).toContain('在后台查看：https://cms.example.com/inquiries/abc');
   });
 
+  it('cannot hide a mention behind characters that are removed before sending', () => {
+    // Removed by the cleaning: control characters, NEL, line and paragraph separators, CR.
+    const hidden = ['\u0001', '\u001f', '\u007f', '\u0085', '\u009f', '\u2028', '\u2029', '\r'];
+    const tricks = hidden.flatMap((c) => [
+      `<${c}@all>`,
+      `<${c}at user_id="all">所有人</at>`,
+      `<${c}!channel>`,
+    ]);
+    const text = tricks.join(' ');
+    // In the title, the label and the value, each also across a line break that is joined.
+    const rows = [{ label: text, value: `${text}\n<\n@all>\n<\u0001\n@all>` }];
+    const built = (template: keyof typeof official) =>
+      buildRequest(template, context(official[template]), content(rows, `新询盘：${text}`));
+    const all = (value: unknown): string[] =>
+      typeof value === 'string'
+        ? [value]
+        : value && typeof value === 'object'
+          ? Object.values(value).flatMap(all)
+          : [];
+
+    const feishu = all(body(built('feishu')));
+    for (const piece of feishu) expect(piece).not.toMatch(/<\s*at\b/i);
+    const wecom = all(body(built('wecom')));
+    for (const piece of wecom) expect(piece).not.toMatch(/<\s*@/);
+    const slack = body(built('slack')).text as string;
+    expect(slack).not.toMatch(/<\s*[!@#]/);
+    // DingTalk mentions only whom `at` names, and it names nobody.
+    expect(body(built('dingtalk'))).toMatchObject({
+      at: { atMobiles: [], atUserIds: [], isAtAll: false },
+    });
+  });
+
+  it('keeps a Feishu request of many short lines within 20 KB, signed, with the end kept', () => {
+    const cases = [
+      Array.from({ length: 400 }, () => '询盘内容询盘内容询盘').join('\n'),
+      Array.from({ length: 1000 }, () => 'abc').join('\n'),
+      Array.from({ length: 3000 }, () => 'ab').join('\n'),
+      Array.from({ length: 5000 }, () => '.').join('\n'),
+    ];
+    for (const value of cases) {
+      const rows = [{ label: '留言', value }];
+      const feishu = buildRequest('feishu', context(FEISHU, 'demo'), content(rows));
+      expect(bytes(feishu.body)).toBeLessThanOrEqual(20_000);
+      const post = body(feishu) as unknown as {
+        sign: string;
+        content: { post: { zh_cn: { content: unknown } } };
+      };
+      expect(post.sign).toBeTruthy();
+      const nodes = JSON.stringify(post.content.post.zh_cn.content);
+      expect(nodes).toContain('内容太长，已截断，完整内容见后台。');
+      expect(nodes).toContain('提交时人机验证服务连不上');
+      expect(nodes).toContain('"tag":"a","text":"https://cms.example.com/inquiries/abc"');
+      const dingtalk = buildRequest('dingtalk', context(DINGTALK, 'demo'), content(rows));
+      expect(bytes(dingtalk.body)).toBeLessThanOrEqual(20_000);
+      const wecom = body(buildRequest('wecom', context(WECOM), content(rows))).text['content'];
+      expect(bytes(wecom)).toBeLessThanOrEqual(2048);
+      expect(wecom).toContain('完整内容见后台');
+      const slack = body(buildRequest('slack', context(SLACK), content(rows))).text as string;
+      expect(characters(slack)).toBeLessThanOrEqual(4000);
+    }
+  });
+
   it('is cut within each platform’s limit, between characters, with the end kept', () => {
     const long = `${'询盘内容😀&<'.repeat(3000)}`;
     const rows = [{ label: '留言', value: long }];
