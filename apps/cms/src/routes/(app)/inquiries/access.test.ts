@@ -1,5 +1,6 @@
 // Chapter 12 and chapter 8, "处理与通知" (docs/adr/0044): editors handle inquiries — see, change,
-// note, export, delete — but cannot reach the form's definition, the limit or Turnstile. Every
+// note, export, delete — but cannot reach the form's definition, the limit, Turnstile or the push
+// addresses (docs/adr/0048). Every
 // page load, action and the export is called as an editor, as an account without the
 // permissions, without a session, and as an admin while the module is switched off.
 import { isHttpError, isRedirect } from '@sveltejs/kit';
@@ -23,6 +24,9 @@ import * as editRule from './routing/[id]/+page.server.ts';
 import * as newRule from './routing/new/+page.server.ts';
 import * as settings from './settings/+page.server.ts';
 import * as stats from './stats/+page.server.ts';
+import * as webhooks from './webhooks/+page.server.ts';
+import * as editWebhook from './webhooks/[id]/+page.server.ts';
+import * as newWebhook from './webhooks/new/+page.server.ts';
 
 const editor = defaultEditor();
 const outsider = testUser('outsider', ['pages.edit', 'site.manage', 'tracking.manage']);
@@ -79,6 +83,9 @@ const closed = collect([
   ['/inquiries/routing/new', newRule],
   ['/inquiries/routing/[id]', editRule],
   ['/inquiries/settings', settings],
+  ['/inquiries/webhooks', webhooks],
+  ['/inquiries/webhooks/new', newWebhook],
+  ['/inquiries/webhooks/[id]', editWebhook],
 ]);
 
 describe('inquiries access', () => {
@@ -113,6 +120,16 @@ describe('inquiries access', () => {
       '/inquiries/settings load',
       '/inquiries/settings ?/form',
       '/inquiries/settings ?/turnstile',
+      '/inquiries/webhooks load',
+      '/inquiries/webhooks ?/resend',
+      '/inquiries/webhooks ?/resendAll',
+      '/inquiries/webhooks/new load',
+      '/inquiries/webhooks/new ?/create',
+      '/inquiries/webhooks/[id] load',
+      '/inquiries/webhooks/[id] ?/save',
+      '/inquiries/webhooks/[id] ?/delete',
+      '/inquiries/webhooks/[id] ?/secret',
+      '/inquiries/webhooks/[id] ?/test',
     ]);
   });
 
