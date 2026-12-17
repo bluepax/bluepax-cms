@@ -420,7 +420,7 @@ export const catalogItemSchema = catalogItemSummarySchema
       .string()
       .nullable()
       .describe(
-        'Business type to preselect in an inquiry about the item (see `businessTypes` of `GET /site`); null while the inquiries module is off',
+        'Business type to preselect in an inquiry about the item, one that `inquiryForm` of `GET /site` offers; null when it offers none of the item or its type',
       ),
     gallery: z.array(mediaSchema),
     downloads: z.array(

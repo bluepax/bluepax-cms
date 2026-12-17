@@ -294,11 +294,12 @@ const values = readInquiryValues(inquiryForm!, formData);
 const errors = validateInquiry(inquiryForm!.schema, values); // optional, the CMS checks again
 const result = await inquiries.submit(
   {
+    submissionId: String(formData.get('submissionId')), // crypto.randomUUID(), one per form shown
     formVersion: String(formData.get('formVersion')), // the version the visitor was shown
     locale,
     values,
     sourceUrl: 'https://www.example.com/en/contact',
-    honeypot: String(formData.get('website') ?? ''), // an input visitors cannot see
+    honeypot: String(formData.get('leave-empty') ?? ''), // an input visitors cannot see
     turnstileToken: String(formData.get('cf-turnstile-response') ?? ''),
   },
   { ip: visitorIp, userAgent: request.headers.get('user-agent') },
@@ -310,7 +311,17 @@ const result = await inquiries.submit(
   has changed, so read `getSite()` again and let the visitor fill it in anew. `unverified`: Turnstile
   refused the visitor; show the widget again.
 - Anything else is thrown as a `CmsError`: `rate_limited` (with `retryAfter`), 401 for a wrong key, 404
-  while the module is off. Nothing is sent twice: after a `timeout` the inquiry may have been stored.
+  while the module is off. The client never repeats a request by itself.
+- **Let visitors send a form again safely.** Put a random UUID into every form you render
+  (`submissionId`) and keep it when you show the form again. The same content with the same number is
+  stored and mailed once, and gets the first answer; changed content is a new inquiry. After an error,
+  `inquiryMayHaveArrived(error)` is false only when the inquiry certainly was not stored (no connection,
+  a 4xx); otherwise ask the visitor to send it once more instead of saying it was not sent.
+- **The hidden field must not look like personal data.** Do not call it `website`, `url`, `company` or
+  anything else a browser or password manager fills in, or real inquiries end up as spam. The example
+  frontend uses `leave-empty` with `autocomplete="off"`, `tabindex="-1"`, `data-1p-ignore`,
+  `data-lpignore="true"`, `data-bwignore` and `data-form-type="other"`. `honeypot` is the name in the
+  API only.
 - **`ip` must be the visitor's address**: `CF-Connecting-IP` behind Cloudflare, otherwise what your
   gateway reports. Passing the frontend server's own address makes all visitors share one limit.
 - `inquiryFieldsFor(form, businessType)` gives the fields for the chosen business type;
@@ -321,10 +332,12 @@ const result = await inquiries.submit(
 - To collect `attribution`, keep it in a cookie of your own (`ATTRIBUTION_DAYS` is 90): on every page
   `updateAttribution(readAttribution(cookie), { url, referrer })` returns the new state, or the very
   object it was given when nothing changed; store `writeAttribution(state)`, which is URL-encoded and
-  always fits into a cookie. Let no CDN cache a response that sets it, and ask for consent first where
+  always fits into a cookie (when it is too long, the landing page goes first, then the ends of the
+  campaign's texts; the click IDs and the referrer stay). Let no CDN cache a response that sets it, and ask for consent first where
   the law wants it.
 - `getCatalogItem()` and `contact-cta` blocks have a business type to choose in advance
-  (`defaultBusinessType`, `data.businessType`); it is `null` unless the form offers it.
+  (`defaultBusinessType`, `data.businessType`); it is `null` unless the form has the business type field
+  and offers this one.
 - Another JSON Schema validator gives the same verdicts once it knows the formats in
   `INQUIRY_FORMATS`. The OpenAPI document is `GET /api/inquiry/v1/openapi.json`.
 
