@@ -250,3 +250,94 @@ export function normalizeInquiries(
 
   return { ...input, businessTypes, fields };
 }
+
+// ---------------------------------------------------------------------------------------------
+// The `inquiryRouting` section (chapter 8, "归属"; docs/adr/0045): who gets the mail about an
+// inquiry. Like the catalog it lives in tables, because its rules also point at accounts and
+// legal entities, which an instance does not share with the next: the export writes an account as
+// its address and leaves the entity out.
+
+export const ROUTING_RULES_MAX = 50;
+/** Addresses of one rule, and accounts of one rule. */
+export const ROUTING_RECIPIENTS_MAX = 20;
+export const ROUTING_WHEN = ['businessType', 'catalogType', 'field'] as const;
+export type RoutingWhen = (typeof ROUTING_WHEN)[number];
+
+const recipients = {
+  /** Mail every admin account. */
+  admins: z.boolean().default(false),
+  /** Twice the limit: the export writes the accounts of a rule here too. */
+  emails: z
+    .array(z.email().max(254))
+    .max(2 * ROUTING_RECIPIENTS_MAX)
+    .default([]),
+};
+
+export const inquiryRoutingConfigSchema = z
+  .strictObject({
+    /** In order: the first one that matches decides. */
+    rules: z
+      .array(
+        z.strictObject({
+          when: z.enum(ROUTING_WHEN),
+          /** Key of the single-choice field; only with `when: field`. */
+          field: key.optional(),
+          /** Any of them: keys of business types, catalog types or options of the field. */
+          values: z.array(key).min(1).max(INQUIRY_OPTIONS_MAX),
+          ...recipients,
+        }),
+      )
+      .max(ROUTING_RULES_MAX)
+      .default([]),
+    /** When no rule matches; left out: every admin on a corporate site, nobody on a blog. */
+    default: z.strictObject(recipients).optional(),
+  })
+  .prefault({});
+
+export interface InquiryRecipients {
+  admins: boolean;
+  emails: string[];
+}
+export interface InquiryRoutingRule extends InquiryRecipients {
+  when: RoutingWhen;
+  field?: string | undefined;
+  values: string[];
+}
+export interface InquiryRoutingConfig {
+  rules: InquiryRoutingRule[];
+  default: InquiryRecipients;
+}
+
+/** Checks that the rules name what the configuration has; fills in the preset's default rule. */
+export function normalizeInquiryRouting(
+  input: z.output<typeof inquiryRoutingConfigSchema>,
+  corporate: boolean,
+  inquiries: InquiriesConfig,
+  catalogTypes: readonly string[],
+  ctx: z.RefinementCtx,
+): InquiryRoutingConfig {
+  const issue = (path: (string | number)[], message: string) =>
+    ctx.addIssue({ code: 'custom', path: ['inquiryRouting', 'rules', ...path], message });
+  input.rules.forEach((rule, index) => {
+    if (!rule.admins && rule.emails.length === 0) issue([index, 'emails'], 'needs a recipient');
+    let known: readonly string[];
+    if (rule.when === 'field') {
+      const field = inquiries.fields.find((entry) => entry.key === rule.field);
+      if (field?.type !== 'select') {
+        issue([index, 'field'], 'is not a single-choice field of the inquiries section');
+        return;
+      }
+      known = field.options.map((entry) => entry.key);
+    } else {
+      if (rule.field !== undefined) issue([index, 'field'], 'is only for rules about a field');
+      known =
+        rule.when === 'businessType'
+          ? inquiries.businessTypes.map((type) => type.key)
+          : catalogTypes;
+    }
+    rule.values.forEach((value, i) => {
+      if (!known.includes(value)) issue([index, 'values', i], 'does not exist');
+    });
+  });
+  return { rules: input.rules, default: input.default ?? { admins: corporate, emails: [] } };
+}

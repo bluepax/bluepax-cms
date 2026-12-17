@@ -8,7 +8,12 @@ import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { BLOCK_KEYS } from './blocks.ts';
 import { catalogConfigSchema, normalizeCatalog } from './catalog.ts';
-import { inquiriesConfigSchema, normalizeInquiries } from './inquiries.ts';
+import {
+  inquiriesConfigSchema,
+  inquiryRoutingConfigSchema,
+  normalizeInquiries,
+  normalizeInquiryRouting,
+} from './inquiries.ts';
 import {
   DEFAULT_ROUTE_TEMPLATES,
   ROUTE_TEMPLATE_MAX_LENGTH,
@@ -349,6 +354,8 @@ export const instanceConfigSchema = z
     catalog: catalogConfigSchema,
     /** Chapter 2, "询盘"; kept while the inquiries module is off (docs/adr/0044). */
     inquiries: inquiriesConfigSchema,
+    /** Chapter 2, "询盘": the routing rules (docs/adr/0045). */
+    inquiryRouting: inquiryRoutingConfigSchema,
   })
   .transform((config, ctx) => {
     const codes = config.languages.content.map((l) => l.code);
@@ -401,6 +408,13 @@ export const instanceConfigSchema = z
         });
       }
     });
+    const inquiryRouting = normalizeInquiryRouting(
+      config.inquiryRouting,
+      config.site.type === 'corporate',
+      inquiries,
+      catalog.types.map((type) => type.key),
+      ctx,
+    );
     // A type key is the first segment of the catalog's addresses (docs/adr/0039).
     const taken = new Set([
       ...config.frontend.reservedSlugs,
@@ -436,6 +450,7 @@ export const instanceConfigSchema = z
       regions: { relationTypes },
       catalog,
       inquiries,
+      inquiryRouting,
     };
   });
 
