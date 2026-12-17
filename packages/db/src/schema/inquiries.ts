@@ -55,8 +55,19 @@ export const inquiries = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     status: text('status').$type<InquiryStatus>().notNull().default('new'),
-    /** When the honeypot stopped it: deleted after 30 days while its status is still `spam`. */
+    /** When the honeypot stopped it: deleted after 30 days unless somebody releases it. */
     honeypotAt: timestamptz('honeypot_at'),
+    /**
+     * When somebody first took an inquiry of the honeypot out of the spam: that is when it was
+     * routed and its mails were written, and it is never deleted by itself again, also when it
+     * is marked as spam later (docs/adr/0046).
+     */
+    releasedAt: timestamptz('released_at'),
+    /**
+     * Digest of the submission's number and content: the same one sent again is stored once.
+     * Null when the frontend gave no number.
+     */
+    submissionKey: text('submission_key').unique(),
     /** Content language of the form. */
     locale: text('locale').notNull(),
     name: text('name').notNull(),

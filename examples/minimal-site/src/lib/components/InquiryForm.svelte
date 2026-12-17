@@ -2,7 +2,7 @@
   import { COUNTRY_CODES, type InquiryFieldError, type Site } from '@bluepax/cms-client';
   import { page } from '$app/state';
   import { countryName, messages } from '#lib/i18n.ts';
-  import { businessTypeRules, TURNSTILE_ORIGIN } from '#lib/inquiry.ts';
+  import { businessTypeRules, TRAP, TURNSTILE_ORIGIN } from '#lib/inquiry.ts';
 
   // The inquiry form as the CMS describes it (`inquiryForm` of `/site`), posted to /inquiry
   // without JavaScript. Used by that page and by the contact block. Fields for some business
@@ -13,6 +13,7 @@
     item = null,
     office = null,
     source = page.url.pathname,
+    submissionId = crypto.randomUUID(),
     values = {},
     errors = [],
   }: {
@@ -23,6 +24,12 @@
     office?: { id: string; name: string } | null;
     /** Path of the page the visitor wrote from. */
     source?: string;
+    /**
+     * The number of this form (pages render on the server only, so every visit gets its own).
+     * Passed back with the values when the form is shown again: the CMS takes the same content
+     * with the same number once, however often it is sent.
+     */
+    submissionId?: string | undefined;
     /** What was typed before, by input name. */
     values?: Record<string, string[]>;
     errors?: InquiryFieldError[];
@@ -75,6 +82,7 @@
       <input type="hidden" name="locale" value={site.locale} />
       <input type="hidden" name="formVersion" value={form.version} />
       <input type="hidden" name="source" value={source} />
+      <input type="hidden" name="submissionId" value={submissionId} />
       {#if item}
         <input type="hidden" name="itemId" value={item.id} />
         <input type="hidden" name="itemLabel" value={item.label} />
@@ -85,9 +93,24 @@
         <input type="hidden" name="officeName" value={office.name} />
         <p>{t.inquiryOffice}: <strong>{office.name}</strong></p>
       {/if}
-      <!-- A trap for robots: people do not see it, and nothing fills it in for them. -->
+      <!--
+        A trap for robots, which people do not see. Browsers and password managers must not fill it
+        in either, or a real inquiry ends up as spam: hence a name that stands for no personal
+        data, and the attributes with which the common password managers leave a field alone.
+      -->
       <div class="visually-hidden" aria-hidden="true">
-        <label>Website <input name="website" tabindex="-1" autocomplete="off" /></label>
+        <label>
+          {t.inquiryLeaveEmpty}
+          <input
+            name={TRAP}
+            tabindex="-1"
+            autocomplete="off"
+            data-1p-ignore
+            data-bwignore
+            data-lpignore="true"
+            data-form-type="other"
+          />
+        </label>
       </div>
 
       {#each form.fields as field (field.name)}
@@ -95,12 +118,19 @@
         {@const label = field.label || (t.inquiryFields[field.name] ?? field.name)}
         {@const error = errorOf(field.name)}
         {@const limited = field.businessTypes.length > 0}
+        {@const invalid = error ? ('true' as const) : undefined}
+        {@const describedBy =
+          [field.hint && `${inputId}-hint`, error && `${inputId}-error`]
+            .filter(Boolean)
+            .join(' ') || undefined}
         {@const common = {
           id: inputId,
           name: field.name,
           required: field.required && !limited,
-          'aria-invalid': error ? ('true' as const) : undefined,
-          'aria-describedby': error ? `${inputId}-error` : undefined,
+          // Said to screen readers although the browser does not insist on it.
+          'aria-required': field.required && limited ? ('true' as const) : undefined,
+          'aria-invalid': invalid,
+          'aria-describedby': describedBy,
         }}
         <div
           class="field"
@@ -108,9 +138,10 @@
           data-types={limited ? field.businessTypes.join(' ') : undefined}
         >
           {#if field.type === 'multiSelect' || field.type === 'dateRange'}
-            <fieldset aria-describedby={error ? `${inputId}-error` : undefined}>
+            <fieldset aria-describedby={describedBy}>
               <legend>
-                {label}{#if field.required}<span aria-hidden="true"> *</span>{/if}
+                {label}{#if field.required}<span aria-hidden="true"> *</span>
+                  <span class="visually-hidden">({t.inquiryRequired})</span>{/if}
               </legend>
               {#if field.type === 'multiSelect'}
                 {#each field.options as option (option.key)}
@@ -120,6 +151,7 @@
                       name={field.name}
                       value={option.key}
                       checked={values[field.name]?.includes(option.key)}
+                      aria-invalid={invalid}
                     />
                     {option.label}
                   </label>
@@ -127,11 +159,23 @@
               {:else}
                 <label class="choice">
                   {t.from}
-                  <input type="date" name="{field.name}.from" value={value(`${field.name}.from`)} />
+                  <input
+                    type="date"
+                    name="{field.name}.from"
+                    value={value(`${field.name}.from`)}
+                    aria-required={field.required}
+                    aria-invalid={invalid}
+                  />
                 </label>
                 <label class="choice">
                   {t.to}
-                  <input type="date" name="{field.name}.to" value={value(`${field.name}.to`)} />
+                  <input
+                    type="date"
+                    name="{field.name}.to"
+                    value={value(`${field.name}.to`)}
+                    aria-required={field.required}
+                    aria-invalid={invalid}
+                  />
                 </label>
               {/if}
             </fieldset>
@@ -174,7 +218,7 @@
               />
             {/if}
           {/if}
-          {#if field.hint}<p class="meta">{field.hint}</p>{/if}
+          {#if field.hint}<p class="meta" id="{inputId}-hint">{field.hint}</p>{/if}
           {#if error}
             <p class="field-error" id="{inputId}-error">
               {t.inquiryErrors[error.code](error.limit)}

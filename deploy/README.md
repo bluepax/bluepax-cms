@@ -353,14 +353,17 @@ With the inquiries module on (corporate preset, or "Settings → Modules"):
   nobody.
 - The worker sends the mails and tries again when the mail server cannot be reached. "Settings → Email"
   lists them, and admins see those of one inquiry on its page. A reply to the mail goes to the
-  visitor.
+  visitor. After an outage or a wrong setting, correct it and press "Send all failed again" there:
+  the mails go to the addresses they had, little by little and after new ones.
 - Cloudflare Turnstile is optional: enter the site key and the secret key under "Inquiries → Form
   settings". The CMS then has to reach `https://challenges.cloudflare.com`; while it cannot, inquiries
   are taken and marked "Not verified".
 - The secret key is encrypted with `ENCRYPTION_KEY` and is not part of the exported configuration.
   Enter it again after changing `ENCRYPTION_KEY` and on an instance rebuilt from a configuration.
 - Inquiries, with the visitor's address and browser, are kept until someone deletes them. Robots
-  caught by the hidden field are deleted after 30 days. Backups keep deleted inquiries until they
+  caught by the hidden field are marked as spam, nobody is mailed, and they are deleted after 30 days.
+  When one of them is genuine, give it another status: its mails are sent then, once, and it is
+  kept. Backups keep deleted inquiries until they
   expire themselves.
 
 ## Cloudflare R2

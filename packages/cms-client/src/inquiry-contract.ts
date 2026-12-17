@@ -1,23 +1,26 @@
 // The Inquiry API v1 (docs/spec/README.md chapter 6; docs/adr/0044): the body of
 // `POST /api/inquiry/v1/inquiries` and its answer. What the visitor typed is in `values` and is
 // checked strictly against the form's schema (`validateInquiry`); the rest describes where the
-// inquiry came from and is never a reason to turn a visitor away, so texts that are too long are
-// cut and addresses that are none are dropped.
+// inquiry came from and is never a reason to turn a visitor away (docs/adr/0046): texts that are
+// too long are cut, and whatever is not what it should be is dropped, piece by piece.
 //
 // Without a `.meta({ id })`, so they stay out of Zod's global registry and the Delivery document.
 import { z } from 'zod';
 import { CLICK_IDS } from './inquiry-constants.ts';
+import { cutText } from './text.ts';
 
 const cut = (max: number) =>
   z
     .string()
     .nullish()
-    .transform((value) => (value ?? '').slice(0, max).trim());
+    .catch(null)
+    .transform((value) => cutText(value ?? '', max).trim());
 
 const address = (max: number) =>
   z
     .string()
     .nullish()
+    .catch(null)
     .transform((value) => {
       if (!value) return '';
       try {
@@ -40,6 +43,7 @@ export const inquiryAttributionSchema = z.object({
     })
     .partial()
     .nullish()
+    .catch(null)
     .describe('The UTM parameters of the first visit that had any'),
   clickIds: z
     .object(
@@ -50,12 +54,21 @@ export const inquiryAttributionSchema = z.object({
     )
     .partial()
     .nullish()
+    .catch(null)
     .describe('The latest ad click IDs'),
   landingUrl: address(2000).describe('The first page the visitor opened'),
   referrerDomain: cut(253).describe('The host name the visitor first came from'),
 });
 
 export const inquiryRequestSchema = z.object({
+  submissionId: z
+    .uuid()
+    .nullish()
+    .catch(null)
+    .describe(
+      'A random number (UUID) of the form the visitor was shown. Sending the same values with the ' +
+        'same number again gets the first answer and stores nothing; other values are a new inquiry',
+    ),
   formVersion: z.string().max(100).describe('`inquiryForm.version` of `GET /site`'),
   locale: z.string().max(100).describe('The content language of the form'),
   values: z
@@ -66,7 +79,7 @@ export const inquiryRequestSchema = z.object({
   sourceUrl: address(2000).describe('The page with the form'),
   catalogItemId: z.uuid().nullish().catch(null).describe('The catalog item the inquiry is about'),
   officeId: z.uuid().nullish().catch(null).describe('The office the visitor contacts'),
-  attribution: inquiryAttributionSchema.nullish(),
+  attribution: inquiryAttributionSchema.nullish().catch(null),
   honeypot: z
     .string()
     .nullish()

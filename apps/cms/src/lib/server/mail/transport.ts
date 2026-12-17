@@ -115,7 +115,7 @@ function errorCode(error: SmtpError): MailErrorCode {
   return 'connection_failed';
 }
 
-/** One line of at most 300 characters, with every secret replaced. */
+/** One line of at most 300 characters, with every secret replaced in whatever case. */
 export function safeDetail(
   text: string | null | undefined,
   secrets: readonly (string | null | undefined)[],
@@ -129,7 +129,7 @@ export function safeDetail(
       encodeURIComponent(secret),
       Buffer.from(secret).toString('base64'),
     ]) {
-      line = line.replaceAll(form, '…');
+      line = line.replace(new RegExp(RegExp.escape(form), 'gi'), '…');
     }
   }
   line = line.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim();
@@ -193,7 +193,14 @@ export async function sendMail(
     const login = smtp.password ? `\0${smtp.username}\0${smtp.password}` : null;
     return mailFailure(
       code,
-      safeDetail(error.response ?? error.message, [...(mail.secrets ?? []), login, smtp.password]),
+      safeDetail(error.response ?? error.message, [
+        ...(mail.secrets ?? []),
+        login,
+        smtp.password,
+        // A visitor's address, which must not outlive the inquiry in the log (docs/adr/0046).
+        mail.replyTo,
+        replyTo,
+      ]),
     );
   } finally {
     transport.close();

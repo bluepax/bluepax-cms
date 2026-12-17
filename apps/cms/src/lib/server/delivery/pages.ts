@@ -20,6 +20,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { addressesOf, entryPath } from '../content/routes.ts';
 import { findCopy } from '../content/working-copies.ts';
 import { log } from '../log.ts';
+import { preselectedBusinessType } from '../modules/inquiries/form.ts';
 import { blockOffer } from '../modules/pages/blocks.ts';
 import { readContent } from '../modules/pages/pages.ts';
 import type { CatalogItemSummary, DeliveredBlock, Page } from '@bluepax/cms-client/contract';
@@ -102,6 +103,12 @@ function offeredBlocks(
     const data = { ...parsed.data } as Record<string, unknown>;
     for (const [field, feature] of Object.entries(BLOCK_FEATURES[block.type] ?? {})) {
       if (!offer.modules.has(feature.module)) data[field] = feature.off;
+    }
+    if (block.type === 'contact-cta') {
+      data.businessType = preselectedBusinessType(
+        ctx.config.inquiries,
+        data.businessType as string | null,
+      );
     }
     blocks.push({ id: block.id, type: block.type, data } as BlockContent & { id: string });
   }

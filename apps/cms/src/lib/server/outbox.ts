@@ -1,7 +1,7 @@
 // What the webhook and the mail outbox share (docs/adr/0022, 0043): their rows are written in the
 // transaction of a change, handed to a queue by the worker and kept for a while once finished.
 import { schema, type Database, type Executor } from '@bluepax/db';
-import { and, asc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
 
 /** Rows handed over per round; more wait for the next one. */
 const BATCH = 100;
@@ -15,24 +15,25 @@ const columnsOf = (table: OutboxTable) => table as typeof schema.webhookDeliveri
 /**
  * Hands pending rows to their queue; returns how many. `send` uses the row ID as the job ID:
  * pg-boss inserts no second job with an ID it has, so two workers, or a hand-over cut short by
- * a restart, never send twice.
+ * a restart, never send twice. Rows that `later` is true for wait until no other row is left.
  */
 export async function relayOutbox(
   db: Database,
   table: OutboxTable,
-  send: (id: string) => Promise<unknown>,
+  send: (id: string, later: boolean) => Promise<unknown>,
+  later?: SQL<boolean>,
 ): Promise<number> {
   const t = columnsOf(table);
   return db.transaction(async (tx) => {
     const rows = await tx
-      .select({ id: t.id })
+      .select({ id: t.id, later: later ?? sql<boolean>`false` })
       .from(t)
       .where(and(eq(t.status, 'pending'), isNull(t.queuedAt)))
-      .orderBy(asc(t.createdAt))
+      .orderBy(...(later ? [asc(later)] : []), asc(t.createdAt))
       .limit(BATCH)
       .for('update', { skipLocked: true });
     if (rows.length === 0) return 0;
-    for (const row of rows) await send(row.id);
+    for (const row of rows) await send(row.id, row.later);
     await tx
       .update(t)
       .set({ queuedAt: sql`now()` })

@@ -88,6 +88,8 @@ const en = {
   inquiryOffice: 'To',
   inquiryChoose: 'Please choose',
   inquirySend: 'Send inquiry',
+  inquiryRequired: 'required',
+  inquiryLeaveEmpty: 'Leave this empty',
   inquirySent: 'Inquiry sent',
   inquirySentText: 'Thank you. We have received your inquiry and will get back to you.',
   inquiryNeedsScript: 'Please switch on JavaScript: the check against robots needs it.',
@@ -107,7 +109,7 @@ const en = {
     unverified: 'Not sent yet: the check against robots failed. Please try again.',
     rate_limited: 'Not sent: too many inquiries in a short time. Please try again later.',
     unsure:
-      'We did not get an answer, so your inquiry may or may not have arrived. Please wait a moment before you send it again.',
+      'We did not get a confirmation. Please press “Send inquiry” once more: it will not arrive twice.',
     unavailable: 'Not sent: the service cannot be reached. Please try again in a moment.',
   },
   inquiryErrors: {
@@ -201,6 +203,8 @@ const zh: Messages = {
   inquiryOffice: '联系分部',
   inquiryChoose: '请选择',
   inquirySend: '提交',
+  inquiryRequired: '必填',
+  inquiryLeaveEmpty: '请留空',
   inquirySent: '提交成功',
   inquirySentText: '感谢您的询盘，我们已收到，会尽快与您联系。',
   inquiryNeedsScript: '请开启 JavaScript：人机验证需要用到。',
@@ -219,7 +223,7 @@ const zh: Messages = {
     outdated: '还没有提交：表单刚刚有改动，请核对后重新提交。',
     unverified: '还没有提交：人机验证没有通过，请再试一次。',
     rate_limited: '没有提交：短时间内提交次数过多，请稍后再试。',
-    unsure: '没有收到回应，不确定是否提交成功。请稍等片刻再决定是否重新提交。',
+    unsure: '没收到确认，请再点一次提交，不会重复。',
     unavailable: '没有提交：暂时无法连接服务，请稍后再试。',
   },
   inquiryErrors: {

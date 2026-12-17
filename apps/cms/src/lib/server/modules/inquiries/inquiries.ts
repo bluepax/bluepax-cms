@@ -26,11 +26,14 @@ import {
 } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
+import { instanceSettings } from '../../instance.ts';
 import { queueMail } from '../../mail/outbox.ts';
 import { InvalidInputError } from '../site/values.ts';
 import { ADMIN_ROLE } from '../users/auth.ts';
 import type { Actor } from './definitions.ts';
 import { INQUIRIES_VIEW } from './manifest.ts';
+import { announceInquiry } from './notify.ts';
+import { routeInquiry, type RoutingResult } from './routing.ts';
 
 const i = schema.inquiries;
 
@@ -57,7 +60,8 @@ export interface InquiryFilter {
   query: string;
 }
 
-const day = z.iso.date();
+/** Days PostgreSQL can work with and inquiries can be from; the year 0 is a date to Zod. */
+const day = z.iso.date().refine((value) => value >= '1970-01-01');
 
 /** The filter of a page's query string; what is not a filter value is ignored. */
 export function inquiryFilter(params: URLSearchParams): InquiryFilter {
@@ -265,15 +269,53 @@ async function lock(tx: Executor, id: string): Promise<InquiryRow> {
   return row;
 }
 
-export interface InquiryUpdate {
+interface Handling {
   status: string;
   /** Account ID; empty for nobody. */
   assigneeId: string;
 }
 
+export interface InquiryUpdate extends Handling {
+  /**
+   * What the page showed when it was opened: only what differs from it is written, and only
+   * while nobody else has changed the same thing since (`changed_since`). Left out: both are set.
+   */
+  seen?: Handling;
+}
+
+/** The rule of an inquiry that is stored already, from what was kept of it. */
+async function routeStored(tx: Executor, inquiry: InquiryRow): Promise<RoutingResult> {
+  const { catalogItems, catalogTypes } = schema;
+  let catalogTypeId: string | null = null;
+  // Without the copy the catalog was off or there was no such item when it came in.
+  if (inquiry.catalogItem) {
+    const [item] = await tx
+      .select({ typeId: catalogItems.catalogTypeId })
+      .from(catalogItems)
+      .where(eq(catalogItems.id, inquiry.catalogItemId!));
+    const [type] = item
+      ? []
+      : await tx
+          .select({ id: catalogTypes.id })
+          .from(catalogTypes)
+          .where(eq(catalogTypes.key, inquiry.catalogItem.type));
+    catalogTypeId = item?.typeId ?? type?.id ?? null;
+  }
+  const { languages } = await instanceSettings(tx);
+  return routeInquiry(
+    tx,
+    { businessType: inquiry.businessType, catalogTypeId, fields: inquiry.fields },
+    languages.primary,
+  );
+}
+
 /**
  * Sets the status and who follows up. Assigning is open to anyone who may edit; the new assignee
  * gets a mail, unless they took the inquiry themselves.
+ *
+ * The first time an inquiry of the honeypot leaves the spam it is treated like a new one: it is
+ * routed and its recipients are told, once (docs/adr/0046). Whoever it is assigned to in the same
+ * step gets the mail about that only, since both say the same.
  */
 export async function updateInquiry(
   db: Database,
@@ -281,11 +323,25 @@ export async function updateInquiry(
   input: InquiryUpdate,
   actor: Actor,
 ): Promise<void> {
-  const status = INQUIRY_STATUSES.find((s) => s === input.status);
-  if (!status) throw new InvalidInputError(['status']);
+  const wanted = INQUIRY_STATUSES.find((s) => s === input.status);
+  if (!wanted) throw new InvalidInputError(['status']);
   await db.transaction(async (tx) => {
     const before = await lock(tx, id);
-    const assigneeId = input.assigneeId || null;
+    const { seen } = input;
+    const current: Handling = { status: before.status, assigneeId: before.assigneeId ?? '' };
+    const changed = (['status', 'assigneeId'] as const).filter(
+      (name) => !seen || input[name] !== seen[name],
+    );
+    const overtaken = changed.filter(
+      (name) => seen && current[name] !== seen[name] && current[name] !== input[name],
+    );
+    if (overtaken.length > 0) {
+      throw new InvalidInputError(overtaken, 'changed by someone else', 'changed_since');
+    }
+    const status = changed.includes('status') ? wanted : before.status;
+    const assigneeId = changed.includes('assigneeId')
+      ? input.assigneeId || null
+      : before.assigneeId;
     if (assigneeId !== before.assigneeId && assigneeId !== null) {
       const allowed = await assignees(tx);
       if (!allowed.some((user) => user.id === assigneeId)) {
@@ -293,10 +349,26 @@ export async function updateInquiry(
       }
     }
     if (status === before.status && assigneeId === before.assigneeId) return;
+    const released =
+      before.honeypotAt !== null &&
+      before.releasedAt === null &&
+      before.status === 'spam' &&
+      status !== 'spam';
+    const route = released ? await routeStored(tx, before) : null;
     await tx
       .update(i)
-      .set({ status, assigneeId, updatedAt: sql`now()` })
+      .set({
+        status,
+        assigneeId,
+        updatedAt: sql`now()`,
+        ...(route && {
+          releasedAt: sql`now()`,
+          legalEntityId: route.entity?.id ?? null,
+          legalEntity: route.entity && { name: route.entity.name },
+        }),
+      })
       .where(eq(i.id, id));
+    let told: string | undefined;
     if (assigneeId && assigneeId !== before.assigneeId && assigneeId !== actor.id) {
       const { users } = schema;
       const [user] = await tx
@@ -310,8 +382,10 @@ export async function updateInquiry(
           locale: user.locale === 'zh' ? 'zh' : 'en',
           params: { inquiryId: id, by: actor.id },
         });
+        told = user.email;
       }
     }
+    if (route) await announceInquiry(tx, id, route, told);
     await audit(tx, {
       action: 'inquiries.update',
       actorId: actor.id,
@@ -322,6 +396,7 @@ export async function updateInquiry(
         ...(assigneeId !== before.assigneeId && {
           assignee: { from: before.assigneeId, to: assigneeId },
         }),
+        ...(released && { released: true }),
       },
       ip: actor.ip,
     });
@@ -352,12 +427,19 @@ export async function deleteInquiry(db: Database, id: string, actor: Actor): Pro
   });
 }
 
-/** Daily: what the honeypot stopped more than 30 days ago and nobody took out of the spam. */
+/**
+ * Daily: what the honeypot stopped more than 30 days ago and nobody ever took out of the spam.
+ * One that is taken out at this very moment is locked: the delete waits and looks again.
+ */
 export async function cleanupHoneypot(db: Executor, now = new Date()): Promise<number> {
   const result = await db
     .delete(i)
     .where(
-      and(eq(i.status, 'spam'), lt(i.honeypotAt, new Date(now.getTime() - HONEYPOT_DAYS * DAY))),
+      and(
+        eq(i.status, 'spam'),
+        isNull(i.releasedAt),
+        lt(i.honeypotAt, new Date(now.getTime() - HONEYPOT_DAYS * DAY)),
+      ),
     );
   return result.rowCount ?? 0;
 }

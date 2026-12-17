@@ -12,7 +12,12 @@ import { inquiryFormSchema } from '@bluepax/cms-client/contract';
 import { inquiriesConfigSchema, type InquiriesConfig } from '@bluepax/presets';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
-import { inquiriesInLanguages, inquiryForm, inquirySchema } from './form.ts';
+import {
+  inquiriesInLanguages,
+  inquiryForm,
+  inquirySchema,
+  preselectedBusinessType,
+} from './form.ts';
 
 const config = (input: Record<string, unknown> = {}): InquiriesConfig =>
   inquiriesConfigSchema.parse(input);
@@ -236,6 +241,41 @@ describe('inquiry form in GET /site', () => {
     const stricter = structuredClone(full);
     stricter.fields[0]!.required = true;
     expect(version(stricter)).not.toBe(before);
+  });
+
+  it('keeps its version when business types, fields or options only change places', () => {
+    const version = (input: InquiriesConfig) => inquiryForm(input, 'en', 'en', null).version;
+    const before = version(full);
+    for (const list of [
+      (c: InquiriesConfig) => c.businessTypes,
+      (c: InquiriesConfig) => c.fields,
+      (c: InquiriesConfig) => c.fields.find((field) => field.key === 'size')!.options,
+      (c: InquiriesConfig) => c.fields.find((field) => field.key === 'extras')!.options,
+    ]) {
+      const moved = structuredClone(full);
+      (list(moved) as unknown[]).reverse();
+      expect(version(moved)).toBe(before);
+    }
+    // The form shows them in the new order all the same.
+    const moved = structuredClone(full);
+    moved.businessTypes.reverse();
+    const types = inquiryForm(moved, 'en', 'en', null).fields.find(
+      (f) => f.name === 'businessType',
+    );
+    expect(types!.options.map((option) => option.key)).toEqual(['service', 'parts']);
+    const fewer = structuredClone(full);
+    fewer.businessTypes[1]!.enabled = false;
+    expect(version(fewer)).not.toBe(before);
+  });
+
+  it('opens with a business type it offers, or none', () => {
+    expect(preselectedBusinessType(full, 'parts')).toBe('parts');
+    for (const key of ['old', 'unknown', '', null]) {
+      expect(preselectedBusinessType(full, key)).toBeNull();
+    }
+    const without = structuredClone(full);
+    without.builtIn.businessType.enabled = false;
+    expect(preselectedBusinessType(without, 'parts')).toBeNull();
   });
 
   it('has no business type field without business types', () => {

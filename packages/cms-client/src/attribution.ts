@@ -5,6 +5,7 @@
 // example), for how long, and whether the visitor has to agree first.
 import type { InquiryAttribution } from './contract.ts';
 import { CLICK_IDS, UTM_PARAMETERS } from './inquiry-constants.ts';
+import { cutText } from './text.ts';
 
 /** Days after which a frontend should forget an attribution, as a suggestion for the cookie. */
 export const ATTRIBUTION_DAYS = 90;
@@ -24,7 +25,7 @@ export interface AttributionVisit {
 }
 
 const clean = (value: unknown, max: number) =>
-  typeof value === 'string' ? value.trim().slice(0, max) : '';
+  typeof value === 'string' ? cutText(value.trim(), max).toWellFormed() : '';
 
 function parse(value: string | URL): URL | null {
   try {
@@ -84,17 +85,29 @@ function firstView(url: URL, referrer: string | null | undefined): InquiryAttrib
 }
 
 /**
- * The attribution as a cookie value (URL-safe, no quotes or spaces). Leaves out what does not
- * fit, the landing page first.
+ * The attribution as a cookie value (URL-safe, no quotes or spaces). When it does not fit, what
+ * tells least goes first: the landing page, then the ends of the campaign's texts, then the
+ * campaign. The click IDs and the referrer's host stay, unless somebody made up click IDs that
+ * fill the cookie by themselves.
  */
 export function writeAttribution(attribution: InquiryAttribution): string {
-  const { landingUrl, ...rest } = attribution;
-  const { source, medium, campaign } = rest.utm ?? {};
+  const { utm, clickIds, referrerDomain } = attribution;
+  const campaign = (names: readonly (keyof NonNullable<typeof utm>)[], max: number) =>
+    pick(names, (name) => utm?.[name], max);
+  const main = ['source', 'medium', 'campaign'] as const;
+  const rest = { referrerDomain, clickIds };
+  const shorter: InquiryAttribution[] = [
+    attribution,
+    { ...rest, utm },
+    { ...rest, utm: campaign(UTM_PARAMETERS, 50) },
+    { ...rest, utm: campaign(UTM_PARAMETERS, 20) },
+    { ...rest, utm: campaign(main, 20) },
+    rest,
+    { referrerDomain, utm: campaign(main, 20) },
+  ];
   const encode = (value: InquiryAttribution) => encodeURIComponent(JSON.stringify(value));
-  const shorter = [{ landingUrl, ...rest }, rest, { utm: { source, medium, campaign } }];
   return (
-    shorter.map(encode).find((text) => text.length <= COOKIE_LENGTH) ??
-    encode({ referrerDomain: rest.referrerDomain })
+    shorter.map(encode).find((text) => text.length <= COOKIE_LENGTH) ?? encode({ referrerDomain })
   );
 }
 

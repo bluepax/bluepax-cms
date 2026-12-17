@@ -62,6 +62,8 @@ export function inquiriesReason(
 ): string | undefined {
   const keys = Array.isArray(details.keys) ? details.keys.join(m.list_separator()) : '';
   switch (reason) {
+    case 'changed_since':
+      return m.inquiries_error_changed_since();
     case 'type_in_use':
       return m.inquiries_error_type_in_use({ keys });
     case 'type_in_field':

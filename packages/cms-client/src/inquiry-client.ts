@@ -4,7 +4,7 @@
 import { apiRoot, isBrowser } from './api-root.ts';
 import { DEFAULT_TIMEOUT, type FetchLike, type RequestOptions } from './client.ts';
 import type { InquiryReceipt, InquiryRequest } from './contract.ts';
-import { CmsError, errorFromResponse } from './errors.ts';
+import { CmsError, errorFromResponse, isCmsError } from './errors.ts';
 import { CLIENT_IP_HEADER, CLIENT_UA_HEADER, INQUIRY_API_PREFIX } from './inquiry-constants.ts';
 import type { InquiryFieldError } from './inquiry-form.ts';
 
@@ -74,8 +74,9 @@ export class InquiryClient {
   /**
    * `POST /inquiries`. What the visitor can put right comes back as a result; everything else is
    * thrown as a `CmsError`: 429 (`kind: 'rate_limited'`, with `retryAfter`), a wrong key (401),
-   * the module switched off (404), a CMS that cannot be reached. It is never sent twice: after
-   * a `timeout` the inquiry may have been stored.
+   * the module switched off (404), a CMS that cannot be reached. The client itself never repeats
+   * it. When `inquiryMayHaveArrived` says so about the error, the inquiry may have been stored all
+   * the same: with a `submissionId`, the visitor can send it again without making two of it.
    */
   async submit(
     inquiry: InquiryRequest,
@@ -151,6 +152,47 @@ export class InquiryClient {
       );
     }
   }
+}
+
+/** Failures before the request is sent: no address, no connection, no certificate to trust. */
+const NOT_CONNECTED = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'CERT_HAS_EXPIRED',
+  'CERT_NOT_YET_VALID',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_GET_ISSUER_CERT',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+  'ERR_SSL_WRONG_VERSION_NUMBER',
+]);
+
+/** Whether an error of `fetch`, or what caused it, says that there never was a connection. */
+function neverConnected(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, syscall, cause, errors } = error as Record<string, unknown>;
+  if (typeof code === 'string' && NOT_CONNECTED.has(code)) return true;
+  if (syscall === 'connect' || syscall === 'getaddrinfo') return true;
+  // Several addresses were tried, and each failed in its own way.
+  if (Array.isArray(errors) && errors.length > 0) return errors.every(neverConnected);
+  return neverConnected(cause);
+}
+
+/**
+ * Whether an inquiry may have been stored although `submit` threw `error`. False when it
+ * certainly was not: the CMS refused it (4xx), or there was no connection to it. True when nobody
+ * can tell: no answer in time, a connection that broke, an error of the CMS or a proxy (5xx).
+ */
+export function inquiryMayHaveArrived(error: unknown): boolean {
+  if (!isCmsError(error)) return true;
+  if (error.status >= 400 && error.status < 500) return error.status === 408;
+  return !(error.kind === 'network' && neverConnected(error.cause));
 }
 
 /** An Inquiry API client; see `InquiryClientOptions`. */

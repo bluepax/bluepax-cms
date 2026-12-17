@@ -38,7 +38,7 @@ export const resetLink = (origin: string, token: string): string => {
 };
 
 /** Columns and conditions of a link that still works, for an account that may use it. */
-const usable = (now: Date) =>
+export const usable = (now: Date) =>
   and(
     isNull(schema.passwordResets.usedAt),
     isNull(schema.passwordResets.invalidatedAt),

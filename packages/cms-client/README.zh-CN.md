@@ -176,11 +176,12 @@ const values = readInquiryValues(inquiryForm!, formData);
 const errors = validateInquiry(inquiryForm!.schema, values); // 可选，CMS 会再校验一遍
 const result = await inquiries.submit(
   {
+    submissionId: String(formData.get('submissionId')), // crypto.randomUUID()，每张表单一个
     formVersion: String(formData.get('formVersion')), // 访客看到的那一版
     locale,
     values,
     sourceUrl: 'https://www.example.com/zh/contact',
-    honeypot: String(formData.get('website') ?? ''), // 访客看不见的输入框
+    honeypot: String(formData.get('leave-empty') ?? ''), // 访客看不见的输入框
     turnstileToken: String(formData.get('cf-turnstile-response') ?? ''),
   },
   { ip: visitorIp, userAgent: request.headers.get('user-agent') },
@@ -190,8 +191,13 @@ const result = await inquiries.submit(
 - `received`：已存下。`invalid`：`errors` 逐条给出 `field` 与 `code`（`required`、`not_allowed`、`type`、`too_short`、
   `too_long`、`too_small`、`too_large`、`option`、`format`）。`outdated`：表单已改动，重新读 `getSite()`，请访客重填。
   `unverified`：Turnstile 没有通过，重新显示验证。
-- 其余情况抛出 `CmsError`：`rate_limited`（带 `retryAfter`）、Key 不对 401、模块关闭 404。不会自动重发：`timeout` 之后询盘
-  可能已经存下。
+- 其余情况抛出 `CmsError`：`rate_limited`（带 `retryAfter`）、Key 不对 401、模块关闭 404。客户端自己不会重发。
+- **让访客可以放心地再提交一次。** 每次画出表单时放进一个随机 UUID（`submissionId`），重新显示表单时保持不变。编号与内容都相同的
+  只存一条、只通知一次，返回第一次的回执；内容改过的算新询盘。出错后 `inquiryMayHaveArrived(error)` 只在确定没有存下时为
+  `false`（没有连上，或 4xx）；其他情况应请访客再提交一次，不要说“没有提交”。
+- **隐藏字段的名字不能像个人资料。** 不要叫 `website`、`url`、`company` 等浏览器或密码管理器会自动填写的名字，否则真人的询盘会
+  变成垃圾。示例前台用 `leave-empty`，并加上 `autocomplete="off"`、`tabindex="-1"`、`data-1p-ignore`、`data-lpignore="true"`、
+  `data-bwignore` 与 `data-form-type="other"`。`honeypot` 只是接口里的字段名。
 - **`ip` 必须是访客的地址**：Cloudflare 后面用 `CF-Connecting-IP`，否则用网关给出的地址。传成前台服务器自己的地址，所有访客
   就会共用一份次数限制。
 - `inquiryFieldsFor(form, businessType)` 给出所选业务类型该显示的字段；`COUNTRY_CODES` 是国家字段的可选值。有
@@ -200,10 +206,11 @@ const result = await inquiries.submit(
   关于什么。
 - 采集 `attribution`：放在前台自己的 cookie 里（`ATTRIBUTION_DAYS` 为 90）。每次打开页面调用
   `updateAttribution(readAttribution(cookie), { url, referrer })`，返回新的内容；没有变化时返回传进去的同一个对象。用
-  `writeAttribution(state)` 写入，已做 URL 编码，长度不会超出 cookie 的限制。设置它的响应不要让 CDN 缓存；当地法律要求时先
+  `writeAttribution(state)` 写入，已做 URL 编码，长度不会超出 cookie 的限制（太长时先去掉首次页面，再缩短
+  UTM，点击 ID 与来路保留）。设置它的响应不要让 CDN 缓存；当地法律要求时先
   征得同意。
-- `getCatalogItem()` 的 `defaultBusinessType` 与 `contact-cta` 区块的 `data.businessType` 是表单预先选好的业务类型，表单里
-  没有这一项时为 `null`。
+- `getCatalogItem()` 的 `defaultBusinessType` 与 `contact-cta` 区块的 `data.businessType` 是表单预先选好的业务类型；表单没有业务类型
+  字段，或不提供这一项时为 `null`。
 - 换用别的 JSON Schema 校验器，加上 `INQUIRY_FORMATS` 里的格式后结论相同。OpenAPI 文档在
   `GET /api/inquiry/v1/openapi.json`。
 

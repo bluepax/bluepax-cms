@@ -22,6 +22,11 @@ export function formatDateIn(value: Date | string | null | undefined, timeZone: 
   return new Date(value).toLocaleString(getLocale() === 'zh' ? 'zh-CN' : 'en', { timeZone });
 }
 
+/** A `mailto:` link. What the address has before the `@` may contain `?`, `&` and `%`. */
+export function mailtoHref(address: string): string {
+  return `mailto:${encodeURIComponent(address).replaceAll('%40', '@')}`;
+}
+
 /** Native <select> styled like the shadcn inputs. */
 export const selectClass =
   'border-input bg-background h-9 w-full rounded-md border px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50';

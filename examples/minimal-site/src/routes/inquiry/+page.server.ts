@@ -6,6 +6,7 @@ import {
   type InquiryFieldError,
 } from '@bluepax/cms-client';
 import { error, fail, redirect } from '@sveltejs/kit';
+import { TRAP } from '#lib/inquiry.ts';
 import { isLocalPath } from '#lib/links.ts';
 import { cms } from '#lib/server/cms.ts';
 import { directionOf, fromCms, siteFor } from '#lib/server/content.ts';
@@ -100,13 +101,14 @@ export const actions: Actions = {
     if (!form) error(404, 'Not found', { code: 'not_found' });
 
     const source = isLocalPath(text('source')) ? text('source') : '/inquiry';
-    const [itemId, officeId, honeypot] = [text('itemId'), text('officeId'), text('website')];
+    const [itemId, officeId, honeypot] = [text('itemId'), text('officeId'), text(TRAP)];
     const again = (status: number, problem: InquiryProblem, errors: InquiryFieldError[] = []) =>
       fail(status, {
         problem,
         errors,
         values: enteredValues(form, data),
         source,
+        submissionId: text('submissionId').slice(0, 100),
         item: itemId ? { id: itemId, label: text('itemLabel').slice(0, 300) } : null,
         office: officeId ? { id: officeId, name: text('officeName').slice(0, 300) } : null,
       });
@@ -121,6 +123,8 @@ export const actions: Actions = {
     try {
       result = await inquiryClient().submit(
         {
+          // The same when the visitor sends the form again, so the CMS keeps one of it.
+          submissionId: text('submissionId') || null,
           formVersion: form.version,
           locale: site.locale,
           values,

@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { FetchLike } from './client.ts';
 import { CmsError } from './errors.ts';
-import { createInquiryClient, type InquiryClientOptions } from './inquiry-client.ts';
+import {
+  createInquiryClient,
+  inquiryMayHaveArrived,
+  type InquiryClientOptions,
+} from './inquiry-client.ts';
 import type { InquiryRequest } from './contract.ts';
 
 const BASE = 'https://cms.example.test/';
@@ -85,6 +89,54 @@ describe('InquiryClient', () => {
         ),
     });
     await expect(slow.client.submit(inquiry, visitor)).rejects.toMatchObject({ kind: 'timeout' });
+  });
+
+  describe('tells what certainly did not arrive from what nobody knows', () => {
+    const failure = (client: ReturnType<typeof createInquiryClient>) =>
+      client.submit(inquiry, visitor).then(
+        () => expect.unreachable('it was received'),
+        (error: unknown) => error,
+      );
+
+    it.each([
+      [400, false],
+      [401, false],
+      [404, false],
+      [413, false],
+      [429, false],
+      [408, true],
+      [500, true],
+      [502, true],
+      [503, true],
+    ])('an answer %i: %s', async (status, unsure) => {
+      expect(inquiryMayHaveArrived(await failure(setup(status, '<html>').client))).toBe(unsure);
+    });
+
+    it('no connection', async () => {
+      // Both addresses of a host were tried, each with an error of its own.
+      const several = (...codes: string[]) =>
+        setup(0, '', {
+          fetch: () =>
+            Promise.reject(
+              new TypeError('fetch failed', {
+                cause: new AggregateError(
+                  codes.map((code) => Object.assign(new Error(), { code })),
+                ),
+              }),
+            ),
+        }).client;
+      expect(inquiryMayHaveArrived(await failure(several('ECONNREFUSED', 'ENETUNREACH')))).toBe(
+        false,
+      );
+      expect(inquiryMayHaveArrived(await failure(several('ECONNREFUSED', 'ECONNRESET')))).toBe(
+        true,
+      );
+    });
+
+    it('an answer that was nonsense, and errors of something else', async () => {
+      expect(inquiryMayHaveArrived(await failure(setup(201, 'no json').client))).toBe(true);
+      expect(inquiryMayHaveArrived(new Error('something else'))).toBe(true);
+    });
   });
 
   it('needs a key', () => {

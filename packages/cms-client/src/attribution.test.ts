@@ -68,7 +68,45 @@ describe('the cookie', () => {
     expect(value.landingUrl).toBe(`${SITE}/en`);
     const text = writeAttribution(value);
     expect(text.length).toBeLessThanOrEqual(3800);
-    expect(readAttribution(text)!.utm!.source).toBe('长'.repeat(100));
+    // Click IDs like these are made up and fill the cookie by themselves.
+    expect(readAttribution(text)).toEqual({
+      referrerDomain: 'a.example',
+      utm: {
+        source: '长'.repeat(20),
+        medium: '长'.repeat(20),
+        campaign: '长'.repeat(20),
+      },
+    });
+  });
+
+  it('keeps the click IDs and the referrer when long campaign texts do not fit', () => {
+    const clickIds = { gclid: 'g'.repeat(100), fbclid: 'f'.repeat(200) };
+    const utm = Object.fromEntries(
+      ['source', 'medium', 'campaign', 'term', 'content'].map((name) => [name, '春'.repeat(100)]),
+    );
+    const value = { landingUrl: `${SITE}/en`, referrerDomain: 'a.example', utm, clickIds };
+    const text = writeAttribution(value);
+    expect(text.length).toBeLessThanOrEqual(3800);
+    expect(readAttribution(text)).toEqual({
+      referrerDomain: 'a.example',
+      clickIds,
+      utm: Object.fromEntries(Object.keys(utm).map((name) => [name, '春'.repeat(50)])),
+    });
+    // Nothing is lost when only the landing page is too much.
+    const landing = { ...value, utm: { source: 'x' }, landingUrl: `${SITE}/${'%'.repeat(1200)}` };
+    expect(readAttribution(writeAttribution(landing))).toEqual({
+      referrerDomain: 'a.example',
+      clickIds,
+      utm: { source: 'x' },
+    });
+  });
+
+  it('never cuts a character in two', () => {
+    const value = first(`/en?utm_source=${encodeURIComponent(`${'x'.repeat(99)}😀`)}`);
+    expect(value.utm!.source).toBe('x'.repeat(99));
+    expect(
+      inquiryAttributionSchema.parse({ utm: { source: `${'x'.repeat(299)}😀` } }).utm!.source,
+    ).toBe('x'.repeat(299));
   });
 
   it('takes nothing but the known texts from a changed one', () => {

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { enhance } from '$app/forms';
+  import { enhance, type SubmitFunction } from '$app/forms';
+  import { invalidateAll } from '$app/navigation';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
@@ -8,12 +9,13 @@
   import {
     businessTypeName,
     countryName,
+    inquiriesReason,
     INQUIRY_STATUS_TEXT,
     inquiryStatusClass,
   } from '#lib/inquiries.ts';
   import { mailKindLabel, mailStateLabel, mailStateVariant } from '#lib/mail-labels.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { failedFields, formatDateIn, keepValues, selectClass, textareaClass } from '#lib/ui.ts';
+  import { failedFields, formatDateIn, mailtoHref, selectClass, textareaClass } from '#lib/ui.ts';
   import Notice from '../../settings/notice.svelte';
   import type { PageProps } from './$types';
 
@@ -28,10 +30,18 @@
     if (!confirm(m.inquiries_delete_confirm())) event.preventDefault();
   };
 
+  // Also after a refusal: when somebody else was faster, the form shows what they chose.
+  const handle: SubmitFunction =
+    () =>
+    async ({ result, update }) => {
+      await update({ reset: false });
+      if (result.type === 'failure') await invalidateAll();
+    };
+
   const contact = $derived(
     [
       { label: m.inquiries_company(), value: inquiry.company },
-      { label: m.inquiries_email(), value: inquiry.email, href: `mailto:${inquiry.email}` },
+      { label: m.inquiries_email(), value: inquiry.email, href: mailtoHref(inquiry.email) },
       { label: m.inquiries_phone(), value: inquiry.phone },
       { label: m.inquiries_country(), value: countryName(inquiry.country) },
       { label: m.inquiries_city(), value: inquiry.city },
@@ -93,12 +103,12 @@
   </span>
 </div>
 
-<Notice {form} texts={{ note: m.inquiries_note_added() }} />
+<Notice {form} reasonText={inquiriesReason} texts={{ note: m.inquiries_note_added() }} />
 
 {#if data.trapped}
   <Alert.Root class="mb-6 max-w-3xl">
     <Alert.Description>
-      {inquiry.status === 'spam' ? m.inquiries_trapped_hint() : m.inquiries_trapped_kept()}
+      {data.trapped === 'waiting' ? m.inquiries_trapped_hint() : m.inquiries_trapped_kept()}
     </Alert.Description>
   </Alert.Root>
 {/if}
@@ -161,7 +171,16 @@
     <Card.Root>
       <Card.Header><Card.Title>{m.inquiries_handling()}</Card.Title></Card.Header>
       <Card.Content>
-        <form method="POST" action="?/update" use:enhance={keepValues} class="grid gap-4">
+        <form
+          method="POST"
+          action="?/update"
+          use:enhance={handle}
+          autocomplete="off"
+          class="grid gap-4"
+        >
+          <!-- What this page shows: the CMS only writes what differs from it. -->
+          <input type="hidden" name="seenStatus" value={inquiry.status} />
+          <input type="hidden" name="seenAssigneeId" value={inquiry.assigneeId ?? ''} />
           <div class="grid gap-2">
             <Label for="status">{m.inquiries_status()}</Label>
             <select

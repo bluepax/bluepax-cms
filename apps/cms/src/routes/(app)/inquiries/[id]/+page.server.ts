@@ -29,11 +29,13 @@ export const load: PageServerLoad = async ({ locals, params }) => {
   const found = await getInquiry(db, params.id);
   if (!found) error(404, m.error_not_found());
   const config = await instanceSettings(db);
-  const { clientIp, userAgent, fields, honeypotAt, ...inquiry } = found.inquiry;
+  const { clientIp, userAgent, fields, honeypotAt, releasedAt, ...inquiry } = found.inquiry;
   const people = await assignees(db);
   return {
-    inquiry,
-    trapped: honeypotAt !== null,
+    // The key only tells two submissions apart; it is nothing to show.
+    inquiry: { ...inquiry, submissionKey: null },
+    /** Stopped by the honeypot: `waiting` until it first leaves the spam, then `kept`. */
+    trapped: honeypotAt && (releasedAt ? ('kept' as const) : ('waiting' as const)),
     fields: fieldValues(config.inquiries, fields, config.languages.primary),
     // The visitor's address and browser are for admins only.
     technical: can(user, INQUIRIES_MANAGE) ? { clientIp, userAgent } : null,
@@ -53,7 +55,11 @@ export const actions: Actions = {
       updateInquiry(
         getDatabase(),
         event.params.id,
-        { status: text(form, 'status'), assigneeId: text(form, 'assigneeId') },
+        {
+          status: text(form, 'status'),
+          assigneeId: text(form, 'assigneeId'),
+          seen: { status: text(form, 'seenStatus'), assigneeId: text(form, 'seenAssigneeId') },
+        },
         actor,
       ),
     ),

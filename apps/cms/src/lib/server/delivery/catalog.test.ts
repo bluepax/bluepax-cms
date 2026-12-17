@@ -37,7 +37,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { emptySeo } from '../content/seo.ts';
-import { activeModules, initializeInstance } from '../instance.ts';
+import { activeModules, initializeInstance, instanceSettings } from '../instance.ts';
 import { switchModule } from '../module-switches.ts';
 import { migrationSetNames, registry } from '../modules.ts';
 import { previewSecret, rotatePreviewSecret } from '../modules/api/frontend.ts';
@@ -52,7 +52,7 @@ import {
   saveItem,
   type ItemShared,
 } from '../modules/catalog/items.ts';
-import { saveBusinessTypes } from '../modules/inquiries/definitions.ts';
+import { saveBusinessTypes, saveFormSettings } from '../modules/inquiries/definitions.ts';
 import { uploadMedia, type MediaContext } from '../modules/media/library.ts';
 import { searchQuery } from '../search/query.ts';
 import { handleDeliveryRequest } from './http.ts';
@@ -721,6 +721,13 @@ describe.skipIf(!baseUrl)('delivery catalog', { timeout: 60_000 }, () => {
         await switchModule(db, registry, { id: 'inquiries', enabled: false }, actor);
         expect(await given()).toBeNull();
         await switchModule(db, registry, { id: 'inquiries', enabled: true }, actor);
+        // The form does not ask for the business type at all.
+        const { builtIn, rateLimit } = (await instanceSettings(db)).inquiries;
+        const off = { ...builtIn, businessType: { ...builtIn.businessType, enabled: false } };
+        await saveFormSettings(db, { builtIn: off, rateLimit }, actor);
+        expect(await given()).toBeNull();
+        await saveFormSettings(db, { builtIn, rateLimit }, actor);
+        expect(await given()).toBe('parts');
       } finally {
         await item(null);
         await byType(null);

@@ -46,6 +46,7 @@ import {
   type ItemShared,
   type SpecValue,
 } from '../modules/catalog/items.ts';
+import { preselectedBusinessType } from '../modules/inquiries/form.ts';
 import { queryTerms, searchQuery } from '../search/query.ts';
 import { richTextPlain } from '../search/text.ts';
 import {
@@ -1132,9 +1133,11 @@ const DESCRIPTION_LENGTH = 160;
 /** The business type an inquiry about the item starts with, if the form offers it. */
 function defaultBusinessType(ctx: DeliveryContext, row: ItemRow): string | null {
   if (!ctx.active.has('inquiries')) return null;
-  const offered = (key: string | null) =>
-    ctx.config.inquiries.businessTypes.some((type) => type.key === key && type.enabled);
-  return [row.itemBusinessType, row.typeBusinessType].find(offered) ?? null;
+  const { inquiries } = ctx.config;
+  return (
+    preselectedBusinessType(inquiries, row.itemBusinessType) ??
+    preselectedBusinessType(inquiries, row.typeBusinessType)
+  );
 }
 
 async function itemBody(

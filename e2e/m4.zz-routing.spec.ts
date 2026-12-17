@@ -4,6 +4,7 @@
 // for Cloudflare run in the test process; people and addresses are fictional.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 import { FakeSmtp } from '../apps/cms/src/lib/server/mail/fake-smtp.ts';
 import { E2E } from './config.ts';
@@ -40,14 +41,14 @@ test.afterAll(async () => {
   await new Promise((resolve) => turnstile.close(resolve));
 });
 
-async function startSite(key = formKey): Promise<{ stop: () => void }> {
+async function startSite(key = formKey, cms: string = E2E.cms): Promise<{ stop: () => void }> {
   const site = spawn(process.execPath, ['examples/minimal-site/build/index.js'], {
     env: {
       ...process.env,
       HOST: '127.0.0.1',
       PORT: String(E2E.sitePort),
       ORIGIN: E2E.site,
-      BLUEPAX_CMS_URL: E2E.cms,
+      BLUEPAX_CMS_URL: cms,
       BLUEPAX_DELIVERY_TOKEN: token,
       BLUEPAX_FORM_KEY: key,
     },
@@ -101,6 +102,15 @@ test('the admin sets who gets which inquiry', async ({ page }) => {
   await issue.locator('input[name=name]').fill('e2e routing');
   await issue.getByRole('button', { name: 'Issue token' }).click();
   token = (await page.getByTestId('issued-token').innerText()).trim();
+
+  // Every visitor of these tests has the same address.
+  await page.goto('/inquiries/settings');
+  await page.locator('#rateMax').fill('50');
+  await page
+    .locator('form[action="?/form"]')
+    .getByRole('button', { name: 'Save', exact: true })
+    .click();
+  await saved(page);
 
   // A field that is for spare parts only.
   await page.goto('/inquiries/fields/new');
@@ -282,6 +292,100 @@ test('an office and a catalog item lead to the form, and old links still do with
   } finally {
     site.stop();
   }
+});
+
+test('an inquiry whose answer was lost is sent again without making two of it', async ({
+  page,
+}) => {
+  // Stands between the frontend and the CMS, and loses the answer to the first inquiry.
+  let lost = 0;
+  const line = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      void (async () => {
+        // `fetch` sets these two itself.
+        const headers = Object.fromEntries(
+          Object.entries(request.headers).filter(
+            ([name]) => name !== 'host' && name !== 'connection',
+          ),
+        );
+        const answer = await fetch(`${E2E.cms}${request.url}`, {
+          method: request.method!,
+          headers: headers as Record<string, string>,
+          ...(chunks.length > 0 && { body: Buffer.concat(chunks) }),
+        });
+        const body = Buffer.from(await answer.arrayBuffer());
+        if (request.method === 'POST' && request.url!.endsWith('/inquiries') && lost++ === 0) {
+          request.socket.destroy();
+          return;
+        }
+        const etag = answer.headers.get('etag');
+        response.writeHead(answer.status, {
+          'content-type': answer.headers.get('content-type') ?? 'application/json',
+          ...(etag && { etag }),
+        });
+        response.end(body);
+      })().catch(() => request.socket.destroy());
+    });
+  });
+  await new Promise<void>((resolve) => line.listen(0, '127.0.0.1', () => resolve()));
+  const site = await startSite(formKey, `http://127.0.0.1:${(line.address() as AddressInfo).port}`);
+  try {
+    await page.goto(`${E2E.site}/inquiry?locale=en`);
+    await form(page).getByLabel('Subject').selectOption('service');
+    await fillContact(page, 'Eve Twice');
+    await send(page);
+    await expect(page.getByRole('alert')).toHaveText(
+      'We did not get a confirmation. Please press “Send inquiry” once more: it will not arrive twice.',
+    );
+    await send(page);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Inquiry sent');
+    expect(lost).toBe(2);
+  } finally {
+    site.stop();
+    line.closeAllConnections();
+    await new Promise((resolve) => line.close(resolve));
+  }
+  await mailTo(E2E.admin.email, 'Eve Twice');
+  await logIn(page, E2E.admin);
+  await page.goto('/inquiries?status=all&q=Eve+Twice');
+  await expect(page.locator('main table tbody tr')).toHaveCount(1);
+});
+
+test('what the spam trap caught is told about once it is taken out', async ({ page }) => {
+  const site = await startSite();
+  try {
+    await page.goto(`${E2E.site}/inquiry?locale=en`);
+    const trap = form(page).locator('input[name="leave-empty"]');
+    await expect(trap).toHaveAttribute('autocomplete', 'off');
+    await trap.evaluate((input: HTMLInputElement) => (input.value = 'filled in by a program'));
+    await form(page).getByLabel('Subject').selectOption('service');
+    await fillContact(page, 'Finn Trapped');
+    await send(page);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Inquiry sent');
+  } finally {
+    site.stop();
+  }
+  await logIn(page, E2E.admin);
+  await page.goto('/inquiries?status=spam&q=Finn');
+  await page.locator('main table tbody tr').getByRole('link').click();
+  await expect(page.locator('[data-inquiry-mails]')).toContainText('No mail was sent');
+  await page.locator('#status').selectOption('new');
+  await save(page);
+  await saved(page);
+  await expect(page.getByText('so it is kept')).toBeVisible();
+  await mailTo(E2E.admin.email, 'Finn Trapped');
+  for (const status of ['spam', 'in_progress']) {
+    await page.locator('#status').selectOption(status);
+    const stored = page.waitForResponse((answer) => answer.request().method() === 'POST');
+    await save(page);
+    await stored;
+    await page.reload();
+    await expect(page.locator('#status')).toHaveValue(status);
+  }
+  await expect(page.locator('[data-inquiry-mails] a')).toHaveCount(1);
+  await mailTo(E2E.admin.email, 'Finn Trapped');
 });
 
 test('Turnstile guards the form, and the policy opens only where the widget is', async ({

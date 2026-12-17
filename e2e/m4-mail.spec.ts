@@ -188,6 +188,47 @@ test('a mail that failed shows in the system status and is sent again from the l
   await expect(page.getByRole('button', { name: 'Send again' })).toHaveCount(0);
 });
 
+test('the log has pages, and all failed mails are sent again at once', async ({ page }) => {
+  const write = (recipients: string, count: number, status: string, age: string) =>
+    query(
+      `insert into notification_log (kind, recipient, locale, params, status, created_at)
+       select 'password_changed', $1 || g || '@e2e.example.com', 'en',
+         '{"by":"self","at":"2026-12-16T08:00:00.000Z"}', $2, now() - $4::interval
+       from generate_series(1, $3::int) g`,
+      [recipients, status, count, age],
+    );
+  await write('old', 60, 'sent', '2 days');
+  await write('again', 3, 'failed', '3 days');
+  try {
+    await logIn(page, E2E.admin);
+    await page.goto('/settings/email');
+    await expect(log(page)).toHaveCount(50);
+    await page.getByRole('link', { name: 'Next' }).click();
+    await expect(page.getByText('2 / 2')).toBeVisible();
+    await expect(log(page).last()).toContainText('again');
+    await page.getByRole('link', { name: 'Previous' }).click();
+    await expect(page.getByText('1 / 2')).toBeVisible();
+
+    const button = page.getByRole('button', { name: 'Send all failed again' });
+    page.once('dialog', (dialog) => dialog.accept());
+    await button.click();
+    const result = page.locator('main').getByRole('status');
+    await expect(result).toContainText('Mails to be sent again: 3.');
+    // The notice of the test before was sent again, and the test mail is none to repeat.
+    await expect(result).toContainText('they were sent again before: 1.');
+    await expect(result).toContainText('test mails are not sent again: 1.');
+    for (const name of ['again1', 'again2', 'again3']) {
+      await mailTo(`${name}@e2e.example.com`, 'Your password was changed', 1);
+    }
+    page.once('dialog', (dialog) => dialog.accept());
+    await button.click();
+    await expect(result).toContainText('There is nothing to send again.');
+    expect(smtp.mails.filter((mail) => mail.to[0]!.startsWith('again'))).toHaveLength(3);
+  } finally {
+    await query(`delete from notification_log where recipient ~ '^(old|again)[0-9]+@'`);
+  }
+});
+
 test('a forgotten password is reset with the link in the mail', async ({ page, browser }) => {
   test.setTimeout(90_000);
   const elsewhere = await browser.newContext({ baseURL: E2E.cms, locale: 'en-US' });
