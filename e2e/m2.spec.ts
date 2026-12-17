@@ -1033,6 +1033,16 @@ test('the admin issues a Management Token that reads the system status, and noth
     '/system/status',
     '/storage/check',
     '/storage/checks/{id}',
+    // Reading content and inquiries (docs/adr/0049).
+    '/pages',
+    '/pages/{id}',
+    '/posts',
+    '/posts/{id}',
+    '/catalog/items',
+    '/catalog/items/{id}',
+    '/search',
+    '/inquiries',
+    '/inquiries/{id}',
   ]);
 
   // The console on "接入与 API" calls it from the CMS's own origin.
