@@ -160,11 +160,12 @@ inquiryRouting:
   # Who gets the mail about an inquiry: the first rule that matches decides, else `default`. A rule
   # looks at the business type, the catalog type of the item (`when: catalogType`) or a
   # single-choice field (`when: field`, with `field: <key>`) and matches any of its values.
-  # `admins: true` tells every admin account. Accounts and the legal entity of a rule are chosen in
-  # the admin; an export writes the accounts as addresses and leaves the entity out.
+  # `emails` are the people who handle inquiries; they need no account. While `default` has none,
+  # inquiries that match no rule are only kept in the admin. The legal entity of a rule is chosen in
+  # the admin and not exported.
   rules:
     - when: businessType
       values: [service]
       emails: [service@example.com]
-  # Left out: every admin on a corporate site, nobody on a blog.
-  default: { admins: true }
+  # Enter your own address here, e.g. `emails: [sales@example.com]`.
+  default: { emails: [] }

@@ -144,12 +144,10 @@ export async function initializeInstance(
     await seedPostCategories(tx, config.posts.categories);
     // The catalog types, categories, specs and brands of the configuration (both presets: none).
     await seedCatalog(tx, config.catalog);
-    const adminId = options.admin ? await createFirstAdmin(tx, options.admin) : null;
-    // The routing rules of inquiries; the corporate preset brings a default one. After the first
-    // admin, whom they may name by address.
+    // The routing rules of inquiries (both presets: a default one that names nobody yet).
     await seedInquiryRouting(tx, config.inquiryRouting);
 
-    return { adminId };
+    return { adminId: options.admin ? await createFirstAdmin(tx, options.admin) : null };
   });
 }
 

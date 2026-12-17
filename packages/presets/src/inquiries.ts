@@ -253,24 +253,18 @@ export function normalizeInquiries(
 
 // ---------------------------------------------------------------------------------------------
 // The `inquiryRouting` section (chapter 8, "归属"; docs/adr/0045): who gets the mail about an
-// inquiry. Like the catalog it lives in tables, because its rules also point at accounts and
-// legal entities, which an instance does not share with the next: the export writes an account as
-// its address and leaves the entity out.
+// inquiry. Like the catalog it lives in tables, because its rules also point at legal
+// entities, which an instance does not share with the next: the export leaves the entity out. The
+// recipients are plain addresses (docs/adr/0047).
 
 export const ROUTING_RULES_MAX = 50;
-/** Addresses of one rule, and accounts of one rule. */
-export const ROUTING_RECIPIENTS_MAX = 20;
+/** Addresses of one rule. */
+export const ROUTING_RECIPIENTS_MAX = 50;
 export const ROUTING_WHEN = ['businessType', 'catalogType', 'field'] as const;
 export type RoutingWhen = (typeof ROUTING_WHEN)[number];
 
 const recipients = {
-  /** Mail every admin account. */
-  admins: z.boolean().default(false),
-  /** Twice the limit: the export writes the accounts of a rule here too. */
-  emails: z
-    .array(z.email().max(254))
-    .max(2 * ROUTING_RECIPIENTS_MAX)
-    .default([]),
+  emails: z.array(z.email().max(254)).max(ROUTING_RECIPIENTS_MAX).default([]),
 };
 
 export const inquiryRoutingConfigSchema = z
@@ -289,13 +283,12 @@ export const inquiryRoutingConfigSchema = z
       )
       .max(ROUTING_RULES_MAX)
       .default([]),
-    /** When no rule matches; left out: every admin on a corporate site, nobody on a blog. */
-    default: z.strictObject(recipients).optional(),
+    /** When no rule matches. Nobody at first: the admin says so until there is an address. */
+    default: z.strictObject(recipients).prefault({}),
   })
   .prefault({});
 
 export interface InquiryRecipients {
-  admins: boolean;
   emails: string[];
 }
 export interface InquiryRoutingRule extends InquiryRecipients {
@@ -308,10 +301,9 @@ export interface InquiryRoutingConfig {
   default: InquiryRecipients;
 }
 
-/** Checks that the rules name what the configuration has; fills in the preset's default rule. */
+/** Checks that the rules name what the configuration has. */
 export function normalizeInquiryRouting(
   input: z.output<typeof inquiryRoutingConfigSchema>,
-  corporate: boolean,
   inquiries: InquiriesConfig,
   catalogTypes: readonly string[],
   ctx: z.RefinementCtx,
@@ -319,7 +311,7 @@ export function normalizeInquiryRouting(
   const issue = (path: (string | number)[], message: string) =>
     ctx.addIssue({ code: 'custom', path: ['inquiryRouting', 'rules', ...path], message });
   input.rules.forEach((rule, index) => {
-    if (!rule.admins && rule.emails.length === 0) issue([index, 'emails'], 'needs a recipient');
+    if (rule.emails.length === 0) issue([index, 'emails'], 'needs a recipient');
     let known: readonly string[];
     if (rule.when === 'field') {
       const field = inquiries.fields.find((entry) => entry.key === rule.field);
@@ -339,5 +331,5 @@ export function normalizeInquiryRouting(
       if (!known.includes(value)) issue([index, 'values', i], 'does not exist');
     });
   });
-  return { rules: input.rules, default: input.default ?? { admins: corporate, emails: [] } };
+  return input;
 }

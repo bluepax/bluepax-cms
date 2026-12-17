@@ -50,7 +50,10 @@ function html(locale = 'en', errors: InquiryFieldError[] = [], submissionId?: st
   const { body } = render(InquiryForm, {
     props: { site: site as unknown as Site, errors, submissionId },
   });
-  return body.replace(/<!--.*?-->/gs, '').replace(/\s+/g, ' ');
+  // Without the comments Svelte puts between the parts.
+  const [first, ...rest] = body.split('<!--');
+  const parts = rest.map((piece) => piece.slice(piece.indexOf('-->') + 3));
+  return [first, ...parts].join('').replace(/\s+/g, ' ');
 }
 /** The markup of one field, up to the next one. */
 const part = (body: string, name: string) =>

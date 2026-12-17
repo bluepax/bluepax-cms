@@ -380,24 +380,24 @@ describe('inquiryRouting section', () => {
     validateConfig({ ...base, inquiries, inquiryRouting }).inquiryRouting;
   const to = { emails: ['desk@example.com'] };
 
-  it('tells every admin by default on a corporate site, nobody on a blog', () => {
-    expect(base.inquiryRouting).toEqual({ rules: [], default: { admins: true, emails: [] } });
-    expect(parse(undefined)).toEqual(base.inquiryRouting);
-    expect(configFromPreset({ ...answers, type: 'blog' }).inquiryRouting.default).toEqual({
-      admins: false,
-      emails: [],
-    });
-    expect(parse({ default: {} }).default).toEqual({ admins: false, emails: [] });
+  it('tells nobody until there is an address, whatever the preset', () => {
+    const empty = { rules: [], default: { emails: [] } };
+    expect(base.inquiryRouting).toEqual(empty);
+    expect(configFromPreset({ ...answers, type: 'blog' }).inquiryRouting).toEqual(empty);
+    expect(parse(undefined)).toEqual(empty);
+    expect(parse({ default: {} })).toEqual(empty);
+    expect(parse({ default: to }).default).toEqual(to);
+    expect(() => parse({ default: { admins: true } })).toThrow(/inquiryRouting.default/);
   });
 
   it('takes rules about what the configuration has', () => {
     const rules = [
       { when: 'businessType', values: ['parts'], ...to },
-      { when: 'field', field: 'area', values: ['north'], admins: true },
+      { when: 'field', field: 'area', values: ['north'], ...to },
     ];
     expect(parse({ rules }).rules).toEqual([
-      { when: 'businessType', values: ['parts'], admins: false, ...to },
-      { when: 'field', field: 'area', values: ['north'], admins: true, emails: [] },
+      { when: 'businessType', values: ['parts'], ...to },
+      { when: 'field', field: 'area', values: ['north'], ...to },
     ]);
   });
 

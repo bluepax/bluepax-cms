@@ -410,7 +410,6 @@ export const instanceConfigSchema = z
     });
     const inquiryRouting = normalizeInquiryRouting(
       config.inquiryRouting,
-      config.site.type === 'corporate',
       inquiries,
       catalog.types.map((type) => type.key),
       ctx,

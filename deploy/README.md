@@ -348,9 +348,10 @@ With the inquiries module on (corporate preset, or "Settings → Modules"):
 4. Set up "Settings → Email" and decide under "Inquiries → Routing and mail" who is told about which
    inquiry. Without SMTP inquiries are still stored, but nobody gets a mail.
 
-- The first rule that matches decides; the default rule takes the rest. If every account of a rule is
-  disabled, all admins are told. The corporate preset starts with all admins, the blog preset with
-  nobody.
+- The first rule that matches decides; the default rule takes the rest. Recipients
+  are e-mail addresses; whether they belong to an account makes no difference. A new instance names
+  nobody: until you enter an address in the default rule, inquiries are only stored, and the inquiry
+  list says so. An upgrade writes whoever was told before into the rules.
 - The worker sends the mails and tries again when the mail server cannot be reached. "Settings → Email"
   lists them, and admins see those of one inquiry on its page. A reply to the mail goes to the
   visitor. After an outage or a wrong setting, correct it and press "Send all failed again" there:

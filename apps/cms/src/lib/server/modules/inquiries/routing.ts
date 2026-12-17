@@ -10,28 +10,21 @@ import {
   type RoutingCondition,
 } from '@bluepax/db';
 import { ROUTING_RECIPIENTS_MAX, ROUTING_RULES_MAX } from '@bluepax/presets';
-import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
 import { defaultAdminLocale, holdInstanceConfig, instanceSettings } from '../../instance.ts';
 import { mailAddress } from '../../mail/address.ts';
 import { InvalidInputError } from '../site/values.ts';
-import { ADMIN_ROLE, type AdminLocale } from '../users/auth.ts';
+import type { AdminLocale } from '../users/auth.ts';
 import type { Actor } from './definitions.ts';
 
 const r = schema.inquiryRoutingRules;
-const ru = schema.inquiryRoutingUsers;
 
-export interface RuleRecipients {
-  toAdmins: boolean;
-  /** Plain addresses. */
-  emails: string[];
-  /** Accounts. */
-  userIds: string[];
-}
-
-export interface DefaultRuleInput extends RuleRecipients {
+export interface DefaultRuleInput {
   legalEntityId: string | null;
+  /** Who gets the mail. Addresses, not accounts (docs/adr/0047). */
+  emails: string[];
 }
 
 export interface RuleInput extends DefaultRuleInput {
@@ -59,12 +52,9 @@ const isId = (id: string) => z.uuid().safeParse(id).success;
 
 export async function readRouting(db: Executor): Promise<Routing> {
   const rows = await db.select().from(r).orderBy(asc(r.sortOrder), asc(r.createdAt));
-  const users = await db.select().from(ru).orderBy(asc(ru.userId));
   const common = (row: (typeof rows)[number]): DefaultRuleInput => ({
     legalEntityId: row.legalEntityId,
-    toAdmins: row.toAdmins,
     emails: row.emails,
-    userIds: users.filter((user) => user.ruleId === row.id).map((user) => user.userId),
   });
   const fallback = rows.find((row) => row.isDefault);
   return {
@@ -81,24 +71,19 @@ export async function readRouting(db: Executor): Promise<Routing> {
           ]
         : [],
     ),
-    fallback: fallback
-      ? common(fallback)
-      : { legalEntityId: null, toAdmins: false, emails: [], userIds: [] },
+    fallback: fallback ? common(fallback) : { legalEntityId: null, emails: [] },
   };
+}
+
+/** Whether the default rule names nobody: what matches no other rule is only kept here. */
+export async function defaultRuleEmpty(db: Executor): Promise<boolean> {
+  const [row] = await db.select({ emails: r.emails }).from(r).where(eq(r.isDefault, true));
+  return !row?.emails.length;
 }
 
 /** What the rule form offers. */
 export async function routingOptions(db: Executor) {
-  const { users, legalEntities, catalogTypes } = schema;
-  const accounts = await db
-    .select({
-      id: users.id,
-      name: users.displayName,
-      email: users.email,
-      disabled: sql<boolean>`${users.disabledAt} is not null`,
-    })
-    .from(users)
-    .orderBy(asc(users.displayName), asc(users.id));
+  const { legalEntities, catalogTypes } = schema;
   const entities = await db
     .select({ id: legalEntities.id, names: legalEntities.legalName })
     .from(legalEntities)
@@ -107,7 +92,7 @@ export async function routingOptions(db: Executor) {
     .select({ id: catalogTypes.id, key: catalogTypes.key, names: catalogTypes.name })
     .from(catalogTypes)
     .orderBy(asc(catalogTypes.sortOrder), asc(catalogTypes.createdAt));
-  return { accounts, entities, types };
+  return { entities, types };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -139,17 +124,7 @@ async function checkTarget(
       emails.push(address);
     }
   }
-  const userIds = [...new Set(input.userIds)];
   if (emails.length > ROUTING_RECIPIENTS_MAX) failed.push('emails');
-  if (userIds.length > ROUTING_RECIPIENTS_MAX || !userIds.every(isId)) failed.push('userIds');
-  else if (userIds.length > 0) {
-    const found = await tx
-      .select({ id: schema.users.id })
-      .from(schema.users)
-      .where(inArray(schema.users.id, userIds))
-      .for('key share');
-    if (found.length !== userIds.length) failed.push('userIds');
-  }
   const { legalEntityId } = input;
   if (legalEntityId !== null) {
     const [entity] = isId(legalEntityId)
@@ -162,10 +137,8 @@ async function checkTarget(
     if (!entity) failed.push('legalEntityId');
   }
   if (failed.length > 0) throw invalid(failed);
-  if (needed && !input.toAdmins && emails.length === 0 && userIds.length === 0) {
-    throw invalid(['recipients'], 'no_recipient');
-  }
-  return { legalEntityId, toAdmins: input.toAdmins, emails, userIds };
+  if (needed && emails.length === 0) throw invalid(['emails'], 'no_recipient');
+  return { legalEntityId, emails };
 }
 
 /** Checks what a rule looks at against what exists now. */
@@ -197,13 +170,6 @@ async function checkCondition(tx: Executor, input: RuleInput) {
   return { condition, fieldKey, values };
 }
 
-async function writeUsers(tx: Executor, ruleId: string, userIds: readonly string[]) {
-  await tx.delete(ru).where(eq(ru.ruleId, ruleId));
-  if (userIds.length > 0) {
-    await tx.insert(ru).values(userIds.map((userId) => ({ ruleId, userId })));
-  }
-}
-
 async function record(
   tx: Executor,
   actor: Actor,
@@ -233,7 +199,7 @@ export async function saveRule(
     await holdInstanceConfig(tx);
     await lockRules(tx);
     const what = await checkCondition(tx, input);
-    const { userIds, ...target } = await checkTarget(tx, input, true);
+    const target = await checkTarget(tx, input, true);
     let ruleId = id;
     if (ruleId === null) {
       const [existing] = await tx
@@ -254,11 +220,9 @@ export async function saveRule(
         .returning({ id: r.id });
       if (rows.length === 0) throw invalid(['not_found']);
     }
-    await writeUsers(tx, ruleId, userIds);
     await record(tx, actor, id === null ? 'routing_create' : 'routing_update', ruleId, {
       ...what,
       ...target,
-      userIds,
     });
     return ruleId;
   });
@@ -272,7 +236,7 @@ export async function saveDefaultRule(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     await lockRules(tx);
-    const { userIds, ...target } = await checkTarget(tx, input, false);
+    const target = await checkTarget(tx, input, false);
     const [found] = await tx.select({ id: r.id }).from(r).where(eq(r.isDefault, true));
     let id = found?.id;
     if (id) {
@@ -287,8 +251,7 @@ export async function saveDefaultRule(
         .returning({ id: r.id });
       id = row!.id;
     }
-    await writeUsers(tx, id, userIds);
-    await record(tx, actor, 'routing_default', id, { ...target, userIds });
+    await record(tx, actor, 'routing_default', id, { ...target });
   });
 }
 
@@ -404,36 +367,6 @@ function matches(rule: RoutingRule, facts: RoutingFacts): boolean {
   }
 }
 
-const adminLocale = (value: string): AdminLocale => (value === 'zh' ? 'zh' : 'en');
-
-/**
- * The accounts in use among `userIds`, with every admin when `admins` is set. Disabled accounts
- * get nothing.
- */
-async function accountRecipients(
-  db: Executor,
-  userIds: readonly string[],
-  admins: boolean,
-): Promise<Recipient[]> {
-  if (userIds.length === 0 && !admins) return [];
-  const { users, roles } = schema;
-  const rows = await db
-    .select({ email: users.email, locale: users.locale })
-    .from(users)
-    .innerJoin(roles, eq(roles.id, users.roleId))
-    .where(
-      and(
-        isNull(users.disabledAt),
-        or(
-          userIds.length > 0 ? inArray(users.id, [...userIds]) : undefined,
-          admins ? eq(roles.key, ADMIN_ROLE) : undefined,
-        ),
-      ),
-    )
-    .orderBy(asc(users.createdAt), desc(users.id));
-  return rows.map((row) => ({ to: row.email, locale: adminLocale(row.locale) }));
-}
-
 /** Finds the rule of an inquiry: the entity it belongs to and who is mailed, each once. */
 export async function routeInquiry(
   db: Executor,
@@ -444,18 +377,9 @@ export async function routeInquiry(
   const rule = rules.find((entry) => matches(entry, facts));
   const target = rule ?? fallback;
 
-  const recipients = await accountRecipients(db, target.userIds, target.toAdmins);
-  if (target.emails.length > 0) {
-    const locale = await defaultAdminLocale(db);
-    recipients.push(...target.emails.map((to) => ({ to, locale })));
-  }
-  const wanted = target.toAdmins || target.emails.length > 0 || target.userIds.length > 0;
-  // The accounts it names were disabled or deleted since: somebody has to hear of it. Only a
-  // default rule that was left empty on purpose tells nobody.
-  if (recipients.length === 0 && (rule || wanted)) {
-    recipients.push(...(await accountRecipients(db, [], true)));
-  }
-  const seen = new Set<string>();
+  // Saved without duplicates, so each is mailed once.
+  const locale = await defaultAdminLocale(db);
+  const recipients = target.emails.map((to) => ({ to, locale }));
 
   let entity: RoutingResult['entity'] = null;
   if (target.legalEntityId) {
@@ -467,13 +391,5 @@ export async function routeInquiry(
       entity = { id: row.id, name: row.names[primary] ?? Object.values(row.names)[0] ?? '' };
     }
   }
-  return {
-    entity,
-    recipients: recipients.filter(({ to }) => {
-      const address = to.toLowerCase();
-      if (seen.has(address)) return false;
-      seen.add(address);
-      return true;
-    }),
-  };
+  return { entity, recipients };
 }

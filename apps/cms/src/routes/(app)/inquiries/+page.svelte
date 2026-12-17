@@ -62,6 +62,19 @@
   </Alert.Root>
 {/if}
 
+{#if data.nobodyTold}
+  <Alert.Root class="mb-4 max-w-3xl" data-nobody>
+    <Alert.Description class="text-amber-700 dark:text-amber-400">
+      {m.inquiries_routing_nobody()}
+      {#if data.inquiriesNav.manage}
+        <a href="/inquiries/routing" class="underline">{m.inquiries_routing_nobody_link()}</a>
+      {:else}
+        {m.inquiries_routing_nobody_ask()}
+      {/if}
+    </Alert.Description>
+  </Alert.Root>
+{/if}
+
 <form method="GET" class="mb-4 flex flex-wrap items-end gap-3" role="search">
   <label class="grid gap-1 text-sm">
     <span class="font-medium">{m.inquiries_status()}</span>
