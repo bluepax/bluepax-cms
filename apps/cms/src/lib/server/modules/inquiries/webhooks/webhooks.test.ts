@@ -55,6 +55,7 @@ import {
 import {
   cleanupInquiryWebhooks,
   PushAttemptFailed,
+  queueInquiryWebhooks,
   relayInquiryWebhooks,
   runInquiryWebhook,
   sendTestMessage,
@@ -571,6 +572,93 @@ describe.skipIf(!baseUrl)('inquiry pushes', { timeout: 60_000 }, () => {
   });
 
   describe('stops', () => {
+    /**
+     * Runs `run` on one connection while another deletes the row `id` of `table` with its
+     * transaction still open, until `run` waits for it; then the deletion commits.
+     */
+    async function whileDeleting<T>(
+      table: typeof schema.inquiryWebhooks | typeof schema.inquiries,
+      id: string,
+      run: () => Promise<T>,
+    ): Promise<PromiseSettledResult<T>> {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let deleted!: () => void;
+      const held = new Promise<void>((resolve) => (deleted = resolve));
+      const deleting = db.transaction(async (tx) => {
+        await tx.select({ id: table.id }).from(table).where(eq(table.id, id)).for('update');
+        await tx.delete(table).where(eq(table.id, id));
+        deleted();
+        await gate;
+      });
+      await held;
+      const running = run().then(
+        (value) => ({ status: 'fulfilled', value }) as const,
+        (reason: unknown) => ({ status: 'rejected', reason }) as const,
+      );
+      await expect
+        .poll(async () => {
+          const [row] = (
+            await db.execute(sql`select count(*)::int as n from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock'`)
+          ).rows as [{ n: number }];
+          return row.n;
+        })
+        .toBeGreaterThan(0);
+      release();
+      await deleting;
+      return running;
+    }
+
+    it('never keeps an inquiry from being stored when its address is deleted meanwhile', async () => {
+      const id = await submit();
+      const { id: webhookId } = await createWebhook(db, key, input(), actor);
+      // A new inquiry's transaction waits for the deletion, then pushes nowhere.
+      const queued = await whileDeleting(schema.inquiryWebhooks, webhookId, () =>
+        db.transaction((tx) => queueInquiryWebhooks(tx, id)),
+      );
+      expect(queued).toEqual({ status: 'fulfilled', value: 0 });
+      expect(await pushesOf(id)).toEqual([]);
+    });
+
+    it('refuses a resend, not fails, when its address or inquiry is deleted meanwhile', async () => {
+      for (const what of ['address', 'inquiry'] as const) {
+        const { id: webhookId } = await createWebhook(db, key, input(), actor);
+        const id = await submit();
+        const [row] = await pushesOf(id);
+        reply = () => ({ status: 400, error: null, body: 'invalid_payload' });
+        await run(row!.id);
+        const table = what === 'address' ? schema.inquiryWebhooks : schema.inquiries;
+        const resent = await whileDeleting(table, what === 'address' ? webhookId : id, () =>
+          resendPush(db, row!.id, actor),
+        );
+        expect(resent.status).toBe('rejected');
+        expect((resent as PromiseRejectedResult).reason).toBeInstanceOf(InvalidInputError);
+        const again = await createWebhook(db, key, input({ name: 'Again' }), actor);
+        const second = await submit();
+        const [failed] = await pushesOf(second);
+        await run(failed!.id);
+        const all = await whileDeleting(table, what === 'address' ? again.id : second, () =>
+          resendAllFailed(db, actor),
+        );
+        expect(all.status).toBe('fulfilled');
+        await db.delete(d);
+        await db.delete(schema.inquiryWebhooks);
+      }
+    });
+
+    it('records no test message, not fails, when its address is deleted meanwhile', async () => {
+      const { id: webhookId } = await createWebhook(db, key, input(), actor);
+      const outcome = await whileDeleting(schema.inquiryWebhooks, webhookId, () =>
+        sendTestMessage(services(), webhookId, actor),
+      );
+      expect(outcome).toMatchObject({
+        status: 'fulfilled',
+        value: { delivered: false, error: 'webhook_deleted' },
+      });
+      expect(sent).toHaveLength(0);
+    });
+
     it('when its address is disabled or deleted, keeping the record', async () => {
       const kept = await createWebhook(db, key, input({ name: 'Kept' }), actor);
       const gone = await createWebhook(db, key, input({ name: 'Gone' }), actor);

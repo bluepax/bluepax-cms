@@ -51,10 +51,15 @@ export const KEPT_ANSWER_CHARACTERS = 300;
  * takes it out of the spam (only through `announceInquiry`). Nothing without enabled addresses.
  */
 export async function queueInquiryWebhooks(tx: Executor, inquiryId: string): Promise<number> {
+  // Locked against deletion until the inquiry is stored: an address deleted meanwhile is skipped
+  // once that commits, instead of failing the foreign key and with it the whole inquiry. A
+  // disabling waits as well, then stops the pushes written here.
   const targets = await tx
     .select({ id: w.id, name: w.name, template: w.template })
     .from(w)
-    .where(eq(w.enabled, true));
+    .where(eq(w.enabled, true))
+    .orderBy(w.id)
+    .for('key share');
   if (targets.length === 0) return 0;
   const rows = await tx
     .insert(d)
@@ -85,6 +90,7 @@ export const cleanupInquiryWebhooks = (db: Executor, now = new Date()): Promise<
  * of it, and those still waiting fail (the foreign key then forgets the inquiry's ID).
  */
 export async function forgetInquiry(tx: Executor, inquiryId: string): Promise<void> {
+  await lockDeliveries(tx, eq(d.inquiryId, inquiryId));
   await tx
     .update(d)
     .set({
@@ -95,12 +101,21 @@ export async function forgetInquiry(tx: Executor, inquiryId: string): Promise<vo
   await failWaiting(tx, eq(d.inquiryId, inquiryId), 'inquiry_gone');
 }
 
+/**
+ * Locks the pushes `where` picks in the order of their IDs: a deletion of an address and one of an
+ * inquiry share rows (resends too), and taking them in one order keeps them from deadlocking.
+ */
+export async function lockDeliveries(tx: Executor, where: SQL | undefined): Promise<void> {
+  await tx.select({ id: d.id }).from(d).where(where).orderBy(d.id).for('update');
+}
+
 /** Fails the pending pushes `where` picks: the worker sends none of them any more. */
 export async function failWaiting(
   tx: Executor,
   where: SQL | undefined,
   error: PushError,
 ): Promise<number> {
+  await lockDeliveries(tx, and(eq(d.status, 'pending'), where));
   const rows = await tx
     .update(d)
     .set({ status: 'failed', error, failedAt: sql`now()` })
@@ -440,21 +455,28 @@ export async function sendTestMessage(
 ): Promise<Outcome> {
   const gone: Outcome = { delivered: false, error: 'webhook_deleted', detail: null };
   if (!z.uuid().safeParse(webhookId).success) return gone;
-  const [target] = await services.db.select().from(w).where(eq(w.id, webhookId));
-  if (!target) return gone;
-  const [row] = await services.db
-    .insert(d)
-    .values({
-      kind: 'test',
-      webhookId: target.id,
-      webhookName: target.name,
-      template: target.template,
-      createdBy: actor.id,
-      // Never handed to the queue: this request sends it.
-      queuedAt: sql`now()`,
-    })
-    .returning();
-  const { outcome } = await attemptAndRecord(services, row!, true);
+  // Locked against deletion while the record is written: an address deleted meanwhile gets no
+  // test, rather than failing the foreign key. The attempt itself runs outside.
+  const written = await services.db.transaction(async (tx) => {
+    const [target] = await tx.select().from(w).where(eq(w.id, webhookId)).for('key share');
+    if (!target) return null;
+    const [row] = await tx
+      .insert(d)
+      .values({
+        kind: 'test',
+        webhookId: target.id,
+        webhookName: target.name,
+        template: target.template,
+        createdBy: actor.id,
+        // Never handed to the queue: this request sends it.
+        queuedAt: sql`now()`,
+      })
+      .returning();
+    return { target, row: row! };
+  });
+  if (!written) return gone;
+  const { target, row } = written;
+  const { outcome } = await attemptAndRecord(services, row, true);
   await audit(services.db, {
     action: 'inquiries.webhook_test',
     actorId: actor.id,
