@@ -367,6 +367,45 @@ With the inquiries module on (corporate preset, or "Settings → Modules"):
   kept. Backups keep deleted inquiries until they
   expire themselves.
 
+### Inquiry pushes
+
+Besides mail, "Inquiries → Pushes" (admins only) sends every new inquiry to up to ten addresses: a
+group bot on Feishu, DingTalk, WeCom or Slack, or a system of your own ("Generic JSON"). Every
+enabled address gets the full inquiry; the visitor's IP address and browser are never sent. The
+worker sends pushes in a queue of their own, so a slow address holds up neither the other addresses
+nor the mails nor the frontend webhook.
+
+- **Feishu:** in the group, "Settings → Bots → Add bot → Custom bot". Copy the webhook address
+  (`https://open.feishu.cn/open-apis/bot/v2/hook/…`; Lark: `open.larksuite.com`). Under security
+  settings either turn on "Signature verification" and enter its secret in the CMS, or use "Custom
+  keywords" with the keyword `询盘` (`inquiry` when the admin's default language is English). An
+  IP allow list must contain the server's outgoing address.
+- **DingTalk:** in the group, "Settings → Bots → Add robot → Custom". Copy the webhook address
+  (`https://oapi.dingtalk.com/robot/send?access_token=…`). For security choose "Sign" and enter the
+  secret (`SEC…`), or "Custom keywords" with `询盘` / `inquiry`. DingTalk takes 20 messages a
+  minute per bot and then blocks it for 10 minutes; the CMS tries again later.
+- **WeCom:** in the group, "Add group robot". Copy the webhook address
+  (`https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…`). There is no secret: the key in the
+  address is the secret. Texts longer than 2,048 bytes are cut; the rest is in the admin.
+- **Slack:** create an app at api.slack.com, turn on "Incoming Webhooks", add a webhook to the
+  channel and copy the address (`https://hooks.slack.com/services/…`).
+- **Generic JSON:** the CMS makes a signing secret, shown once. Pushes carry the same headers and
+  signature as the frontend webhook (`verifyWebhook()` in `@bluepax/cms-client` checks them), the
+  event `inquiry.created` and the inquiry under `inquiry`. Private network addresses are refused
+  unless "Allow private network addresses" is on.
+
+The four bots only accept their platform's own `https` address. Addresses and secrets are encrypted
+with `ENCRYPTION_KEY`, shown masked and not part of the exported configuration: enter them again
+after changing `ENCRYPTION_KEY` or on an instance rebuilt from a configuration. The CMS must reach the
+platform's host on port 443.
+
+"Send test message" sends a message with no inquiry content at once and shows the answer. Failed
+pushes are retried up to eight times with growing waits, except when the answer says retrying cannot help (wrong
+signature, keyword, deleted bot); they are flagged on the push page, on the inquiry list and in the
+system status, and can be sent again from the push record (kept 30 days). Disabling or deleting an
+address stops its pushes still waiting. A push sent again carries the inquiry as it is then; a
+deleted inquiry is not sent again.
+
 ## Cloudflare R2
 
 Media files always live in the `uploads` volume; that copy stays the primary one. Cloudflare R2
