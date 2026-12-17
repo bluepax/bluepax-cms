@@ -54,3 +54,4 @@
 | [0045](0045-inquiry-routing-and-form.md)             | 询盘：归属规则、邮件通知与前台表单                                         | 已采纳            |
 | [0046](0046-mail-and-inquiries-review-fixes.md)      | 邮件与询盘审查后的修复：救回误拦的询盘、重发全部失败的邮件、重复提交       | 已采纳            |
 | [0047](0047-inquiry-mail-addresses-only.md)          | 询盘通知只发给填写的邮箱                                                   | 已采纳            |
+| [0048](0048-inquiry-webhooks.md)                     | 询盘推送：通用 JSON 与四种群机器人模板                                     | 已采纳            |
