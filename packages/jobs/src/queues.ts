@@ -15,6 +15,11 @@ export interface JobData {
   webhook: { deliveryId: string };
   /** A mail (docs/adr/0043); the job ID is the ID of its row in `notification_log` as well. */
   mail: { mailId: string };
+  /**
+   * A push of an inquiry to one address (docs/adr/0048); the job ID is the delivery's ID as
+   * well.
+   */
+  'inquiry-webhook': { deliveryId: string };
   /** The daily clean-up of logs past their retention (docs/adr/0022). */
   cleanup: Record<string, never>;
   /**
@@ -141,6 +146,19 @@ export const QUEUES = {
     // Network errors, timeouts and non-2xx answers are retried, 410 and configuration problems
     // are not (docs/adr/0022). Delays grow from about a minute to at most an hour, so the 8
     // retries span roughly 2 to 4 hours.
+    retryLimit: WEBHOOK_RETRY_LIMIT,
+    retryDelay: 60,
+    retryBackoff: true,
+    retryDelayMax: 60 * 60,
+    expireInSeconds: 60,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  'inquiry-webhook': {
+    name: 'inquiry-webhook',
+    // One job per push, its ID the delivery's ID. The delays of webhook deliveries; what the
+    // platform says retrying cannot fix fails at once (docs/adr/0048). A queue of its own, so a
+    // slow frontend or mail server holds up no push, and the other way round.
+    policy: 'standard',
     retryLimit: WEBHOOK_RETRY_LIMIT,
     retryDelay: 60,
     retryBackoff: true,

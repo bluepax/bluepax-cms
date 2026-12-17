@@ -15,6 +15,7 @@
           { href: '/inquiries/business-types', label: m.inquiries_nav_business_types() },
           { href: '/inquiries/fields', label: m.inquiries_nav_fields() },
           { href: '/inquiries/routing', label: m.inquiries_nav_routing() },
+          { href: '/inquiries/webhooks', label: m.inquiries_nav_webhooks() },
           { href: '/inquiries/settings', label: m.inquiries_nav_settings() },
         ]
       : []),

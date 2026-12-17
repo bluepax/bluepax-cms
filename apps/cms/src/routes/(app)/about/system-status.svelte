@@ -60,6 +60,7 @@
     low_space: m.status_reason_low_space,
     unavailable: m.status_reason_unavailable,
     failed_deliveries: m.status_reason_failed_deliveries,
+    failed_inquiry_deliveries: m.status_reason_failed_inquiry_deliveries,
     failed_mails: m.status_reason_failed_mails,
     not_enabled: m.status_reason_not_enabled,
     backfilling: m.status_reason_backfilling,
@@ -179,17 +180,28 @@
           }),
         );
       case 'webhooks': {
-        const { configured, last24h } = checks.webhooks;
-        if (!configured && last24h.delivered + last24h.failed + last24h.pending === 0) {
-          return [m.status_webhooks_off()];
+        const { configured, last24h, inquiries } = checks.webhooks;
+        const lines =
+          !configured && last24h.delivered + last24h.failed + last24h.pending === 0
+            ? [m.status_webhooks_off()]
+            : [
+                m.status_webhooks_detail({
+                  delivered: String(last24h.delivered),
+                  failed: String(last24h.failed),
+                  pending: String(last24h.pending),
+                }),
+              ];
+        if (inquiries) {
+          lines.push(
+            m.status_webhooks_inquiries({
+              addresses: String(inquiries.addresses),
+              delivered: String(inquiries.last24h.delivered),
+              failed: String(inquiries.last24h.failed),
+              pending: String(inquiries.last24h.pending),
+            }),
+          );
         }
-        return [
-          m.status_webhooks_detail({
-            delivered: String(last24h.delivered),
-            failed: String(last24h.failed),
-            pending: String(last24h.pending),
-          }),
-        ];
+        return lines;
       }
       case 'mail': {
         const { configured, last24h } = checks.mail;

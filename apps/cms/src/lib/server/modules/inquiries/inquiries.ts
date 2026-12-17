@@ -33,6 +33,7 @@ import { ADMIN_ROLE } from '../users/auth.ts';
 import type { Actor } from './definitions.ts';
 import { INQUIRIES_VIEW } from './manifest.ts';
 import { announceInquiry } from './notify.ts';
+import { forgetInquiry } from './webhooks/deliveries.ts';
 import { routeInquiry, type RoutingResult } from './routing.ts';
 
 const i = schema.inquiries;
@@ -416,6 +417,8 @@ export async function addNote(db: Database, id: string, body: string, actor: Act
 export async function deleteInquiry(db: Database, id: string, actor: Actor): Promise<void> {
   await db.transaction(async (tx) => {
     await lock(tx, id);
+    // Its pushes keep its ID only; the answers of receivers go too (docs/adr/0048).
+    await forgetInquiry(tx, id);
     await tx.delete(i).where(eq(i.id, id));
     await audit(tx, {
       action: 'inquiries.delete',

@@ -16,6 +16,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { WebhookAttempt } from './api.ts';
 import { users } from './core.ts';
 import { legalEntities } from './site.ts';
 
@@ -176,5 +177,102 @@ export const inquiryRoutingRules = pgTable(
       'inquiry_routing_condition_values',
       sql`${t.condition} in ('business_type', 'catalog_type', 'field')`,
     ),
+  ],
+);
+
+/** The kinds of address an inquiry can be pushed to (chapter 8, "推送"; docs/adr/0048). */
+export const INQUIRY_WEBHOOK_TEMPLATES = [
+  'generic',
+  'feishu',
+  'dingtalk',
+  'wecom',
+  'slack',
+] as const;
+export type InquiryWebhookTemplate = (typeof INQUIRY_WEBHOOK_TEMPLATES)[number];
+
+/**
+ * Where new inquiries are pushed (docs/adr/0048): admins add at most 10. The URL holds the
+ * credential of every bot template, so it is stored encrypted like the signing secret; `urlHint`
+ * is what the admin sees of it. Not part of the instance configuration.
+ */
+export const inquiryWebhooks = pgTable(
+  'inquiry_webhooks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull(),
+    template: text('template').$type<InquiryWebhookTemplate>().notNull(),
+    /** Encrypted with ENCRYPTION_KEY. */
+    url: text('url').notNull(),
+    /** The host and the last characters of the URL, for recognising it; nothing to use. */
+    urlHint: text('url_hint').notNull(),
+    /** Encrypted with ENCRYPTION_KEY: the generic template's signing key, or a bot's. */
+    secret: text('secret'),
+    secretChangedAt: timestamptz('secret_changed_at'),
+    enabled: boolean('enabled').notNull().default(true),
+    /** Generic template only: loopback and private networks may be addressed. */
+    allowPrivate: boolean('allow_private').notNull().default(false),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      'inquiry_webhooks_template_check',
+      sql`${t.template} in ('generic', 'feishu', 'dingtalk', 'wecom', 'slack')`,
+    ),
+  ],
+);
+
+/** A push of an inquiry, or a test message from the admin. */
+export const INQUIRY_DELIVERY_KINDS = ['inquiry', 'test'] as const;
+export type InquiryDeliveryKind = (typeof INQUIRY_DELIVERY_KINDS)[number];
+
+/**
+ * Pushes of inquiries (docs/adr/0048): outbox and record in one, like `webhook_deliveries`. A row
+ * names the inquiry and the address, never what was sent: the message is written at every attempt
+ * from the inquiry as it is then, so no visitor data stays here once the inquiry is deleted. The
+ * worker hands rows to the `inquiry-webhook` queue (the job ID is the row ID). Kept 30 days.
+ */
+export const inquiryWebhookDeliveries = pgTable(
+  'inquiry_webhook_deliveries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: text('kind').$type<InquiryDeliveryKind>().notNull().default('inquiry'),
+    webhookId: uuid('webhook_id').references(() => inquiryWebhooks.id, { onDelete: 'set null' }),
+    /** The address as it was named, still readable once it is deleted. */
+    webhookName: text('webhook_name').notNull(),
+    template: text('template').$type<InquiryWebhookTemplate>().notNull(),
+    inquiryId: uuid('inquiry_id').references(() => inquiries.id, { onDelete: 'set null' }),
+    status: text('status').$type<'pending' | 'delivered' | 'failed'>().notNull().default('pending'),
+    attempts: jsonb('attempts').$type<WebhookAttempt[]>().notNull().default([]),
+    attemptCount: integer('attempt_count').notNull().default(0),
+    responseStatus: integer('response_status'),
+    error: text('error'),
+    /** What the platform said, cleaned of the URL's and the secret's characters. */
+    errorDetail: text('error_detail'),
+    queuedAt: timestamptz('queued_at'),
+    lastAttemptAt: timestamptz('last_attempt_at'),
+    deliveredAt: timestamptz('delivered_at'),
+    failedAt: timestamptz('failed_at'),
+    /** A manual resend: the delivery it repeats. */
+    resendOf: uuid('resend_of'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('inquiry_webhook_deliveries_created_idx').on(t.createdAt.desc()),
+    index('inquiry_webhook_deliveries_status_idx').on(t.status, t.createdAt.desc()),
+    index('inquiry_webhook_deliveries_inquiry_idx').on(t.inquiryId),
+    index('inquiry_webhook_deliveries_unqueued_idx')
+      .on(t.createdAt)
+      .where(sql`${t.status} = 'pending' and ${t.queuedAt} is null`),
+    // An inquiry is pushed to an address once; resends are rows of their own.
+    uniqueIndex('inquiry_webhook_deliveries_once')
+      .on(t.inquiryId, t.webhookId)
+      .where(sql`${t.kind} = 'inquiry' and ${t.resendOf} is null`),
+    check(
+      'inquiry_webhook_deliveries_status_check',
+      sql`${t.status} in ('pending', 'delivered', 'failed')`,
+    ),
+    check('inquiry_webhook_deliveries_kind_check', sql`${t.kind} in ('inquiry', 'test')`),
   ],
 );

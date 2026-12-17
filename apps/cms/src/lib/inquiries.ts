@@ -86,7 +86,65 @@ export function inquiriesReason(
       return m.inquiries_error_key_taken();
     case 'too_many':
       return m.inquiries_error_too_many();
+    case 'limit':
+      return m.inquiries_error_limit({ max: WEBHOOK_LIMIT });
+    case 'url_invalid':
+      return m.inquiries_error_url_invalid();
+    case 'not_official':
+      return m.inquiries_error_not_official();
+    case 'not_resendable':
+      return m.inquiries_error_not_resendable();
     default:
       return undefined;
   }
 }
+
+/** At most this many push addresses (docs/adr/0048); the server holds the same number. */
+export const WEBHOOK_LIMIT = 10;
+
+export const WEBHOOK_TEMPLATES = ['generic', 'feishu', 'dingtalk', 'wecom', 'slack'] as const;
+export type WebhookTemplate = (typeof WEBHOOK_TEMPLATES)[number];
+
+export const WEBHOOK_TEMPLATE_TEXT: Record<WebhookTemplate, () => string> = {
+  generic: m.inquiries_webhook_template_generic,
+  feishu: m.inquiries_webhook_template_feishu,
+  dingtalk: m.inquiries_webhook_template_dingtalk,
+  wecom: m.inquiries_webhook_template_wecom,
+  slack: m.inquiries_webhook_template_slack,
+};
+
+export const WEBHOOK_URL_HINT: Record<WebhookTemplate, () => string> = {
+  generic: m.inquiries_webhook_url_hint_generic,
+  feishu: m.inquiries_webhook_url_hint_feishu,
+  dingtalk: m.inquiries_webhook_url_hint_dingtalk,
+  wecom: m.inquiries_webhook_url_hint_wecom,
+  slack: m.inquiries_webhook_url_hint_slack,
+};
+
+const PUSH_ERROR_TEXT: Record<string, () => string> = {
+  invalid_url: m.inquiries_push_error_invalid_url,
+  address_not_allowed: m.inquiries_push_error_address_not_allowed,
+  dns_failed: m.inquiries_push_error_dns_failed,
+  connection_failed: m.inquiries_push_error_connection_failed,
+  tls_failed: m.inquiries_push_error_tls_failed,
+  timeout: m.inquiries_push_error_timeout,
+  redirect: m.inquiries_push_error_redirect,
+  http_status: m.inquiries_push_error_http_status,
+  rate_limited: m.inquiries_push_error_rate_limited,
+  platform_busy: m.inquiries_push_error_platform_busy,
+  platform_error: m.inquiries_push_error_platform_error,
+  target_gone: m.inquiries_push_error_target_gone,
+  signature_rejected: m.inquiries_push_error_signature_rejected,
+  keyword_rejected: m.inquiries_push_error_keyword_rejected,
+  ip_rejected: m.inquiries_push_error_ip_rejected,
+  security_rejected: m.inquiries_push_error_security_rejected,
+  content_rejected: m.inquiries_push_error_content_rejected,
+  webhook_deleted: m.inquiries_push_error_webhook_deleted,
+  webhook_disabled: m.inquiries_push_error_webhook_disabled,
+  inquiry_gone: m.inquiries_push_error_inquiry_gone,
+  module_off: m.inquiries_push_error_module_off,
+  abandoned: m.inquiries_push_error_abandoned,
+};
+
+/** Why a push failed, in words; an unknown code as it is. */
+export const pushErrorText = (code: string): string => PUSH_ERROR_TEXT[code]?.() ?? code;

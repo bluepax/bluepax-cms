@@ -293,6 +293,33 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
   其中有误判的，把状态改成别的：这时发出通知邮件（只发一次），并一直保留。已删除的询盘仍在旧备份里，直到
   那些备份过期。
 
+### 询盘推送
+
+除了邮件，“询盘 → 推送”（仅管理员）还能把每条新询盘发到最多 10 个地址：飞书、钉钉、企业微信、Slack 的群机器人，或您自己的系统
+（“通用 JSON”）。每个启用的地址都收到询盘的完整内容；访客的 IP 与浏览器信息从不发出。推送由 worker 在单独的队列里发送，
+一个地址慢不会拖慢其他地址、邮件和前台 Webhook。
+
+- **飞书：**在群里“设置 → 群机器人 → 添加机器人 → 自定义机器人”，复制 Webhook 地址
+  （`https://open.feishu.cn/open-apis/bot/v2/hook/…`；Lark 是 `open.larksuite.com`）。安全设置里或者开“签名校验”并把密钥
+  填进 CMS，或者用“自定义关键词”，关键词设为 `询盘`（后台默认语言是英文时设为 `inquiry`）。如果设了 IP 白名单，要包含服务器的
+  出口地址。
+- **钉钉：**在群里“设置 → 机器人 → 添加机器人 → 自定义”，复制 Webhook 地址
+  （`https://oapi.dingtalk.com/robot/send?access_token=…`）。安全设置选“加签”并填入密钥（`SEC` 开头），或选“自定义关键词”，
+  设为 `询盘` / `inquiry`。钉钉每个机器人每分钟最多 20 条，超过后限流 10 分钟；CMS 会稍后重试。
+- **企业微信：**在群里“添加群机器人”，复制 Webhook 地址（`https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…`）。没有
+  另外的密钥：地址里的 key 就是密钥。超过 2048 字节的内容会截断，完整内容在后台。
+- **Slack：**在 api.slack.com 建一个 App，打开“Incoming Webhooks”，为频道添加 Webhook，复制地址
+  （`https://hooks.slack.com/services/…`）。
+- **通用 JSON：**CMS 生成签名密钥，只显示一次。推送带与前台 Webhook 相同的请求头和签名（用 `@bluepax/cms-client` 的
+  `verifyWebhook()` 验证），事件为 `inquiry.created`，询盘内容在 `inquiry` 里。内网地址默认拒绝，打开“允许内网地址”后才发。
+
+四种机器人只接受各平台自己的 `https` 地址。地址与密钥用 `ENCRYPTION_KEY` 加密保存，界面上只显示遮掩后的样子，也不在导出的配置
+里：更换 `ENCRYPTION_KEY` 后、或用配置重建实例后，要重新填写。CMS 要能连到平台主机的 443 端口。
+
+“发送测试消息”立即发一条不含询盘内容的消息并显示结果。推送失败时会间隔逐次拉长、最多重试 8 次，但回答表明重试无用时（签名不对、缺关键词、
+机器人已删除）不再重试；失败会在推送页、询盘列表和系统状态里标出，可以在推送记录里重发（记录保留 30 天）。停用或删除地址后，
+它还在等待的推送停止。重发时发送询盘当时的内容；已删除的询盘不再发送。
+
 ## Cloudflare R2
 
 媒体文件始终存放在 `uploads` 卷里，这份是主副本。Cloudflare R2 在 Cloudflare 上再放一份：媒体经 R2 的公开域名

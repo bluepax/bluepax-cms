@@ -27,9 +27,13 @@ export type { WebhookAttempt, WebhookDeliveryStatus } from './schema/api.ts';
 export { SPEC_TYPES, type ItemDownload, type SpecType } from './schema/catalog.ts';
 export type { DraftStatus, MailStatus, ScheduleStatus } from './schema/core.ts';
 export {
+  INQUIRY_DELIVERY_KINDS,
   INQUIRY_STATUSES,
+  INQUIRY_WEBHOOK_TEMPLATES,
   ROUTING_CONDITIONS,
   type InquiryCatalogItem,
+  type InquiryDeliveryKind,
+  type InquiryWebhookTemplate,
   type InquiryEntity,
   type InquiryOffice,
   type InquiryStatus,

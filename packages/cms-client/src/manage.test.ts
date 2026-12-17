@@ -75,6 +75,7 @@ const status: SystemStatus = {
       reasons: [],
       configured: true,
       last24h: { delivered: 3, failed: 0, pending: 0 },
+      inquiries: { addresses: 1, last24h: { delivered: 2, failed: 0, pending: 0 } },
     },
     storageSync: {
       status: 'ok',

@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { initializeInstance, updateInstanceConfig } from '../instance.ts';
+import { switchModule } from '../module-switches.ts';
 import { migrationSetNames, registry } from '../modules.ts';
 import { saveSmtp } from '../modules/site/settings.ts';
 import { saveWebhookSettings, rotateWebhookSecret } from '../modules/api/webhooks.ts';
@@ -510,6 +511,7 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       reasons: [],
       configured: false,
       last24h: { delivered: 0, failed: 0, pending: 0 },
+      inquiries: { addresses: 0, last24h: { delivered: 0, failed: 0, pending: 0 } },
     });
     await saveWebhookSettings(
       db,
@@ -536,6 +538,7 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       reasons: [],
       configured: true,
       last24h: { delivered: 2, failed: 0, pending: 1 },
+      inquiries: { addresses: 0, last24h: { delivered: 0, failed: 0, pending: 0 } },
     });
     await db.insert(schema.webhookDeliveries).values(delivery('failed', 3 * HOUR));
     expect(await check('webhooks')).toMatchObject({
@@ -543,6 +546,58 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       reasons: ['failed_deliveries'],
       last24h: { delivered: 2, failed: 1, pending: 1 },
     });
+  });
+
+  it('counts the pushes of inquiries apart, tests left out, while that module is on', async () => {
+    const [hook] = await db
+      .insert(schema.inquiryWebhooks)
+      .values({ name: 'Sales', template: 'slack', url: 'x', urlHint: 'hooks.slack.com …abcd' })
+      .returning();
+    await db.insert(schema.inquiryWebhooks).values({
+      name: 'Off',
+      template: 'generic',
+      url: 'x',
+      urlHint: 'x',
+      enabled: false,
+    });
+    const push = (
+      status: 'pending' | 'delivered' | 'failed',
+      createdAgo: number,
+      kind: 'inquiry' | 'test' = 'inquiry',
+    ) => ({
+      kind,
+      webhookId: hook!.id,
+      webhookName: 'Sales',
+      template: 'slack' as const,
+      status,
+      createdAt: ago(createdAgo),
+    });
+    await db
+      .insert(schema.inquiryWebhookDeliveries)
+      .values([
+        push('delivered', HOUR),
+        push('pending', MIN),
+        push('failed', 30 * HOUR),
+        push('failed', MIN, 'test'),
+      ]);
+    expect(await check('webhooks')).toMatchObject({
+      status: 'ok',
+      reasons: [],
+      inquiries: { addresses: 1, last24h: { delivered: 1, failed: 0, pending: 1 } },
+    });
+    await db.insert(schema.inquiryWebhookDeliveries).values(push('failed', 2 * HOUR));
+    expect(await check('webhooks')).toMatchObject({
+      status: 'warn',
+      reasons: ['failed_inquiry_deliveries'],
+      inquiries: { addresses: 1, last24h: { delivered: 1, failed: 1, pending: 1 } },
+    });
+    const actor = { id: adminId, ip: null };
+    await switchModule(db, registry, { id: 'inquiries', enabled: false }, actor);
+    try {
+      expect(await check('webhooks')).toMatchObject({ status: 'ok', reasons: [], inquiries: null });
+    } finally {
+      await switchModule(db, registry, { id: 'inquiries', enabled: true }, actor);
+    }
   });
   it('counts mails of the last 24 hours and warns about failed ones (docs/adr/0043)', async () => {
     const actor = { id: adminId, ip: null };

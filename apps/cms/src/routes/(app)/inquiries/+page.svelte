@@ -62,6 +62,16 @@
   </Alert.Root>
 {/if}
 
+{#if data.failedPushes > 0}
+  <Alert.Root class="mb-4 max-w-3xl" data-failed-pushes>
+    <Alert.Description class="text-amber-700 dark:text-amber-400">
+      {m.inquiries_push_failed_notice({ count: data.failedPushes })}
+      <a href="/inquiries/webhooks?pushes=failed" class="underline">
+        {m.inquiries_push_failed_link()}
+      </a>
+    </Alert.Description>
+  </Alert.Root>
+{/if}
 {#if data.nobodyTold}
   <Alert.Root class="mb-4 max-w-3xl" data-nobody>
     <Alert.Description class="text-amber-700 dark:text-amber-400">
