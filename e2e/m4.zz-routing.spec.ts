@@ -201,7 +201,7 @@ test('an inquiry from a page reaches the right people, with where it came from',
 
     await expect(visitor).toHaveURL(/\/inquiry\?locale=en$/);
     await expect(visitor.getByRole('alert')).toContainText('check the marked fields');
-    await expect(form(visitor).locator('[data-field="fields.serial"] .error')).toHaveText(
+    await expect(form(visitor).locator('[data-field="fields.serial"] .field-error')).toHaveText(
       'Please fill this in.',
     );
     await expect(form(visitor).getByLabel('Message', { exact: false })).toHaveValue(

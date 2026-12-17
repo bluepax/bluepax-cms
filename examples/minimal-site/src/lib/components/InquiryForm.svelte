@@ -21,7 +21,7 @@
     businessType?: string | null;
     item?: { id: string; label: string } | null;
     office?: { id: string; name: string } | null;
-    /** Path of the page the visitor started from. */
+    /** Path of the page the visitor wrote from. */
     source?: string;
     /** What was typed before, by input name. */
     values?: Record<string, string[]>;
@@ -176,7 +176,9 @@
           {/if}
           {#if field.hint}<p class="meta">{field.hint}</p>{/if}
           {#if error}
-            <p class="error" id="{inputId}-error">{t.inquiryErrors[error.code](error.limit)}</p>
+            <p class="field-error" id="{inputId}-error">
+              {t.inquiryErrors[error.code](error.limit)}
+            </p>
           {/if}
         </div>
       {/each}

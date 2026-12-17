@@ -498,6 +498,12 @@ main {
   width: auto;
 }
 
+.service-network .contact .button {
+  justify-self: start;
+  align-self: start;
+  margin-inline: 0;
+}
+
 .service-network h4,
 .service-network p {
   margin-block: 0.25rem;
@@ -686,6 +692,11 @@ mark {
   text-align: start;
 }
 
+/* In line with the heading of the form's own page. */
+.page-header ~ .inquiry-form {
+  margin-inline: 0;
+}
+
 .inquiry-form fieldset {
   min-width: 0;
   margin: 0;
@@ -701,13 +712,15 @@ mark {
 .inquiry-form .field > label,
 .inquiry-form legend {
   display: block;
+  padding: 0;
   margin-block-end: 0.25rem;
   font-weight: 600;
 }
 
 .inquiry-form .field > input,
 .inquiry-form .field > select,
-.inquiry-form .field > textarea {
+.inquiry-form .field > textarea,
+.inquiry-form [type='date'] {
   width: 100%;
   padding: 0.5rem 0.6rem;
   border: 1px solid var(--line);
@@ -715,6 +728,10 @@ mark {
   background: #fff;
   color: inherit;
   font: inherit;
+}
+
+.inquiry-form .choice [type='date'] {
+  width: auto;
 }
 
 .inquiry-form [aria-invalid] {
@@ -730,7 +747,7 @@ mark {
   margin: 0;
 }
 
-.inquiry-form .error {
+.inquiry-form .field-error {
   margin-block-start: 0.25rem;
   color: #b3261e;
 }

@@ -23,7 +23,7 @@ import type { Actions, PageServerLoad } from './$types';
 // `&item=<type>/<slug>` from a catalog item (docs/adr/0045). One path segment that no route
 // template uses, like /search. Every form of the site posts here, so errors are shown here too;
 // hooks.server.ts answers it with `Cache-Control: private, no-store` and `noindex`.
-export const load: PageServerLoad = async ({ url, fetch, locals }) => {
+export const load: PageServerLoad = async ({ url, fetch, locals, request }) => {
   const client = cms(fetch);
   const site = withInquiryForm(
     await fromCms(siteFor(client, url.searchParams.get('locale') || undefined), locals),
@@ -48,8 +48,14 @@ export const load: PageServerLoad = async ({ url, fetch, locals }) => {
         ]),
         locals,
       );
-  return { site, alternates, sent, item: about, office: contact };
+  return { site, alternates, sent, source: sourceOf(request, url), item: about, office: contact };
 };
+
+/** The page of this site whose link led here; the form page itself when it was opened directly. */
+function sourceOf(request: Request, url: URL): string {
+  const referrer = URL.parse(request.headers.get('referer') ?? '');
+  return referrer?.origin === url.origin ? referrer.pathname : url.pathname;
+}
 
 /** The item the visitor came from; one that is gone leaves a form about nothing in particular. */
 async function itemOf(client: CmsClient, param: string | null, locale: string) {
