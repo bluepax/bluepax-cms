@@ -2,6 +2,7 @@ import { error, redirect } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { requirePermission } from '#lib/server/guard.ts';
 import { instanceSettings } from '#lib/server/instance.ts';
+import { inquiryMails } from '#lib/server/mail/log.ts';
 import {
   addNote,
   assignees,
@@ -19,7 +20,7 @@ import { fieldValues } from '#lib/server/modules/inquiries/values.ts';
 import { text } from '#lib/server/modules/site/forms.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
 import { getDatabase } from '#lib/server/runtime.ts';
-import { settingsAction } from '#lib/server/site-actions.ts';
+import { settingsAction, SITE_PERMISSION } from '#lib/server/site-actions.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
@@ -36,6 +37,8 @@ export const load: PageServerLoad = async ({ locals, params }) => {
     fields: fieldValues(config.inquiries, fields, config.languages.primary),
     // The visitor's address and browser are for admins only.
     technical: can(user, INQUIRIES_MANAGE) ? { clientIp, userAgent } : null,
+    /** What became of its mails; admins only, like the mail log. */
+    mails: can(user, SITE_PERMISSION) ? await inquiryMails(db, inquiry.id) : null,
     notes: found.notes,
     assignees: people,
     /** Whoever it is assigned to no longer has access: shown, but not offered again. */

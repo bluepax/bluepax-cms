@@ -366,3 +366,51 @@ describe('example configs', () => {
     }
   });
 });
+
+describe('inquiryRouting section', () => {
+  const base = configFromPreset({ ...answers, type: 'corporate' });
+  const inquiries = {
+    businessTypes: [{ key: 'parts' }],
+    fields: [
+      { key: 'area', type: 'select', label: { en: 'Area' }, options: [{ key: 'north' }] },
+      { key: 'po', type: 'text', label: { en: 'PO' } },
+    ],
+  };
+  const parse = (inquiryRouting: unknown) =>
+    validateConfig({ ...base, inquiries, inquiryRouting }).inquiryRouting;
+  const to = { emails: ['desk@example.com'] };
+
+  it('tells every admin by default on a corporate site, nobody on a blog', () => {
+    expect(base.inquiryRouting).toEqual({ rules: [], default: { admins: true, emails: [] } });
+    expect(parse(undefined)).toEqual(base.inquiryRouting);
+    expect(configFromPreset({ ...answers, type: 'blog' }).inquiryRouting.default).toEqual({
+      admins: false,
+      emails: [],
+    });
+    expect(parse({ default: {} }).default).toEqual({ admins: false, emails: [] });
+  });
+
+  it('takes rules about what the configuration has', () => {
+    const rules = [
+      { when: 'businessType', values: ['parts'], ...to },
+      { when: 'field', field: 'area', values: ['north'], admins: true },
+    ];
+    expect(parse({ rules }).rules).toEqual([
+      { when: 'businessType', values: ['parts'], admins: false, ...to },
+      { when: 'field', field: 'area', values: ['north'], admins: true, emails: [] },
+    ]);
+  });
+
+  it.each([
+    [{ when: 'businessType', values: ['nothing'], ...to }, /rules.0.values.0/],
+    [{ when: 'catalogType', values: ['nothing'], ...to }, /rules.0.values.0/],
+    [{ when: 'businessType', field: 'area', values: ['parts'], ...to }, /rules.0.field/],
+    [{ when: 'field', field: 'po', values: ['x'], ...to }, /rules.0.field/],
+    [{ when: 'field', values: ['x'], ...to }, /rules.0.field/],
+    [{ when: 'businessType', values: [], ...to }, /rules.0.values/],
+    [{ when: 'businessType', values: ['parts'] }, /rules.0.emails/],
+    [{ when: 'businessType', values: ['parts'], emails: ['x'] }, /rules.0.emails.0/],
+  ])('refuses %j', (rule, message) => {
+    expect(() => parse({ rules: [rule] })).toThrow(message);
+  });
+});

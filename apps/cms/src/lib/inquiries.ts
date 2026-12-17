@@ -70,6 +70,14 @@ export function inquiriesReason(
       return m.inquiries_error_option_in_use({ keys });
     case 'field_in_use':
       return m.inquiries_error_field_in_use();
+    case 'in_rule':
+      return m.inquiries_error_in_rule({ keys });
+    case 'bad_address':
+      return m.inquiries_error_bad_address({ address: String(details.address ?? '') });
+    case 'no_recipient':
+      return m.inquiries_error_no_recipient();
+    case 'too_many_rules':
+      return m.inquiries_error_too_many_rules();
     case 'fields_by_type':
       return m.inquiries_error_fields_by_type();
     case 'key_taken':

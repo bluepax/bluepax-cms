@@ -3,7 +3,7 @@
 // (docs/adr/0010) with the catalog's own error type.
 import { isSlug } from '@bluepax/core';
 import { schema, type Executor } from '@bluepax/db';
-import type { RouteTemplates } from '@bluepax/presets';
+import type { BusinessType, RouteTemplates } from '@bluepax/presets';
 import { and, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { seoSchema } from '../../content/seo.ts';
@@ -41,6 +41,8 @@ export interface CatalogSetup {
   brandsEnabled: boolean;
   frontendBaseUrl: string;
   routes: RouteTemplates;
+  /** Of the inquiries module, for the default business type of types and items. */
+  businessTypes: BusinessType[];
 }
 
 /**
@@ -69,6 +71,7 @@ export async function catalogSetup(db: Executor): Promise<CatalogSetup> {
     brandsEnabled: await brandsEnabled(db),
     frontendBaseUrl: config.frontend.baseUrl,
     routes: config.frontend.routes,
+    businessTypes: config.inquiries.businessTypes,
   };
 }
 

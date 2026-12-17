@@ -20,6 +20,7 @@ import { encrypt } from '../../security/crypto.ts';
 import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import { contentLanguages } from '../site/settings.ts';
 import { configInputError, InvalidInputError } from '../site/values.ts';
+import { fieldRouted, routedValues } from './routing.ts';
 import { storedTurnstile, TURNSTILE_KEY, type StoredTurnstile } from './turnstile.ts';
 
 export interface Actor {
@@ -102,6 +103,13 @@ async function businessTypesInUse(tx: Executor, keys: readonly string[]): Promis
       .from(pageBlocks)
       .where(sql`${pageBlocks.type} = 'contact-cta' and ${inArray(named, list)}`),
   );
+  const itemType = sql<string>`${drafts.content} ->> 'defaultBusinessType'`;
+  collect(
+    await tx
+      .selectDistinct({ key: itemType })
+      .from(drafts)
+      .where(sql`${drafts.entityType} = 'catalog_item' and ${inArray(itemType, list)}`),
+  );
   for (const key of list) {
     if (used.has(key)) continue;
     const [copy] = await tx
@@ -146,6 +154,12 @@ export async function saveBusinessTypes(
     }));
     if (!changed) return;
     // After the configuration's lock, so nothing starts to use one in between unseen.
+    const routed = await routedValues(tx, 'business_type', removed);
+    if (routed.length > 0) {
+      throw new InvalidInputError(['businessTypes'], 'business types in rules', 'in_rule', {
+        keys: routed,
+      });
+    }
     const inUse = await businessTypesInUse(tx, removed);
     if (inUse.length > 0) {
       throw new InvalidInputError(['businessTypes'], 'business types in use', 'type_in_use', {
@@ -282,6 +296,10 @@ export async function updateField(
     if (inUse.length > 0) {
       throw new InvalidInputError(['options'], 'options in use', 'option_in_use', { keys: inUse });
     }
+    const routed = await routedValues(tx, 'field', removed, key);
+    if (routed.length > 0) {
+      throw new InvalidInputError(['options'], 'options in rules', 'in_rule', { keys: routed });
+    }
     await record(tx, actor, 'field_update', {
       key,
       enabled: result.after.fields[index]!.enabled,
@@ -300,6 +318,9 @@ export async function deleteField(db: Database, key: string, actor: Actor): Prom
     if (!changed) throw new InvalidInputError(['not_found']);
     if ((await valuesInUse(tx, key)).length > 0) {
       throw new InvalidInputError(['key'], 'field in use', 'field_in_use');
+    }
+    if (await fieldRouted(tx, key)) {
+      throw new InvalidInputError(['key'], 'field in rules', 'in_rule', { keys: [key] });
     }
     await record(tx, actor, 'field_delete', { key });
   });

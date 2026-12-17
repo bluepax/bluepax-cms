@@ -125,6 +125,7 @@
       categories={data.categories}
       specs={data.specs}
       brands={data.brands}
+      businessTypes={data.businessTypes}
       frontendBaseUrl={data.frontendBaseUrl}
       routes={data.routes}
       can={data.can}

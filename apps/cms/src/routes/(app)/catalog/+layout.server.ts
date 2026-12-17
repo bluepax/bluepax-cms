@@ -10,10 +10,12 @@ import type { LayoutServerLoad } from './$types';
 // which also answers 404 while the module is off.
 export const load: LayoutServerLoad = async ({ locals }) => {
   const user = requireUser(locals);
-  const { languages } = await instanceSettings(getDatabase());
+  const { languages, inquiries } = await instanceSettings(getDatabase());
   return {
     languages: languages.content,
     primaryLanguage: languages.primary,
+    /** For the default business type; null while the inquiries module is off. */
+    businessTypes: user.inactiveModules?.has('inquiries') ? null : inquiries.businessTypes,
     catalogNav: {
       items: can(user, CATALOG_EDIT),
       categories: can(user, CATALOG_CATEGORIES),

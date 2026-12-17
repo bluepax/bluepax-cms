@@ -27,6 +27,8 @@ declare global {
       mediaOrigins?: string[];
       /** `tracking` of the site as the layout loaded it; null while the module is off. */
       tracking?: Site['tracking'];
+      /** The attribution cookie was set: the response is for this visitor only. */
+      visitNoted?: boolean;
     }
     interface PageData {
       site?: Site;

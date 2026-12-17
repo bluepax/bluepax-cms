@@ -156,3 +156,15 @@ inquiries:
   rateLimit: { max: 5, windowMinutes: 10 }
   # Public site key of Cloudflare Turnstile ('' for none); its secret key is entered in the admin.
   turnstileSiteKey: ''
+inquiryRouting:
+  # Who gets the mail about an inquiry: the first rule that matches decides, else `default`. A rule
+  # looks at the business type, the catalog type of the item (`when: catalogType`) or a
+  # single-choice field (`when: field`, with `field: <key>`) and matches any of its values.
+  # `admins: true` tells every admin account. Accounts and the legal entity of a rule are chosen in
+  # the admin; an export writes the accounts as addresses and leaves the entity out.
+  rules:
+    - when: businessType
+      values: [service]
+      emails: [service@example.com]
+  # Left out: every admin on a corporate site, nobody on a blog.
+  default: { admins: true }

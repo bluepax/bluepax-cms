@@ -28,9 +28,12 @@ export { SPEC_TYPES, type ItemDownload, type SpecType } from './schema/catalog.t
 export type { DraftStatus, MailStatus, ScheduleStatus } from './schema/core.ts';
 export {
   INQUIRY_STATUSES,
+  ROUTING_CONDITIONS,
   type InquiryCatalogItem,
+  type InquiryEntity,
   type InquiryOffice,
   type InquiryStatus,
+  type RoutingCondition,
   type TurnstileState,
 } from './schema/inquiries.ts';
 export type {

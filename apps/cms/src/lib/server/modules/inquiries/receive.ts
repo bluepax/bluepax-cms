@@ -1,6 +1,7 @@
 // Takes one submission (docs/spec/README.md chapter 8; docs/adr/0044): the values must match the
 // current form exactly, then the limit per visitor, the honeypot and Turnstile have their say,
-// and the inquiry is stored. The HTTP layer (lib/server/inquiry/http.ts) has checked the form
+// and the inquiry is stored together with the mails its routing rule asks for (docs/adr/0045).
+// The HTTP layer (lib/server/inquiry/http.ts) has checked the form
 // key, so the visitor's address and browser it passes on can be trusted.
 import {
   CLICK_IDS,
@@ -23,7 +24,9 @@ import { canonicalLocale } from '@bluepax/presets';
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { InstanceSettings } from '../../instance.ts';
+import { queueMail } from '../../mail/outbox.ts';
 import { formVersion, inquirySchema } from './form.ts';
+import { routeInquiry } from './routing.ts';
 import { activeSiteKey, verifyTurnstile, type TurnstileOptions } from './turnstile.ts';
 
 export type Submission = z.output<typeof inquiryRequestSchema>;
@@ -59,9 +62,13 @@ async function itemSnapshot(
   db: Executor,
   id: string,
   locale: string,
-): Promise<InquiryCatalogItem | null> {
+): Promise<{ snapshot: InquiryCatalogItem; typeId: string } | null> {
   const [item] = await db
-    .select({ model: schema.catalogItems.model, type: schema.catalogTypes.key })
+    .select({
+      model: schema.catalogItems.model,
+      type: schema.catalogTypes.key,
+      typeId: schema.catalogTypes.id,
+    })
     .from(schema.catalogItems)
     .innerJoin(schema.catalogTypes, eq(schema.catalogTypes.id, schema.catalogItems.catalogTypeId))
     .where(eq(schema.catalogItems.id, id));
@@ -74,7 +81,7 @@ async function itemSnapshot(
     .from(schema.catalogItemsTranslations)
     .where(eq(schema.catalogItemsTranslations.entityId, id));
   const name = (names.find((row) => row.locale === locale) ?? names[0])?.name ?? '';
-  return { name, model: item.model, type: item.type };
+  return { snapshot: { name, model: item.model, type: item.type }, typeId: item.typeId };
 }
 
 async function officeSnapshot(
@@ -131,7 +138,23 @@ export async function receiveInquiry(
   const itemId = submission.catalogItemId ?? null;
   const officeId = submission.officeId ?? null;
 
+  const fields = Object.fromEntries(
+    Object.entries(values.fields ?? {})
+      .map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value] as const)
+      .filter(([, value]) => value !== ''),
+  );
+  const businessType = text(values.businessType);
+
   return db.transaction(async (tx) => {
+    const item = itemId && active.has('catalog') ? await itemSnapshot(tx, itemId, locale) : null;
+    // What a robot left belongs to nobody and nobody is told.
+    const route = honeypot
+      ? null
+      : await routeInquiry(
+          tx,
+          { businessType, catalogTypeId: item?.typeId ?? null, fields },
+          config.languages.primary,
+        );
     const [row] = await tx
       .insert(schema.inquiries)
       .values({
@@ -145,18 +168,15 @@ export async function receiveInquiry(
         company: text(values.company),
         country: text(values.country),
         city: text(values.city),
-        businessType: text(values.businessType),
-        fields: Object.fromEntries(
-          Object.entries(values.fields ?? {})
-            .map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value] as const)
-            .filter(([, value]) => value !== ''),
-        ),
+        businessType,
+        fields,
         catalogItemId: itemId,
-        catalogItem:
-          itemId && active.has('catalog') ? await itemSnapshot(tx, itemId, locale) : null,
+        catalogItem: item?.snapshot ?? null,
         officeId,
         office:
           officeId && active.has('regions') ? await officeSnapshot(tx, officeId, locale) : null,
+        legalEntityId: route?.entity?.id ?? null,
+        legalEntity: route?.entity ? { name: route.entity.name } : null,
         sourceUrl: submission.sourceUrl,
         utmSource: utm.source ?? '',
         utmMedium: utm.medium ?? '',
@@ -173,6 +193,14 @@ export async function receiveInquiry(
         updatedAt: now,
       })
       .returning({ id: schema.inquiries.id });
+    for (const { to, locale: language } of route?.recipients ?? []) {
+      await queueMail(tx, {
+        kind: 'inquiry_received',
+        to,
+        locale: language,
+        params: { inquiryId: row!.id },
+      });
+    }
     return {
       status: 'received',
       inquiry: { id: row!.id, receivedAt: now.toISOString() },

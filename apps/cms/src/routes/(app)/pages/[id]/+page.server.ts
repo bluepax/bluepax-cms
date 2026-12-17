@@ -77,7 +77,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
   // What the catalog blocks, the selector bar and the cards pick from; null while the module
   // is off.
   const withCatalog = setup.offer.modules.has('catalog');
-  const [views, { site }, postCategories, posts, revisions, network, catalog, items] =
+  const [views, { site, inquiries }, postCategories, posts, revisions, network, catalog, items] =
     await Promise.all([
       getMediaViews(db, storage, mediaIds),
       instanceSettings(db),
@@ -124,6 +124,8 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     network,
     posts: Object.fromEntries(posts.map((p) => [p.id, p])),
     catalog,
+    /** For the inquiry form of the contact block. */
+    businessTypes: inquiries.businessTypes,
     items: Object.fromEntries(items.map((item) => [item.id, item])),
     revisions,
     /** Set after a rollback, which redirects back here. */

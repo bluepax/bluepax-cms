@@ -318,6 +318,13 @@ const result = await inquiries.submit(
   `inquiryForm.turnstileSiteKey` is set.
 - `attribution` takes the first visit's UTM parameters, the latest ad click IDs, the landing page
   and the referrer's host; `catalogItemId` and `officeId` say what the inquiry is about.
+- To collect `attribution`, keep it in a cookie of your own (`ATTRIBUTION_DAYS` is 90): on every page
+  `updateAttribution(readAttribution(cookie), { url, referrer })` returns the new state, or the very
+  object it was given when nothing changed; store `writeAttribution(state)`, which is URL-encoded and
+  always fits into a cookie. Let no CDN cache a response that sets it, and ask for consent first where
+  the law wants it.
+- `getCatalogItem()` and `contact-cta` blocks have a business type to choose in advance
+  (`defaultBusinessType`, `data.businessType`); it is `null` unless the form offers it.
 - Another JSON Schema validator gives the same verdicts once it knows the formats in
   `INQUIRY_FORMATS`. The OpenAPI document is `GET /api/inquiry/v1/openapi.json`.
 

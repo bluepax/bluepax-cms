@@ -52,6 +52,7 @@ import {
   saveItem,
   type ItemShared,
 } from '../modules/catalog/items.ts';
+import { saveBusinessTypes } from '../modules/inquiries/definitions.ts';
 import { uploadMedia, type MediaContext } from '../modules/media/library.ts';
 import { searchQuery } from '../search/query.ts';
 import { handleDeliveryRequest } from './http.ts';
@@ -127,6 +128,7 @@ describe.skipIf(!baseUrl)('delivery catalog', { timeout: 60_000 }, () => {
     downloads: [],
     relatedIds: [],
     sortOrder: 0,
+    defaultBusinessType: null,
     specs: {},
     ...patch,
   });
@@ -696,6 +698,34 @@ describe.skipIf(!baseUrl)('delivery catalog', { timeout: 60_000 }, () => {
           .values({ specId: ids.material!, categoryId: ids.pumps! });
       }
       expect(await names('spec.material=steel')).toEqual(['Pump Alpha', 'Pump Gamma']);
+    });
+
+    it('says which business type an inquiry about an item starts with', async () => {
+      const { catalogItems: i, catalogTypes: t } = schema;
+      const type = { key: 'parts', name: { en: 'Parts' }, enabled: true };
+      const given = async () =>
+        (await get('/catalog/products/items/pump-alpha', catalogItemSchema)).defaultBusinessType;
+      const item = (defaultBusinessType: string | null) =>
+        db.update(i).set({ defaultBusinessType }).where(eq(i.id, ids['pump-alpha']!));
+      const byType = (defaultBusinessType: string | null) =>
+        db.update(t).set({ defaultBusinessType }).where(eq(t.id, ids.products!));
+      expect(await given()).toBeNull();
+      await saveBusinessTypes(db, [type, { ...type, key: 'service' }], actor);
+      try {
+        await byType('parts');
+        expect(await given()).toBe('parts');
+        await item('service');
+        expect(await given()).toBe('service');
+        await saveBusinessTypes(db, [type, { ...type, key: 'service', enabled: false }], actor);
+        expect(await given()).toBe('parts');
+        await switchModule(db, registry, { id: 'inquiries', enabled: false }, actor);
+        expect(await given()).toBeNull();
+        await switchModule(db, registry, { id: 'inquiries', enabled: true }, actor);
+      } finally {
+        await item(null);
+        await byType(null);
+        await saveBusinessTypes(db, [], actor);
+      }
     });
 
     it('has no brands while the brand dictionary is off', async () => {

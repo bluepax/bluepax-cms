@@ -18,6 +18,7 @@ import {
 } from '@bluepax/presets';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { catalogSeeds, seedCatalog } from './modules/catalog/seeds.ts';
+import { inquiryRoutingSeeds, seedInquiryRouting } from './modules/inquiries/routing-seeds.ts';
 import { postCategorySeeds, seedPostCategories } from './modules/posts/seeds.ts';
 import { createUser, seedDefaultRoles, type NewUser } from './modules/users/accounts.ts';
 import { ADMIN_ROLE, EDITOR_ROLE } from './modules/users/auth.ts';
@@ -26,7 +27,8 @@ import { ADMIN_ROLE, EDITOR_ROLE } from './modules/users/auth.ts';
  * Settings rows that hold the configuration sections (one row per section). The `posts`
  * section is not a row: it is read from the post categories and seeds them (docs/adr/0010).
  * Neither is the `catalog` section: it is read from the catalog's types, categories, spec and
- * brand dictionaries and seeds them (docs/adr/0037).
+ * brand dictionaries and seeds them (docs/adr/0037). Nor is `inquiryRouting`, the routing rules
+ * of inquiries (docs/adr/0045).
  */
 const SECTIONS = [
   'site',
@@ -142,8 +144,8 @@ export async function initializeInstance(
     await seedPostCategories(tx, config.posts.categories);
     // The catalog types, categories, specs and brands of the configuration (both presets: none).
     await seedCatalog(tx, config.catalog);
-    // Further preset seeds (the default inquiry routing rule) are added with the modules that
-    // own them.
+    // The routing rules of inquiries; the corporate preset brings a default one.
+    await seedInquiryRouting(tx, config.inquiryRouting);
 
     return { adminId: options.admin ? await createFirstAdmin(tx, options.admin) : null };
   });
@@ -298,15 +300,15 @@ export async function createInitialAdmin(
 
 /**
  * The configuration without the sections that live in tables of their own (`posts`: the post
- * categories, `catalog`: its types, categories and dictionaries).
+ * categories, `catalog`: its types, categories and dictionaries, `inquiryRouting`: the routing
+ * rules of inquiries).
  */
-export type InstanceSettings = Omit<InstanceConfig, 'posts' | 'catalog'>;
+export type InstanceSettings = Omit<InstanceConfig, 'posts' | 'catalog' | 'inquiryRouting'>;
 
 /**
  * The stored configuration sections and the module switches: what requests need all the time
  * (languages, the frontend, the route templates, storage…). Two queries, whatever the instance
- * holds. The `posts` and `catalog` sections are read from their tables by `exportInstanceConfig`
- * only, for the configuration export (chapter 2).
+ * holds. The sections that live in tables are read by `exportInstanceConfig` only, for the configuration export (chapter 2).
  */
 export async function instanceSettings(db: Executor): Promise<InstanceSettings> {
   const rows = await db
@@ -319,9 +321,10 @@ export async function instanceSettings(db: Executor): Promise<InstanceSettings> 
     ...sections,
     modules: { enabled: await enabledOptionalModules(db) },
   });
-  // Validation fills these two in as empty; nobody should read them as the real ones.
+  // Validation fills these in as empty; nobody should read them as the real ones.
   delete settings.posts;
   delete settings.catalog;
+  delete settings.inquiryRouting;
   return settings as InstanceSettings;
 }
 
@@ -338,7 +341,17 @@ export async function exportInstanceConfig(db: Executor): Promise<InstanceConfig
     ...settings,
     posts: { categories: await postCategorySeeds(db, codes) },
     catalog: await catalogSeeds(db, codes),
+    inquiryRouting: await inquiryRoutingSeeds(db),
   };
+}
+
+/**
+ * Holds back changes of the configuration until the transaction ends, for what refers to one of
+ * its definitions (a routing rule or a catalog type to a business type): taken first, before any
+ * row, so the definition cannot go away between the check and the commit.
+ */
+export async function holdInstanceConfig(tx: Executor): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('bluepax:instance-config'))`);
 }
 
 export type ConfigSection = (typeof SECTIONS)[number];
@@ -351,7 +364,8 @@ export type ConfigSection = (typeof SECTIONS)[number];
  * edited on the post categories pages, not here; a change that drops content languages must
  * drop their category names too, so the configuration stays valid. The `catalog` section is
  * edited on the catalog pages and never through `change`: it is read from its tables again for
- * the content languages of the result.
+ * the content languages of the result. The same goes for `inquiryRouting`, edited on the inquiries
+ * pages: whoever removes what a rule names checks the rules first.
  */
 export async function updateInstanceConfig(
   db: Executor,
@@ -362,7 +376,9 @@ export async function updateInstanceConfig(
   const before = await exportInstanceConfig(db);
   const wanted = change(structuredClone(before));
   const checked = validateConfig(
-    typeof wanted === 'object' && wanted !== null ? { ...wanted, catalog: undefined } : wanted,
+    typeof wanted === 'object' && wanted !== null
+      ? { ...wanted, catalog: undefined, inquiryRouting: undefined }
+      : wanted,
   );
   const after = {
     ...checked,
@@ -370,6 +386,7 @@ export async function updateInstanceConfig(
       db,
       checked.languages.content.map((l) => l.code),
     ),
+    inquiryRouting: before.inquiryRouting,
   };
   if (after.modules.enabled.join() !== before.modules.enabled.join()) {
     throw new Error('module switches are not changed through updateInstanceConfig');
@@ -400,7 +417,7 @@ export async function siteTimeZone(db: Executor): Promise<string> {
 }
 
 /** Admin UI language that new accounts start with. */
-export async function defaultAdminLocale(db: Database): Promise<'zh' | 'en'> {
+export async function defaultAdminLocale(db: Executor): Promise<'zh' | 'en'> {
   const [row] = await db
     .select({ value: schema.settings.value })
     .from(schema.settings)

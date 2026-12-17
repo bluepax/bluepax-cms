@@ -416,6 +416,12 @@ export const catalogItemSchema = catalogItemSummarySchema
     description: z.record(z.string(), z.unknown()).describe('Rich text JSON (see /schema/blocks)'),
     descriptionHtml: z.string(),
     applications: z.array(z.string()).describe('Where the item is used, one short text each'),
+    defaultBusinessType: z
+      .string()
+      .nullable()
+      .describe(
+        'Business type to preselect in an inquiry about the item (see `businessTypes` of `GET /site`); null while the inquiries module is off',
+      ),
     gallery: z.array(mediaSchema),
     downloads: z.array(
       z.object({

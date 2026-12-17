@@ -20,6 +20,8 @@ export function regionsReason(
       return m.regions_error_has_offices({ count: Number(details.offices ?? 0) });
     case 'in_blocks':
       return m.regions_error_in_blocks({ pages: list(details.pages) });
+    case 'in_routing':
+      return m.regions_error_in_routing();
     case 'in_use':
       return m.regions_error_in_use({ keys: list(details.keys) });
     case 'too_many':

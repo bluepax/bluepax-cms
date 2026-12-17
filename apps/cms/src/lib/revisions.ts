@@ -96,6 +96,7 @@ const FIELD_NAMES: Record<string, () => string> = {
   relatedIds: m.catalog_item_related,
   sortOrder: m.settings_sort_order,
   specs: m.catalog_item_specs,
+  defaultBusinessType: m.business_type_default,
 };
 
 /** Names of changed fields in the admin language, e.g. "Title, Blocks". */

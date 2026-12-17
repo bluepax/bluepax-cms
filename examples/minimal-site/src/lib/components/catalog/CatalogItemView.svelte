@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { CatalogItem, Site } from '@bluepax/cms-client';
   import { messages } from '#lib/i18n.ts';
+  import { inquiryPath } from '#lib/inquiry.ts';
   import MediaImage from '../MediaImage.svelte';
   import CatalogItemCard from './CatalogItemCard.svelte';
   import { specText } from './specs.ts';
@@ -26,6 +27,16 @@
       </p>
     {/if}
     {#if item.summary}<p class="lead">{item.summary}</p>{/if}
+    {#if site.inquiryForm}
+      <p>
+        <a
+          class="button primary"
+          href={inquiryPath(site, { item: `${item.type.key}/${item.slug}` })}
+        >
+          {t.inquireItem}
+        </a>
+      </p>
+    {/if}
   </header>
 
   {#if item.gallery.length > 0}

@@ -30,7 +30,12 @@
   <Card.Root>
     <Card.Header><Card.Title>{m.catalog_types_new()}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">
-      <TypeForm languages={data.languages} primary={data.primaryLanguage} invalid={bad} />
+      <TypeForm
+        languages={data.languages}
+        primary={data.primaryLanguage}
+        businessTypes={data.businessTypes}
+        invalid={bad}
+      />
       <div><Button type="submit">{m.settings_create()}</Button></div>
     </Card.Content>
   </Card.Root>

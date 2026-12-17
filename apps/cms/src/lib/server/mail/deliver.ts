@@ -71,7 +71,10 @@ async function send(services: MailServices, row: MailRow, now: Date): Promise<Ma
   return sendMail(
     smtp,
     {
-      ...renderMail(content, { locale: context.locale, footer: mailFooter(context) }),
+      ...renderMail(content, {
+        locale: context.locale,
+        footer: mailFooter(context, content.replyTo),
+      }),
       id: row.id,
       to: row.recipient,
       replyTo: content.replyTo,

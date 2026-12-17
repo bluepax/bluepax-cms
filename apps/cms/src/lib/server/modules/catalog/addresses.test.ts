@@ -150,6 +150,7 @@ describe.skipIf(!baseUrl)('catalog addresses', { timeout: 60_000 }, () => {
     downloads: [],
     relatedIds: [],
     sortOrder: 0,
+    defaultBusinessType: null,
     specs: {},
     ...patch,
   });

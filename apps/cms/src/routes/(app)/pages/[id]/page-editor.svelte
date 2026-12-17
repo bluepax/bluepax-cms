@@ -60,6 +60,7 @@
     network,
     posts: initialPosts,
     catalog,
+    businessTypes,
     items: initialItems,
     can,
     canDeleteTranslation,
@@ -83,6 +84,7 @@
     network: NetworkOptions;
     posts: Record<string, PickedPost>;
     catalog: CatalogOptions | null;
+    businessTypes: { key: string; name: Record<string, string>; enabled: boolean }[];
     items: Record<string, PickedItem>;
     can: { publish: boolean; delete: boolean };
     canDeleteTranslation: boolean;
@@ -320,6 +322,7 @@
         bind:posts
         bind:items
         {catalog}
+        {businessTypes}
         {primary}
         {postCategories}
         {network}

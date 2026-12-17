@@ -5,6 +5,7 @@
   import type { SubmitFunction } from '$app/forms';
   import { beforeNavigate } from '$app/navigation';
   import { catalogErrorText } from '#lib/catalog.ts';
+  import BusinessTypeSelect from '#lib/components/business-type-select.svelte';
   import ItemPicker, { type PickedItem } from '#lib/components/item-picker.svelte';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import RichTextEditor from '#lib/components/rich-text-editor.svelte';
@@ -56,6 +57,7 @@
     downloads: { mediaId: string; title: Record<string, string> }[];
     relatedIds: string[];
     sortOrder: number;
+    defaultBusinessType: string | null;
     specs: Record<string, SpecValue>;
     updatedAt: Date;
     sharedCopy: { status: 'draft' | 'in_review'; updatedAt: Date } | null;
@@ -90,6 +92,7 @@
     categories,
     specs,
     brands,
+    businessTypes,
     frontendBaseUrl,
     routes,
     can,
@@ -110,6 +113,8 @@
     specs: (SpecField & { typeIds: string[]; categoryIds: string[] })[];
     /** Null while the brand dictionary is switched off. */
     brands: { id: string; name: Record<string, string> }[] | null;
+    /** Null while the inquiries module is off. */
+    businessTypes: { key: string; name: Record<string, string>; enabled: boolean }[] | null;
     frontendBaseUrl: string;
     routes: RouteTemplates;
     can: { publish: boolean; delete: boolean; categories: boolean; manage: boolean };
@@ -158,6 +163,8 @@
   // A number input: the binding gives a number, or null while the field is empty.
   // svelte-ignore state_referenced_locally
   let sortOrder = $state<number | null>(item.sortOrder);
+  // svelte-ignore state_referenced_locally
+  let defaultBusinessType = $state(item.defaultBusinessType);
   // svelte-ignore state_referenced_locally
   let specValues = $state<Record<string, SpecValue>>(structuredClone(item.specs));
   let dirty = $state(false);
@@ -239,6 +246,7 @@
     downloads: downloads.map((mediaId) => ({ mediaId, title: downloadTitles[mediaId] ?? {} })),
     relatedIds,
     sortOrder: sortOrder ?? 0,
+    defaultBusinessType,
     specs: specValues,
   });
 
@@ -572,6 +580,16 @@
           />
           <span class="text-muted-foreground text-xs">{m.posts_sort_order_hint()}</span>
         </label>
+        {#if businessTypes && (businessTypes.length > 0 || defaultBusinessType)}
+          <BusinessTypeSelect
+            id="item-business-type"
+            bind:value={defaultBusinessType}
+            types={businessTypes}
+            {primary}
+            hint={m.catalog_item_business_type_hint()}
+            invalid={invalid('defaultBusinessType')}
+          />
+        {/if}
       </div>
 
       <div class="grid gap-2">

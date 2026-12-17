@@ -1,5 +1,6 @@
 import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 import { htmlLang } from '#lib/format.ts';
+import { TURNSTILE_MARK, TURNSTILE_ORIGIN } from '#lib/inquiry.ts';
 import { cmsOrigin, reportNotFound } from '#lib/server/cms.ts';
 import { createNonce, trackingOutput, type TrackingOutput } from '#lib/server/tracking.ts';
 
@@ -13,23 +14,29 @@ import { createNonce, trackingOutput, type TrackingOutput } from '#lib/server/tr
  * scripts, images, connections and frames may also use the hosts listed in the CMS ("追踪 →
  * 前台 CSP 域名"; GTM's own host is among them once a container ID is set). Inline scripts
  * without the nonce and hosts that are not listed stay blocked.
+ *
+ * A page whose inquiry form has a Turnstile widget may also load that from Cloudflare.
  */
 function contentSecurityPolicy(
   locals: App.Locals,
   tracking: TrackingOutput | null,
   nonce: string,
+  turnstile: boolean,
 ): string {
   const sources = ["'self'", 'data:', cmsOrigin(), ...(locals.mediaOrigins ?? [])].filter(Boolean);
   const media = [...new Set(sources)].join(' ');
-  const allowed = tracking ? tracking.sources.map((source) => ` ${source}`).join('') : '';
+  const listed = tracking?.sources ?? [];
+  const allowed = listed.map((source) => ` ${source}`).join('');
+  const widget = turnstile && !listed.includes(TURNSTILE_ORIGIN) ? ` ${TURNSTILE_ORIGIN}` : '';
+  const frames = `${allowed}${widget}`;
   return [
     "default-src 'self'",
-    tracking ? `script-src 'self' 'nonce-${nonce}'${allowed}` : "script-src 'self'",
+    `script-src 'self'${tracking ? ` 'nonce-${nonce}'` : ''}${frames}`,
     "style-src 'self' 'unsafe-inline'",
-    `img-src ${[...new Set([...sources, ...(tracking?.sources ?? [])])].join(' ')}`,
+    `img-src ${[...new Set([...sources, ...listed])].join(' ')}`,
     `media-src ${media}`,
     ...(tracking ? [`connect-src 'self'${allowed}`] : []),
-    ...(tracking && tracking.sources.length > 0 ? [`frame-src${allowed}`] : []),
+    ...(frames ? [`frame-src${frames}`] : []),
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -45,10 +52,12 @@ const BODY_MARK = '<!--tracking:body-->';
 export const handle: Handle = async ({ event, resolve }) => {
   const nonce = createNonce();
   let tracking: TrackingOutput | null = null;
+  let turnstile = false;
   let response = await resolve(event, {
     // The loads, which run before the page is rendered, say the language (see app.d.ts) and
     // hand over the tracking settings.
     transformPageChunk: ({ html }) => {
+      turnstile ||= html.includes(TURNSTILE_MARK);
       const language = event.locals.contentLanguage ?? event.locals.layoutLanguage;
       // Previews are for editors, not visitors: no tracking there.
       tracking =
@@ -64,15 +73,18 @@ export const handle: Handle = async ({ event, resolve }) => {
   const headers: Record<string, string> = {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
-    'Content-Security-Policy': contentSecurityPolicy(event.locals, tracking, nonce),
+    'Content-Security-Policy': contentSecurityPolicy(event.locals, tracking, nonce, turnstile),
   };
   // Previews are never cached or indexed (chapter 6, checklist step 5), error pages included.
   if (event.route.id === '/preview') {
     headers['Cache-Control'] = 'no-store';
     headers['X-Robots-Tag'] = 'noindex, nofollow';
   }
-  // Search results are per visitor and no page for search engines (docs/adr/0024).
-  if (event.route.id === '/search') {
+  // A cache in front must not hand one visitor's cookie to the others.
+  if (event.locals.visitNoted) headers['Cache-Control'] = 'private, no-store';
+  // Search results and the inquiry form are per visitor and no pages for search engines
+  // (docs/adr/0024, 0045).
+  if (event.route.id === '/search' || event.route.id === '/inquiry') {
     headers['Cache-Control'] = 'private, no-store';
     headers['X-Robots-Tag'] = 'noindex';
   }

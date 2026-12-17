@@ -34,6 +34,7 @@ Object.assign(process.env, {
   HOST: '127.0.0.1',
   PORT: String(E2E.cmsPort),
   ORIGIN: E2E.cms,
+  BLUEPAX_TURNSTILE_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/siteverify`,
   // R2 goes to the S3 emulator when there is one (deploy/dev/compose.yaml, CI; docs/adr/0027).
   ...(process.env.TEST_S3_ENDPOINT ? { BLUEPAX_R2_ENDPOINT: process.env.TEST_S3_ENDPOINT } : {}),
 });

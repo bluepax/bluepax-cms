@@ -160,7 +160,14 @@ test('a visitor’s inquiry arrives and an editor handles it', async ({ page }) 
   expect(csv).not.toContain(visitor.ip);
 
   // The form's definition is not the editor's business.
-  for (const path of ['business-types', 'fields', 'fields/new', 'fields/size', 'settings']) {
+  for (const path of [
+    'routing',
+    'business-types',
+    'fields',
+    'fields/new',
+    'fields/size',
+    'settings',
+  ]) {
     expect((await page.goto(`/inquiries/${path}`))?.status(), path).toBe(403);
   }
 });

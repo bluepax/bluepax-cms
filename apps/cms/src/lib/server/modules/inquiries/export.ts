@@ -58,6 +58,7 @@ function columns(options: ExportOptions): [string, (row: Row) => string | number
     ['message', (r) => r.message],
     ['item', (r) => [r.catalogItem?.model, r.catalogItem?.name].filter(Boolean).join(' ')],
     ['office', (r) => r.office?.name ?? ''],
+    ['entity', (r) => r.legalEntity?.name ?? ''],
     ['locale', (r) => r.locale],
     ['source_url', (r) => r.sourceUrl],
     ['landing_url', (r) => r.landingUrl],
