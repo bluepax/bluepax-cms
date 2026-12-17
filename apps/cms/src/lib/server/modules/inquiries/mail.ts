@@ -11,7 +11,7 @@ import type { AdminLocale } from '../users/auth.ts';
 import { textIn } from './form.ts';
 import { fieldValues } from './values.ts';
 
-interface Context {
+export interface Context {
   db: Executor;
   locale: AdminLocale;
   origin: string | undefined;
@@ -26,15 +26,28 @@ function countryName(code: string, locale: AdminLocale): string {
   }
 }
 
+export interface InquiryFacts {
+  id: string;
+  /** "Name (Company)". */
+  from: string;
+  /** Labels and texts of what is filled in, in the order of the mail; empty ones left out. */
+  rows: { label: string; value: string }[];
+  /** The inquiry in the admin; null without ORIGIN. */
+  adminUrl: string | null;
+  /** Turnstile could not check the visitor. */
+  unverified: boolean;
+  /** The visitor's address, if any. */
+  email: string;
+}
+
 /**
- * Writes the mail; null once the inquiry is deleted. `assignedBy`: the mail to the account it was
- * assigned to, with who did it (null when that account is gone); undefined for a new inquiry.
+ * What the mail and the pushes (docs/adr/0048) tell of an inquiry, named for people in `locale`;
+ * null once the inquiry is deleted. The visitor's address and browser are not part of it.
  */
-export async function inquiryMail(
+export async function inquiryFacts(
   inquiryId: string,
   { db, locale, origin }: Context,
-  assignedBy?: string | null,
-): Promise<MailContent | null> {
+): Promise<InquiryFacts | null> {
   const [inquiry] = await db
     .select()
     .from(schema.inquiries)
@@ -84,7 +97,29 @@ export async function inquiryMail(
     { label: m.inquiries_mail_time({}, say), value: `${time} (${site.timezone})` },
   ].filter((row) => row.value.trim() !== '');
 
-  const from = inquiry.company ? `${inquiry.name} (${inquiry.company})` : inquiry.name;
+  return {
+    id: inquiry.id,
+    from: inquiry.company ? `${inquiry.name} (${inquiry.company})` : inquiry.name,
+    rows,
+    adminUrl: origin ? new URL(`/inquiries/${inquiry.id}`, origin).href : null,
+    unverified: inquiry.turnstile === 'unverified',
+    email: inquiry.email,
+  };
+}
+
+/**
+ * Writes the mail; null once the inquiry is deleted. `assignedBy`: the mail to the account it was
+ * assigned to, with who did it (null when that account is gone); undefined for a new inquiry.
+ */
+export async function inquiryMail(
+  inquiryId: string,
+  context: Context,
+  assignedBy?: string | null,
+): Promise<MailContent | null> {
+  const facts = await inquiryFacts(inquiryId, context);
+  if (!facts) return null;
+  const say = { locale: context.locale };
+  const { from } = facts;
   const intro =
     assignedBy === undefined
       ? m.inquiries_mail_new_body({}, say)
@@ -93,21 +128,17 @@ export async function inquiryMail(
         : m.inquiries_mail_assigned_body_unknown({}, say);
   const blocks: MailBlock[] = [
     { type: 'paragraph', text: intro },
-    { type: 'fields', rows },
+    { type: 'fields', rows: facts.rows },
   ];
-  if (origin) {
-    blocks.push({
-      type: 'button',
-      label: m.inquiries_mail_open({}, say),
-      url: new URL(`/inquiries/${inquiry.id}`, origin).href,
-    });
+  if (facts.adminUrl) {
+    blocks.push({ type: 'button', label: m.inquiries_mail_open({}, say), url: facts.adminUrl });
   }
-  if (inquiry.turnstile === 'unverified') {
+  if (facts.unverified) {
     blocks.push({ type: 'note', text: m.inquiries_mail_unverified({}, say) });
   }
   blocks.push({
     type: 'note',
-    text: inquiry.email ? m.inquiries_mail_reply({}, say) : m.inquiries_mail_no_reply({}, say),
+    text: facts.email ? m.inquiries_mail_reply({}, say) : m.inquiries_mail_no_reply({}, say),
   });
   return {
     subject:
@@ -115,6 +146,6 @@ export async function inquiryMail(
         ? m.inquiries_mail_new_subject({ from }, say)
         : m.inquiries_mail_assigned_subject({ from }, say),
     blocks,
-    ...(inquiry.email && { replyTo: inquiry.email }),
+    ...(facts.email && { replyTo: facts.email }),
   };
 }

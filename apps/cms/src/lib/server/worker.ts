@@ -35,6 +35,12 @@ import { cleanupLogs } from './modules/seo/not-found.ts';
 import { cleanupResets } from './modules/users/password-reset.ts';
 import { offsiteDriver, offsiteSyncAllowed, requestOffsiteSync } from './offsite.ts';
 import { runScheduledPublication } from './scheduled-publishing.ts';
+import {
+  cleanupInquiryWebhooks,
+  PUSH_RELAY_INTERVAL_MS,
+  relayInquiryWebhooks,
+  runInquiryWebhook,
+} from './modules/inquiries/webhooks/deliveries.ts';
 import { cleanupWebhookDeliveries } from './webhooks/cleanup.ts';
 import { runWebhookDelivery } from './webhooks/deliver.ts';
 import { RELAY_INTERVAL_MS, relayDeliveries } from './webhooks/relay.ts';
@@ -87,6 +93,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   const queues = [
     'publish',
     'webhook',
+    'inquiry-webhook',
     'mail',
     'image',
     'mirror',
@@ -134,6 +141,25 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     relayDeliveries(db, jobs),
   );
 
+  // Pushes of inquiries (docs/adr/0048): written with the inquiry's mails, a queue of their own.
+  await jobs.work(
+    'inquiry-webhook',
+    (job) =>
+      runInquiryWebhook(
+        {
+          db,
+          key: options.encryptionKey,
+          userAgent: options.userAgent,
+          origin: options.mail.origin,
+        },
+        job,
+      ),
+    { concurrency: WEBHOOK_CONCURRENCY },
+  );
+  await every(PUSH_RELAY_INTERVAL_MS, 'could not hand inquiry pushes to the queue', () =>
+    relayInquiryWebhooks(db, jobs),
+  );
+
   // Mails (docs/adr/0043): written like webhook deliveries and handed over the same way.
   await jobs.work(
     'mail',
@@ -174,12 +200,13 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   // Origin checks of the frontend (docs/adr/0031), one at a time: an admin or a token starts them.
   await jobs.work('origin-check', (job) => runOriginCheck({ db }, job));
 
-  // Daily: webhook deliveries (30 days), mails (90 days), old reset links,
+  // Daily: webhook deliveries and inquiry pushes (30 days), mails (90 days), old reset links,
   // inquiries the honeypot stopped (30 days), the 404 log and the
   // audit log (the `logs` section of the configuration, chapter 13: 90 and 365 days;
   // docs/adr/0023); failed mirror objects are tried once more (docs/adr/0029).
   await jobs.work('cleanup', async () => {
     const webhookDeliveries = await cleanupWebhookDeliveries(db);
+    const inquiryPushes = await cleanupInquiryWebhooks(db);
     const mails = await cleanupMails(db);
     const passwordResets = await cleanupResets(db);
     // Also while the module is off: what the honeypot stopped is kept 30 days (docs/adr/0044).
@@ -189,6 +216,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     const retried = await retryMirrorFailures(db, { daily: true });
     log('info', 'cleaned up', {
       webhookDeliveries,
+      inquiryPushes,
       mails,
       passwordResets,
       honeypotInquiries,

@@ -1,4 +1,4 @@
-// What the webhook and the mail outbox share (docs/adr/0022, 0043): their rows are written in the
+// What the webhook, mail and inquiry push outboxes share (docs/adr/0022, 0043, 0048): their rows are written in the
 // transaction of a change, handed to a queue by the worker and kept for a while once finished.
 import { schema, type Database, type Executor } from '@bluepax/db';
 import { and, asc, eq, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
@@ -9,7 +9,10 @@ const BATCH = 100;
 const DAY = 24 * 60 * 60 * 1000;
 
 /** Both tables have the columns used here under the same names and types. */
-export type OutboxTable = typeof schema.webhookDeliveries | typeof schema.notificationLog;
+export type OutboxTable =
+  | typeof schema.webhookDeliveries
+  | typeof schema.notificationLog
+  | typeof schema.inquiryWebhookDeliveries;
 const columnsOf = (table: OutboxTable) => table as typeof schema.webhookDeliveries;
 
 /**

@@ -45,6 +45,7 @@ import { grantArrivedModules, offerArrivedBlocks } from './module-switches.ts';
 import { migrationSetNames, registry } from './modules.ts';
 import type { MailServices } from './mail/deliver.ts';
 import { mailEnabled } from './mail/outbox.ts';
+import type { PushServices } from './modules/inquiries/webhooks/deliveries.ts';
 import { UPLOADS_PATH } from './modules/media/files.ts';
 import { RESET_KEY_PURPOSE } from './modules/users/password-reset.ts';
 import type { Role } from './roles.ts';
@@ -126,6 +127,18 @@ export function mailServices(): MailServices {
     db: getDatabase(),
     key: encryptionKey(),
     resetKey: signingKey(RESET_KEY_PURPOSE),
+    origin: ORIGIN,
+  };
+}
+
+const WEBHOOK_USER_AGENT = `BluePax-CMS-Webhook/${__BLUEPAX_BUILD_INFO__.version}`;
+
+/** What sending an inquiry push takes, here the test message of an address (docs/adr/0048). */
+export function pushServices(): PushServices {
+  return {
+    db: getDatabase(),
+    key: encryptionKey(),
+    userAgent: WEBHOOK_USER_AGENT,
     origin: ORIGIN,
   };
 }
@@ -305,7 +318,7 @@ export async function startup(): Promise<void> {
         databaseUrl: DATABASE_URL ?? '',
         encryptionKey: encryptionKey(),
         r2Endpoint: r2EndpointOverride(),
-        userAgent: `BluePax-CMS-Webhook/${__BLUEPAX_BUILD_INFO__.version}`,
+        userAgent: WEBHOOK_USER_AGENT,
         mail: { origin: ORIGIN, resetKey: signingKey(RESET_KEY_PURPOSE) },
       });
     }
