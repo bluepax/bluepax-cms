@@ -130,10 +130,22 @@ test('a visitor’s inquiry arrives and an editor handles it', async ({ page }) 
   // The visitor's address is for admins only.
   await expect(page.getByText(visitor.ip)).toHaveCount(0);
 
+  // Somebody else has the same page open.
+  const other = await page.context().newPage();
+  await other.goto(detailUrl);
   await page.locator('#status').selectOption('in_progress');
   await page.locator('#assigneeId').selectOption({ label: E2E.admin.name });
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Saved.');
+  await other.locator('#status').selectOption('done');
+  await other.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(other.getByRole('status')).toContainText('someone else changed this');
+  // It shows what the other one chose, and what is chosen after that is saved.
+  await expect(other.locator('#status')).toHaveValue('in_progress');
+  await expect(other.locator('#assigneeId').locator('option:checked')).toHaveText(E2E.admin.name);
+  await other.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(other.getByRole('status')).toHaveText('Saved.');
+  await other.close();
   await page.locator('#note').fill('Sent a quotation.');
   await page.getByRole('button', { name: 'Add note' }).click();
   await expect(page.getByRole('status')).toHaveText('Note added.');
@@ -146,6 +158,8 @@ test('a visitor’s inquiry arrives and an editor handles it', async ({ page }) 
   await page.goto('/inquiries?status=spam');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Robot');
+  await rows.first().getByRole('link').click();
+  await expect(page.getByText('nobody was mailed about it')).toBeVisible();
 
   await page.goto('/inquiries/stats');
   await expect(page.getByRole('table', { name: 'Source' })).toContainText('newsletter');
