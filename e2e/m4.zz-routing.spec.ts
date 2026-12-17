@@ -67,6 +67,9 @@ async function startSite(key = formKey, cms: string = E2E.cms): Promise<{ stop: 
   };
 }
 
+/** Who the default rule tells: an address without an account. */
+const DESK = 'desk@e2e.example.com';
+
 const saved = (page: Page) => expect(page.getByRole('status')).toHaveText('Saved.');
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
 const form = (page: Page) => page.locator('form.inquiry-form');
@@ -123,10 +126,12 @@ test('the admin sets who gets which inquiry', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('Field created.');
 
   // A blog starts with nobody to tell, and there is no mail server yet: the page says both.
-  await page.goto('/inquiries/routing');
+  await page.goto('/inquiries');
+  await page.locator('[data-nobody]').getByRole('link').click();
   await expect(page.locator('[data-mail-off]')).toContainText('no mail is sent');
-  await expect(page.locator('[data-nobody]')).toContainText('names nobody');
-  await page.getByLabel('All admins').check();
+  await expect(page.locator('[data-nobody]')).toContainText('no e-mail address yet');
+  // Addresses only, even for the admins.
+  await page.getByLabel('Send the mail to').fill(DESK);
   await save(page);
   await saved(page);
   await expect(page.locator('[data-nobody]')).toHaveCount(0);
@@ -145,7 +150,7 @@ test('the admin sets who gets which inquiry', async ({ page }) => {
   await page.getByRole('link', { name: 'New rule' }).click();
   await page.getByLabel('Spare parts').check();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Choose at least one recipient.');
+  await expect(page.getByRole('status')).toHaveText('Enter at least one e-mail address.');
   // What was chosen is still there.
   await expect(page.getByLabel('Spare parts')).toBeChecked();
   await page.locator('#emails').fill('parts@e2e.example.com\nnot an address');
@@ -230,7 +235,7 @@ test('an inquiry from a page reaches the right people, with where it came from',
   for (const part of ['Spare parts', 'SN-42', 'Thank you.', `${E2E.site}/en/write-to-us`]) {
     expect(mail.text).toContain(part);
   }
-  expect(smtp.mails.some((other) => other.to.includes(E2E.admin.email))).toBe(false);
+  expect(smtp.mails.some((other) => other.to.includes(DESK))).toBe(false);
 
   // The link in the mail leads to the inquiry, which knows where the visitor came from and what
   // became of the mail.
@@ -265,7 +270,7 @@ test('an office and a catalog item lead to the form, and old links still do with
     await fillContact(page, 'Ben Office');
     await send(page);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Inquiry sent');
-    expect((await mailTo(E2E.admin.email, 'Ben Office')).text).toContain('Berlin head office');
+    expect((await mailTo(DESK, 'Ben Office')).text).toContain('Berlin head office');
 
     await page.goto(`${E2E.site}/en/goods/water-pumps/pump-a100`);
     const name = await page.getByRole('heading', { level: 1 }).innerText();
@@ -275,7 +280,7 @@ test('an office and a catalog item lead to the form, and old links still do with
     await fillContact(page, 'Cem Item');
     await send(page);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Inquiry sent');
-    expect((await mailTo(E2E.admin.email, 'Cem Item')).text).toContain(name);
+    expect((await mailTo(DESK, 'Cem Item')).text).toContain(name);
   } finally {
     site.stop();
   }
@@ -347,7 +352,7 @@ test('an inquiry whose answer was lost is sent again without making two of it', 
     line.closeAllConnections();
     await new Promise((resolve) => line.close(resolve));
   }
-  await mailTo(E2E.admin.email, 'Eve Twice');
+  await mailTo(DESK, 'Eve Twice');
   await logIn(page, E2E.admin);
   await page.goto('/inquiries?status=all&q=Eve+Twice');
   await expect(page.locator('main table tbody tr')).toHaveCount(1);
@@ -375,7 +380,7 @@ test('what the spam trap caught is told about once it is taken out', async ({ pa
   await save(page);
   await saved(page);
   await expect(page.getByText('so it is kept')).toBeVisible();
-  await mailTo(E2E.admin.email, 'Finn Trapped');
+  await mailTo(DESK, 'Finn Trapped');
   for (const status of ['spam', 'in_progress']) {
     await page.locator('#status').selectOption(status);
     const stored = page.waitForResponse((answer) => answer.request().method() === 'POST');
@@ -385,7 +390,7 @@ test('what the spam trap caught is told about once it is taken out', async ({ pa
     await expect(page.locator('#status')).toHaveValue(status);
   }
   await expect(page.locator('[data-inquiry-mails] a')).toHaveCount(1);
-  await mailTo(E2E.admin.email, 'Finn Trapped');
+  await mailTo(DESK, 'Finn Trapped');
 });
 
 test('Turnstile guards the form, and the policy opens only where the widget is', async ({
@@ -436,5 +441,5 @@ test('Turnstile guards the form, and the policy opens only where the widget is',
     await context.close();
     site.stop();
   }
-  await mailTo(E2E.admin.email, 'Dee Robot');
+  await mailTo(DESK, 'Dee Robot');
 });
