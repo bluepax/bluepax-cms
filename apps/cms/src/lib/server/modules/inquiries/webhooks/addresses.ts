@@ -441,8 +441,9 @@ export async function resendAllFailed(db: Database, actor: Actor): Promise<numbe
 }
 
 /**
- * Pushes of the last 24 hours that failed and were not sent again since: the notice of the
- * inquiry list and of the dashboard.
+ * Pushes of the last 24 hours that failed and can be sent again, not sent again since: the notice
+ * of the inquiry list and of the dashboard. What an admin stopped (an address disabled or
+ * deleted, an inquiry deleted) is no failure to be told about.
  */
 export async function failedInquiryDeliveries(db: Executor, now = new Date()): Promise<number> {
   const [{ n }] = (await db
@@ -450,10 +451,9 @@ export async function failedInquiryDeliveries(db: Executor, now = new Date()): P
     .from(d)
     .where(
       and(
-        eq(d.kind, 'inquiry'),
         eq(d.status, 'failed'),
         gte(d.createdAt, new Date(now.getTime() - 24 * 60 * 60 * 1000)),
-        sql`not ${resentSql}`,
+        resendableSql,
       ),
     )) as [{ n: number }];
   return n;

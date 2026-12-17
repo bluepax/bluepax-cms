@@ -588,6 +588,8 @@ describe.skipIf(!baseUrl)('inquiry pushes', { timeout: 60_000 }, () => {
         ['Gone', 'failed', 'webhook_deleted'],
         ['Kept', 'failed', 'webhook_disabled'],
       ]);
+      // Stopped by an admin: nothing to be told about.
+      expect(await failedInquiryDeliveries(db)).toBe(0);
       for (const row of rows) expect(await run(row.id)).toBe('done');
       expect(sent).toHaveLength(0);
     });
