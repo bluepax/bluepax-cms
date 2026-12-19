@@ -17,6 +17,13 @@ import { CmsError, errorFromResponse } from './errors.ts';
 export const MANAGEMENT_API_PREFIX = '/api/manage/v1';
 /** Requests per Management Token and minute (chapter 13). */
 export const MANAGEMENT_RATE_LIMIT = 120;
+/**
+ * The admin search (`GET /search`) reads every language version, so it has limits of its own
+ * (chapter 13; docs/adr/0049): searches per token and minute, on top of the requests above…
+ */
+export const MANAGEMENT_SEARCH_RATE_LIMIT = 30;
+/** …and searches running at once in one CMS process; more answer 429 with Retry-After. */
+export const MANAGEMENT_SEARCH_CONCURRENCY = 2;
 
 /**
  * The Management API v1 operations the client calls, keyed by their OpenAPI `operationId`. The
@@ -862,7 +869,11 @@ export const managedInquirySchema = z
     }),
     visitor: z
       .object({ ip: z.string(), userAgent: z.string() })
-      .describe("Personal data: the visitor's address and browser"),
+      .nullable()
+      .describe(
+        "Personal data: the visitor's address and browser. Given with content:read today; null " +
+          'is kept free for a token that may read inquiries but not their visitors',
+      ),
     turnstile: z.enum(['off', 'passed', 'unverified']),
     honeypotAt: isoDate.nullable().describe('When the honeypot stopped it'),
     releasedAt: isoDate.nullable().describe('When it was first taken out of the spam'),

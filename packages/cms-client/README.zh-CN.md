@@ -285,7 +285,9 @@ const inquiry = await manage.getInquiry(inquiries.items[0]!.id);
 API 那样展开）、工作副本与定时计划。`searchContent` 查每个语言版本（已发布与否）的标题与 slug（目录项还有型号）。
 `listInquiries` 的筛选与后台列表相同（不带 `status` 时不含垃圾）。不认识或重复的参数是 400（`invalid_query`，
 `details.parameter` 指出参数）；目录、询盘模块关闭时它们的端点是 404。响应带 `ETag`。不给后台账号的邮箱：指派人与
-备注作者只有显示名称。
+备注作者只有显示名称。询盘的 `visitor`（访客 IP 与浏览器）可能是 `null`：现在凡是 `content:read` 的 Token 都会得到它，
+但以后可能有只读询盘、不读访客信息的范围，两种情况都要处理。搜索（`searchContent`）另有限制：每个 Token 每分钟 30 次，
+每个 CMS 同时最多 2 个；超出时为 429，告诉你要等几秒。
 
 ## 许可
 

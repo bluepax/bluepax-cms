@@ -426,6 +426,10 @@ not. `listInquiries` takes the filters of the admin list (without `status`, ever
 Unknown or repeated parameters are a 400 (`invalid_query`, the parameter in `details.parameter`);
 the endpoints of the catalog and of inquiries are a 404 while that module is off. Answers carry an
 `ETag`. No account e-mail addresses are given: assignees and note authors are display names.
+An inquiry's `visitor` (IP address and browser) may be `null`: today every `content:read` token
+gets it, but a later scope may read inquiries without their visitors, so handle both.
+Searches (`searchContent`) have limits of their own: 30 a minute per token and 2 at once per CMS;
+more answer 429 (`CmsError`, `kind: 'rate_limited'`) with the seconds to wait.
 
 ## License
 
