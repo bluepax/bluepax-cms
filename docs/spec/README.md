@@ -194,7 +194,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 
 - 只允许服务端调用，Token 与表单 Key 不下发到浏览器。提交询盘时，前台把访客 IP 放入 `X-BluePax-Client-IP`（取自 Cloudflare 的 `CF-Connecting-IP`；前台不在 Cloudflare 后面时取网关给出的真实 IP），把访客 User-Agent 放入 `X-BluePax-Client-UA`；CMS 只在表单 Key 有效时信任这两个头，询盘限速、Turnstile 校验与询盘记录都以它们为准；没有给出有效访客 IP 的提交返回 400。表单 Key 只有一个，轮换后旧 Key 立即失效。
 - JSON、camelCase、ISO 8601（UTC）；按 `locale` 返回单语版本，未发布返回 404；未填字段返回空值。
-- 列表分页 `page` / `pageSize`（默认 20，上限 100）；错误为 `{ error: { code, message, details } }`；响应带 `ETag` / `Last-Modified`。409 表示唯一性冲突（slug、key）或编辑冲突（工作副本已被他人更新），410 表示内容已永久删除。
+- 列表分页 `page` / `pageSize`（默认 20，上限 100）；错误为 `{ error: { code, message, details } }`；响应带 `ETag` / `Last-Modified`。409 表示唯一性冲突（slug、key）或编辑冲突（工作副本已被他人更新）或同类操作正在进行（如前台源站检查还在进行时再发起一次），410 表示内容已永久删除。
 - 富文本同时返回 JSON 与安全 HTML；媒体返回绝对 URL（按当前分发源）、宽高、各语言 alt 与衍生图。页面接口在区块中直接给出目录数据：品类入口带目录类型及其品类（名称、简介、封面、已上线目录项数、地址）；目录项列表带目录项卡片；Hero 选型条带目录类型、它的品类，以及标为“可筛选”且已被已发布目录项用到的枚举型规格及选项，前台据此跳到该类型的列表并带上 `category` 与 `spec.<key>` 参数。富文本中的目录项卡片在 HTML 中输出名称、编号 / 型号、首图、地址与“上卡片”的规格，卡片数据另在 `catalogItems` 中按目录项 ID 给出；文章接口另以卡片输出关联目录项 `relatedItems`。这些地方只输出该语言已发布的目录项，`catalog` 关闭时都不输出。
 - 可路由内容返回 `seo` 对象（title、description、canonical、robots、已回退补全的 OG、hreflang、JSON-LD 字段，含按第 2 章“发布者”取值的 publisher）。
 - 前台遇到未知区块类型忽略并记录，不报错。
@@ -279,7 +279,7 @@ CMS 用路由模板生成 canonical、hreflang、sitemap、RSS、llms.txt、富�
 
 **投递地址**：只允许 http / https，不跟随重定向；默认拒绝本机与内网地址（防 SSRF），前台与 CMS 在同一内网时，管理员可在“接入与 API”打开“允许内网地址”（前台源站检查沿用同一开关）；链路本地（含云主机元数据地址）、未指定与组播地址始终拒绝。
 
-**Management API**（前缀 `/api/manage/v1`）：只供运维与内部系统在服务端调用，不开放跨域，带其他网站 `Origin` 的请求返回 403。Management Token 只由管理员在“接入与 API”签发与吊销，不绑定账号，按范围授权；与 Delivery Token 一样只存哈希、只在签发时显示一次、可设过期，同时最多 10 个有效。系统状态的范围是 `system:read`，前台源站检查的范围是 `storage:check`（触发与读取结果），读内容与询盘的范围是 `content:read`：页面、文章与目录项的各种状态（草稿、待审核、已发布、已下线）、工作副本与定时计划，管理端搜索（按标题与 slug 匹配，含未上线的语言版本），以及询盘的列表与详情（含备注、指派与访客 IP、浏览器信息）；它要在签发时单独勾选，不会自动加到已签发的 Token 上。内容与询盘都只读：不提供写内容、改动或删除询盘的端点，推送地址、投递记录、归属规则与归属主体也不开放；可选模块关闭时它的端点返回 404。Management API 不提供修改站点设置、robots 或站点验证标签的端点。错误体与 `ETag` 的约定同上，接口文档为 `GET /api/manage/v1/openapi.json`。
+**Management API**（前缀 `/api/manage/v1`）：只供运维与内部系统在服务端调用，不开放跨域，带其他网站 `Origin` 的请求返回 403。Management Token 只由管理员在“接入与 API”签发与吊销，不绑定账号，按范围授权；与 Delivery Token 一样只存哈希、只在签发时显示一次、可设过期，同时最多 10 个有效。系统状态的范围是 `system:read`，前台源站检查的范围是 `storage:check`（触发与读取结果），读内容与询盘的范围是 `content:read`：页面、文章与目录项的各种状态（草稿、待审核、已发布、已下线）、工作副本与定时计划，管理端搜索（按标题与 slug 匹配，目录项另按型号，含未上线的语言版本；另有更低的限速，见第 13 章），以及询盘的列表与详情（含备注、指派与访客 IP、浏览器信息）；它要在签发时单独勾选，不会自动加到已签发的 Token 上。内容与询盘都只读：不提供写内容、改动或删除询盘的端点，推送地址、投递记录、归属规则与归属主体也不开放；可选模块关闭时它的端点返回 404。Management API 不提供修改站点设置、robots 或站点验证标签的端点。错误体与 `ETag` 的约定同上，接口文档为 `GET /api/manage/v1/openapi.json`。
 
 **健康检查**：`GET /api/health`（无鉴权）返回总体状态、版本与 build 号；`GET /api/manage/v1/system/status`（范围 `system:read`）返回各检查项 `ok` / `warn` / `fail`：数据库、worker 心跳、队列积压与失败任务、备份与异地同步、磁盘、存储同步与最近一次源站检查、邮件与 Webhook 成败数、数据源同步、AI 用量、已启用模块；每项附说明与数值，总体状态取各项中最差的一项，所依赖的功能尚未提供的检查项不列出。管理员在后台“关于”页可看到同样的检查结果。`POST /api/manage/v1/storage/check`（范围 `storage:check`，可带要检查的前台页面 URL）触发前台源站检查，立即返回 202 与检查 ID，结果经 `GET /api/manage/v1/storage/checks/{id}` 读取（`latest` 为最近一次）。系统不主动推送告警。
 
@@ -612,7 +612,7 @@ Fix ... #121
 | 邮件 | 暂时失败时指数退避最多重试 8 次（约 2–4 小时）；重置密码的邮件在链接过期后不再发送 |
 | 日志保留 | 404 日志 90 天、审计日志 365 天、邮件通知记录 90 天；蜜罐拦下的询盘 30 天 |
 | 备份 | 每天 03:00（站点时区）备份一次；保留最近 7 天的每日备份，另保留最近 4 周每周日的那份，最多共 11 份；异地备份默认关闭 |
-| 限速 | Delivery Token 1200 次 / 分钟；询盘每 IP 5 次 / 10 分钟；登录每 IP 20 次 / 10 分钟；Event API 每 Token 120 次 / 分钟；站内搜索每 Token 600 次 / 分钟；Management API 每 Token 120 次 / 分钟 |
+| 限速 | Delivery Token 1200 次 / 分钟；询盘每 IP 5 次 / 10 分钟；登录每 IP 20 次 / 10 分钟；Event API 每 Token 120 次 / 分钟；站内搜索每 Token 600 次 / 分钟；Management API 每 Token 120 次 / 分钟，其中管理端搜索每 Token 30 次 / 分钟、每个 CMS 同时最多 2 个（超出返回 429 与 Retry-After） |
 | AI | 未设月度费用上限时不允许调用；引用监测每周一次 |
 
 **开工清单**
