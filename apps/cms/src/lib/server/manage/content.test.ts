@@ -48,7 +48,7 @@ import type { BlockOffer } from '../modules/pages/blocks.ts';
 import { createPage, pagesSetup, saveTranslation } from '../modules/pages/pages.ts';
 import { createPost, savePost } from '../modules/posts/posts.ts';
 import { SlidingWindowLimiter } from '../security/rate-limit.ts';
-import { handleManageRequest, MANAGEMENT_PREFIX } from './http.ts';
+import { ConcurrencyGate, handleManageRequest, MANAGEMENT_PREFIX } from './http.ts';
 import { manageOpenApiDocument } from './openapi.ts';
 import { MANAGE_OPERATIONS } from './operations.ts';
 
@@ -124,7 +124,12 @@ describe.skipIf(!baseUrl)('management api: content and inquiries', { timeout: 60
 
   async function call(
     path: string,
-    init: { token?: string; headers?: HeadersInit; method?: string } = {},
+    init: {
+      token?: string;
+      headers?: HeadersInit;
+      method?: string;
+      limiters?: { search?: SlidingWindowLimiter; searchGate?: ConcurrencyGate };
+    } = {},
   ) {
     const headers = new Headers(init.headers);
     headers.set('authorization', `Bearer ${init.token ?? reader}`);
@@ -141,6 +146,9 @@ describe.skipIf(!baseUrl)('management api: content and inquiries', { timeout: 60
         limiters: {
           token: new SlidingWindowLimiter(10_000, 60_000),
           invalid: new SlidingWindowLimiter(10_000, 60_000),
+          search: new SlidingWindowLimiter(10_000, 60_000),
+          searchGate: new ConcurrencyGate(10),
+          ...init.limiters,
         },
       },
     );
@@ -350,13 +358,34 @@ describe.skipIf(!baseUrl)('management api: content and inquiries', { timeout: 60
   });
 
   describe('access', () => {
+    /** The nine operations of content:read, with an existing ID in their path. */
+    const contentPaths = () => {
+      const idFor: Record<string, string> = {
+        '/pages/{id}': ids.livePage!,
+        '/posts/{id}': ids.post!,
+        '/catalog/items/{id}': ids.item!,
+        '/inquiries/{id}': ids.first!,
+      };
+      const paths = MANAGE_OPERATIONS.filter((op) => op.scope === 'content:read').map((op) =>
+        op.path.includes('{id}') ? op.path.replace('{id}', idFor[op.path]!) : op.path,
+      );
+      expect(paths).toHaveLength(9);
+      return paths.map((path) => (path === '/search' ? '/search?q=a' : path));
+    };
+
     it('needs the content:read scope, a Management Token and nothing else', async () => {
-      expect(await refused('/pages', { token: systemOnly })).toMatchObject({
-        status: 403,
-        code: 'insufficient_scope',
-        details: { scope: 'content:read' },
-      });
-      expect(await refused('/inquiries', { token: systemOnly })).toMatchObject({ status: 403 });
+      for (const path of contentPaths()) {
+        expect(await refused(path, { token: systemOnly }), path).toMatchObject({
+          status: 403,
+          code: 'insufficient_scope',
+          details: { scope: 'content:read' },
+        });
+        expect(await refused(path, { token: deliveryToken }), path).toMatchObject({
+          status: 401,
+          code: 'invalid_token',
+        });
+        expect((await call(path)).status, path).toBe(200);
+      }
       // A Delivery Token is unknown here.
       expect(await refused('/pages', { token: deliveryToken })).toMatchObject({
         status: 401,
@@ -368,17 +397,15 @@ describe.skipIf(!baseUrl)('management api: content and inquiries', { timeout: 60
     });
 
     it('offers no way to change or delete an inquiry or content', async () => {
-      for (const [method, path] of [
-        ['PATCH', `/inquiries/${ids.first}`],
-        ['DELETE', `/inquiries/${ids.first}`],
-        ['POST', '/inquiries'],
-        ['PUT', `/pages/${ids.livePage}`],
-        ['POST', `/inquiries/${ids.first}/notes`],
-      ] as const) {
-        const { status, response } = await call(path, { method });
-        expect([404, 405], `${method} ${path}`).toContain(status);
-        if (status === 405) expect(response.headers.get('allow')).toBe('GET, HEAD');
+      for (const path of contentPaths()) {
+        for (const method of ['PUT', 'PATCH', 'POST', 'DELETE']) {
+          const { status, response } = await call(path.split('?')[0]!, { method });
+          expect(status, `${method} ${path}`).toBe(405);
+          expect(response.headers.get('allow'), `${method} ${path}`).toBe('GET, HEAD');
+        }
       }
+      // Nothing under an inquiry either: no notes, no pushes.
+      expect((await refused(`/inquiries/${ids.first}/notes`, { method: 'POST' })).status).toBe(404);
       expect((await refused(`/inquiries/${ids.first}/webhooks`)).status).toBe(404);
     });
 
@@ -496,6 +523,64 @@ describe.skipIf(!baseUrl)('management api: content and inquiries', { timeout: 60
       expect((await ok(managedSearchSchema, `/search?q=${encodeURIComponent('\\')}`)).total).toBe(
         0,
       );
+    });
+
+    it('gives the working copy of each hit as the lists do, null without one', async () => {
+      const plainPost = await createPost(
+        ctx,
+        { locale: 'en', title: 'Plain Notes', slug: 'plain-notes' },
+        actor,
+      );
+      const hit = async (q: string, id: string) => {
+        const found = await ok(managedSearchSchema, `/search?q=${encodeURIComponent(q)}&locale=en`);
+        const one = found.items.find((i) => i.id === id);
+        expect(one, q).toBeDefined();
+        return one!.workingCopy;
+      };
+      const listed = async (path: string, id: string) =>
+        (
+          (
+            await ok(
+              managedPageListSchema.or(managedPostListSchema).or(managedItemListSchema),
+              path,
+            )
+          ).items as { id: string; workingCopy: string | null }[]
+        ).find((i) => i.id === id)!.workingCopy;
+      const cases = [
+        ['Café Draft', ids.draftPage!, '/pages?pageSize=100', null],
+        ['Launch', ids.scheduledPage!, '/pages?pageSize=100', null],
+        ['About', ids.livePage!, '/pages?pageSize=100', 'draft'],
+        ['Plain Notes', plainPost, '/posts?pageSize=100', null],
+        ['Hello', ids.post!, '/posts?pageSize=100', 'draft'],
+        ['Pump A100', ids.item!, '/catalog/items?pageSize=100', null],
+      ] as const;
+      for (const [q, id, list, expected] of cases) {
+        expect(await hit(q, id), q).toBe(expected);
+        expect(await listed(list, id), q).toBe(expected);
+      }
+    });
+
+    it('limits searches a minute and at once, with Retry-After', async () => {
+      const search = new SlidingWindowLimiter(2, 60_000);
+      expect((await call('/search?q=a', { limiters: { search } })).status).toBe(200);
+      expect((await call('/search?q=a', { limiters: { search } })).status).toBe(200);
+      const third = await call('/search?q=a', { limiters: { search } });
+      expect(third.status).toBe(429);
+      expect(described(managementErrorSchema, third.body).error.code).toBe('rate_limited');
+      expect(Number(third.response.headers.get('retry-after'))).toBeGreaterThan(0);
+      // The lists are not searches.
+      expect((await call('/pages', { limiters: { search } })).status).toBe(200);
+
+      const searchGate = new ConcurrencyGate(1);
+      const leave = searchGate.enter()!;
+      const busy = await call('/search?q=a', { limiters: { searchGate } });
+      expect(busy.status).toBe(429);
+      expect(busy.response.headers.get('retry-after')).toBe('1');
+      leave();
+      expect((await call('/search?q=a', { limiters: { searchGate } })).status).toBe(200);
+      // Its place is given back after every search, refused or answered.
+      expect((await call('/search', { limiters: { searchGate } })).status).toBe(400);
+      expect((await call('/search?q=a', { limiters: { searchGate } })).status).toBe(200);
     });
 
     it('pages through the results', async () => {

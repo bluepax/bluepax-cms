@@ -162,7 +162,7 @@ describe.skipIf(!baseUrl)('management api', { timeout: 60_000 }, () => {
     token = (
       await issueToken(db, 'management', { name: 'monitoring', scopes: ['system:read'] }, actor)
     ).token;
-  });
+  }, 60_000); // Every migration set, on a busy database server.
 
   afterAll(async () => {
     await pool?.end();
