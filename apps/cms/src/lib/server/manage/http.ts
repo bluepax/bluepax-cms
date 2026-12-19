@@ -3,8 +3,15 @@
 // a minute per token, no CORS (a browser request from another origin is refused), JSON errors
 // `{ error: { code, message, details } }`. Unknown endpoints answer 404, wrong methods 405; when
 // the database cannot be reached, 503. Every answer is `Cache-Control: no-store`. Operations of an
-// optional module answer 404 while it is off (docs/adr/0035, 0049).
-import { MANAGEMENT_API_PREFIX, MANAGEMENT_RATE_LIMIT } from '@bluepax/cms-client/manage';
+// optional module answer 404 while it is off (docs/adr/0035, 0049). The admin search has limits of
+// its own: fewer searches a minute per token and few at once, so that it cannot take every
+// database connection (docs/adr/0049).
+import {
+  MANAGEMENT_API_PREFIX,
+  MANAGEMENT_RATE_LIMIT,
+  MANAGEMENT_SEARCH_CONCURRENCY,
+  MANAGEMENT_SEARCH_RATE_LIMIT,
+} from '@bluepax/cms-client/manage';
 import type { SystemStatus } from '@bluepax/cms-client/manage';
 import type { Database } from '@bluepax/db';
 import type { Jobs } from '@bluepax/jobs';
@@ -25,6 +32,30 @@ export const INVALID_TOKEN_LIMIT = 60;
 
 const tokenLimiter = new SlidingWindowLimiter(MANAGEMENT_RATE_LIMIT, 60_000);
 const invalidLimiter = new SlidingWindowLimiter(INVALID_TOKEN_LIMIT, 60_000);
+const searchLimiter = new SlidingWindowLimiter(MANAGEMENT_SEARCH_RATE_LIMIT, 60_000);
+
+/** How many requests may run at once; one more is refused, not queued. */
+export class ConcurrencyGate {
+  #running = 0;
+  readonly limit: number;
+  constructor(limit: number) {
+    this.limit = limit;
+  }
+
+  /** Takes a place, or null when all are taken; call the returned function when done. */
+  enter(): (() => void) | null {
+    if (this.#running >= this.limit) return null;
+    this.#running += 1;
+    let left = false;
+    return () => {
+      if (left) return;
+      left = true;
+      this.#running -= 1;
+    };
+  }
+}
+
+const searchGate = new ConcurrencyGate(MANAGEMENT_SEARCH_CONCURRENCY);
 
 export interface ManageDeps {
   db: Database;
@@ -36,7 +67,12 @@ export interface ManageDeps {
   systemStatus: () => Promise<SystemStatus>;
   now?: Date;
   /** Defaults to the process-wide limiters; tests pass their own. */
-  limiters?: { token: SlidingWindowLimiter; invalid: SlidingWindowLimiter };
+  limiters?: {
+    token: SlidingWindowLimiter;
+    invalid: SlidingWindowLimiter;
+    search?: SlidingWindowLimiter;
+    searchGate?: ConcurrencyGate;
+  };
 }
 
 /** Answers one request under `/api/manage/v1`. */
@@ -112,6 +148,17 @@ export async function handleManageRequest(request: Request, deps: ManageDeps): P
     if (Object.values(params).some((value) => value.includes('\0'))) {
       return errorResponse(404, 'not_found', 'Not found', undefined, rateHeaders);
     }
+    let leave: (() => void) | null = null;
+    if (operation.limit === 'search') {
+      // Refused at the gate, a search does not count against the minute.
+      leave = (deps.limiters?.searchGate ?? searchGate).enter();
+      if (!leave) return rateLimited(1000, rateHeaders);
+      const searches = (deps.limiters?.search ?? searchLimiter).hit(auth.id, now.getTime());
+      if (!searches.allowed) {
+        leave();
+        return rateLimited(searches.retryAfterMs, rateHeaders);
+      }
+    }
     let result;
     try {
       result = await operation.handler({
@@ -129,6 +176,8 @@ export async function handleManageRequest(request: Request, deps: ManageDeps): P
     } catch (error) {
       if (!(error instanceof ManageError)) throw error;
       return errorResponse(error.status, error.code, error.message, error.details, rateHeaders);
+    } finally {
+      leave?.();
     }
     return jsonResponse(
       request,

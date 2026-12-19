@@ -362,6 +362,7 @@ interface SearchRow extends Record<string, unknown> {
   status: ContentStatus;
   copy: DraftStatus | null;
   updated_ms: number;
+  total: number;
 }
 
 /** Table and title column of each kind, by their SQL names (subqueries need them in full). */
@@ -377,29 +378,22 @@ const folded = (q: string) =>
 
 /**
  * One kind of content: its language versions whose title or slug contains the query (catalog
- * items: or their model number, like the admin's catalog list), with the state of the working
- * copy of that language and, for posts and items, of the shared fields.
+ * items: or their model number, like the admin's catalog list). Only what sorting and the page
+ * need; the working copies are looked up for the page alone (searchBody).
  */
-function searchPart(type: ManagedSearchType, q: string, locale: string | undefined): SQL {
+function searchPart(type: ManagedSearchType, pattern: SQL, locale: string | undefined): SQL {
   const { table, title } = SEARCH_TABLES[type];
-  const t = sql.raw(table);
-  const col = (name: string) => sql.raw(`${table}.${name}`);
-  const pattern = folded(q);
-  const model =
-    type === 'catalog_item'
-      ? sql` or exists (select 1 from catalog_items where catalog_items.id = ${col('entity_id')}
-          and bluepax_search_fold(catalog_items.model) like ${pattern})`
-      : sql``;
-  return sql`select ${type}::text as type, ${col('entity_id')} as id, ${col('locale')} as locale,
-    ${col(title)} as title, ${col('slug')} as slug, ${col('status')} as status,
-    (select case when bool_and(drafts.status = 'in_review') then 'in_review' else 'draft' end
-      from drafts where drafts.entity_type = ${type} and drafts.entity_id = ${col('entity_id')}
-      and drafts.locale in (${col('locale')}, '')) as copy,
-    (extract(epoch from ${col('updated_at')}) * 1000)::float8 as updated_ms
-    from ${t}
+  const col = (name: string) => sql.raw(`t.${name}`);
+  const item = type === 'catalog_item';
+  return sql`select ${type}::text as type, t.entity_id as id, t.locale as locale,
+    ${col(title)} as title, t.slug as slug, t.status as status,
+    (extract(epoch from t.updated_at) * 1000)::float8 as updated_ms
+    from ${sql.raw(table)} t
+    ${item ? sql`join catalog_items c on c.id = t.entity_id` : sql``}
     where (bluepax_search_fold(${col(title)}) like ${pattern}
-      or bluepax_search_fold(${col('slug')}) like ${pattern}${model})
-    ${locale ? sql`and ${col('locale')} = ${locale}` : sql``}`;
+      or bluepax_search_fold(t.slug) like ${pattern}
+      ${item ? sql`or bluepax_search_fold(c.model) like ${pattern}` : sql``})
+    ${locale ? sql`and t.locale = ${locale}` : sql``}`;
 }
 
 export async function searchBody(
@@ -427,17 +421,32 @@ export async function searchBody(
   );
   const empty = { items: [], page, pageSize, total: 0 };
   if (searched.length === 0) return empty;
+  const pattern = folded(q);
   // Each arm in parentheses, as one statement.
   const union = sql.join(
-    searched.map((type) => sql`(${searchPart(type, q, locale)})`),
+    searched.map((type) => sql`(${searchPart(type, pattern, locale)})`),
     sql` union all `,
   );
-  const counted = await db.execute<{ n: number }>(sql`select count(*)::int as n from (${union}) r`);
-  const total = counted.rows[0]?.n ?? 0;
   const offset = (page - 1) * pageSize;
-  if (total === 0 || offset >= total) return { ...empty, total };
-  const found = await db.execute<SearchRow>(sql`select * from (${union}) r
-    order by updated_ms desc, type, id, locale limit ${pageSize} offset ${offset}`);
+  // One pass: the total comes with the page (a window over every hit), and the working copies
+  // are looked up for the rows of the page only. No working copy: null.
+  const found = await db.execute<SearchRow>(sql`select p.*,
+      (select case when count(*) = 0 then null
+          when bool_and(d.status = 'in_review') then 'in_review' else 'draft' end
+        from drafts d where d.entity_type = p.type and d.entity_id = p.id
+          and d.locale in (p.locale, '')) as copy
+    from (select r.*, count(*) over ()::int as total from (${union}) r
+      order by updated_ms desc, type, id, locale limit ${pageSize} offset ${offset}) p
+    order by updated_ms desc, type, id, locale`);
+  let total = found.rows[0]?.total;
+  if (total === undefined) {
+    // A page beyond the last: count apart, so `total` stays true.
+    if (page === 1) return empty;
+    const counted = await db.execute<{ n: number }>(
+      sql`select count(*)::int as n from (${union}) r`,
+    );
+    total = counted.rows[0]?.n ?? 0;
+  }
   return {
     items: found.rows.map((row) => ({
       type: row.type,
@@ -451,7 +460,7 @@ export async function searchBody(
     })),
     page,
     pageSize,
-    total,
+    total: Number(total),
   };
 }
 

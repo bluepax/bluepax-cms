@@ -7,6 +7,9 @@ import {
   CONTENT_STATUS_FILTERS,
   INQUIRY_STATUSES,
   MANAGEMENT_API_PREFIX,
+  MANAGEMENT_RATE_LIMIT,
+  MANAGEMENT_SEARCH_CONCURRENCY,
+  MANAGEMENT_SEARCH_RATE_LIMIT,
   SEARCH_TYPES,
   managedInquiryListSchema,
   managedInquirySchema,
@@ -94,6 +97,11 @@ export interface ManageOperation {
    * still `no-store`: drafts and personal data stay out of shared caches.
    */
   etag?: boolean;
+  /**
+   * `search`: the admin search, with a lower rate limit and a cap on searches at once
+   * (docs/adr/0049), because it reads every language version.
+   */
+  limit?: 'search';
   /** The JSON body it accepts (optional). */
   requestBody?: z.ZodType;
   /** 200, or 202 for a job that runs later. */
@@ -317,8 +325,15 @@ const CONTENT_OPERATIONS: readonly ManageOperation[] = [
     ],
     etag: true,
     status: 200,
+    limit: 'search',
     response: managedSearchSchema,
-    errors: LIST_ERRORS,
+    errors: {
+      ...LIST_ERRORS,
+      '429':
+        `Rate limit reached: ${MANAGEMENT_RATE_LIMIT} requests and ` +
+        `${MANAGEMENT_SEARCH_RATE_LIMIT} searches a minute per token, at most ` +
+        `${MANAGEMENT_SEARCH_CONCURRENCY} searches at once; see Retry-After`,
+    },
     handler: async (ctx) => ({ body: await searchBody(ctx.db, ctx.query, ctx.active) }),
   },
   {
