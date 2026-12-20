@@ -626,6 +626,98 @@ export async function getPostTranslation(
   };
 }
 
+/** One language of a post for the Management API: the version itself and its working copy. */
+export interface PostLanguageVersions {
+  locale: string;
+  status: ContentStatus;
+  source: PostSource;
+  publishedAt: Date | null;
+  modifiedAt: Date | null;
+  unpublishedAt: Date | null;
+  updatedAt: Date;
+  content: PostContent;
+  workingCopy: {
+    status: DraftStatus;
+    createdAt: Date;
+    updatedAt: Date;
+    /** A publication date that applies when the copy is published. */
+    publishedAt: Date | null;
+    content: PostContent;
+  } | null;
+  schedule: ScheduleInfo | null;
+}
+
+interface CopyOf<T> {
+  status: DraftStatus;
+  createdAt: Date;
+  updatedAt: Date;
+  content: T;
+}
+
+/**
+ * A post with its live shared fields and every language as stored, each next to its working
+ * copy (docs/adr/0049); null when there is no such post. Reads only.
+ */
+export async function postVersions(
+  db: Executor,
+  id: string,
+): Promise<{
+  id: string;
+  createdAt: Date;
+  updatedAt: Date;
+  shared: PostShared;
+  sharedWorkingCopy: CopyOf<PostShared> | null;
+  translations: PostLanguageVersions[];
+} | null> {
+  if (!isUuid(id)) return null;
+  const [post] = await db.select().from(schema.posts).where(eq(schema.posts.id, id));
+  if (!post) return null;
+  const t = schema.postsTranslations;
+  const rows = await db.select().from(t).where(eq(t.entityId, id)).orderBy(asc(t.locale));
+  const sharedCopy = await findCopy(db, 'post', id, SHARED);
+  const translations: PostLanguageVersions[] = [];
+  for (const row of rows) {
+    const copy = await findCopy(db, 'post', id, row.locale);
+    const stored = copy ? readContent(copy.content) : undefined;
+    translations.push({
+      locale: row.locale,
+      status: row.status,
+      source: row.source,
+      publishedAt: row.publishedAt,
+      modifiedAt: row.modifiedAt,
+      unpublishedAt: row.unpublishedAt,
+      updatedAt: row.updatedAt,
+      content: rowContent(row),
+      workingCopy:
+        copy && stored
+          ? {
+              status: copy.status,
+              createdAt: copy.createdAt,
+              updatedAt: copy.updatedAt,
+              publishedAt: stored.publishedAt ? new Date(stored.publishedAt) : null,
+              content: contentOf(stored),
+            }
+          : null,
+      schedule: await scheduleInfo(db, 'post', id, row.locale),
+    });
+  }
+  return {
+    id: post.id,
+    createdAt: post.createdAt,
+    updatedAt: post.updatedAt,
+    shared: await sharedOf(db, id, post.cover),
+    sharedWorkingCopy: sharedCopy
+      ? {
+          status: sharedCopy.status,
+          createdAt: sharedCopy.createdAt,
+          updatedAt: sharedCopy.updatedAt,
+          content: readShared(sharedCopy.content),
+        }
+      : null,
+    translations,
+  };
+}
+
 /** Posts with their title and slug per language, e.g. for the navigation editor. */
 export async function postOptions(db: Executor) {
   const t = schema.postsTranslations;

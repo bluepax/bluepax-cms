@@ -265,6 +265,30 @@ console.log(
 `details.foreign` 或 `details.tooMany`）。`getStorageCheck(id)`（`GET /storage/checks/{id}`）读取一次检查：进行中
 时带进度，结束后带每个页面、每个地址与计数；没有这次检查时为 404。保留最近 20 次。
 
+### 内容与询盘
+
+范围 `content:read` 的 Token 读后台能看到的东西：页面、文章与目录项的各种状态（草稿、待审核、已发布、已下线）及其
+工作副本与定时计划，管理端搜索，以及询盘（含备注、指派与访客的 IP、浏览器信息）。这是个人数据，签发表单里默认不勾选；
+之前签发的 Token 不会得到它。全部只读。
+
+```ts
+const pages = await manage.listPages({ locale: 'en', status: 'draft', pageSize: 50 });
+const page = await manage.getPage(pages.items[0]!.id); // 各语言、工作副本、定时计划
+const hits = await manage.searchContent({ q: '水泵', type: ['page', 'catalog_item'] });
+const inquiries = await manage.listInquiries({ status: 'new', from: '2026-12-01' });
+const inquiry = await manage.getInquiry(inquiries.items[0]!.id);
+```
+
+`listPages`、`listPosts`、`listCatalogItems`（另有 `type`，目录类型 key）接受 `locale`（缺省为主语言）、`status`
+（一种状态，或 `scheduled`、`missing`）、`q`（标题或 slug）、`page` 与 `pageSize`（1–100，缺省 20）；超过最后一页
+是空列表。`getPage`、`getPost`、`getCatalogItem` 按存储的样子给出每种语言（区块与富文本是带 ID 的 JSON，不像 Delivery
+API 那样展开）、工作副本与定时计划。`searchContent` 查每个语言版本（已发布与否）的标题与 slug（目录项还有型号）。
+`listInquiries` 的筛选与后台列表相同（不带 `status` 时不含垃圾）。不认识或重复的参数是 400（`invalid_query`，
+`details.parameter` 指出参数）；目录、询盘模块关闭时它们的端点是 404。响应带 `ETag`。不给后台账号的邮箱：指派人与
+备注作者只有显示名称。询盘的 `visitor`（访客 IP 与浏览器）可能是 `null`：现在凡是 `content:read` 的 Token 都会得到它，
+但以后可能有只读询盘、不读访客信息的范围，两种情况都要处理。搜索（`searchContent`）另有限制：每个 Token 每分钟 30 次，
+每个 CMS 同时最多 2 个；超出时为 429，告诉你要等几秒。
+
 ## 许可
 
 MIT

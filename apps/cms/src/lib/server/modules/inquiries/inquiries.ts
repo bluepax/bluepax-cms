@@ -122,6 +122,8 @@ export interface InquiryListItem {
   excerpt: string;
   locale: string;
   businessType: string;
+  assigneeId: string | null;
+  /** Display name of the account that follows it up. */
   assignee: string | null;
   unverified: boolean;
   createdAt: Date;
@@ -132,12 +134,19 @@ export async function listInquiries(
   filter: InquiryFilter,
   timeZone: string,
   page = 1,
+  /**
+   * Rows a page; the admin's by default. The admin shows the last page for a page past it, the
+   * Management API an empty one (`exact`).
+   */
+  options: { pageSize?: number; exact?: boolean } = {},
 ) {
+  const pageSize = options.pageSize ?? INQUIRY_PAGE_SIZE;
   const where = conditions(filter, timeZone);
   const [counted] = await db.select({ n: count() }).from(i).where(where);
   const total = counted?.n ?? 0;
-  const last = Math.max(1, Math.ceil(total / INQUIRY_PAGE_SIZE));
-  const current = Math.min(Math.max(1, Number.isInteger(page) ? page : 1), last);
+  const last = Math.max(1, Math.ceil(total / pageSize));
+  const asked = Math.max(1, Number.isInteger(page) ? page : 1);
+  const current = options.exact ? asked : Math.min(asked, last);
   const items: InquiryListItem[] = await db
     .select({
       id: i.id,
@@ -149,6 +158,7 @@ export async function listInquiries(
       excerpt: sql<string>`left(${i.message}, 160)`,
       locale: i.locale,
       businessType: i.businessType,
+      assigneeId: i.assigneeId,
       assignee: schema.users.displayName,
       unverified: sql<boolean>`${i.turnstile} = 'unverified'`,
       createdAt: i.createdAt,
@@ -157,9 +167,9 @@ export async function listInquiries(
     .leftJoin(schema.users, eq(schema.users.id, i.assigneeId))
     .where(where)
     .orderBy(desc(i.createdAt), desc(i.id))
-    .limit(INQUIRY_PAGE_SIZE)
-    .offset((current - 1) * INQUIRY_PAGE_SIZE);
-  return { items, total, page: current, pageSize: INQUIRY_PAGE_SIZE };
+    .limit(pageSize)
+    .offset((current - 1) * pageSize);
+  return { items, total, page: current, pageSize };
 }
 
 /** Rows for the export, oldest first, read in batches so a long list never sits in memory. */

@@ -63,6 +63,7 @@
     'events:write': m.api_scope_events,
     'system:read': m.api_scope_system,
     'storage:check': m.api_scope_storage_check,
+    'content:read': m.api_scope_content_read,
   };
   const scopeLabel = (scope: string) => scopeLabels[scope]?.() ?? scope;
   // On the button: `use:enhance` submits whatever a submit listener does.
@@ -167,6 +168,8 @@
     testId="issued-management-token"
     invalid={badIssueManagement}
     {scopeLabel}
+    scopeHint={(scope) => (scope === 'content:read' ? m.api_scope_content_read_hint() : null)}
+    optInScopes={['content:read']}
   />
 
   <Card.Root>

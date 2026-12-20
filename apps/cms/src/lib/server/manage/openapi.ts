@@ -42,14 +42,23 @@ export function manageOpenApiDocument(): Record<string, unknown> {
       description: op.description,
       tags: [op.tag],
       security: [{ managementToken: [op.scope] }],
-      ...(op.parameters && {
-        parameters: op.parameters.map((p) => ({
-          name: p.name,
-          in: 'path',
-          required: true,
-          description: p.description,
-          schema: { type: 'string' },
-        })),
+      ...((op.parameters || op.query) && {
+        parameters: [
+          ...(op.parameters ?? []).map((p) => ({
+            name: p.name,
+            in: 'path',
+            required: true,
+            description: p.description,
+            schema: { type: 'string' },
+          })),
+          ...(op.query ?? []).map((p) => ({
+            name: p.name,
+            in: 'query',
+            required: p.required ?? false,
+            description: p.description,
+            schema: p.schema ?? { type: 'string' },
+          })),
+        ],
       }),
       ...(op.requestBody && {
         requestBody: {
@@ -62,12 +71,19 @@ export function manageOpenApiDocument(): Record<string, unknown> {
           description: op.status === 202 ? 'Accepted: queued' : 'OK',
           headers: {
             'Cache-Control': { schema: { type: 'string', const: 'no-store' } },
+            ...(op.etag && {
+              ETag: {
+                description: 'Send it as If-None-Match for a 304',
+                schema: { type: 'string' },
+              },
+            }),
             ...(op.status === 202 && {
               Location: { description: 'Where to read the result', schema: { type: 'string' } },
             }),
           },
           content: { 'application/json': { schema: ref(idOf(op.response)) } },
         },
+        ...(op.etag && { '304': { description: 'Not modified (If-None-Match)' } }),
         ...Object.fromEntries(
           Object.entries({ ...ERRORS, ...op.errors }).map(([status, description]) => [
             status,
