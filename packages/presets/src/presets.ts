@@ -17,7 +17,10 @@ export interface Preset {
   optionalModules: readonly OptionalModuleId[];
   blocks: readonly BlockKey[];
   publisher: 'organization' | 'person';
-  /** Dashboard cards in order (dashboard module). */
+  /**
+   * Dashboard cards in order (chapter 3, "仪表盘"): only the order; whether a card shows depends
+   * on the active modules and the account. The insights cards arrive with 1.1.
+   */
   dashboard: readonly string[];
 }
 
@@ -28,7 +31,14 @@ export const PRESETS: Readonly<Record<SiteType, Preset>> = {
     optionalModules: ['catalog', 'inquiries', 'regions', 'tracking', 'insights', 'ai'],
     blocks: BLOCK_KEYS,
     publisher: 'organization',
-    dashboard: ['pending-drafts', 'new-inquiries', 'search-summary', 'conversion-summary'],
+    dashboard: [
+      'pending-drafts',
+      'new-inquiries',
+      'scheduled',
+      'recent-published',
+      'search-summary',
+      'conversion-summary',
+    ],
   },
   blog: {
     type: 'blog',
@@ -37,7 +47,14 @@ export const PRESETS: Readonly<Record<SiteType, Preset>> = {
     // Blocks 1–6, 9 and 11–13.
     blocks: BLOCK_KEYS.filter((_, i) => [1, 2, 3, 4, 5, 6, 9, 11, 12, 13].includes(i + 1)),
     publisher: 'person',
-    dashboard: ['pending-drafts', 'recent-posts', 'popular-posts', 'search-summary'],
+    dashboard: [
+      'pending-drafts',
+      'recent-published',
+      'scheduled',
+      'new-inquiries',
+      'popular-posts',
+      'search-summary',
+    ],
   },
 };
 
