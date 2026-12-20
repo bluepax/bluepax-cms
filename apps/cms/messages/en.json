@@ -1252,6 +1252,8 @@
   "api_scope_events": "Report events (404s)",
   "api_scope_system": "Read the system status",
   "api_scope_storage_check": "Frontend origin checks (start and read)",
+  "api_scope_content_read": "Read content and inquiries (read only)",
+  "api_scope_content_read_hint": "Pages, posts and catalog items in every state (drafts and working copies too) and inquiries, including the visitor's IP address and browser: personal data. Not ticked by default.",
   "api_token_dates": "Dates",
   "api_token_status": "Status",
   "api_token_created": "Issued {date} by {by}",

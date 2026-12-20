@@ -558,6 +558,71 @@ export async function getTranslation(
   };
 }
 
+/** One language of a page for the Management API: the version itself and its working copy. */
+export interface PageLanguageVersions {
+  locale: string;
+  status: ContentStatus;
+  publishedAt: Date | null;
+  unpublishedAt: Date | null;
+  updatedAt: Date;
+  /** The language version itself: the live one when published. */
+  content: PageContent;
+  workingCopy: (WorkingCopyInfo & { content: PageContent }) | null;
+  schedule: ScheduleInfo | null;
+}
+
+/**
+ * A page with every language as stored, the live content and the working copy apart (docs/adr/
+ * 0049); null when there is no such page. Reads only.
+ */
+export async function pageVersions(
+  db: Executor,
+  id: string,
+): Promise<{
+  id: string;
+  isHome: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  translations: PageLanguageVersions[];
+} | null> {
+  if (!isUuid(id)) return null;
+  const [page] = await db.select().from(schema.pages).where(eq(schema.pages.id, id));
+  if (!page) return null;
+  const rows = await db
+    .select()
+    .from(schema.pagesTranslations)
+    .where(eq(schema.pagesTranslations.entityId, id))
+    .orderBy(asc(schema.pagesTranslations.locale));
+  const translations: PageLanguageVersions[] = [];
+  for (const row of rows) {
+    const copy = await findCopy(db, 'page', id, row.locale);
+    translations.push({
+      locale: row.locale,
+      status: row.status,
+      publishedAt: row.publishedAt,
+      unpublishedAt: row.unpublishedAt,
+      updatedAt: row.updatedAt,
+      content: await rowContent(db, row),
+      workingCopy: copy
+        ? {
+            status: copy.status,
+            createdAt: copy.createdAt,
+            updatedAt: copy.updatedAt,
+            content: readContent(copy.content),
+          }
+        : null,
+      schedule: await scheduleInfo(db, 'page', id, row.locale),
+    });
+  }
+  return {
+    id: page.id,
+    isHome: page.isHome,
+    createdAt: page.createdAt,
+    updatedAt: page.updatedAt,
+    translations,
+  };
+}
+
 /** Pages with their title and slug per language, e.g. for the navigation editor. */
 export async function pageOptions(db: Executor) {
   const rows = await db

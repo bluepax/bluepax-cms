@@ -38,6 +38,8 @@
     testId,
     invalid,
     scopeLabel,
+    scopeHint = () => null,
+    optInScopes = [],
   }: {
     title: string;
     hint: string;
@@ -56,6 +58,10 @@
     testId: string;
     invalid: (field: string) => boolean;
     scopeLabel: (scope: string) => string;
+    /** A line under a scope, e.g. that it gives out personal data. */
+    scopeHint?: (scope: string) => string | null;
+    /** Scopes left unticked in the form: they are picked on purpose (docs/adr/0049). */
+    optInScopes?: string[];
   } = $props();
 
   const statusLabel = (status: string) =>
@@ -197,9 +203,20 @@
       <fieldset class="grid gap-2">
         <legend class="mb-1 text-sm font-medium">{m.api_token_scopes()}</legend>
         {#each scopes as scope (scope)}
-          <label class="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="scopes" value={scope} defaultChecked={true} />
-            {scopeLabel(scope)} <code class="text-muted-foreground text-xs">{scope}</code>
+          <label class="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              name="scopes"
+              value={scope}
+              class="mt-1"
+              defaultChecked={!optInScopes.includes(scope)}
+            />
+            <span>
+              {scopeLabel(scope)} <code class="text-muted-foreground text-xs">{scope}</code>
+              {#if scopeHint(scope)}
+                <span class="text-muted-foreground block text-xs">{scopeHint(scope)}</span>
+              {/if}
+            </span>
           </label>
         {/each}
         {#if invalid('scopes')}

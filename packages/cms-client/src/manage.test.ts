@@ -219,6 +219,60 @@ describe('createManagementClient', () => {
     });
   });
 
+  it('reads content and inquiries with the query parameters given', async () => {
+    const empty = { items: [], page: 1, pageSize: 20, total: 0 };
+    const { fetch, calls } = recording(() => Response.json(empty));
+    const client = createManagementClient({ baseUrl: BASE, token: TOKEN, fetch });
+    await client.listPages();
+    await client.listPages({
+      locale: 'zh-CN',
+      status: 'scheduled',
+      q: 'a&b',
+      page: 2,
+      pageSize: 50,
+    });
+    await client.listPosts({ q: '' });
+    await client.listCatalogItems({ type: 'products', status: 'missing' });
+    await client.searchContent({ q: 'pump 泵', type: ['page', 'catalog_item'], locale: 'en' });
+    await client.listInquiries({ status: 'all', assignee: 'none', from: '2026-12-01' });
+    await client.getPage('a/b');
+    await client.getPost('id-1');
+    await client.getCatalogItem('id-2');
+    await client.getInquiry('id-3');
+    expect(calls.map((c) => c.url)).toEqual([
+      `${API}/pages`,
+      `${API}/pages?locale=zh-CN&status=scheduled&q=a%26b&page=2&pageSize=50`,
+      `${API}/posts`,
+      `${API}/catalog/items?type=products&status=missing`,
+      `${API}/search?q=pump+%E6%B3%B5&type=page%2Ccatalog_item&locale=en`,
+      `${API}/inquiries?status=all&assignee=none&from=2026-12-01`,
+      `${API}/pages/a%2Fb`,
+      `${API}/posts/id-1`,
+      `${API}/catalog/items/id-2`,
+      `${API}/inquiries/id-3`,
+    ]);
+    for (const call of calls) {
+      expect(new Headers(call.init.headers).get('authorization')).toBe(`Bearer ${TOKEN}`);
+      expect(call.init.method).toBe('GET');
+    }
+  });
+
+  it('registers the content and inquiry schemas for the OpenAPI document', () => {
+    for (const id of [
+      'ManagedPage',
+      'ManagedPageList',
+      'ManagedPost',
+      'ManagedPostList',
+      'ManagedCatalogItem',
+      'ManagedCatalogItemList',
+      'ManagedSearch',
+      'ManagedInquiry',
+      'ManagedInquiryList',
+    ]) {
+      expect([...managementRegistry._idmap.keys()]).toContain(id);
+    }
+  });
+
   it('fetches the OpenAPI document without the token', async () => {
     const { fetch, calls } = recording(() => respond({ openapi: '3.1.0' }));
     const client = createManagementClient({ baseUrl: BASE, token: TOKEN, fetch });

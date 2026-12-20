@@ -1252,6 +1252,8 @@
   "api_scope_events": "上报事件（404）",
   "api_scope_system": "读取系统状态",
   "api_scope_storage_check": "前台源站检查（开始与读取结果）",
+  "api_scope_content_read": "读取内容与询盘（只读）",
+  "api_scope_content_read_hint": "页面、文章、目录项的全部状态（含草稿与工作副本）和询盘；询盘含访客的 IP 地址与浏览器信息，属于个人数据。默认不勾选。",
   "api_token_dates": "时间",
   "api_token_status": "状态",
   "api_token_created": "{date} 由 {by} 签发",

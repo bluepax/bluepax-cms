@@ -149,8 +149,21 @@ describe('inquiries access', () => {
     expect(entry({ ...testUser('admin', []), inactiveModules: off })).toBeUndefined();
   });
 
-  it('has nothing in the Management API', () => {
-    expect(MANAGE_OPERATIONS.filter((o) => o.path.includes('inquir'))).toEqual([]);
+  it('is read only in the Management API, and only while the module is on', () => {
+    // docs/adr/0049: a list and one inquiry, nothing that changes or deletes one.
+    const operations = MANAGE_OPERATIONS.filter((o) => o.path.includes('inquir'));
+    expect(operations.map((o) => `${o.method} ${o.path}`)).toEqual([
+      'GET /inquiries',
+      'GET /inquiries/{id}',
+    ]);
+    for (const operation of operations) {
+      expect(operation.scope).toBe('content:read');
+      expect(operation.module).toBe('inquiries');
+    }
+    // Push addresses, deliveries, routing rules and legal entities stay in the admin.
+    expect(
+      MANAGE_OPERATIONS.filter((o) => /webhook|deliver|routing|entit|push/i.test(o.path)),
+    ).toEqual([]);
   });
 
   it.each(open)('lets an editor reach $name', async ({ run, method }) => {
