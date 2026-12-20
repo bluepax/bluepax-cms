@@ -78,6 +78,13 @@
       "when": 1797428875215,
       "tag": "0010_mail",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797779937978,
+      "tag": "0011_dashboard_indexes",
+      "breakpoints": true
     }
   ]
 }

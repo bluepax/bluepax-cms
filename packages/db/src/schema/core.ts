@@ -200,6 +200,10 @@ export const drafts = pgTable(
   },
   (t) => [
     uniqueIndex('drafts_entity_locale_unique').on(t.entityType, t.entityId, t.locale),
+    // Copies in review, for the dashboard (docs/adr/0050): few among many copies.
+    index('drafts_in_review_idx')
+      .on(t.entityType, t.updatedAt.desc())
+      .where(sql`${t.status} = 'in_review'`),
     check('drafts_status_check', sql`${t.status} in ('draft', 'in_review')`),
   ],
 );
@@ -223,6 +227,8 @@ export const revisions = pgTable(
   },
   (t) => [
     index('revisions_entity_idx').on(t.entityType, t.entityId, t.locale, t.publishedAt.desc()),
+    // The latest publications of the whole site, for the dashboard (docs/adr/0050).
+    index('revisions_published_idx').on(t.publishedAt.desc(), t.id.desc()),
   ],
 );
 
