@@ -295,7 +295,7 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 
 ### 询盘推送
 
-除了邮件，“询盘 → 推送”（仅管理员）还能把每条新询盘发到最多 10 个地址：飞书、钉钉、企业微信、Slack 的群机器人，或您自己的系统
+除了邮件，“询盘 → 推送”（仅管理员）还能把每条新询盘发到最多 10 个地址：飞书、钉钉、Slack 的群机器人，企业微信的消息推送（原“群机器人”），或您自己的系统
 （“通用 JSON”）。每个启用的地址都收到询盘的完整内容；访客的 IP 与浏览器信息从不发出。推送由 worker 在单独的队列里发送，
 一个地址慢不会拖慢其他地址、邮件和前台 Webhook。
 
@@ -306,7 +306,7 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 - **钉钉：**在群里“设置 → 机器人 → 添加机器人 → 自定义”，复制 Webhook 地址
   （`https://oapi.dingtalk.com/robot/send?access_token=…`）。安全设置选“加签”并填入密钥（`SEC` 开头），或选“自定义关键词”，
   设为 `询盘` / `inquiry`。钉钉每个机器人每分钟最多 20 条，超过后限流 10 分钟；CMS 会稍后重试。
-- **企业微信：**在群里“添加群机器人”，复制 Webhook 地址（`https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…`）。没有
+- **企业微信：**在群的设置里添加“消息推送”（原“群机器人”；不是左侧栏的“智能机器人”），复制 Webhook 地址（`https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…`）。没有
   另外的密钥：地址里的 key 就是密钥。超过 2048 字节的内容会截断，完整内容在后台。
 - **Slack：**在 api.slack.com 建一个 App，打开“Incoming Webhooks”，为频道添加 Webhook，复制地址
   （`https://hooks.slack.com/services/…`）。
