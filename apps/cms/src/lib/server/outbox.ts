@@ -68,22 +68,31 @@ export async function cleanupOutbox(
   now = new Date(),
 ): Promise<OutboxCleanup> {
   const t = columnsOf(table);
+  // Rows are locked in ID order before they are changed, like every other writer of these
+  // tables does (deleting an address or an inquiry, switching an address off): two statements
+  // that take the same rows in different orders can deadlock.
+  const inOrder = (where: SQL | undefined) =>
+    inArray(t.id, db.select({ id: t.id }).from(t).where(where).orderBy(asc(t.id)).for('update'));
   const abandoned = await db
     .update(t)
     .set({ status: 'failed', error: 'abandoned', failedAt: now })
     .where(
-      and(
-        eq(t.status, 'pending'),
-        lt(t.queuedAt, new Date(now.getTime() - (options.abandonAfterHours / 24) * DAY)),
+      inOrder(
+        and(
+          eq(t.status, 'pending'),
+          lt(t.queuedAt, new Date(now.getTime() - (options.abandonAfterHours / 24) * DAY)),
+        ),
       ),
     )
     .returning({ id: t.id });
   const deleted = await db
     .delete(t)
     .where(
-      and(
-        ne(t.status, 'pending'),
-        lt(t.createdAt, new Date(now.getTime() - options.retentionDays * DAY)),
+      inOrder(
+        and(
+          ne(t.status, 'pending'),
+          lt(t.createdAt, new Date(now.getTime() - options.retentionDays * DAY)),
+        ),
       ),
     )
     .returning({ id: t.id });
