@@ -9,16 +9,27 @@ import { OPERATIONS } from './operations.ts';
 /** The events this version sends, as the webhooks of the document. */
 const WEBHOOKS: Record<string, string> = {
   'content.published':
-    'A language of a page or post was published (by hand or at its scheduled time), or a ' +
-    'category, tag or author was created or changed; also the home page switch',
-  'content.unpublished': 'A language of a page or post went offline, or an author page closed',
+    'A language of a page, post or catalog item was published (by hand or at its scheduled ' +
+    'time), or a category, tag or author was created or changed; also the home page switch',
+  'content.unpublished':
+    'A language of a page, post or catalog item went offline, or an author page closed',
   'content.deleted': 'Content, or one of its languages, was deleted',
   'content.slug_changed':
-    'A live address moved with its slug; `pathChange` holds the old and the new path',
+    'A live address moved with its slug, or a catalog item with its category; `pathChange` ' +
+    'holds the old and the new path',
   'site.updated': 'What `GET /site` returns changed; `allPaths` is true',
   'media.replaced': 'The file of a media item was replaced; the paths of the pages using it',
+  'media.processed':
+    'New derived files (variants, OG image, site icons) of a media item in use are ready; the ' +
+    'paths of the pages using it',
   'redirects.updated':
     'Entries of the redirect table changed (301 or 410); `paths` are their source paths',
+  'regions.updated':
+    'Regions, offices or relation types changed; `paths` are the pages with the service ' +
+    'network block',
+  'catalog.updated':
+    'Catalog types, categories, specs, options or brands changed; `paths` are the catalog ' +
+    'addresses that show them, and `allPaths` is true when there are too many',
   'webhook.test': 'Sent from "接入与 API" to check the setup; `paths` is empty',
 };
 

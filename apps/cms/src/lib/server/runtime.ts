@@ -13,7 +13,7 @@ import {
   type Database,
   type Pool,
 } from '@bluepax/db';
-import { Jobs, recordStartupBackup } from '@bluepax/jobs';
+import { DEFAULT_IMAGE_CONCURRENCY, Jobs, recordStartupBackup } from '@bluepax/jobs';
 import { parseConfigYaml } from '@bluepax/presets';
 import { dev } from '$app/env';
 import { createLocalDriver, DEFAULT_LOCAL_ROOT, type StorageDriver } from '@bluepax/storage';
@@ -21,8 +21,11 @@ import {
   APP_SECRET,
   BLUEPAX_BACKUPS_DIR,
   BLUEPAX_CONFIG_FILE,
+  BLUEPAX_IMAGE_CONCURRENCY,
   BLUEPAX_MIGRATIONS_DIR,
+  BLUEPAX_R2_ENDPOINT,
   BLUEPAX_ROLES,
+  BLUEPAX_TURNSTILE_ENDPOINT,
   BLUEPAX_UPLOADS_DIR,
   BODY_SIZE_LIMIT,
   DATABASE_URL,
@@ -38,8 +41,13 @@ import {
 import { parseBodySizeLimit } from './http.ts';
 import { initializeInstance, instanceState } from './instance.ts';
 import { log } from './log.ts';
+import { grantArrivedModules, offerArrivedBlocks } from './module-switches.ts';
 import { migrationSetNames, registry } from './modules.ts';
+import type { MailServices } from './mail/deliver.ts';
+import { mailEnabled } from './mail/outbox.ts';
+import type { PushServices } from './modules/inquiries/webhooks/deliveries.ts';
 import { UPLOADS_PATH } from './modules/media/files.ts';
+import { RESET_KEY_PURPOSE } from './modules/users/password-reset.ts';
 import type { Role } from './roles.ts';
 import { deriveKey, parseEncryptionKey } from './security/crypto.ts';
 import { replayRedirectHistory } from './modules/seo/replay.ts';
@@ -76,6 +84,19 @@ export function getStorage(): StorageDriver {
   return storage;
 }
 
+/**
+ * The S3 endpoint that replaces R2's in development and tests (BLUEPAX_R2_ENDPOINT, the local
+ * emulator), or undefined in production (docs/adr/0027).
+ */
+export function r2EndpointOverride(): string | undefined {
+  return BLUEPAX_R2_ENDPOINT;
+}
+
+/** What stands in for Cloudflare's Turnstile check in development and tests (docs/adr/0044). */
+export function turnstileEndpointOverride(): string | undefined {
+  return BLUEPAX_TURNSTILE_ENDPOINT;
+}
+
 /** The job queue: every role sends jobs; only the worker role takes them. Ready after startup. */
 export function getJobs(): Jobs {
   if (!jobs) throw new Error('the job queue is not started');
@@ -95,6 +116,39 @@ export function signingKey(purpose: string): Buffer {
 export function encryptionKey(): Buffer {
   if (!ENCRYPTION_KEY) throw new Error('ENCRYPTION_KEY is not set');
   return parseEncryptionKey(ENCRYPTION_KEY);
+}
+
+/**
+ * What sending a mail takes (docs/adr/0043). Links start with ORIGIN, which the operator sets:
+ * never with the address of a request, which its sender can choose.
+ */
+export function mailServices(): MailServices {
+  return {
+    db: getDatabase(),
+    key: encryptionKey(),
+    resetKey: signingKey(RESET_KEY_PURPOSE),
+    origin: ORIGIN,
+  };
+}
+
+const WEBHOOK_USER_AGENT = `BluePax-CMS-Webhook/${__BLUEPAX_BUILD_INFO__.version}`;
+
+/** What sending an inquiry push takes, here the test message of an address (docs/adr/0048). */
+export function pushServices(): PushServices {
+  return {
+    db: getDatabase(),
+    key: encryptionKey(),
+    userAgent: WEBHOOK_USER_AGENT,
+    origin: ORIGIN,
+  };
+}
+
+/**
+ * Whether passwords can be reset by mail: SMTP is set up and ORIGIN is known (always so in
+ * production; `vite dev` runs without it).
+ */
+export async function resetByMail(): Promise<boolean> {
+  return Boolean(ORIGIN) && (await mailEnabled(getDatabase()));
 }
 
 /** True when the setup wizard is done: the instance is initialised and has an admin. */
@@ -235,6 +289,16 @@ export async function startup(): Promise<void> {
     encryptionKey();
     await migrate();
     await initializeFromConfigFile();
+    // The catalog of an instance from before its blocks could be edited gets blocks 7 and 8
+    // into the available blocks, once (docs/adr/0040). Before the grants below, which mark the
+    // modules that arrive now as settled.
+    const offered = await offerArrivedBlocks(getDatabase(), registry);
+    if (offered.length > 0) log('info', 'blocks of modules made available', { offered });
+    // Modules that this version brings to an instance that had them switched on (docs/adr/0035).
+    const granted = (await grantArrivedModules(getDatabase(), registry)).filter(
+      (grant) => grant.permissions.length > 0,
+    );
+    if (granted.length > 0) log('info', 'editor role extended for new modules', { granted });
     // Moved addresses logged before the redirect table existed become its 301s, once.
     const replayed = await replayRedirectHistory(getDatabase());
     if (replayed !== null) log('info', 'redirect history replayed', { written: replayed });
@@ -248,10 +312,14 @@ export async function startup(): Promise<void> {
       worker = await startWorker({
         jobs: getJobs(),
         db: getDatabase(),
+        storage: getStorage(),
+        imageConcurrency: BLUEPAX_IMAGE_CONCURRENCY ?? DEFAULT_IMAGE_CONCURRENCY,
         backupsDir: dir,
         databaseUrl: DATABASE_URL ?? '',
         encryptionKey: encryptionKey(),
-        userAgent: `BluePax-CMS-Webhook/${__BLUEPAX_BUILD_INFO__.version}`,
+        r2Endpoint: r2EndpointOverride(),
+        userAgent: WEBHOOK_USER_AGENT,
+        mail: { origin: ORIGIN, resetKey: signingKey(RESET_KEY_PURPOSE) },
       });
     }
     stopOnShutdown();

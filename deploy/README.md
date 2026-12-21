@@ -43,22 +43,24 @@ uncomment the `./config:/config:ro` mount in `docker-compose.yml` and set
 
 All settings are environment variables in `.env`; secrets live nowhere else.
 
-| Variable                       | Notes                                                                                                                                                           |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ORIGIN`                       | Required. Public URL of the CMS. Media URLs in the Delivery API start with it and form submissions are checked against it; the CMS refuses to start without it. |
-| `POSTGRES_PASSWORD`            | Required. Only used when the `pgdata` volume is created; changing it later does not change the database password.                                               |
-| `APP_SECRET`, `ENCRYPTION_KEY` | Required. Keep a copy of `ENCRYPTION_KEY` outside the server: a restored backup needs the same key to read stored credentials.                                  |
-| `BLUEPAX_INSTALL_TOKEN`        | Required. Asked for by the setup wizard.                                                                                                                        |
-| `BLUEPAX_IMAGE`                | Image and tag. Pin a version in production and change it to upgrade.                                                                                            |
-| `BLUEPAX_BIND`, `BLUEPAX_PORT` | Where the CMS listens on the host, `127.0.0.1:3001` by default.                                                                                                 |
-| `ADDRESS_HEADER`, `XFF_DEPTH`  | Header with the visitor's IP, set by the gateway (see below).                                                                                                   |
-| `BODY_SIZE_LIMIT`              | Largest request body, `256M`. Must exceed the largest upload limit (video 200 MB by default); other requests are held to 10 MB.                                 |
-| `BLUEPAX_ROLES`                | `web`, `worker` or both (default); see "Roles and a separate worker".                                                                                           |
-| `BLUEPAX_CONFIG_FILE`          | Optional instance config file for an unattended first start.                                                                                                    |
+| Variable                       | Notes                                                                                                                                                                                         |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ORIGIN`                       | Required. Public URL of the CMS. Media URLs in the Delivery API start with it and form submissions are checked against it; the CMS refuses to start without it.                               |
+| `POSTGRES_PASSWORD`            | Required. Only used when the `pgdata` volume is created; changing it later does not change the database password.                                                                             |
+| `APP_SECRET`, `ENCRYPTION_KEY` | Required. Keep a copy of `ENCRYPTION_KEY` outside the server: a restored backup needs the same key to read stored credentials, and off-site backups are encrypted with a key derived from it. |
+| `BLUEPAX_INSTALL_TOKEN`        | Required. Asked for by the setup wizard.                                                                                                                                                      |
+| `BLUEPAX_IMAGE`                | Image and tag. Pin a version in production and change it to upgrade.                                                                                                                          |
+| `BLUEPAX_BIND`, `BLUEPAX_PORT` | Where the CMS listens on the host, `127.0.0.1:3001` by default.                                                                                                                               |
+| `ADDRESS_HEADER`, `XFF_DEPTH`  | Header with the visitor's IP, set by the gateway (see below).                                                                                                                                 |
+| `BODY_SIZE_LIMIT`              | Largest request body, `256M`. Must exceed the largest upload limit (video 200 MB by default); other requests are held to 10 MB.                                                               |
+| `BLUEPAX_ROLES`                | `web`, `worker` or both (default); see "Roles and a separate worker".                                                                                                                         |
+| `BLUEPAX_IMAGE_CONCURRENCY`    | Image jobs a worker runs side by side, 1–16 (default 2); see "Roles and a separate worker".                                                                                                   |
+| `UV_THREADPOOL_SIZE`           | Threads for image processing and other blocking work, 4 by default. Raise it with `BLUEPAX_IMAGE_CONCURRENCY` above 4.                                                                        |
+| `BLUEPAX_CONFIG_FILE`          | Optional instance config file for an unattended first start.                                                                                                                                  |
 
 Volumes: `pgdata` (database), `uploads` (local media storage, `/data/uploads`) and `backups`
 (`/data/backups`, see "Backups"). Media files are not in the database backups: back up the
-`uploads` volume yourself, or add R2 mirroring once it is available.
+`uploads` volume yourself, or turn on R2 mirroring (see "Cloudflare R2").
 
 ## Gateway
 
@@ -104,6 +106,43 @@ going back to an older version means restoring the backup taken before the upgra
 On `docker compose stop` the worker stops taking jobs and gives running ones 20 seconds; a job
 still running then (a long backup, say) is stopped and retried later.
 
+### PostgreSQL extensions
+
+The migrations of the catalog module run `CREATE EXTENSION IF NOT EXISTS pg_trgm`: the model
+search of the catalog (`GET /catalog/{type}/items?q=`, which finds `A-100` for `a100` and allows
+small typing errors) uses a trigram index. The extension is created on every instance, whether the
+catalog module is switched on or not.
+
+- **The compose stack of this directory needs nothing**: `postgres:18-alpine` ships pg_trgm, and
+  the `bluepax` user owns the database.
+- **Another PostgreSQL server** (managed or your own): pg_trgm must be installed on the server
+  (the `postgresql-contrib` package on Debian and Ubuntu; managed services such as Amazon RDS,
+  Google Cloud SQL, Azure, Supabase and Neon offer it). It is a _trusted_ extension since
+  PostgreSQL 13, so the owner of the database can create it without being a superuser. If your
+  provider wants extensions switched on in its console first (Azure: the `azure.extensions`
+  server parameter), do that before the upgrade.
+- If the extension cannot be created, the migration fails and the container does not serve (see
+  above); the log names `pg_trgm`. Nothing has changed in the database: allow the extension and
+  start again.
+- A restore (`pg_restore`, below) recreates the extension from the dump; the target server needs
+  pg_trgm installed like the source.
+
+### Catalog addresses
+
+While the catalog module is on, three more route templates give the catalog its addresses
+(Settings → Frontend → route templates): `/{locale}/{type}` for the page of a catalog type,
+`/{locale}/{type}/{category}` for a category and `/{locale}/{type}/{category}/{slug}` for an item,
+where `{type}` is the key of a catalog type (e.g. `products`). A frontend that sends every path to
+`GET /routes/resolve` (as `examples/minimal-site` does) serves them without a list of its own; a
+gateway or CDN rule that names the frontend's path prefixes one by one has to let the type keys
+through, and again after a type is added or renamed.
+
+The key of a catalog type is a reserved slug: no page or post can take it, and a type cannot take
+a key that is the slug of a page or post, a reserved slug or a fixed segment of a template.
+Renaming a type, a category or a published item, or moving an item to another category, leaves a
+301 at every old address; a deleted category or item answers 410. A frontend gets both from
+`/routes/resolve`, or the whole table from `GET /seo/redirects`.
+
 ## Backups
 
 - **Daily.** The worker takes a full backup `/data/backups/daily-<UTC time>.dump` every day at
@@ -111,15 +150,21 @@ still running then (a long backup, say) is stopped and retried later.
   besides them, the Sunday backups of the 4 weeks before (at most 11) and deletes the rest after
   each successful backup. A failed backup is retried twice (5–10 and 10–20 minutes later) and
   never deletes anything. If no worker was running at 03:00, the backup is taken once when one runs again.
-- **Settings → Backups** (admins only): time and retention (part of the instance configuration,
-  section `backups`), the next run, the workers' heartbeats, the backup files with download and
-  delete, the latest 20 results with their errors, and "Back up now" (a `manual-…` backup).
+- **Switch.** "Switch off daily backups" on Settings → Backups stops the daily backup and its
+  off-site copy (configuration `backups.enabled: false`). Existing backups stay, the retention
+  rules do not run, and the backup before an upgrade and "Back up now" still work. The system
+  status warns (`disabled`) while it is off. Switched on again, the schedule is back within a
+  minute; the days in between are not made up.
+- **Settings → Backups** (admins only): the switch, time and retention (part of the instance
+  configuration, section `backups`), the off-site backup, the next run, the workers' heartbeats,
+  the backup files with download and delete and whether each is off-site, the latest 20 results
+  (backups and off-site syncs) with their errors, and "Back up now" (a `manual-…` backup).
   Downloading a backup hands out the whole database: it needs the `site.backups` permission and
   every download is in the audit log.
 - Manual backups and those taken before migrations are never deleted automatically.
-- Media files are not in the database backups: back up the `uploads` volume yourself, or add R2
-  mirroring once it is available. Off-site copies of the backups (encrypted, to a private R2
-  bucket) come with R2 as well.
+- Media files are not in the database backups: back up the `uploads` volume yourself, or turn on
+  R2 mirroring (see "Cloudflare R2"). The daily backups can also be copied, encrypted, to a
+  private R2 bucket (see "Off-site backup").
 
 List the backups:
 
@@ -164,13 +209,357 @@ Restore on a new server, from a file downloaded in Settings → Backups:
 
 Try this once before you rely on it (chapter 9: a restore drill before each release).
 
+### Off-site backup
+
+With the off-site backup on, the worker encrypts each daily backup and copies it to a private R2
+bucket of its own once the backup succeeded. The bucket keeps what the local retention rules keep
+(the copies the rules drop are deleted there too); manual backups and backups before upgrades
+stay local. It is off by default.
+
+1. In the Cloudflare dashboard, create a second R2 bucket for the backups, e.g.
+   `example-backups`. Leave it private: no custom domain, no `r2.dev` access. It must not be the
+   media bucket (the CMS refuses that either way). An object lock or lifecycle rule on the bucket
+   is your choice; a copy the lock keeps is listed as "could not be removed" and tried again.
+2. Create an R2 API token with "Object Read & Write", limited to this bucket.
+3. In the CMS, Settings → Backups → Off-site backup: enter the Account ID ("Use the media R2
+   Account ID" fills it in when media are on R2), the jurisdiction, the Access Key ID, the Secret
+   and the bucket, save, then "Test connection" (it writes, reads back, lists and deletes a file
+   below `_bluepax/connection-test/`). Then "Switch on off-site backup": the first sync copies
+   the daily backups the folder holds, newest first.
+
+- Every copy is `<backup name>.enc`, encrypted with AES-256-GCM under a key derived from
+  `ENCRYPTION_KEY` (HKDF-SHA256). Its first bytes name the key by a fingerprint, which the page
+  shows under "Key fingerprint". Without the same `ENCRYPTION_KEY` the copies cannot be read:
+  keep a copy of it outside the server.
+- A sync runs after each successful daily backup, when the off-site backup is switched on, when
+  a test passes while it is on, and with "Sync now". It uploads the kept daily backups the bucket
+  lacks (or holds with another size) and deletes the copies the rules no longer keep. A failed
+  upload is retried 4 times, from 5 minutes to an hour apart.
+- Every change of the settings needs a new test; until it passes, syncing is paused. Another
+  bucket is filled by the next sync; the old one is left as it is. "Switch off off-site backup"
+  stops syncing and keeps the copies; the settings can be removed only while it is off.
+- The credentials are stored encrypted with `ENCRYPTION_KEY` and are not part of the instance
+  configuration or its export. The system status reports the newest copy (`offsite`: more than
+  26 hours old warns, more than 50 hours fails).
+
+### Restore from the off-site backup
+
+The image has a small command for this, `node build/cli/offsite.js`, which lists, downloads and
+decrypts the copies. On a new server there is no database to read the bucket's credentials from,
+so they are given to that command only, for that run. A token with "Object Read" on the bucket is
+enough. Set them in the shell (the Secret without echoing it):
+
+```bash
+export BLUEPAX_OFFSITE_ACCOUNT_ID=<account id> BLUEPAX_OFFSITE_BUCKET=example-backups
+export BLUEPAX_OFFSITE_ACCESS_KEY_ID=<access key id>
+read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCESS_KEY
+```
+
+(For an EU or FedRAMP bucket also `BLUEPAX_OFFSITE_JURISDICTION=eu` or `fedramp`.) On a new
+server:
+
+1. Copy `docker-compose.yml` and the old `.env` (the same `ENCRYPTION_KEY`: it decrypts the
+   copies and the stored credentials).
+2. Check the key and list the copies:
+
+   ```bash
+   docker compose run --rm --no-deps cms node build/cli/offsite.js key-id
+   docker compose run --rm --no-deps -e BLUEPAX_OFFSITE_ACCOUNT_ID -e BLUEPAX_OFFSITE_BUCKET \
+     -e BLUEPAX_OFFSITE_ACCESS_KEY_ID -e BLUEPAX_OFFSITE_SECRET_ACCESS_KEY \
+     cms node build/cli/offsite.js list
+   ```
+
+   The fingerprint must be the one Settings → Backups showed; another `ENCRYPTION_KEY` is refused.
+
+3. Download and decrypt the newest copy (or name one) into the `backups` volume. It is checked
+   as a whole before it gets its name; an existing file is never overwritten:
+
+   ```bash
+   docker compose run --rm --no-deps -e BLUEPAX_OFFSITE_ACCOUNT_ID -e BLUEPAX_OFFSITE_BUCKET \
+     -e BLUEPAX_OFFSITE_ACCESS_KEY_ID -e BLUEPAX_OFFSITE_SECRET_ACCESS_KEY \
+     cms node build/cli/offsite.js download latest
+   ```
+
+4. `docker compose up -d postgres`, then restore it into the empty database:
+
+   ```bash
+   docker compose run --rm --no-deps -T --entrypoint cat cms /data/backups/daily-20261129-190000Z.dump \
+     | docker compose exec -T postgres pg_restore -U bluepax -d bluepax --no-owner
+   ```
+
+5. `docker compose up -d`. The instance starts where the backup left it (the notes of "Restore on
+   a new server" above apply), the off-site backup included. Its record of the bucket is as old as
+   the backup: click "Sync now" in Settings → Backups, and the page and the system status show
+   the copies in the bucket again. The downloaded file has the right size, so nothing is uploaded
+   again.
+6. Media: if mirroring to R2 was on, the restored database has the R2 settings and mirroring is
+   still on. Open Media → Storage settings → Storage status and start "Full verification": every
+   file missing in the empty `uploads` volume is fetched back from R2 and checked against its
+   SHA-256 (see "Full verification"). Files uploaded after the backup are not in the restored
+   library; their objects on R2 are counted as unknown and left alone. Without mirroring, restore
+   the `uploads` volume from your own copy.
+
+A copy downloaded some other way (the Cloudflare dashboard, rclone) is decrypted with
+`node build/cli/offsite.js decrypt <file.enc> <file.dump>` (mount the folder into the container).
+Restoring in place works the same as from a local backup (above) once `download` has put the file
+into `/data/backups`.
+
+## Mail (SMTP)
+
+Enter the SMTP settings under "Settings → Email" (admins only). The CMS uses them to send links to
+reset a password and notices that a password was changed. It works without them: the login page then
+has no "Forgot your password?", and an admin resets passwords under "Users".
+
+1. Get the server, port, encryption, user name and password from your mail provider. Many mailboxes
+   need a separate "app password" instead of the one you log in with. Port 587 usually goes with
+   STARTTLS, port 465 with TLS. "None" is only for a relay in the same private network.
+2. The sender address usually has to be the mailbox you log in with, or belong to a domain verified
+   with the provider. Set up SPF and DKIM for that domain, or mails are likely to end up as spam.
+3. Save, then click "Send test mail": the page shows the result and the reason of a failure.
+
+- The worker sends the mails. The server must be able to reach the SMTP port: many cloud providers
+  block port 25, so use 587 or 465. A process with only the `web` role sends nothing but test mails.
+- The mail server's certificate must be valid. For an internal relay with its own CA, mount the CA
+  certificate into the container and point `NODE_EXTRA_CA_CERTS` at it.
+- Temporary failures are retried 8 times (over about 2–4 hours); a wrong password or a refused
+  address is not. The mail log under "Settings → Email" goes back 90 days, and failed mails can be
+  sent again from it. The "Mail" check of the system status warns about failures of the last 24
+  hours.
+- Reset links start with `ORIGIN`, so it must be an address your users can open. A link works once,
+  within 30 minutes. The access log of a reverse proxy contains the links: do not publish it.
+- Reset requests are limited per visitor IP. Behind a reverse proxy, pass the real visitor IP on as
+  described under "Gateway".
+- After changing `ENCRYPTION_KEY`, enter the SMTP password again. After changing `APP_SECRET`, reset
+  links not used yet stop working.
+
+## Inquiries
+
+With the inquiries module on (corporate preset, or "Settings → Modules"):
+
+1. Create the form key under "接入与 API" and put it into the frontend's server environment. It is
+   shown once. There is only one: replacing it stops the old one at once, so change the frontend right
+   after.
+2. Business types, custom fields, built-in fields and the limit per visitor are under "Inquiries"
+   (admins only).
+3. The frontend has to pass on the visitor's address. Behind Cloudflare that is `CF-Connecting-IP`;
+   otherwise the address your gateway reports. Without it the CMS refuses the inquiry; with the
+   frontend server's own address all visitors share one limit. `examples/minimal-site` takes it from
+   the header named in `ADDRESS_HEADER`.
+4. Set up "Settings → Email" and decide under "Inquiries → Routing and mail" who is told about which
+   inquiry. Without SMTP inquiries are still stored, but nobody gets a mail.
+
+- The first rule that matches decides; the default rule takes the rest. Recipients
+  are e-mail addresses; whether they belong to an account makes no difference. A new instance names
+  nobody: until you enter an address in the default rule, inquiries are only stored, and the inquiry
+  list says so. An upgrade writes whoever was told before into the rules.
+- The worker sends the mails and tries again when the mail server cannot be reached. "Settings → Email"
+  lists them, and admins see those of one inquiry on its page. A reply to the mail goes to the
+  visitor. After an outage or a wrong setting, correct it and press "Send all failed again" there:
+  the mails go to the addresses they had, little by little and after new ones.
+- Cloudflare Turnstile is optional: enter the site key and the secret key under "Inquiries → Form
+  settings". The CMS then has to reach `https://challenges.cloudflare.com`; while it cannot, inquiries
+  are taken and marked "Not verified".
+- The secret key is encrypted with `ENCRYPTION_KEY` and is not part of the exported configuration.
+  Enter it again after changing `ENCRYPTION_KEY` and on an instance rebuilt from a configuration.
+- Inquiries, with the visitor's address and browser, are kept until someone deletes them. Robots
+  caught by the hidden field are marked as spam, nobody is mailed, and they are deleted after 30 days.
+  When one of them is genuine, give it another status: its mails are sent then, once, and it is
+  kept. Backups keep deleted inquiries until they
+  expire themselves.
+
+### Inquiry pushes
+
+Besides mail, "Inquiries → Pushes" (admins only) sends every new inquiry to up to ten addresses: a
+group bot on Feishu, DingTalk, WeCom or Slack, or a system of your own ("Generic JSON"). Every
+enabled address gets the full inquiry; the visitor's IP address and browser are never sent. The
+worker sends pushes in a queue of their own, so a slow address holds up neither the other addresses
+nor the mails nor the frontend webhook.
+
+- **Feishu:** in the group, "Settings → Bots → Add bot → Custom bot". Copy the webhook address
+  (`https://open.feishu.cn/open-apis/bot/v2/hook/…`; Lark: `open.larksuite.com`). Under security
+  settings either turn on "Signature verification" and enter its secret in the CMS, or use "Custom
+  keywords" with the keyword `询盘` (`inquiry` when the admin's default language is English). An
+  IP allow list must contain the server's outgoing address.
+- **DingTalk:** in the group, "Settings → Bots → Add robot → Custom". Copy the webhook address
+  (`https://oapi.dingtalk.com/robot/send?access_token=…`). For security choose "Sign" and enter the
+  secret (`SEC…`), or "Custom keywords" with `询盘` / `inquiry`. DingTalk takes 20 messages a
+  minute per bot and then blocks it for 10 minutes; the CMS tries again later.
+- **WeCom:** in the group, "Add group robot". Copy the webhook address
+  (`https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…`). There is no secret: the key in the
+  address is the secret. Texts longer than 2,048 bytes are cut; the rest is in the admin.
+- **Slack:** create an app at api.slack.com, turn on "Incoming Webhooks", add a webhook to the
+  channel and copy the address (`https://hooks.slack.com/services/…`).
+- **Generic JSON:** the CMS makes a signing secret, shown once. Pushes carry the same headers and
+  signature as the frontend webhook (`verifyWebhook()` in `@bluepax/cms-client` checks them), the
+  event `inquiry.created` and the inquiry under `inquiry`. Private network addresses are refused
+  unless "Allow private network addresses" is on.
+
+The four bots only accept their platform's own `https` address. Addresses and secrets are encrypted
+with `ENCRYPTION_KEY`, shown masked and not part of the exported configuration: enter them again
+after changing `ENCRYPTION_KEY` or on an instance rebuilt from a configuration. The CMS must reach the
+platform's host on port 443.
+
+"Send test message" sends a message with no inquiry content at once and shows the answer. Failed
+pushes are retried up to eight times with growing waits, except when the answer says retrying cannot help (wrong
+signature, keyword, deleted bot); they are flagged on the push page, on the inquiry list and in the
+system status, and can be sent again from the push record (kept 30 days). Disabling or deleting an
+address stops its pushes still waiting. A push sent again carries the inquiry as it is then; a
+deleted inquiry is not sent again.
+
+## Cloudflare R2
+
+Media files always live in the `uploads` volume; that copy stays the primary one. Cloudflare R2
+adds a copy on Cloudflare: media delivered from R2's public domain, and the off-site copy of the
+backups in a bucket of its own (see "Off-site backup"). Media → Storage settings (admins only)
+connects, tests and mirrors to R2, switches the media origin and verifies both sides.
+
+1. In the Cloudflare dashboard, create an R2 bucket for the media, e.g. `example-media`. Pick the
+   EU or FedRAMP jurisdiction only if you need it; the CMS asks which one.
+2. Connect a custom domain to the bucket (the bucket's settings, "Custom Domains"), e.g.
+   `media.example.com`. The `r2.dev` subdomain is rate-limited and meant for development only.
+3. Keep the files on R2 out of search engines: in the Cloudflare zone of that domain, add a
+   response header transform rule for the domain that sets `X-Robots-Tag: noindex`. Without it
+   the connection test passes with a warning.
+4. Create an R2 API token with the permission "Object Read & Write", limited to this bucket.
+   Note its Access Key ID and Secret Access Key (the Secret is shown only once).
+5. In the CMS, Media → Storage settings → Cloudflare R2: enter the Account ID (on the R2 overview
+   page), the jurisdiction, the Access Key ID, the Secret, the bucket and the public domain
+   (`https://media.example.com`), save, then click "Test connection". The test writes a small
+   file below `_bluepax/connection-test/`, reads it back, fetches it from the public domain and
+   deletes it, and shows the result of every step.
+
+The Access Key ID and the Secret are stored encrypted with `ENCRYPTION_KEY` (keep that key with
+your backups) and are not part of the instance configuration or its export. Every change of the
+settings needs a new test; mirroring can only be turned on after a test of the current settings
+that did not fail. The CMS needs outbound HTTPS to `<account id>.r2.cloudflarestorage.com`
+(`<account id>.eu.…` or `<account id>.fedramp.…` for the other jurisdictions) and to the public
+domain, which must resolve to public addresses.
+
+### Mirroring
+
+Once the test passed, click "Enable mirroring" on the same card:
+
+- The worker copies the existing files (the backfill), new uploads and the derived files to R2 in
+  the background; replacements and deletions follow. "Storage status" on the storage settings
+  page shows files and space on both sides, what is pending or failed, the backfill progress and
+  the failed items. The "Storage sync" check of the system status ("About" and the Management
+  API) reports a pause, failures and a sync that stopped moving.
+- Uploads still succeed while R2 is unavailable (the local copy is the primary one). The sync
+  retries with growing delays for about 3 hours, then records the file as failed. Failed items
+  are retried once a day (except when the local file is missing), or right away with "Retry
+  failed items" under "Storage status".
+- Objects on R2 carry `Cache-Control` from the cache lifetime; after a change the worker rewrites
+  the headers of the existing objects. Copies Cloudflare's edge and browsers already hold keep
+  the old lifetime: to have the edge use the new headers now, purge the domain's cache on
+  Cloudflare (Caching → Configuration → Purge Cache); browsers keep theirs until it runs out.
+  SVG files carry `Content-Disposition: attachment`, so
+  opening an SVG address on R2 downloads it instead of showing it; uploads also lose scripts,
+  event handlers and external references. Optionally add another response header transform rule
+  for the R2 domain that sets
+  `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`
+  when the URI path ends in `.svg`, as the local file route does.
+- While mirroring is on, the R2 settings cannot be removed and the Account ID, jurisdiction and
+  bucket cannot change. A new Access Key ID, Secret or public domain pauses the sync until a new
+  test passes (the public domain cannot change at all while R2 is the media origin). To switch buckets, disable mirroring, change and test the settings, then enable it
+  again: every file is uploaded to the new bucket, and the old one is yours to clean up.
+- Disabling mirroring deletes nothing on R2 and keeps the sync records; enabling it again with the
+  same bucket only uploads what changed meanwhile.
+- An exported instance configuration says `storage.mode: mirror` (and `storage.origin: r2` while
+  R2 is the media origin). A new instance set up from it still starts with `local` for both: the
+  R2 credentials are not in the configuration, so connect R2 again there.
+
+### Media origin
+
+The "Media origin" card decides where the media URLs of the Delivery API point: this server
+(`https://<cms>/uploads/…`, the default) or R2's public domain.
+
+- R2 can become the origin once mirroring is on, not paused and its backfill is complete. Run a
+  full verification first (below) if you want to be sure R2 has every file intact; failed items
+  do not stop the switch.
+- With R2 as the origin, each file whose copy on R2 is synced gets its R2 URL; a file still
+  pending or failed (e.g. uploaded while the sync was paused) keeps its local URL until it is on
+  R2. SVG files always keep their local URL: this server serves them with a restrictive
+  Content-Security-Policy. The admin always shows local URLs.
+- Every switch sends the `media.origin_changed` webhook (`allPaths: true`) so the frontend
+  refreshes everything, and is recorded in the audit log. `GET /site` returns `mediaOrigin`: the
+  current origin with `localBaseUrl` and `r2BaseUrl`. A frontend's Content-Security-Policy has to
+  allow both, since files not on R2 yet come from this server; the example frontend does so.
+- Switching back to this server is always possible. Disabling mirroring switches back as well.
+  To change the public domain, switch back first; a new Access Key ID or Secret only pauses the
+  sync, and the synced files are still served from R2.
+
+### Full verification
+
+"Full verification" under "Storage status" compares every file in the `uploads` volume with its
+copy on R2, as a worker job with its progress on the page:
+
+- It lists the bucket, then reads each local file (size and SHA-256) and checks the size and the
+  `x-amz-meta-sha256` of its copy on R2.
+- A copy on R2 that is missing or different is handed back to the mirror and uploaded again. A
+  local file that is missing or damaged is fetched back from R2, checked against its SHA-256
+  before and after writing. A file bad on both sides is listed with its media item: replace or
+  delete it. The system status warns (`verify_unrecoverable`) until a later run finds none.
+- Objects on R2 the library does not know (an older bucket's files, uploads by hand) are counted
+  and the first 50 listed; nothing is deleted on R2.
+- It needs mirroring on and not paused; one run at a time. A run that makes no progress for 10
+  minutes (e.g. the worker stopped) counts as interrupted and a new one can start; a run stops
+  after 4 hours. The last 20 runs are kept.
+
+### Frontend origin check
+
+"Frontend origin check" on Storage settings shows where the frontend's media really come from. A
+worker job reads frontend pages, takes the media addresses from them and sends each a `HEAD`:
+
+- By default it reads the home page of every content language and the 5 most recently published
+  or updated pages and posts (at most 10 pages); you can list up to 20 addresses or paths of your
+  own, on the origin of the frontend base URL. It follows up to 3 redirects on that origin and
+  reads up to 2 MB of each page; nothing on the page is run or loaded.
+- Media are images, sources, video, audio, icons and share images (`og:image`, `twitter:image`)
+  wherever they point, plus any link or JSON-LD value that starts with this server's
+  `/uploads/` or R2's public domain. At most 500 addresses are checked per run.
+- Each address on this server or on R2 is compared with the end the APIs give for that file now
+  (with R2 as the origin: R2 for synced files, this server for SVGs and files not synced yet).
+  "Differ from the settings" means the frontend uses the other end, e.g. a cached URL from before a
+  switch. "Gone" is a file the library no longer has. "Unreachable" is any answer but 2xx
+  (redirects included), a timeout or a refused connection.
+- Addresses on other domains are listed but not judged. When the frontend or a CDN proxies this
+  server's files, their answers carry `X-BluePax-Origin: local` and count as "this server (via a
+  proxy)".
+- The report keeps some response headers of each address (such as `server`, `cache-control` and
+  `cf-cache-status`). Cloudflare answers every `HEAD` with `cf-cache-status: DYNAMIC`, even for a
+  file its edge has cached (a `GET` shows `HIT`): the header tells that the address goes through
+  Cloudflare, not whether it was a cache hit.
+- Requests go out with the same protections as webhooks. If the frontend, the CMS or R2 is on this
+  machine or a private network (typical for testing), turn on "Allow private addresses" on the
+  Webhook card under Integration & API.
+- One check at a time, started by hand or by the Management API (`POST /api/manage/v1/storage/check`,
+  scope `storage:check`; the result at `GET /api/manage/v1/storage/checks/{id}`). It does not run
+  on a schedule: call the API from a cron job if you want one. The last 20 checks are kept, each
+  with a full report.
+- The "Origin check" item of the system status warns when the latest check found addresses that
+  differ, are unreachable or gone, or when it could not read any page. After switching the media
+  origin the older result no longer counts: check again once the frontend has refreshed.
+
 ## Roles and a separate worker
 
 `BLUEPAX_ROLES` decides what a process runs: `web,worker` (default) serves everything from one
 container. Under load, start a second container from the same image with `BLUEPAX_ROLES=worker`
 and set the first one to `web`; the jobs then run apart from the web traffic. Both must mount the
-same `backups` volume (the worker writes the files, the web role serves the downloads), so they
-run on the same host. A worker-only container answers only `/api/health` (everything else is 404).
+same `uploads` and `backups` volumes (the worker makes the derived images and writes the backup
+files, the web role serves them), so they run on the same host. A worker-only container answers
+only `/api/health` (everything else is 404).
+
+Limits that count per process are kept by each `web` container on its own: with several `web`
+containers the Management API's search runs at most 2 searches at once in each of them, not 2
+for the whole instance. The limits per token and per minute are not affected.
+
+The worker makes the derived images of uploads in the background: AVIF and WebP about 480, 960
+and 1600 pixels wide, the 1200×630 OG image and the site icons. Until they are ready the admin
+shows "Processing" and the APIs return the original only. `BLUEPAX_IMAGE_CONCURRENCY` (default 2)
+sets how many images each worker process works on at once; every one takes about a CPU core and
+some hundred MB of memory for large photos. Above 4 also raise `UV_THREADPOOL_SIZE`, which
+defaults to 4. Both take effect after a restart. Without any running worker new images stay
+pending, and System status reports that no worker is running.
 
 ## Health and version
 

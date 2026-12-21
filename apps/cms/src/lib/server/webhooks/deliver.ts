@@ -60,16 +60,16 @@ function errorCode(error: unknown): AttemptError {
   return 'connection_failed';
 }
 
-/** Reads at most `RESPONSE_BODY_BYTES` of a response, then hangs up. */
-function readStart(res: IncomingMessage): Promise<string> {
+/** Reads at most `max` bytes of a response, then hangs up. */
+function readStart(res: IncomingMessage, max = RESPONSE_BODY_BYTES): Promise<string> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    const done = () => resolve(Buffer.concat(chunks).subarray(0, RESPONSE_BODY_BYTES).toString());
+    const done = () => resolve(Buffer.concat(chunks).subarray(0, max).toString());
     res.on('data', (chunk: Buffer) => {
       chunks.push(chunk);
       size += chunk.length;
-      if (size >= RESPONSE_BODY_BYTES) {
+      if (size >= max) {
         res.destroy();
         done();
       }
@@ -89,6 +89,8 @@ export function postWebhook(
   addresses: readonly ResolvedAddress[],
   signed: SignedRequest,
   timeoutMs: number,
+  /** How much of the response is read; inquiry pushes read more to find the platform's code. */
+  maxBytes = RESPONSE_BODY_BYTES,
 ): Promise<PostResult> {
   const lookup: LookupFunction = (_hostname, options, callback) => {
     if (options.all)
@@ -118,7 +120,7 @@ export function postWebhook(
       },
       (res) => {
         const status = res.statusCode ?? null;
-        void readStart(res).then((body) => {
+        void readStart(res, maxBytes).then((body) => {
           const error: AttemptError | null =
             status === null
               ? 'connection_failed'

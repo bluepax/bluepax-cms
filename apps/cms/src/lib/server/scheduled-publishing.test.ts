@@ -25,6 +25,8 @@ import { listAudit } from './audit.ts';
 import { findSchedule, SCHEDULE_MIN_LEAD_MS, type PublishQueue } from './content/schedules.ts';
 import { activeModules, initializeInstance } from './instance.ts';
 import { migrationSetNames, registry } from './modules.ts';
+import { createCategory } from './modules/catalog/categories.ts';
+import { createItem, getItemTranslation, saveItem } from './modules/catalog/items.ts';
 import type { MediaContext } from './modules/media/library.ts';
 import type { BlockOffer } from './modules/pages/blocks.ts';
 import { PageError, type PageErrorCode } from './modules/pages/errors.ts';
@@ -178,6 +180,19 @@ describe.skipIf(!baseUrl)('scheduled publishing', { timeout: 60_000 }, () => {
     return id;
   }
 
+  /** What the worker of the real queue did with each job it took, in order. */
+  const outcomes: string[] = [];
+  let working = false;
+  /** Starts the worker of the real queue (once) and forgets the earlier outcomes. */
+  async function startWorker(): Promise<void> {
+    outcomes.length = 0;
+    if (working) return;
+    working = true;
+    await jobs.work('publish', async (job) => {
+      outcomes.push(await runScheduledPublication(db, job));
+    });
+  }
+
   async function jobRows(): Promise<{ id: string; state: string; startAfter: Date }[]> {
     const result = await pool.query<{ id: string; state: string; startAfter: Date }>(
       `select id, state, start_after as "startAfter" from ${JOBS_SCHEMA}.job where name = 'publish' order by created_on`,
@@ -280,10 +295,7 @@ describe.skipIf(!baseUrl)('scheduled publishing', { timeout: 60_000 }, () => {
     await clock.setTime(at.getTime() + 3 * 60 * 60_000);
     expect((await livePage(id)).status).toBe('draft');
     // The worker comes back and takes it.
-    const outcomes: string[] = [];
-    await jobs.work('publish', async (job) => {
-      outcomes.push(await runScheduledPublication(db, job));
-    });
+    await startWorker();
     await jobs.drain('publish');
     expect(outcomes).toEqual(['published']);
     const live = await livePage(id);
@@ -767,6 +779,62 @@ describe.skipIf(!baseUrl)('scheduled publishing', { timeout: 60_000 }, () => {
       // Cancelling clears the failure.
       await unschedulePost(db, q.queue, id, 'en', admin);
       expect(await findSchedule(db, 'post', id, 'en')).toBeUndefined();
+    });
+  });
+
+  describe('catalog items', () => {
+    it('publishes an item when its time has come, not before (docs/adr/0037)', async () => {
+      const [type] = await db
+        .insert(schema.catalogTypes)
+        .values({ key: 'products', name: { en: 'Products' } })
+        .returning({ id: schema.catalogTypes.id });
+      const categoryId = await createCategory(
+        db,
+        { typeId: type!.id, locale: 'en', name: 'Pumps', slug: 'pumps' },
+        admin,
+      );
+      const id = await createItem(
+        ctx,
+        { locale: 'en', name: 'Soon', slug: 'soon-item', categoryId },
+        admin,
+      );
+      // The real queue, on its clock (which earlier tests moved ahead of the wall clock).
+      const at = new Date(clock.now() + 45 * 60_000);
+      at.setUTCSeconds(0, 0);
+      await saveItem(
+        ctx,
+        id,
+        'en',
+        { name: 'Soon', slug: 'soon-item', description: doc('Words'), applications: [], seo: {} },
+        admin,
+        { schedule: { at, queue: jobs } },
+      );
+      const row = await findSchedule(db, 'catalog_item', id, 'en');
+      expect(row).toMatchObject({ status: 'scheduled', publishAt: at });
+      const job = async () => (await jobRows()).find((j) => j.id === row!.jobId);
+      expect(await job()).toMatchObject({ state: 'created', startAfter: at });
+
+      // A minute before the time a running worker gets nothing: the item stays a draft.
+      await startWorker();
+      await clock.setTime(at.getTime() - 60_000);
+      await jobs.drain('publish');
+      expect(outcomes).toEqual([]);
+      expect((await getItemTranslation(db, id, 'en')).status).toBe('draft');
+      expect((await job())?.state).toBe('created');
+
+      // At the time the same worker takes the job and publishes through publishItem.
+      await clock.setTime(at.getTime() + 1000);
+      await jobs.drain('publish');
+      expect(outcomes).toEqual(['published']);
+      expect(await getItemTranslation(db, id, 'en')).toMatchObject({
+        status: 'published',
+        schedule: null,
+      });
+      expect((await job())?.state).toBe('completed');
+      expect((await audits('catalog.item_publish', id))[0]?.details).toMatchObject({
+        locale: 'en',
+        scheduled: { id: row!.id, at: at.toISOString() },
+      });
     });
   });
 });

@@ -179,7 +179,7 @@ const AUDIT_PATHS = 50;
 export async function auditAuto(
   tx: Executor,
   actor: RedirectActor,
-  reason: 'slug_change' | 'routes_change' | 'delete' | 'publish' | 'replay',
+  reason: 'slug_change' | 'routes_change' | 'type_key_change' | 'delete' | 'publish' | 'replay',
   changes: PlanChanges<RedirectMeta>,
   content: { type: string; id: string } | null,
 ): Promise<void> {

@@ -5,6 +5,7 @@
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { regionsReason } from '#lib/regions.ts';
   import { failedFields, keepValues } from '#lib/ui.ts';
   import LocalizedField from '../../localized-field.svelte';
   import Notice from '../../notice.svelte';
@@ -174,6 +175,7 @@
 <Notice
   form={form ?? (data.created ? { saved: 'create' } : null)}
   texts={{ create: m.settings_entity_created(), 'location:new': m.settings_location_added() }}
+  reasonText={regionsReason}
 />
 
 <div class="grid max-w-3xl gap-6">

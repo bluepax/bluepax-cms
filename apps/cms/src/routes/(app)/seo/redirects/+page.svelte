@@ -27,8 +27,9 @@
     `/seo/redirects?${new URLSearchParams({ ...Object.fromEntries(page.url.searchParams), page: String(n) })}`;
   const megabytes = $derived(Math.round(data.maxBytes / 1024 / 1024));
 
+  // On the button: `use:enhance` submits whatever a submit listener does.
   function confirmDelete(from: string) {
-    return (event: SubmitEvent) => {
+    return (event: MouseEvent) => {
       if (!confirm(m.seo_redirect_delete_confirm({ from }))) event.preventDefault();
     };
   }
@@ -142,14 +143,16 @@
                   {formatDate(item.updatedAt)}{item.updatedBy ? ` · ${item.updatedBy}` : ''}
                 </Table.Cell>
                 <Table.Cell class="text-end">
-                  <form
-                    method="POST"
-                    action="?/delete"
-                    use:enhance
-                    onsubmit={confirmDelete(item.from)}
-                  >
+                  <form method="POST" action="?/delete" use:enhance>
                     <input type="hidden" name="id" value={item.id} />
-                    <Button type="submit" variant="ghost" size="sm">{m.seo_delete()}</Button>
+                    <Button
+                      type="submit"
+                      variant="ghost"
+                      size="sm"
+                      onclick={confirmDelete(item.from)}
+                    >
+                      {m.seo_delete()}
+                    </Button>
                   </form>
                 </Table.Cell>
               </Table.Row>

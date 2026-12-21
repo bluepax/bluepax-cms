@@ -34,6 +34,7 @@ import {
   type ScheduleInfo,
   type ScheduleMark,
 } from '../../content/schedules.ts';
+import { catalogTypeKeys } from '../../content/routes.ts';
 import { emptySeo, seoSchema } from '../../content/seo.ts';
 import {
   TRANSITIONS,
@@ -58,7 +59,7 @@ import {
   type CopyRow,
   type RevisionSummary,
 } from '../../content/working-copies.ts';
-import { exportInstanceConfig } from '../../instance.ts';
+import { instanceSettings } from '../../instance.ts';
 import { log } from '../../log.ts';
 import { trackContent } from '../../webhooks/outbox.ts';
 import { MediaError } from '../media/errors.ts';
@@ -80,7 +81,16 @@ import {
   type BlockOffer,
 } from './blocks.ts';
 import { unknownBlockReferences } from '../posts/references.ts';
-import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
+import { unknownNetworkReferences } from '../regions/references.ts';
+import { lockTypeKeys, unknownCatalogReferences } from '../catalog/references.ts';
+import {
+  addressesBefore,
+  claimAddresses,
+  goneAddresses,
+  keepAddress,
+  recordGone,
+  recordPublication,
+} from '../seo/auto.ts';
 import { pageBodyText } from '../../search/text.ts';
 import { containsFolded } from '../../search/admin.ts';
 import { PageError } from './errors.ts';
@@ -122,7 +132,10 @@ export interface PagesSetup {
   /** Route templates, for the address preview. */
   routes: RouteTemplates;
   offer: BlockOffer;
-  /** Reserved slugs: the configured ones and the fixed segments of the route templates. */
+  /**
+   * Reserved slugs: the configured ones, and under `routes` the fixed segments of the route
+   * templates and the catalog type keys.
+   */
   reserved: { configured: string[]; routes: string[] };
   /** The site's time zone, which scheduled publications are entered and shown in. */
   timeZone: string;
@@ -133,7 +146,7 @@ export async function pagesSetup(
   registry: ModuleRegistry,
   active: ReadonlySet<ModuleId>,
 ): Promise<PagesSetup> {
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   return {
     languages: config.languages.content.map((l) => ({ code: l.code, dir: l.dir })),
     primary: config.languages.primary,
@@ -142,14 +155,14 @@ export async function pagesSetup(
     offer: blockOffer(config, registry, active),
     reserved: {
       configured: config.frontend.reservedSlugs,
-      routes: routeFixedSegments(config.frontend.routes),
+      routes: [...routeFixedSegments(config.frontend.routes), ...(await catalogTypeKeys(db))],
     },
     timeZone: config.site.timezone,
   };
 }
 
 async function requireLanguage(db: Executor, locale: string): Promise<void> {
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   if (!config.languages.content.some((l) => l.code === locale)) {
     throw new PageError('invalid', { fields: ['locale'] });
   }
@@ -545,6 +558,71 @@ export async function getTranslation(
   };
 }
 
+/** One language of a page for the Management API: the version itself and its working copy. */
+export interface PageLanguageVersions {
+  locale: string;
+  status: ContentStatus;
+  publishedAt: Date | null;
+  unpublishedAt: Date | null;
+  updatedAt: Date;
+  /** The language version itself: the live one when published. */
+  content: PageContent;
+  workingCopy: (WorkingCopyInfo & { content: PageContent }) | null;
+  schedule: ScheduleInfo | null;
+}
+
+/**
+ * A page with every language as stored, the live content and the working copy apart (docs/adr/
+ * 0049); null when there is no such page. Reads only.
+ */
+export async function pageVersions(
+  db: Executor,
+  id: string,
+): Promise<{
+  id: string;
+  isHome: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  translations: PageLanguageVersions[];
+} | null> {
+  if (!isUuid(id)) return null;
+  const [page] = await db.select().from(schema.pages).where(eq(schema.pages.id, id));
+  if (!page) return null;
+  const rows = await db
+    .select()
+    .from(schema.pagesTranslations)
+    .where(eq(schema.pagesTranslations.entityId, id))
+    .orderBy(asc(schema.pagesTranslations.locale));
+  const translations: PageLanguageVersions[] = [];
+  for (const row of rows) {
+    const copy = await findCopy(db, 'page', id, row.locale);
+    translations.push({
+      locale: row.locale,
+      status: row.status,
+      publishedAt: row.publishedAt,
+      unpublishedAt: row.unpublishedAt,
+      updatedAt: row.updatedAt,
+      content: await rowContent(db, row),
+      workingCopy: copy
+        ? {
+            status: copy.status,
+            createdAt: copy.createdAt,
+            updatedAt: copy.updatedAt,
+            content: readContent(copy.content),
+          }
+        : null,
+      schedule: await scheduleInfo(db, 'page', id, row.locale),
+    });
+  }
+  return {
+    id: page.id,
+    isHome: page.isHome,
+    createdAt: page.createdAt,
+    updatedAt: page.updatedAt,
+    translations,
+  };
+}
+
 /** Pages with their title and slug per language, e.g. for the navigation editor. */
 export async function pageOptions(db: Executor) {
   const rows = await db
@@ -924,8 +1002,12 @@ interface LanguageState {
   copy: CopyRow | undefined;
 }
 
-/** Locks a language (its translation row, then its working copy) for the transaction. */
+/**
+ * Locks a language (its translation row, then its working copy) for the transaction. Before
+ * that, the keys of the catalog types its blocks may name (`lockTypeKeys`).
+ */
 async function lockLanguage(tx: Executor, pageId: string, locale: string): Promise<LanguageState> {
+  await lockTypeKeys(tx, 'use');
   const row = await findTranslation(tx, pageId, locale, true);
   if (!row) throw new PageError('not_found');
   return { row, copy: await findCopy(tx, 'page', pageId, locale, true) };
@@ -940,6 +1022,18 @@ function checkVersion(state: LanguageState, version: string | undefined): void {
 /** Media of a content with the OG fallback (the first image when there is no OG image). */
 async function usesOf(db: Executor, content: PageContent): Promise<MediaUse[]> {
   return withOgFallback(db, contentMediaUses(content), content.seo.ogImage);
+}
+
+/**
+ * Form fields of blocks that name a record that does not exist (posts, regions, entities,
+ * catalog types, categories and items).
+ */
+async function unknownReferences(tx: Executor, blocks: readonly Block[]): Promise<string[]> {
+  return [
+    ...(await unknownBlockReferences(tx, blocks)),
+    ...(await unknownNetworkReferences(tx, blocks)),
+    ...(await unknownCatalogReferences(tx, blocks)),
+  ];
 }
 
 /**
@@ -961,8 +1055,9 @@ async function storeContent(
   const own = await rowContent(tx, row);
   const before = copy ? readContent(copy.content) : own;
   if (content.slug !== row.slug) await checkSlug(tx, locale, content.slug, pageId);
-  // Featured-posts and latest-posts blocks may only name posts and categories that exist.
-  const unknown = await unknownBlockReferences(tx, content.blocks);
+  // Featured-posts and latest-posts blocks may only name posts and categories that exist, the
+  // service network block only regions and legal entities that exist.
+  const unknown = await unknownReferences(tx, content.blocks);
   if (unknown.length > 0) throw new PageError('invalid', { fields: unknown });
   const intoCopy = row.status === 'published' || copy !== undefined;
   if (intoCopy) {
@@ -1038,9 +1133,10 @@ async function publishLocked(
   if (content.slug !== row.slug) {
     await checkSlug(tx, locale, content.slug, pageId, { copies: false });
   }
-  const unknown = await unknownBlockReferences(tx, content.blocks);
+  const unknown = await unknownReferences(tx, content.blocks);
   if (unknown.length > 0) throw new PageError('invalid', { fields: unknown });
   const webhook = await trackContent(tx, { type: 'page', id: pageId });
+  const addresses = await addressesBefore(tx, part, locale);
 
   const previous = await latestRevision(tx, 'page', pageId, locale);
   if (!previous && row.status === 'published') {
@@ -1103,13 +1199,12 @@ async function publishLocked(
       details: { locale, from: liveSlug, to: content.slug, published: true },
       ip: actor.ip,
     });
-    // The live address moved: a 301 from the old one (docs/adr/0023).
-    await recordSlugMove(tx, part, { from: liveSlug, to: content.slug }, actor);
   }
-  // Content first: no redirect entry starts at a live address.
-  await claimAddresses(tx, { type: 'page', id: pageId }, actor);
+  // A live address that moved, and the last one of a language that was offline, get a 301; no
+  // redirect entry starts at a live address (docs/adr/0023, 0041).
+  await recordPublication(tx, { type: 'page', id: pageId }, locale, addresses, actor);
   // Its addresses in every language (hreflang), and the move of this one's (docs/adr/0022).
-  await webhook?.emit('content.published', { locale, slugChange: locale });
+  await webhook?.emit('content.published', { locale, moved: true });
   return { revisionId, slugChanged };
 }
 
@@ -1147,6 +1242,7 @@ async function applyAction(
   const to = TRANSITIONS[action].to;
   const webhook =
     action === 'unpublish' ? await trackContent(tx, { type: 'page', id: pageId }) : null;
+  if (action === 'unpublish') await keepAddress(tx, { type: 'page', id: pageId }, locale);
   await tx
     .update(schema.pagesTranslations)
     .set({ ...statusFields(action), updatedBy: actor.id, updatedAt: sql`now()` })
@@ -1516,7 +1612,7 @@ async function navigationLinks(tx: Executor, pageId: string): Promise<string[]> 
     .select({ menu: schema.navItems.menu, label: schema.navItems.label })
     .from(schema.navItems)
     .where(eq(schema.navItems.pageId, pageId));
-  const { primary } = (await exportInstanceConfig(tx)).languages;
+  const { primary } = (await instanceSettings(tx)).languages;
   return rows.map((r) => `${r.menu}: ${r.label[primary] ?? Object.values(r.label)[0] ?? ''}`);
 }
 

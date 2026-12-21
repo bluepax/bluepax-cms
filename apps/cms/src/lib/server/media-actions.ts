@@ -4,12 +4,35 @@ import { error, fail, type RequestEvent } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { requirePermission } from './guard.ts';
 import { clientIp } from './http.ts';
+import { CATALOG_CATEGORIES, CATALOG_EDIT, CATALOG_MANAGE } from './modules/catalog/manifest.ts';
 import { MediaError } from './modules/media/errors.ts';
 import type { Actor, MediaContext } from './modules/media/library.ts';
+import { MEDIA_PERMISSION } from './modules/media/manifest.ts';
+import { PAGES_EDIT } from './modules/pages/manifest.ts';
+import { POSTS_AUTHORS, POSTS_EDIT, POSTS_TAXONOMY } from './modules/posts/manifest.ts';
+import { REGIONS_PERMISSION } from './modules/regions/manifest.ts';
 import { InvalidInputError } from './modules/site/values.ts';
 import { getDatabase, getStorage } from './runtime.ts';
+import { SITE_PERMISSION } from './site-actions.ts';
 
 export { MEDIA_PERMISSION, STORAGE_PERMISSION } from './modules/media/manifest.ts';
+
+/**
+ * Whoever may edit a record that points at media may browse the library in the media picker and
+ * follow the processing of the items they chose.
+ */
+export const PICKER_PERMISSIONS = [
+  MEDIA_PERMISSION,
+  SITE_PERMISSION,
+  PAGES_EDIT,
+  POSTS_EDIT,
+  POSTS_TAXONOMY,
+  POSTS_AUTHORS,
+  REGIONS_PERMISSION,
+  CATALOG_EDIT,
+  CATALOG_CATEGORIES,
+  CATALOG_MANAGE,
+] as const;
 
 export function mediaContext(): MediaContext {
   return { db: getDatabase(), storage: getStorage() };

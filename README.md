@@ -23,6 +23,7 @@ webhooks, preview tokens and the block JSON Schema.
 - Structured content plus pages assembled from 13 standard blocks.
 - Multilingual content (BCP 47 locales, RTL support); admin UI in English and Chinese.
 - Local storage by default, with optional Cloudflare R2 mirroring and delivery.
+- Daily database backups, optionally encrypted and copied to a private R2 bucket.
 - SvelteKit + Node.js + PostgreSQL, shipped as a container with docker compose. No Redis.
 
 ## Quick start

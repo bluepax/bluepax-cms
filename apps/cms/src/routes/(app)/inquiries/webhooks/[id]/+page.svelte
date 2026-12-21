@@ -1,0 +1,123 @@
+<script lang="ts">
+  import { enhance } from '$app/forms';
+  import * as Alert from '#lib/components/ui/alert/index.js';
+  import { Button } from '#lib/components/ui/button/index.js';
+  import * as Card from '#lib/components/ui/card/index.js';
+  import { inquiriesReason, pushErrorText } from '#lib/inquiries.ts';
+  import { m } from '#lib/paraglide/messages.js';
+  import { failedFields, formatDate, keepValues } from '#lib/ui.ts';
+  import Notice from '../../../settings/notice.svelte';
+  import SecretNotice from '../secret-notice.svelte';
+  import WebhookForm from '../webhook-form.svelte';
+  import type { PageProps } from './$types';
+
+  let { data, form }: PageProps = $props();
+  const webhook = $derived(data.webhook);
+
+  type Result = { saved?: string; result?: unknown } | null | undefined;
+  const result = $derived(form as Result);
+  const secret = $derived(result?.saved === 'secret' ? (result.result as string) : null);
+  const test = $derived(
+    result?.saved === 'test'
+      ? (result.result as { delivered: boolean; error?: string; detail?: string | null })
+      : null,
+  );
+  // `Notice` shows the rest; the secret and the test answer have their own place.
+  const notice = $derived(
+    result?.saved === 'secret' || result?.saved === 'test'
+      ? null
+      : (form ?? (data.created ? { saved: 'created' } : null)),
+  );
+
+  // On the buttons: `use:enhance` submits whatever a submit listener does.
+  const confirmDelete = (event: MouseEvent) => {
+    if (!confirm(m.inquiries_webhook_delete_confirm())) event.preventDefault();
+  };
+  const confirmRotate = (event: MouseEvent) => {
+    if (!confirm(m.inquiries_webhook_secret_rotate_confirm())) event.preventDefault();
+  };
+</script>
+
+<svelte:head>
+  <title>{webhook.name} · {m.app_name()}</title>
+</svelte:head>
+
+<a href="/inquiries/webhooks" class="text-muted-foreground mb-4 inline-block text-sm">
+  ← {m.inquiries_nav_webhooks()}
+</a>
+<Notice
+  form={notice}
+  texts={{ created: m.inquiries_webhook_created() }}
+  reasonText={inquiriesReason}
+/>
+
+<div class="grid max-w-3xl gap-6">
+  <form method="POST" action="?/save" use:enhance={keepValues}>
+    <Card.Root>
+      <Card.Header><Card.Title>{m.inquiries_webhook()}</Card.Title></Card.Header>
+      <Card.Content class="grid gap-4">
+        {#key webhook}
+          <WebhookForm values={webhook} invalid={failedFields(form, 'save')} />
+        {/key}
+        <div class="flex gap-2">
+          <Button type="submit">{m.save()}</Button>
+          <Button
+            type="submit"
+            variant="destructive"
+            formaction="?/delete"
+            formnovalidate
+            onclick={confirmDelete}
+          >
+            {m.inquiries_webhook_delete()}
+          </Button>
+        </div>
+      </Card.Content>
+    </Card.Root>
+  </form>
+
+  {#if webhook.template === 'generic'}
+    <Card.Root>
+      <Card.Header>
+        <Card.Title>{m.inquiries_webhook_secret()}</Card.Title>
+        <Card.Description>{m.inquiries_webhook_generic_secret()}</Card.Description>
+      </Card.Header>
+      <Card.Content class="grid gap-4">
+        {#if webhook.secretChangedAt}
+          <p class="text-muted-foreground text-sm">
+            {m.inquiries_webhook_secret_changed({ date: formatDate(webhook.secretChangedAt) })}
+          </p>
+        {/if}
+        {#if secret}<SecretNotice {secret} />{/if}
+        <form method="POST" action="?/secret" use:enhance>
+          <Button type="submit" variant="outline" onclick={confirmRotate}>
+            {m.inquiries_webhook_secret_rotate()}
+          </Button>
+        </form>
+      </Card.Content>
+    </Card.Root>
+  {/if}
+
+  <Card.Root>
+    <Card.Header>
+      <Card.Title>{m.inquiries_webhook_test()}</Card.Title>
+      <Card.Description>{m.inquiries_webhook_test_hint()}</Card.Description>
+    </Card.Header>
+    <Card.Content class="grid gap-4">
+      {#if test}
+        <Alert.Root variant={test.delivered ? 'default' : 'destructive'} role="status" data-test>
+          <Alert.Description>
+            {#if test.delivered}
+              {m.inquiries_webhook_test_ok()}
+            {:else}
+              {m.inquiries_webhook_test_failed({ reason: pushErrorText(test.error ?? '') })}
+              {#if test.detail}<code class="block text-xs break-all">{test.detail}</code>{/if}
+            {/if}
+          </Alert.Description>
+        </Alert.Root>
+      {/if}
+      <form method="POST" action="?/test" use:enhance>
+        <Button type="submit" variant="outline">{m.inquiries_webhook_test()}</Button>
+      </form>
+    </Card.Content>
+  </Card.Root>
+</div>

@@ -6,3 +6,6 @@ export * from './pages.ts';
 export * from './posts.ts';
 export * from './seo.ts';
 export * from './site.ts';
+export * from './regions.ts';
+export * from './catalog.ts';
+export * from './inquiries.ts';

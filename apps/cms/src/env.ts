@@ -50,11 +50,46 @@ export const variables = defineEnvVars({
       '/data/backups, the backups volume. Without it `vite dev` takes no backups at all',
     schema: (value) => value || undefined,
   },
+  BLUEPAX_IMAGE_CONCURRENCY: {
+    description:
+      'Image jobs (derived files of media) a worker process runs side by side, 1–16 (default 2, ' +
+      "chapter 9). Above 4, raise UV_THREADPOOL_SIZE too: sharp works in libuv's thread pool",
+    schema: z
+      .string()
+      .regex(/^\d+$/, 'must be a whole number')
+      .transform(Number)
+      .pipe(z.int().min(1).max(16))
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+  },
+  BLUEPAX_R2_ENDPOINT: {
+    description:
+      'Development and tests only: S3 endpoint used for R2 instead of ' +
+      'https://<account>.r2.cloudflarestorage.com, e.g. the local S3 emulator ' +
+      'http://127.0.0.1:7070 (docs/adr/0027). Also allows http and private addresses for the ' +
+      'public domain in the connection test',
+    schema: z
+      .string()
+      .regex(/^https?:\/\/[^\s]+$/, 'must be an http(s) URL')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+  },
+  BLUEPAX_TURNSTILE_ENDPOINT: {
+    description:
+      'Development and tests only: address asked instead of ' +
+      'https://challenges.cloudflare.com/turnstile/v0/siteverify to check the Turnstile token of ' +
+      'an inquiry (docs/adr/0044)',
+    schema: z
+      .string()
+      .regex(/^https?:\/\/[^\s]+$/, 'must be an http(s) URL')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+  },
   // Read by adapter-node itself; declared here so startup can check them (docs/adr/0015).
   ORIGIN: {
     description:
-      'Public URL of the CMS, e.g. https://cms.example.com (required in production): media URLs ' +
-      'and the CSRF check use it',
+      'Public URL of the CMS, e.g. https://cms.example.com (required in production): media URLs, ' +
+      'the links in mails and the CSRF check use it',
     schema: (value) => value || undefined,
   },
   BODY_SIZE_LIMIT: {

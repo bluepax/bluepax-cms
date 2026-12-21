@@ -4,6 +4,7 @@
 // the data into files (the SDK writes the XML, robots.txt and llms.txt come finished).
 import {
   FEED_SIZE,
+  LLMS_CATALOG_ITEMS,
   LLMS_POSTS,
   REDIRECTS_PAGE_SIZE,
   SITEMAP_PAGE_SIZE,
@@ -18,8 +19,9 @@ import {
 } from '@bluepax/cms-client/contract';
 import { schema, type SeoFields } from '@bluepax/db';
 import { absoluteUrl, routePath, type RouteKind } from '@bluepax/presets';
-import { asc, count, eq, max } from 'drizzle-orm';
+import { and, asc, count, eq, max, sql } from 'drizzle-orm';
 import { entryPath } from '../content/routes.ts';
+import { emptySeo } from '../content/seo.ts';
 import { locationOf } from '../modules/seo/paths.ts';
 import { readSeoData } from '../modules/seo/settings.ts';
 import { DeliveryError, iso, requestLocale, type DeliveryContext } from './context.ts';
@@ -41,10 +43,16 @@ interface Listed {
   publishedAt: Date | null;
   lastModified: Date | null;
   sortOrder: number;
+  /** Catalog entries: the key of their type, for `{type}`. */
+  typeKey?: string;
+  /** Catalog categories and items: the category's slug in the language, for `{category}`. */
+  category?: string;
 }
 
 async function rowsOf(ctx: DeliveryContext, type: SitemapType): Promise<Listed[]> {
   const db = ctx.db;
+  // Nothing of the catalog has an address while its module is off.
+  if (type.startsWith('catalog') && !ctx.active.has('catalog')) return [];
   switch (type) {
     case 'page': {
       const t = schema.pagesTranslations;
@@ -179,6 +187,119 @@ async function rowsOf(ctx: DeliveryContext, type: SitemapType): Promise<Listed[]
         sortOrder: 0,
       }));
     }
+    case 'catalogType': {
+      // A type's page exists in the languages it has a category in; it has a name only, in
+      // that language or else in the primary one, and changes with its categories.
+      const types = schema.catalogTypes;
+      const c = schema.categories;
+      const t = schema.categoriesTranslations;
+      const rows = await db
+        .select({
+          id: types.id,
+          key: types.key,
+          name: types.name,
+          sortOrder: types.sortOrder,
+          locale: t.locale,
+          updatedAt: sql<Date>`greatest(${types.updatedAt}, max(${t.updatedAt}))`.mapWith(
+            t.updatedAt,
+          ),
+        })
+        .from(types)
+        .innerJoin(c, eq(c.catalogTypeId, types.id))
+        .innerJoin(t, eq(t.entityId, c.id))
+        .where(eq(types.enabled, true))
+        .groupBy(types.id, t.locale);
+      return rows.map((r) => ({
+        type,
+        id: r.id,
+        locale: r.locale,
+        route: 'catalogType',
+        slug: '',
+        title: r.name[r.locale] || r.name[ctx.routing.primary] || '',
+        description: '',
+        seo: emptySeo(),
+        publishedAt: null,
+        lastModified: r.updatedAt,
+        sortOrder: r.sortOrder,
+        typeKey: r.key,
+      }));
+    }
+    case 'catalogCategory': {
+      const types = schema.catalogTypes;
+      const c = schema.categories;
+      const t = schema.categoriesTranslations;
+      const rows = await db
+        .select({
+          id: t.entityId,
+          locale: t.locale,
+          slug: t.slug,
+          name: t.name,
+          description: t.description,
+          seo: t.seo,
+          updatedAt: t.updatedAt,
+          sortOrder: c.sortOrder,
+          key: types.key,
+        })
+        .from(t)
+        .innerJoin(c, eq(c.id, t.entityId))
+        .innerJoin(types, eq(types.id, c.catalogTypeId))
+        .where(eq(types.enabled, true));
+      return rows.map((r) => ({
+        type,
+        id: r.id,
+        locale: r.locale,
+        route: 'catalogCategory',
+        slug: r.slug,
+        title: r.name,
+        description: r.description,
+        seo: r.seo,
+        publishedAt: null,
+        lastModified: r.updatedAt,
+        sortOrder: r.sortOrder,
+        typeKey: r.key,
+        category: r.slug,
+      }));
+    }
+    case 'catalogItem': {
+      // The category must have a version in the item's language (docs/adr/0038).
+      const types = schema.catalogTypes;
+      const i = schema.catalogItems;
+      const t = schema.catalogItemsTranslations;
+      const ct = schema.categoriesTranslations;
+      const rows = await db
+        .select({
+          id: t.entityId,
+          locale: t.locale,
+          slug: t.slug,
+          name: t.name,
+          seo: t.seo,
+          publishedAt: t.publishedAt,
+          modifiedAt: t.modifiedAt,
+          updatedAt: t.updatedAt,
+          key: types.key,
+          category: ct.slug,
+        })
+        .from(t)
+        .innerJoin(i, eq(i.id, t.entityId))
+        .innerJoin(ct, and(eq(ct.entityId, i.categoryId), eq(ct.locale, t.locale)))
+        .innerJoin(types, eq(types.id, i.catalogTypeId))
+        .where(and(eq(t.status, 'published'), eq(types.enabled, true)));
+      return rows.map((r) => ({
+        type,
+        id: r.id,
+        locale: r.locale,
+        route: 'catalogItem',
+        slug: r.slug,
+        title: r.name,
+        description: r.seo.summary ?? '',
+        seo: r.seo,
+        publishedAt: r.publishedAt,
+        lastModified: r.modifiedAt ?? r.publishedAt ?? r.updatedAt,
+        sortOrder: 0,
+        typeKey: r.key,
+        category: r.category,
+      }));
+    }
   }
 }
 
@@ -204,6 +325,8 @@ async function indexable(ctx: DeliveryContext, type: SitemapType): Promise<Place
       route: row.route,
       locale: row.locale,
       slug: row.slug,
+      ...(row.typeKey !== undefined && { typeKey: row.typeKey }),
+      ...(row.category !== undefined && { category: row.category }),
     });
     const loc = absoluteUrl(baseUrl, path);
     if (row.seo.canonical && row.seo.canonical !== loc) return [];
@@ -347,12 +470,24 @@ export function llmsText(data: Omit<Llms, 'text'>): string {
   for (const section of data.sections) {
     const main = [...(section.home ? [section.home] : []), ...section.pages];
     // A language with nothing listed yet gets no heading.
-    if (main.length + section.posts.length + section.categories.length === 0) continue;
+    const listed =
+      main.length +
+      section.posts.length +
+      section.categories.length +
+      section.catalog.length +
+      section.catalogItems.length;
+    if (listed === 0) continue;
     lines.push(`## ${oneLine(section.name)} (${section.locale})`, '');
     if (main.length > 0) lines.push(...main.map(linkLine), '');
     if (section.posts.length > 0) lines.push('### Posts', '', ...section.posts.map(linkLine), '');
     if (section.categories.length > 0) {
       lines.push('### Categories', '', ...section.categories.map(linkLine), '');
+    }
+    if (section.catalog.length > 0) {
+      lines.push('### Catalog', '', ...section.catalog.map(linkLine), '');
+    }
+    if (section.catalogItems.length > 0) {
+      lines.push('### Catalog items', '', ...section.catalogItems.map(linkLine), '');
     }
   }
   return `${lines.join('\n').trimEnd()}\n`;
@@ -360,11 +495,16 @@ export function llmsText(data: Omit<Llms, 'text'>): string {
 
 export async function llms(ctx: DeliveryContext): Promise<HandlerResult> {
   const defaults = await readSeoData(ctx.db, 'seo.defaults');
-  const [pages, posts, categories] = [
+  const [pages, posts, categories, catalogTypes, catalogCategories, catalogItems] = [
     await indexable(ctx, 'page'),
     await indexable(ctx, 'post'),
     await indexable(ctx, 'postCategory'),
+    await indexable(ctx, 'catalogType'),
+    await indexable(ctx, 'catalogCategory'),
+    await indexable(ctx, 'catalogItem'),
   ];
+  const newest = (a: Placed, b: Placed) =>
+    (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0) || a.loc.localeCompare(b.loc);
   const link = (entry: Placed) => ({
     title: entry.seo.metaTitle || entry.title,
     url: entry.loc,
@@ -388,16 +528,33 @@ export async function llms(ctx: DeliveryContext): Promise<HandlerResult> {
         .map(link),
       posts: posts
         .filter((p) => p.locale === locale)
-        .sort(
-          (a, b) =>
-            (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0) ||
-            a.loc.localeCompare(b.loc),
-        )
+        .sort(newest)
         .slice(0, LLMS_POSTS)
         .map(link),
       categories: categories
         .filter((c) => c.locale === locale)
         .sort((a, b) => a.sortOrder - b.sortOrder || byTitle(a, b))
+        .map(link),
+      // Every type in its order, followed by its categories in theirs. A category whose type
+      // page is not listed (no index) still is.
+      catalog: [...new Set([...catalogTypes, ...catalogCategories].map((entry) => entry.typeKey!))]
+        .map((key) => ({
+          key,
+          page: catalogTypes.find((t) => t.locale === locale && t.typeKey === key),
+          categories: catalogCategories
+            .filter((c) => c.locale === locale && c.typeKey === key)
+            .sort((a, b) => a.sortOrder - b.sortOrder || byTitle(a, b)),
+        }))
+        .sort(
+          (a, b) =>
+            (a.page?.sortOrder ?? 0) - (b.page?.sortOrder ?? 0) || a.key.localeCompare(b.key),
+        )
+        .flatMap((group) => [...(group.page ? [group.page] : []), ...group.categories])
+        .map(link),
+      catalogItems: catalogItems
+        .filter((item) => item.locale === locale)
+        .sort(newest)
+        .slice(0, LLMS_CATALOG_ITEMS)
         .map(link),
     };
   });

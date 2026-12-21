@@ -1,5 +1,6 @@
 // Turns the post, category, tag and author forms into service inputs. Validation happens in the
 // services; these helpers only read fields, so they stay free of SvelteKit and are easy to test.
+import { parseJson } from '../../null-characters.ts';
 import { seoInput } from '../pages/forms.ts';
 import { checked, lines, text } from '../site/forms.ts';
 import type { AuthorInput } from './authors.ts';
@@ -11,7 +12,7 @@ function json(form: FormData, name: string, fallback: unknown): unknown {
   const value = text(form, name);
   if (!value) return fallback;
   try {
-    return JSON.parse(value);
+    return parseJson(value);
   } catch {
     throw new PostError('invalid', { fields: [name] });
   }

@@ -20,6 +20,9 @@ services:
       BLUEPAX_INSTALL_TOKEN: ${BLUEPAX_INSTALL_TOKEN:?set BLUEPAX_INSTALL_TOKEN in .env}
       ORIGIN: ${ORIGIN:?set ORIGIN in .env to the public URL of the CMS}
       BLUEPAX_ROLES: ${BLUEPAX_ROLES:-web,worker}
+      BLUEPAX_IMAGE_CONCURRENCY: ${BLUEPAX_IMAGE_CONCURRENCY:-}
+      # Never empty: libuv reads an empty value as 1 thread.
+      UV_THREADPOOL_SIZE: ${UV_THREADPOOL_SIZE:-4}
       BLUEPAX_CONFIG_FILE: ${BLUEPAX_CONFIG_FILE:-}
       BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-256M}
       ADDRESS_HEADER: ${ADDRESS_HEADER:-}
@@ -27,6 +30,8 @@ services:
     ports:
       - ${BLUEPAX_BIND:-127.0.0.1}:${BLUEPAX_PORT:-3001}:3001
     volumes:
+      # Media files. A separate worker container (BLUEPAX_ROLES=worker) must mount this volume
+      # too: it makes the derived images.
       - uploads:/data/uploads
       # Pre-migration, daily and manual database backups. A separate worker container
       # (BLUEPAX_ROLES=worker) must mount this volume too.

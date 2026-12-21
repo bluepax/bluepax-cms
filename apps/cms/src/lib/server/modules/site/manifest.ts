@@ -24,5 +24,12 @@ export const siteModule = defineModule({
   // On changes of what `GET /site` returns: settings, site data, menus, entities and locations,
   // the main author (docs/adr/0022).
   webhookEvents: ['site.updated'],
+  // Clicks on what the site settings give the frontend: the instant messaging channel, the
+  // phone number and the e-mail address (chapter 8; docs/adr/0035).
+  conversionEvents: [
+    { key: 'im_click', label: 'tracking_event_im_click' },
+    { key: 'phone_click', label: 'tracking_event_phone_click' },
+    { key: 'email_click', label: 'tracking_event_email_click' },
+  ],
   settings: { ...SITE_DATA_DEFAULTS, 'site.smtp': null },
 });

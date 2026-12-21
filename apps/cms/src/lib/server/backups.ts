@@ -22,6 +22,7 @@ import {
   scheduleDailyBackup,
   type BackupFile,
   type Jobs,
+  type OffsiteRunDetails,
   type QueueInstance,
   type RetentionPolicy,
 } from '@bluepax/jobs';
@@ -152,11 +153,18 @@ export function retentionPolicy(settings: BackupSettings): RetentionPolicy {
 /**
  * Brings the daily backup's schedule in line with the settings. The worker calls it when it
  * starts and every minute, so a changed time zone or a fresh instance is picked up; saving
- * the backup settings calls it right away.
+ * the backup settings calls it right away. Switched off (docs/adr/0032), the schedule goes, so
+ * switching it on again does not catch up on the days in between.
  */
 export async function syncBackupSchedule(db: Executor, jobs: Jobs): Promise<void> {
   const settings = await readBackupSettings(db);
   if (!settings) return;
+  if (!settings.enabled) {
+    if (await jobs.getSchedule('backup', DAILY_BACKUP)) {
+      await jobs.unschedule('backup', DAILY_BACKUP);
+    }
+    return;
+  }
   await scheduleDailyBackup(jobs, { time: settings.time, timeZone: settings.timeZone });
 }
 
@@ -213,6 +221,7 @@ export async function deleteBackup(
 
 export interface BackupRunView {
   id: string;
+  /** `daily`, `manual`, `pre-migrate` or `offsite` (a sync, docs/adr/0032). */
   kind: string;
   status: 'running' | 'succeeded' | 'failed';
   file: string | null;
@@ -220,6 +229,9 @@ export interface BackupRunView {
   error: string | null;
   attempt: number;
   removed: string[];
+  /** A sync: how many backups it copied and how many removals failed. */
+  uploaded: number | null;
+  removeFailed: number | null;
   startedAt: string;
   finishedAt: string | null;
 }
@@ -240,13 +252,19 @@ export interface BackupOverview {
   settings: BackupSettings;
   /** When the daily backup runs next. */
   next: string | null;
-  /** Whether the schedule in the queue matches the settings yet (the worker syncs it). */
+  /**
+   * Whether the schedule in the queue matches the settings yet (the worker syncs it); switched
+   * off, whether it is gone.
+   */
   scheduled: boolean;
   files: (Omit<BackupFile, 'takenAt'> & { takenAt: string })[];
   runs: BackupRunView[];
   /** Running processes with the worker role, from the queue's instance registry. */
   workers: WorkerView[];
 }
+
+const offsiteDetails = (details: unknown) =>
+  details as Partial<OffsiteRunDetails> | null | undefined;
 
 function workerView(instance: QueueInstance): WorkerView {
   return {
@@ -278,15 +296,16 @@ export async function backupOverview(
     .limit(20);
   const schedule = await jobs.getSchedule('backup', DAILY_BACKUP);
   const instances = await jobs.instances();
-  const next = nextDailyBackup(jobs, settings, now);
+  const next = settings.enabled ? nextDailyBackup(jobs, settings, now) : null;
   return {
     enabled: dir !== undefined,
     settings,
     next: next?.toISOString() ?? null,
-    scheduled:
-      schedule !== null &&
-      schedule.tz === settings.timeZone &&
-      schedule.cron === dailyCron(settings.time),
+    scheduled: settings.enabled
+      ? schedule !== null &&
+        schedule.tz === settings.timeZone &&
+        schedule.cron === dailyCron(settings.time)
+      : schedule === null,
     files: dir
       ? (await listBackups(dir)).map((f) => ({ ...f, takenAt: f.takenAt.toISOString() }))
       : [],
@@ -299,6 +318,9 @@ export async function backupOverview(
       error: r.error,
       attempt: r.attempt,
       removed: r.removed,
+      uploaded: r.kind === 'offsite' ? (offsiteDetails(r.details)?.uploaded?.length ?? 0) : null,
+      removeFailed:
+        r.kind === 'offsite' ? (offsiteDetails(r.details)?.removeFailed?.length ?? 0) : null,
       startedAt: r.startedAt.toISOString(),
       finishedAt: r.finishedAt?.toISOString() ?? null,
     })),

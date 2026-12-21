@@ -1,12 +1,13 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import { invalidateAll } from '$app/navigation';
   import MediaPicker from '#lib/components/media-picker.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
-  import { mediaErrorText } from '#lib/media.ts';
+  import { mediaErrorText, processingErrorText, watchProcessing } from '#lib/media.ts';
   import { failedFields, keepValues } from '#lib/ui.ts';
   import Notice from '../notice.svelte';
   import type { PageProps } from './$types';
@@ -18,7 +19,12 @@
     bad(field) && reason ? mediaErrorText(reason, { minSize: data.iconMin }) : null;
   let themeColor = $derived(data.branding.themeColor);
 
-  // Derived from the site icon (docs/adr/0008).
+  // Derived from the site icon by the worker (docs/adr/0008, 0028); reload once they are made.
+  const iconProcessing = $derived(data.icon?.processing ?? null);
+  $effect(() => {
+    if (!data.icon || iconProcessing?.status !== 'pending') return;
+    return watchProcessing([data.icon.id], () => void invalidateAll());
+  });
   const iconFiles = $derived(
     (data.icon?.variants ?? []).filter((v) =>
       ['favicon', 'apple-touch', 'pwa-192', 'pwa-512'].includes(v.variant),
@@ -67,6 +73,16 @@
           invalid={bad('icon')}
           error={reasonFor('icon')}
         />
+        {#if data.icon && iconFiles.length === 0 && iconProcessing?.status === 'pending'}
+          <p class="text-muted-foreground text-sm" role="status">
+            {m.settings_site_icon_processing()}
+          </p>
+        {:else if data.icon && iconFiles.length === 0 && iconProcessing?.status === 'failed'}
+          <p class="text-destructive text-sm" role="alert">
+            {m.settings_site_icon_failed({ reason: processingErrorText(iconProcessing.error) })}
+            <a href="/media/{data.icon.id}" class="underline">{m.settings_site_icon_open()}</a>
+          </p>
+        {/if}
         {#if iconFiles.length > 0}
           <ul class="flex flex-wrap items-end gap-4">
             {#each iconFiles as file (file.url)}

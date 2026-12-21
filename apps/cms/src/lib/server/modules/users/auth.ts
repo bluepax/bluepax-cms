@@ -1,7 +1,7 @@
 // Login, lockout and sessions, see docs/spec/README.md chapters 3, 9 and 13:
 // Argon2id passwords, optional TOTP, 5 failures in 15 minutes lock the account for 15 minutes,
 // sessions are stored in the database and expire 7 days after the last activity.
-import { schema, type Database } from '@bluepax/db';
+import { schema, type Database, type Executor } from '@bluepax/db';
 import { and, asc, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import { decrypt, randomToken, sha256Hex } from '../../security/crypto.ts';
 import { verifyAgainstDummy, verifyPassword } from '../../security/password.ts';
@@ -27,10 +27,27 @@ export interface AuthUser {
   role: { id: string; key: string; name: string };
   permissions: ReadonlySet<string>;
   totpEnabled: boolean;
+  /**
+   * Optional modules that are switched off, set for each request (hooks.server.ts). Their
+   * permission points do not count for anyone, administrators included (chapter 3, "模块开关").
+   */
+  inactiveModules?: ReadonlySet<string>;
 }
 
-/** The admin role holds every permission, including those of modules added later. */
-export function can(user: Pick<AuthUser, 'role' | 'permissions'>, permission: string): boolean {
+/** The module ID in front of a permission point's dot (`<moduleId>.<action>`). */
+export function permissionModule(permission: string): string {
+  return permission.slice(0, Math.max(permission.indexOf('.'), 0));
+}
+
+/**
+ * The admin role holds every permission, including those of modules added later. Nobody holds
+ * the permissions of a module that is switched off; the role keeps them for when it is back.
+ */
+export function can(
+  user: Pick<AuthUser, 'role' | 'permissions' | 'inactiveModules'>,
+  permission: string,
+): boolean {
+  if (user.inactiveModules?.has(permissionModule(permission))) return false;
   return user.role.key === ADMIN_ROLE || user.permissions.has(permission);
 }
 
@@ -69,7 +86,9 @@ export type LoginResult =
   | { kind: 'ok'; userId: string }
   | { kind: 'totp'; userId: string }
   | { kind: 'invalid' }
-  | { kind: 'locked'; until: Date };
+  | { kind: 'locked'; until: Date }
+  /** Second step only: the password was changed after the first one. */
+  | { kind: 'expired' };
 
 async function recordFailure(db: Database, userId: string, now: Date): Promise<void> {
   const windowStart = new Date(now.getTime() - LOCK_WINDOW_MS);
@@ -124,18 +143,23 @@ export async function checkCredentials(
   return { kind: 'ok', userId: user.id };
 }
 
-/** Second step of a login with TOTP. A wrong code counts as a failed login. */
+/**
+ * Second step of a login with TOTP. A wrong code counts as a failed login. The first step, at
+ * `passwordCheckedAt`, only counts while the password it checked is still the account's.
+ */
 export async function checkTotpLogin(
   db: Database,
   userId: string,
   code: string,
   now: Date,
   encryptionKey: Buffer,
+  passwordCheckedAt: Date,
 ): Promise<LoginResult> {
   const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId));
   if (!user || user.disabledAt || !user.totpEnabledAt || !user.totpSecret) {
     return { kind: 'invalid' };
   }
+  if (user.passwordChangedAt > passwordCheckedAt) return { kind: 'expired' };
   if (user.lockedUntil && user.lockedUntil > now)
     return { kind: 'locked', until: user.lockedUntil };
   const step = verifyTotp(decrypt(user.totpSecret, encryptionKey), code, now, user.totpLastStep);
@@ -221,7 +245,7 @@ export async function revokeSessionById(db: Database, userId: string, id: string
 
 /** Ends every session of a user, optionally keeping one (the caller's own). */
 export async function revokeUserSessions(
-  db: Database,
+  db: Executor,
   userId: string,
   exceptId?: string,
 ): Promise<void> {

@@ -8,7 +8,7 @@ import {
   type LoginResult,
 } from '#lib/server/modules/users/auth.ts';
 import { loginLimiter } from '#lib/server/modules/users/limits.ts';
-import { getDatabase, encryptionKey, signingKey } from '#lib/server/runtime.ts';
+import { getDatabase, encryptionKey, resetByMail, signingKey } from '#lib/server/runtime.ts';
 import { sign, verifySigned } from '#lib/server/security/crypto.ts';
 import { TOTP_CHALLENGE_COOKIE } from '#lib/server/session-cookie.ts';
 import { signIn } from '#lib/server/sign-in.ts';
@@ -19,12 +19,15 @@ const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 interface Challenge {
   userId: string;
   exp: number;
+  /** When the password was checked. */
+  checkedAt: number;
 }
 
 function readChallenge(event: RequestEvent): Challenge | null {
   const token = event.cookies.get(TOTP_CHALLENGE_COOKIE);
   const challenge = token ? verifySigned<Challenge>(token, signingKey('totp-challenge')) : null;
-  return challenge && challenge.exp > Date.now() ? challenge : null;
+  // `checkedAt` is missing in a challenge from before an upgrade: log in once more.
+  return challenge && challenge.exp > Date.now() && challenge.checkedAt ? challenge : null;
 }
 
 const minutesUntil = (date: Date) => Math.max(1, Math.ceil((date.getTime() - Date.now()) / 60000));
@@ -36,10 +39,12 @@ function rateLimited(event: RequestEvent) {
     : fail(429, { error: 'rate_limited', minutes: Math.ceil(limit.retryAfterMs / 60000) });
 }
 
-async function finishLogin(event: RequestEvent, userId: string): Promise<never> {
+// The page the visitor wanted before the login. The form carries it in a hidden field: the
+// actions are posted to `?/password` and `?/totp`, which have no `next` in the address.
+async function finishLogin(event: RequestEvent, userId: string, form: FormData): Promise<never> {
   event.cookies.delete(TOTP_CHALLENGE_COOKIE, { path: '/login' });
   if (!(await signIn(event, userId))) redirect(303, '/login');
-  redirect(303, safeNext(event.url.searchParams.get('next')));
+  redirect(303, safeNext(field(form, 'next') || event.url.searchParams.get('next')));
 }
 
 async function failed(event: RequestEvent, result: LoginResult, email: string) {
@@ -51,9 +56,14 @@ async function failed(event: RequestEvent, result: LoginResult, email: string) {
   return fail(400, { error: 'invalid', email });
 }
 
-export const load: PageServerLoad = (event) => {
+export const load: PageServerLoad = async (event) => {
   if (event.locals.user) redirect(303, '/');
-  return { totp: readChallenge(event) !== null };
+  return {
+    totp: readChallenge(event) !== null,
+    next: safeNext(event.url.searchParams.get('next')),
+    canReset: await resetByMail(),
+    resetDone: event.url.searchParams.get('reset') === 'done',
+  };
 };
 
 export const actions: Actions = {
@@ -62,15 +72,15 @@ export const actions: Actions = {
     if (limited) return limited;
     const form = await event.request.formData();
     const email = field(form, 'email');
-    const result = await checkCredentials(
-      getDatabase(),
-      email,
-      secretField(form, 'password'),
-      new Date(),
-    );
-    if (result.kind === 'ok') return finishLogin(event, result.userId);
+    const now = new Date();
+    const result = await checkCredentials(getDatabase(), email, secretField(form, 'password'), now);
+    if (result.kind === 'ok') return finishLogin(event, result.userId, form);
     if (result.kind === 'totp') {
-      const challenge: Challenge = { userId: result.userId, exp: Date.now() + CHALLENGE_TTL_MS };
+      const challenge: Challenge = {
+        userId: result.userId,
+        exp: Date.now() + CHALLENGE_TTL_MS,
+        checkedAt: now.getTime(),
+      };
       event.cookies.set(TOTP_CHALLENGE_COOKIE, sign(challenge, signingKey('totp-challenge')), {
         path: '/login',
         httpOnly: true,
@@ -95,8 +105,14 @@ export const actions: Actions = {
       field(form, 'code'),
       new Date(),
       encryptionKey(),
+      // Taken just before the password was checked, so a change in between ends the challenge.
+      new Date(challenge.checkedAt),
     );
-    if (result.kind === 'ok') return finishLogin(event, result.userId);
+    if (result.kind === 'ok') return finishLogin(event, result.userId, form);
+    if (result.kind === 'expired') {
+      event.cookies.delete(TOTP_CHALLENGE_COOKIE, { path: '/login' });
+      return fail(400, { error: 'totp_expired' });
+    }
     if (result.kind === 'locked') {
       event.cookies.delete(TOTP_CHALLENGE_COOKIE, { path: '/login' });
       return fail(423, { error: 'locked', minutes: minutesUntil(result.until) });

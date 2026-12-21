@@ -1,7 +1,6 @@
 // The operations of the Delivery API v1 (docs/spec/README.md chapter 6, docs/adr/0012, 0023,
 // 0024). One table drives the router, the OpenAPI document and the admin's API console.
-// Endpoints that are not built yet (catalog, regions) are not listed, so they answer 404 like the
-// endpoints of a switched-off module.
+// An endpoint that is not listed answers 404, like the endpoints of a switched-off module.
 import { blockJsonSchemas } from '@bluepax/cms-blocks';
 import type { ModuleId } from '@bluepax/core';
 import type { z } from 'zod';
@@ -12,6 +11,9 @@ import {
   authorListSchema,
   authorSchema,
   blockSchemasSchema,
+  catalogCategoryListSchema,
+  catalogItemListSchema,
+  catalogItemSchema,
   eventsRequestSchema,
   eventsResultSchema,
   feedSchema,
@@ -21,6 +23,7 @@ import {
   postSchema,
   previewSchema,
   redirectListSchema,
+  regionListSchema,
   resolutionSchema,
   robotsSchema,
   searchResultsSchema,
@@ -37,9 +40,16 @@ import {
 } from '@bluepax/cms-client/contract';
 import type { DeliveryScope } from '@bluepax/db';
 import { recordNotFound } from '../modules/seo/not-found.ts';
+import {
+  catalogItemForPreview,
+  getCatalogItem,
+  listCatalogCategories,
+  listCatalogItems,
+} from './catalog.ts';
 import { DeliveryError, notFound, type DeliveryContext } from './context.ts';
 import { getPage, pageForPreview } from './pages.ts';
 import { getAuthor, getPost, listAuthors, listPosts, listTerms, postForPreview } from './posts.ts';
+import { getRegions } from './regions.ts';
 import { search } from './search.ts';
 import { feed, llms, redirectList, robots, sitemapIndex, sitemapSegment } from './seo-data.ts';
 import { getSite } from './site.ts';
@@ -127,6 +137,13 @@ const slugPath = (what: string): ParamSpec => ({
   description: `Slug of the ${what} in the requested language`,
   schema: text,
 });
+const typePath: ParamSpec = {
+  name: 'type',
+  in: 'path',
+  required: true,
+  description: 'Key of an enabled catalog type, e.g. `products`',
+  schema: text,
+};
 const slugFilter = (name: string, what: string): ParamSpec => ({
   name,
   in: 'query',
@@ -158,7 +175,7 @@ async function preview(ctx: DeliveryContext, token: string): Promise<HandlerResu
       workingCopy: found.workingCopy,
       page: found.page,
     };
-  } else {
+  } else if (type === 'post') {
     const found = await postForPreview(ctx, id, locale);
     if (!found) throw notFound('post');
     body = {
@@ -167,6 +184,17 @@ async function preview(ctx: DeliveryContext, token: string): Promise<HandlerResu
       status: found.status,
       workingCopy: found.workingCopy,
       post: found.post,
+    };
+  } else {
+    // Nothing of the catalog is given out while its module is off.
+    const found = ctx.active.has('catalog') ? await catalogItemForPreview(ctx, id, locale) : null;
+    if (!found) throw notFound('catalog item');
+    body = {
+      type,
+      expiresAt,
+      status: found.status,
+      workingCopy: found.workingCopy,
+      item: found.item,
     };
   }
   return { body };
@@ -313,6 +341,102 @@ export const OPERATIONS: readonly Operation[] = [
     handler: (ctx, { path, query }) => getAuthor(ctx, path.slug!, query),
   },
   {
+    operationId: 'listRegions',
+    method: 'GET',
+    path: '/regions',
+    module: 'regions',
+    summary: 'Regions with their offices, and the relation types of offices',
+    params: [locale],
+    response: regionListSchema,
+    cache: 'revalidate',
+    handler: (ctx, { query }) => getRegions(ctx, query),
+  },
+  {
+    operationId: 'listCatalogCategories',
+    method: 'GET',
+    path: '/catalog/{type}/categories',
+    module: 'catalog',
+    summary: 'A catalog type and its categories in the editor’s order (not paged)',
+    params: [typePath, locale, slugFilter('slug', 'the category')],
+    response: catalogCategoryListSchema,
+    cache: 'revalidate',
+    handler: (ctx, { path, query }) => listCatalogCategories(ctx, path.type!, query),
+  },
+  {
+    operationId: 'listCatalogItems',
+    method: 'GET',
+    path: '/catalog/{type}/items',
+    module: 'catalog',
+    summary:
+      'Published items of a catalog type as cards, with spec and brand filters and what the list can be filtered by',
+    params: [
+      typePath,
+      locale,
+      ...paging,
+      slugFilter('category', 'items of the category'),
+      {
+        name: 'brand',
+        in: 'query',
+        required: false,
+        description:
+          'Only items of these brands: brand keys, comma-separated or given several times (any of them)',
+        schema: text,
+      },
+      {
+        name: 'spec.{key}',
+        in: 'query',
+        required: false,
+        description:
+          'Only items with one of these options of a filterable enum spec: option keys, comma-separated or given several times, e.g. `spec.material=steel,copper`. Different specs must all match. A parameter that names no filterable enum spec answers 400',
+        schema: text,
+      },
+      {
+        name: 'spec.{key}.min',
+        in: 'query',
+        required: false,
+        description:
+          'Only items whose value of a filterable number spec is at least this, e.g. `spec.flow.min=10`',
+        schema: { type: 'number' },
+      },
+      {
+        name: 'spec.{key}.max',
+        in: 'query',
+        required: false,
+        description: 'Only items whose value of a filterable number spec is at most this',
+        schema: { type: 'number' },
+      },
+      {
+        name: 'q',
+        in: 'query',
+        required: false,
+        description: `Only items whose model or name matches: the model without case, spaces and punctuation (\`a100\` finds \`A-100\`) and with small typing errors, the name by every word (at most ${SEARCH_MAX_LENGTH} characters and ${SEARCH_MAX_TERMS} words)`,
+        schema: { type: 'string', maxLength: SEARCH_MAX_LENGTH },
+      },
+      {
+        name: 'sort',
+        in: 'query',
+        required: false,
+        description:
+          '`order`: the editor’s order (the default); `newest`: by publication; `name`: by name. With `q` and no `sort`, the best match comes first',
+        schema: { type: 'string', enum: ['order', 'newest', 'name'] },
+      },
+    ],
+    response: catalogItemListSchema,
+    cache: 'revalidate',
+    handler: (ctx, { path, query }) => listCatalogItems(ctx, path.type!, query),
+  },
+  {
+    operationId: 'getCatalogItem',
+    method: 'GET',
+    path: '/catalog/{type}/items/{slug}',
+    module: 'catalog',
+    summary: 'A published catalog item with its specs, downloads and related items',
+    params: [typePath, slugPath('item'), locale],
+    response: catalogItemSchema,
+    cache: 'revalidate',
+    handler: (ctx, { path, query }) => getCatalogItem(ctx, path.type!, path.slug!, query),
+  },
+  {
     operationId: 'getBlockSchemas',
     method: 'GET',
     path: '/schema/blocks',
@@ -331,7 +455,7 @@ export const OPERATIONS: readonly Operation[] = [
     path: '/preview/{token}',
     module: 'api',
     summary:
-      'A page or post language version with its unpublished changes, from a signed preview link',
+      'A page, post or catalog item language version with its unpublished changes, from a signed preview link',
     params: [
       {
         name: 'token',

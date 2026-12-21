@@ -21,6 +21,7 @@ import { listAudit } from '../../audit.ts';
 import { activeModules, initializeInstance } from '../../instance.ts';
 import { migrationSetNames, registry } from '../../modules.ts';
 import { deleteMedia, uploadMedia, usagesOf, type MediaContext } from '../media/library.ts';
+import { processMedia } from '../media/processing.ts';
 import { createNavItem, deleteNavItem, listNav } from '../site/navigation.ts';
 import { saveFrontend } from '../site/settings.ts';
 import { InvalidInputError } from '../site/values.ts';
@@ -84,7 +85,7 @@ describe('pages module (unit)', () => {
   });
 
   it('offers the configured blocks that an active module provides', () => {
-    // catalog and regions are not built yet, so their blocks are never on offer in M1.
+    // The catalog brings blocks 7 and 8 (docs/adr/0040), regions block 10.
     const offer = blockOffer(corporate, registry, registry.resolveEnabled(['catalog', 'regions']));
     expect(offer.blocks).toEqual([
       'hero',
@@ -93,17 +94,24 @@ describe('pages module (unit)', () => {
       'steps',
       'stats',
       'logos',
+      'category-entry',
+      'catalog-list',
       'featured-posts',
+      'service-network',
       'latest-posts',
       'contact-cta',
       'rich-text',
     ]);
     const blog = blockOffer(
-      { blocks: { available: ['hero', 'rich-text'] } },
+      { ...corporate, blocks: { available: ['hero', 'rich-text'] } },
       registry,
       registry.resolveEnabled([]),
     );
     expect(blog.blocks).toEqual(['hero', 'rich-text']);
+    // Without their module the blocks are not on offer, whatever the configuration says.
+    const withoutCatalog = blockOffer(corporate, registry, registry.resolveEnabled(['regions']));
+    expect(withoutCatalog.blocks).not.toContain('category-entry');
+    expect(withoutCatalog.blocks).not.toContain('catalog-list');
   });
 
   it('allows the status changes of chapter 3', () => {
@@ -128,6 +136,7 @@ describe('pages module (unit)', () => {
     const offer: BlockOffer = {
       blocks: ['hero', 'rich-text', 'contact-cta'],
       modules: new Set(['pages', 'media']),
+      businessTypes: new Set(['parts']),
     };
     const id = '11111111-1111-4111-8111-111111111111';
 
@@ -205,6 +214,22 @@ describe('pages module (unit)', () => {
       expect(
         parseBlocks([{ type: 'contact-cta', data: { showForm: true } }], withInquiries, new Map()),
       ).toHaveLength(1);
+    });
+
+    it('starts the inquiry form with a business type that is offered', () => {
+      const withInquiries = { ...offer, modules: new Set(['inquiries']) };
+      const block = (businessType: string) => ({
+        type: 'contact-cta',
+        data: { showForm: true, businessType },
+      });
+      const parse = (type: string, stored = new Map()) =>
+        parseBlocks([{ id, ...block(type) }], withInquiries, stored);
+      expect(parse('parts')).toHaveLength(1);
+      expect(() => parse('old')).toThrow(
+        expect.objectContaining({ details: { fields: ['blocks.0.data.businessType'] } }),
+      );
+      // One that was switched off since stays until another is chosen.
+      expect(parse('old', new Map([[id, block('old')]]))).toHaveLength(1);
     });
   });
 });
@@ -390,7 +415,13 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
         expect.objectContaining({ field: `blocks.${saved.blocks[1]!.id}.body`, locale: 'en' }),
       ]),
     );
-    // The OG image was derived for the share image.
+    // The share image was handed to the worker (docs/adr/0028), which derives its OG image.
+    const [pending] = await db
+      .select({ status: schema.media.derivedStatus })
+      .from(schema.media)
+      .where(eq(schema.media.id, imageId));
+    expect(pending!.status).toBe('pending');
+    expect(await processMedia(ctx, imageId, { final: true })).toBe('done');
     const og = await db
       .select({ variant: schema.mediaObjects.variant })
       .from(schema.mediaObjects)

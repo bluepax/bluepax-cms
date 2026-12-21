@@ -1,8 +1,9 @@
-import { richTextMedia } from '@bluepax/cms-blocks';
+import { richTextCatalogItems, richTextMedia } from '@bluepax/cms-blocks';
 import { redirect } from '@sveltejs/kit';
 import { field, requirePermission } from '#lib/server/guard.ts';
-import { exportInstanceConfig } from '#lib/server/instance.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
+import { pickItems } from '#lib/server/modules/catalog/items.ts';
 import { getMediaViews } from '#lib/server/modules/media/library.ts';
 import { authorOptions } from '#lib/server/modules/posts/authors.ts';
 import { postInput } from '#lib/server/modules/posts/forms.ts';
@@ -56,13 +57,19 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     ...(translation ? richTextMedia(translation.body) : []),
     ...(translation?.seo.ogImage ? [translation.seo.ogImage] : []),
   ];
-  const [views, categories, tags, authors, { site }, revisions] = await Promise.all([
+  // Catalog items the post relates to and those its body shows as cards (docs/adr/0040).
+  const itemIds = [
+    ...post.catalogItemIds,
+    ...(translation ? richTextCatalogItems(translation.body) : []),
+  ];
+  const [views, categories, tags, authors, { site }, revisions, items] = await Promise.all([
     getMediaViews(db, storage, mediaIds),
     termOptions(db, 'category'),
     termOptions(db, 'tag'),
     authorOptions(db),
-    exportInstanceConfig(db),
+    instanceSettings(db),
     translation ? postRevisions(db, post.id, locale) : [],
+    itemIds.length > 0 ? pickItems(db, { locale, ids: [...new Set(itemIds)] }) : [],
   ]);
   return {
     post,
@@ -88,6 +95,9 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     frontendBaseUrl: setup.frontendBaseUrl,
     routes: setup.routes,
     options: { categories, tags, authors },
+    items: Object.fromEntries(items.map((item) => [item.id, item])),
+    /** Whether catalog items can be picked: the catalog module is on. */
+    catalog: !user.inactiveModules?.has('catalog'),
     site: { name: site.name, publisher: site.publisher },
     revisions,
     /** Set after a rollback, which redirects back here. */

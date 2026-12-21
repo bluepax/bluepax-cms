@@ -1,0 +1,57 @@
+<script lang="ts">
+  import { enhance } from '$app/forms';
+  import { Button } from '#lib/components/ui/button/index.js';
+  import * as Card from '#lib/components/ui/card/index.js';
+  import { m } from '#lib/paraglide/messages.js';
+  import { localizedName, regionsReason } from '#lib/regions.ts';
+  import { failedFields, keepValues } from '#lib/ui.ts';
+  import Notice from '../../settings/notice.svelte';
+  import RegionForm from '../region-form.svelte';
+  import type { PageProps } from './$types';
+
+  let { data, form }: PageProps = $props();
+  const bad = $derived(failedFields(form, 'update'));
+  const title = $derived(localizedName(data.region.name, data.primaryLanguage));
+  const confirmDelete = (event: Event) => {
+    if (!confirm(m.regions_region_delete_confirm())) event.preventDefault();
+  };
+</script>
+
+<svelte:head>
+  <title>{title} · {m.app_name()}</title>
+</svelte:head>
+
+<a href="/regions" class="text-muted-foreground mb-4 inline-block text-sm">
+  ← {m.regions_title()}
+</a>
+<Notice
+  form={form ?? (data.created ? { saved: 'create' } : null)}
+  texts={{ create: m.regions_region_created() }}
+  reasonText={regionsReason}
+/>
+
+<form method="POST" action="?/update" use:enhance={keepValues} class="max-w-3xl">
+  <Card.Root>
+    <Card.Header><Card.Title>{title}</Card.Title></Card.Header>
+    <Card.Content class="grid gap-4">
+      <RegionForm
+        languages={data.languages}
+        primary={data.primaryLanguage}
+        values={data.region}
+        invalid={bad}
+      />
+      <div class="flex gap-2">
+        <Button type="submit">{m.save()}</Button>
+        <Button
+          type="submit"
+          variant="destructive"
+          formaction="?/delete"
+          formnovalidate
+          onclick={confirmDelete}
+        >
+          {m.regions_region_delete()}
+        </Button>
+      </div>
+    </Card.Content>
+  </Card.Root>
+</form>

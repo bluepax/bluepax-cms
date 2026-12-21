@@ -1,9 +1,11 @@
-import { blockMedia, BLOCK_KEYS, emptyBlockData } from '@bluepax/cms-blocks';
+import { blockCatalogRefs, blockMedia, BLOCK_KEYS, emptyBlockData } from '@bluepax/cms-blocks';
 import { error, redirect } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { field, requirePermission } from '#lib/server/guard.ts';
-import { exportInstanceConfig } from '#lib/server/instance.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
+import { pickItems } from '#lib/server/modules/catalog/items.ts';
+import { catalogOptions } from '#lib/server/modules/catalog/references.ts';
 import { getMediaViews } from '#lib/server/modules/media/library.ts';
 import { unavailableFeatures } from '#lib/server/modules/pages/blocks.ts';
 import { PageError } from '#lib/server/modules/pages/errors.ts';
@@ -34,6 +36,7 @@ import {
 } from '#lib/server/pages-actions.ts';
 import { getDatabase, getJobs } from '#lib/server/runtime.ts';
 import { parseZonedInput } from '#lib/time.ts';
+import { networkOptions } from '#lib/server/modules/regions/references.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
@@ -67,13 +70,27 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
         block.type === 'featured-posts' ? block.data.postIds : [],
       )
     : [];
-  const [views, { site }, postCategories, posts, revisions] = await Promise.all([
-    getMediaViews(db, storage, mediaIds),
-    exportInstanceConfig(db),
-    termOptions(db, 'category'),
-    postIds.length > 0 ? pickPosts(db, { locale, ids: [...new Set(postIds)] }) : [],
-    translation ? pageRevisions(db, page.id, locale) : [],
-  ]);
+  // Catalog items of the catalog list blocks and of the cards in rich text.
+  const itemIds = translation
+    ? translation.blocks.flatMap((block) => blockCatalogRefs(block).items.map((ref) => ref.id))
+    : [];
+  // What the catalog blocks, the selector bar and the cards pick from; null while the module
+  // is off.
+  const withCatalog = setup.offer.modules.has('catalog');
+  const [views, { site, inquiries }, postCategories, posts, revisions, network, catalog, items] =
+    await Promise.all([
+      getMediaViews(db, storage, mediaIds),
+      instanceSettings(db),
+      termOptions(db, 'category'),
+      postIds.length > 0 ? pickPosts(db, { locale, ids: [...new Set(postIds)] }) : [],
+      translation ? pageRevisions(db, page.id, locale) : [],
+      // What the service network block can pick; nothing while the block is not offered.
+      setup.offer.blocks.includes('service-network')
+        ? networkOptions(db)
+        : { entities: [], regions: [] },
+      withCatalog ? catalogOptions(db) : null,
+      itemIds.length > 0 ? pickItems(db, { locale, ids: [...new Set(itemIds)] }) : [],
+    ]);
   return {
     page,
     locale,
@@ -104,7 +121,12 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     routes: setup.routes,
     site: { name: site.name, publisher: site.publisher },
     postCategories,
+    network,
     posts: Object.fromEntries(posts.map((p) => [p.id, p])),
+    catalog,
+    /** For the inquiry form of the contact block. */
+    businessTypes: inquiries.businessTypes,
+    items: Object.fromEntries(items.map((item) => [item.id, item])),
     revisions,
     /** Set after a rollback, which redirects back here. */
     rolledBack: url.searchParams.has('rolledBack'),

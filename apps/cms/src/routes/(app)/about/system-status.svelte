@@ -37,8 +37,12 @@
     worker: m.status_check_worker,
     queues: m.status_check_queues,
     backups: m.status_check_backups,
+    offsite: m.status_check_offsite,
     disk: m.status_check_disk,
     webhooks: m.status_check_webhooks,
+    mail: m.status_check_mail,
+    storageSync: m.status_check_storage_sync,
+    originCheck: m.status_check_origin_check,
     modules: m.status_check_modules,
   };
 
@@ -49,13 +53,42 @@
     failed_jobs: m.status_reason_failed_jobs,
     failed_schedules: m.status_reason_failed_schedules,
     not_configured: m.status_reason_not_configured,
+    disabled: m.status_reason_disabled,
     never_succeeded: m.status_reason_never_succeeded,
     backup_late: m.status_reason_backup_late,
     last_failed: m.status_reason_last_failed,
     low_space: m.status_reason_low_space,
     unavailable: m.status_reason_unavailable,
     failed_deliveries: m.status_reason_failed_deliveries,
+    failed_inquiry_deliveries: m.status_reason_failed_inquiry_deliveries,
+    failed_mails: m.status_reason_failed_mails,
+    not_enabled: m.status_reason_not_enabled,
+    backfilling: m.status_reason_backfilling,
+    paused: m.status_reason_paused,
+    sync_failed: m.status_reason_sync_failed,
+    sync_stalled: m.status_reason_sync_stalled,
+    verify_unrecoverable: m.status_reason_verify_unrecoverable,
+    never_checked: m.status_reason_never_checked,
+    outdated: m.status_reason_outdated,
+    check_failed: m.status_reason_check_failed,
+    mismatch: m.status_reason_mismatch,
+    unreachable: m.status_reason_unreachable,
+    stale: m.status_reason_stale,
   };
+
+  /** Codes that mean something else for one check (docs/adr/0032). */
+  const checkReasons: Partial<Record<SystemCheckName, Record<string, () => string>>> = {
+    offsite: {
+      not_enabled: m.status_reason_offsite_not_enabled,
+      backups_disabled: m.status_reason_offsite_backups_disabled,
+      untested: m.status_reason_offsite_untested,
+      never_succeeded: m.status_reason_offsite_never_succeeded,
+      offsite_late: m.status_reason_offsite_late,
+      last_failed: m.status_reason_offsite_last_failed,
+    },
+  };
+  const reasonText = (name: SystemCheckName, code: string) =>
+    (checkReasons[name]?.[code] ?? reasons[code])?.() ?? code;
 
   const uses: Record<string, () => string> = {
     uploads: m.status_disk_uploads,
@@ -119,6 +152,25 @@
             : m.status_backups_none(),
         ];
       }
+      case 'offsite': {
+        const { enabled, bucket, newest, lastSuccess } = checks.offsite;
+        if (!enabled) return [];
+        const lines = [
+          newest
+            ? m.status_offsite_newest({ file: newest.file, date: formatDate(newest.takenAt) })
+            : m.status_offsite_none(),
+        ];
+        if (lastSuccess) {
+          lines.push(
+            m.status_offsite_last({
+              date: formatDate(lastSuccess.finishedAt),
+              count: String(lastSuccess.uploaded),
+            }),
+          );
+        }
+        if (bucket) lines.push(m.status_offsite_bucket({ bucket }));
+        return lines;
+      }
       case 'disk':
         return checks.disk.volumes.map((volume) =>
           m.status_disk_volume({
@@ -128,17 +180,103 @@
           }),
         );
       case 'webhooks': {
-        const { configured, last24h } = checks.webhooks;
-        if (!configured && last24h.delivered + last24h.failed + last24h.pending === 0) {
-          return [m.status_webhooks_off()];
+        const { configured, last24h, inquiries } = checks.webhooks;
+        const lines =
+          !configured && last24h.delivered + last24h.failed + last24h.pending === 0
+            ? [m.status_webhooks_off()]
+            : [
+                m.status_webhooks_detail({
+                  delivered: String(last24h.delivered),
+                  failed: String(last24h.failed),
+                  pending: String(last24h.pending),
+                }),
+              ];
+        if (inquiries) {
+          lines.push(
+            m.status_webhooks_inquiries({
+              addresses: String(inquiries.addresses),
+              delivered: String(inquiries.last24h.delivered),
+              failed: String(inquiries.last24h.failed),
+              pending: String(inquiries.last24h.pending),
+            }),
+          );
+        }
+        return lines;
+      }
+      case 'mail': {
+        const { configured, last24h } = checks.mail;
+        if (!configured && last24h.sent + last24h.failed + last24h.pending === 0) {
+          return [m.status_mail_off()];
         }
         return [
-          m.status_webhooks_detail({
-            delivered: String(last24h.delivered),
+          m.status_mail_detail({
+            sent: String(last24h.sent),
             failed: String(last24h.failed),
             pending: String(last24h.pending),
           }),
         ];
+      }
+      case 'storageSync': {
+        const sync = checks.storageSync;
+        if (sync.mode === 'local') return [];
+        const lines = [
+          m.status_storage_sync_detail({
+            pending: String(sync.pending),
+            failed: String(sync.failed),
+          }),
+        ];
+        if (sync.backfill && !sync.backfill.completedAt) {
+          lines.push(
+            m.status_storage_sync_backfill({
+              synced: String(sync.backfill.synced),
+              total: String(sync.backfill.total),
+            }),
+          );
+        }
+        if (sync.lastSyncedAt) {
+          lines.push(m.status_storage_sync_last({ date: formatDate(sync.lastSyncedAt) }));
+        }
+        lines.push(
+          m.status_storage_sync_origin({
+            origin: sync.origin === 'r2' ? m.media_origin_r2() : m.media_origin_local(),
+          }),
+        );
+        if (sync.verification) {
+          lines.push(m.status_storage_sync_verified({ date: formatDate(sync.verification.at) }));
+        }
+        return lines;
+      }
+      case 'originCheck': {
+        const { latest, running } = checks.originCheck;
+        const lines: string[] = [];
+        if (latest) {
+          lines.push(
+            m.status_origin_check_last({
+              date: formatDate(latest.at),
+              pages: String(latest.pages),
+              failed: String(latest.pagesFailed),
+              addresses: String(latest.counts?.addresses ?? 0),
+            }),
+          );
+          if (latest.counts) {
+            const counts = latest.counts;
+            lines.push(
+              m.status_origin_check_shares({
+                local: String(counts.local),
+                proxied: String(counts.proxied),
+                r2: String(counts.r2),
+                other: String(counts.other - counts.proxied),
+              }),
+              m.status_origin_check_problems({
+                mismatch: String(counts.mismatch),
+                unreachable: String(counts.unreachable),
+                stale: String(counts.stale),
+              }),
+            );
+          }
+        }
+        if (running) lines.push(m.status_origin_check_running());
+        return lines;
       }
       case 'modules':
         return [checks.modules.enabled.join(', ')];
@@ -149,7 +287,7 @@
     (Object.keys(names) as SystemCheckName[]).map((name) => ({
       name,
       status: status.checks[name].status,
-      reasons: (status.checks[name].reasons as string[]).map((r) => reasons[r]?.() ?? r),
+      reasons: (status.checks[name].reasons as string[]).map((r) => reasonText(name, r)),
       details: details(name),
     })),
   );

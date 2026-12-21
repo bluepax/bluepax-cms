@@ -64,12 +64,25 @@ describe('media access', () => {
       './+page.server.ts',
       './[id]/+page.server.ts',
       './picker/+server.ts',
+      './processing/+server.ts',
       './storage/+page.server.ts',
+      './storage/checks/[id]/+page.server.ts',
     ]);
-    expect(handlers.filter((h) => h.method === 'POST').length).toBe(8);
+    expect(handlers.filter((h) => h.method === 'POST').length).toBe(19);
     expect(storage.map((h) => h.name)).toEqual([
       './storage/+page.server.ts load',
       './storage/+page.server.ts ?/save',
+      './storage/+page.server.ts ?/r2Save',
+      './storage/+page.server.ts ?/r2Test',
+      './storage/+page.server.ts ?/r2Remove',
+      './storage/+page.server.ts ?/mirrorEnable',
+      './storage/+page.server.ts ?/mirrorDisable',
+      './storage/+page.server.ts ?/originR2',
+      './storage/+page.server.ts ?/originLocal',
+      './storage/+page.server.ts ?/verifyStart',
+      './storage/+page.server.ts ?/checkStart',
+      './storage/+page.server.ts ?/mirrorRetry',
+      './storage/checks/[id]/+page.server.ts load',
     ]);
   });
 

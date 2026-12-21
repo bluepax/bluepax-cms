@@ -1,18 +1,27 @@
 // Slugs of pages (docs/spec/README.md chapters 2 and 6): lowercase Latin, unique per language,
-// and never one of the reserved slugs — those of the instance configuration's frontend section
-// plus the fixed segments of the route templates (`blog`, `authors`, ...).
+// and never one of the reserved slugs — those of the instance configuration's frontend section,
+// the fixed segments of the route templates (`blog`, `authors`, ...) and the keys of the catalog
+// types, which are the first segment of every catalog address (docs/adr/0039).
 import { isSlug } from '@bluepax/core';
 import { schema, type Executor } from '@bluepax/db';
 import { routeFixedSegments } from '@bluepax/presets';
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
+import { catalogTypeKeys } from '../../content/routes.ts';
 import { copiesUsingSlugs, copiesWithSlug } from '../../content/working-copies.ts';
-import { exportInstanceConfig } from '../../instance.ts';
+import { instanceSettings } from '../../instance.ts';
 import { PageError } from './errors.ts';
 
-/** Reserved slugs: the configured ones (frontend section) and the route templates' segments. */
+/**
+ * Reserved slugs: the configured ones (frontend section), the route templates' segments and the
+ * keys of the catalog types, enabled or not and whether the catalog module is on or off.
+ */
 export async function reservedSlugs(db: Executor): Promise<Set<string>> {
-  const config = await exportInstanceConfig(db);
-  return new Set([...config.frontend.reservedSlugs, ...routeFixedSegments(config.frontend.routes)]);
+  const config = await instanceSettings(db);
+  return new Set([
+    ...config.frontend.reservedSlugs,
+    ...routeFixedSegments(config.frontend.routes),
+    ...(await catalogTypeKeys(db)),
+  ]);
 }
 
 /**

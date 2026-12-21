@@ -2,9 +2,9 @@
 // docs/adr/0022), without Zod, so the runtime entry and the contract share them.
 
 /**
- * Events the CMS sends to the frontend, `<object>.<event>`. `media.origin_changed` (M3) and
- * `redirects.updated` (seo) are listed for completeness; receivers should ignore events they do not
- * know, since v1 may add more.
+ * Events the CMS sends to the frontend, `<object>.<event>`. `media.origin_changed` comes with
+ * `allPaths`: media URLs moved between the CMS and R2, so everything is refreshed. Receivers should
+ * ignore events they do not know, since v1 may add more.
  */
 export const WEBHOOK_EVENTS = [
   'content.published',
@@ -14,7 +14,10 @@ export const WEBHOOK_EVENTS = [
   'site.updated',
   'media.origin_changed',
   'media.replaced',
+  'media.processed',
   'redirects.updated',
+  'regions.updated',
+  'catalog.updated',
   'webhook.test',
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
@@ -26,6 +29,7 @@ export const WEBHOOK_CONTENT_TYPES = [
   'postCategory',
   'tag',
   'author',
+  'catalogItem',
   'media',
 ] as const;
 export type WebhookContentType = (typeof WEBHOOK_CONTENT_TYPES)[number];

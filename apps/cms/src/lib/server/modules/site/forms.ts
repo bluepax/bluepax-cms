@@ -156,7 +156,8 @@ export function locationInput(form: FormData, languages: readonly string[]): Loc
 
 /**
  * A menu item. The `link` field names what the item links to: `page:<id>`, `category:<id>`,
- * `post:<id>`, or empty for the URL field (a heading when that is empty too).
+ * `post:<id>`, `catalogType:<id>`, `catalogCategory:<id>`, `catalogItem:<id>`, or empty for the
+ * URL field (a heading when that is empty too).
  */
 export function navItemInput(form: FormData, languages: readonly string[]): NavItemInput {
   const link = text(form, 'link');
@@ -171,6 +172,9 @@ export function navItemInput(form: FormData, languages: readonly string[]): NavI
     pageId: kind === 'page' ? id : null,
     postCategoryId: kind === 'category' ? id : null,
     postId: kind === 'post' ? id : null,
+    catalogTypeId: kind === 'catalogType' ? id : null,
+    catalogCategoryId: kind === 'catalogCategory' ? id : null,
+    catalogItemId: kind === 'catalogItem' ? id : null,
     newTab: checked(form, 'newTab'),
     sortOrder: integer(form, 'sortOrder'),
   };

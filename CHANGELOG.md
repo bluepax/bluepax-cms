@@ -2,6 +2,243 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.0.0-beta.90 - 2026-12-21
+
+### Features
+
+- **storage:** Add the r2 driver and a local s3 emulator
+- **media:** Connect and test cloudflare r2 in the storage settings
+- **db:** Track the derived files of media
+- **jobs:** Add the image queue
+- **media:** Make derived files in the worker
+- **media:** Show the processing of derived files
+- **db:** Track mirror uploads and deletions of media
+- **storage:** Keep Content-Disposition with R2 objects
+- **jobs:** Add the mirror queue
+- **presets:** Allow the mirror storage mode
+- **media:** Strip external references from SVG files
+- **cms-client:** Describe the storage sync check
+- **media:** Mirror media to R2 in the worker
+- **media:** Show and switch the R2 mirror
+- **presets:** Add the media distribution origin to the storage config
+- **db:** Record full verifications of media against R2
+- **jobs:** Add the verify queue for full verifications
+- **media:** Switch the media origin between the CMS and R2
+- **media:** Verify local storage against R2
+- **cms:** Report the media origin and the latest verification
+- **media:** Switch the origin and run full verifications in the admin
+- **minimal-site:** Allow both media prefixes in the CSP
+- **db:** Record origin checks of the frontend
+- **jobs:** Add the origin-check queue
+- **cms-client:** Describe the origin check in the management contract
+- **media:** Check which origin the frontend's media come from
+- **api:** Start and read origin checks through the management api
+- **cms:** Show origin checks on the storage and about pages
+- **jobs:** Encrypt the daily backups and sync them off-site
+- **cms:** Switch daily backups off and set up the off-site backup
+- **cms:** Ship a command to restore from the off-site backup
+- **core:** Let manifests declare conversion events
+- **db:** Record when the editor role got a module's permissions
+- **presets:** Add the tracking section to the instance configuration
+- **cms-client:** Add tracking to the site contract
+- **cms:** Switch optional modules on and off in the admin
+- **tracking:** Add the tracking module
+- **minimal-site:** Output the tracking code under a nonce
+- **db:** Add the regions and regional offices tables
+- **presets:** Keep the relation types of offices in the instance config
+- **cms-blocks:** Give the service network block its fields
+- **cms-client:** Add listRegions and the regions.updated event
+- **regions:** Manage regions and offices and deliver the service network
+- **minimal-site:** Render the service network block
+- **db:** Add the catalog tables
+- **presets:** Keep the catalog definitions in the instance config
+- **catalog:** Manage catalog types, categories, items, specs and brands
+- **site:** Let the admin choose the available blocks
+- **presets:** Add the route templates of the catalog
+- **db:** Add the model key of catalog items
+- **cms-client:** Read the catalog and verify its previews
+- **catalog:** Deliver the catalog at addresses of its own
+- **minimal-site:** Show the catalog's type, category and item pages
+- **cms-blocks:** Let rich text hold catalog item cards
+- **cms-client:** Describe catalog blocks, cards and related items
+- **catalog:** Show the catalog in pages, posts and menus
+- **minimal-site:** Render catalog blocks, cards and the selector bar
+- **db:** Store the address of a language that goes offline
+- **db:** Add the mail log and password resets
+- **jobs:** Add the mail queue
+- **cms:** Send mail and reset passwords by mail
+- **cms:** Report mail in the system status
+- **presets:** Add the inquiries section
+- **db:** Add inquiries, their notes and the form key
+- **cms-client:** Describe, check and submit the inquiry form
+- **inquiries:** Take, list and export inquiries
+- **db:** Add the routing rules of inquiries
+- **presets:** Configure who is told about an inquiry
+- **cms-client:** Remember where a visitor came from
+- **inquiries:** Route inquiries and mail their recipients
+- **minimal-site:** Show the inquiry form and pass inquiries on
+- **minimal-site:** Note the page an inquiry was written from
+- **db:** Note when an inquiry left the spam and what was submitted
+- **cms:** Page the mail log and send all failed mails again
+- **inquiries:** Mail inquiries to addresses only
+- **inquiries:** Push new inquiries to chat bots and other systems
+- **inquiries:** Count inquiry pushes in the system status
+- **cms-client:** Read content and inquiries with the management client
+- **api:** Read content and inquiries through the Management API
+- **cms-client:** Allow a null visitor and export the search limits
+- **db:** Index publications and copies in review for the admin home
+- **dashboard:** Show what needs attention on the admin home
+
+### Bug fixes
+
+- **cms:** Ask on the submit button so cancel stops enhanced forms
+- **cms:** Word the origin check counts as label and number
+- **cms:** Say what the off-site status counts before the first copy
+- **cms:** Give the off-site copies in R2 as label and number
+- **storage:** Ask R2 for the stored bytes, not a compressed answer
+- **media:** Say that cached copies keep the old cache lifetime
+- **catalog:** Count only the spec values an item shows as in use
+- **catalog:** Publish an item only in languages its category has
+- **catalog:** Keep the item editor's side controls from breaking the form
+- **catalog:** Give roles with part of the catalog a menu entry
+- **catalog:** Keep redirects and webhooks right for moved addresses
+- **api:** Answer 400 to U+0000 and find nothing for a slug that is too long
+- **cms-client:** Export the types of the selector bar and category cards
+- **minimal-site:** Keep the categories of a type page that only has a page number
+- **cms:** Redirect the old address of an author page that was switched off
+- **cms:** Refuse null characters in admin requests
+- **cms-client:** Count a line break of a posted form once
+- **inquiries:** Do not forbid the answer a mail asks for
+- **cms-client:** Make a repeated submission safe and keep the campaign
+- **inquiries:** Lose and repeat nothing when inquiries are handled
+- **minimal-site:** Say what is known about an inquiry without an answer
+- **inquiries:** Warn only of failed pushes that can be sent again
+- **inquiries:** Defuse mentions after cleaning and fit Feishu's whole body
+- **inquiries:** Keep inquiries and resends safe from deleted addresses
+- **api:** Give null for hits without a working copy and search in one pass
+- **posts:** Show the menu entry to roles with only categories or authors
+- **users:** Open the requested page after the login
+- **cms:** Lock outbox rows in id order in the daily clean-up
+- **cms:** Keep the admin menu on one scrolling row on narrow screens
+- **cms:** Show every admin time in the site time zone
+
+### Performance
+
+- **jobs:** Work through image and mirror backlogs without waiting for each poll
+- **cms:** Read the settings, not the dictionaries, on a request
+- **catalog:** Search models and names through their indexes
+
+### Refactoring
+
+- **cms:** Share the hand-over and clean-up of the webhook outbox
+
+### Documentation
+
+- Plan M3 and specify the R2 connection
+- Document the r2 setup and record its acceptance
+- Specify image jobs and record the decisions
+- **deploy:** Describe the image jobs and their concurrency
+- Record the image jobs acceptance
+- Specify media mirroring and record the decisions
+- **deploy:** Describe mirroring media to R2
+- Record the R2 mirror acceptance
+- Specify the media origin switch and full verification
+- **deploy:** Describe the media origin and full verification
+- Record the media origin acceptance
+- Specify the frontend origin check
+- Note how the origin check counts and reads pages
+- **deploy:** Describe the frontend origin check
+- Record the acceptance of the origin check
+- Specify the backup switch and the encrypted off-site backup
+- **deploy:** Describe the off-site backup and its restore
+- **deploy:** Sync once after restoring from the off-site backup
+- Record the acceptance of the off-site backup
+- **deploy:** Describe Cloudflare's cached copies and its HEAD answers
+- Record the fixes from accepting M3 on real R2
+- Record the acceptance of M3 on real R2
+- Specify the module switches and the tracking settings
+- Record the acceptance of the module switches and tracking
+- Specify regions, offices and the service network block
+- Record the decisions and the acceptance of regions and offices
+- Align the tables of the M4 acceptance record
+- Specify the catalog's data, admin and available blocks
+- Record the decisions and the acceptance of the catalog admin
+- Record the catalog review, its decisions and its checks
+- Fill in the test counts of the catalog review
+- Specify the delivery of the catalog
+- Record the acceptance of the catalog's delivery
+- Specify the catalog in pages, posts and menus
+- Record the acceptance of the catalog's embeds
+- Decide what moves while catalog content is offline or switched off
+- Record the acceptance of the catalog delivery fixes
+- Record the fixes of the review leftovers
+- Specify mail and password reset by mail
+- Record mail, its setup and its acceptance
+- **inquiries:** Specify inquiries and record the decisions
+- **inquiries:** Record the acceptance of the first part and the setup
+- **inquiries:** Settle business types, routing and mails
+- **inquiries:** Record routing, mails and the form
+- **inquiries:** Record the acceptance of the second part
+- **inquiries:** Specify the fixes of the mail and inquiries review
+- **inquiries:** Record the fixes of the mail and inquiries review
+- **inquiries:** Mail inquiries to addresses only
+- **inquiries:** Record that only addresses get the mail of inquiries
+- **inquiries:** Specify inquiry webhooks and their templates
+- **deploy:** How to set up inquiry pushes to chat bots
+- **inquiries:** Record the acceptance of inquiry pushes
+- **inquiries:** Record the review fixes of inquiry pushes
+- **api:** Specify reading content and inquiries through the Management API
+- **api:** Record the acceptance of reading content and inquiries
+- **api:** Limit the admin search and fix the wording of 409
+- **api:** Record the review fixes of reading content and inquiries
+- **dashboard:** Describe the cards and reminders of the admin home
+- **dashboard:** Record the decisions and acceptance of the admin home
+- **cms-client:** Say that an empty type list searches every type
+- **cms:** Show admin times in the site time zone and keep the narrow menu on one row
+- **cms:** Record the M4 acceptance and what moves to the online stage
+
+### Other
+
+- Run the s3 emulator in the test and e2e jobs
+- Check the r2 connection end to end
+- Check derived files end to end
+- **deps:** Bump the minor-and-patch group with 4 updates
+- Check the R2 mirror end to end
+- **api:** Pin each webhook delivery the e2e test waits for
+- **media:** Cover the media origin and full verification
+- **media:** Cover the media origin end to end
+- **media:** Check R2 URLs by their full prefix
+- **media:** Cover the origin check end to end
+- **cms:** Refuse submit listeners next to use:enhance
+- **cms:** Cancel and confirm each destructive admin form end to end
+- **media:** Read only the first 2 MB of a frontend page
+- **api:** Refuse a management request body over 64 KB
+- **deps:** Bump the minor-and-patch group across 1 directory with 8 updates
+- **cms:** Cover the off-site backup and the backup switch end to end
+- **cms:** Cover the module switches and tracking end to end
+- **cms:** Cover regions, offices and the service network end to end
+- **cms:** Cover the catalog admin and the available blocks end to end
+- **cms:** Cover the catalog review fixes end to end
+- **cms:** Cover the catalog's delivery end to end
+- **cms:** Cover the catalog in pages, posts and menus end to end
+- **cms:** Wait for the new entry, not for a notice that is already there
+- **cms:** Keep the origin check tests independent of the machine's load
+- **cms:** Cover mail and password reset end to end
+- **cms:** Look for raw tags in mails without a regular expression
+- **inquiries:** Cover the form key, submissions and handling end to end
+- **inquiries:** Cover routing, mails and the form end to end
+- **inquiries:** Cover the fixes of the review end to end
+- **minimal-site:** Drop comments from the form without a regular expression
+- **inquiries:** Expect addresses as the only recipients
+- **inquiries:** Cover inquiry pushes and who may set them up
+- **inquiries:** Push inquiries end to end and list the new queue
+- **inquiries:** Make room for the push spec's Delivery Token
+- **deps:** Bump the minor-and-patch group with 15 updates
+- **api:** Cover reading content and inquiries end to end
+- **api:** Check all nine operations and the working copies of hits
+- **cms:** Cover the admin home for each account, module and preset
+- **cms:** Expect the page asked for after the two-step login
+
 ## 1.0.0-beta.56 - 2026-12-10
 
 ### Documentation

@@ -33,6 +33,8 @@ frontend:
   # Route templates (spec chapter 6): the CMS builds every frontend address from them and the
   # frontend implements the same routes. Placeholders {locale} (always first) and {slug}; the
   # other segments are fixed and reserved as slugs. Templates left out keep these defaults.
+  # The catalog's three templates also take {type} (the key of a catalog type, e.g. products)
+  # and {category} (the slug of a category); they are used while the catalog module is on.
   routes:
     home: /{locale}
     page: /{locale}/{slug}
@@ -40,6 +42,9 @@ frontend:
     postCategory: /{locale}/blog/category/{slug}
     tag: /{locale}/blog/tag/{slug}
     author: /{locale}/authors/{slug}
+    catalogType: /{locale}/{type}
+    catalogCategory: /{locale}/{type}/{category}
+    catalogItem: /{locale}/{type}/{category}/{slug}
   # Paths of fixed frontend sections that pages and posts may not use as slugs. The fixed
   # segments of the route templates (blog, authors, ...) are reserved on top.
   reservedSlugs: [search]
@@ -61,7 +66,12 @@ blocks:
     - contact-cta
     - rich-text
 storage:
+  # `local`; an export of a mirrored instance says `mirror` (local + Cloudflare R2), but a new
+  # instance always starts `local`: R2 is connected and mirroring enabled in the admin.
   mode: local
+  # Where API media URLs point: `local` (the CMS) or `r2` (only with `mirror`); a new instance
+  # always starts `local` too, R2 becomes the origin in the admin once the backfill is done.
+  origin: local
   # Media cache lifetime in days (Cache-Control max-age), and upload limits per kind in MB.
   cacheDays: 365
   uploadLimitsMb:
@@ -78,6 +88,8 @@ posts:
 backups:
   # Daily full database backup at this time (HH:MM) in the site's time zone. Keeps the latest
   # keepDaily daily backups and, besides them, the Sunday backups of the keepWeekly weeks before.
+  # enabled: false stops the daily backup (and its off-site copy); backups before upgrades still run.
+  enabled: true
   time: '03:00'
   keepDaily: 7
   keepWeekly: 4
@@ -85,3 +97,75 @@ logs:
   # Days the 404 log (reported by the frontend) and the audit log are kept.
   notFoundDays: 90
   auditDays: 365
+tracking:
+  # What the frontend outputs while the tracking module is on (sent with GET /site). The GTM
+  # container ID (GTM-XXXXXXX, '' for none), custom code for the head and the start of the body
+  # (20 KB each, stored as it is), conversion events switched off (all are on by default) and the
+  # https hosts the frontend's Content-Security-Policy may reach (*.example.com for subdomains).
+  gtmContainerId: ''
+  headCode: ''
+  bodyCode: ''
+  disabledEvents: []
+  cspDomains: []
+regions:
+  # Relation types the offices of the regions module choose from: a key (lowercase letters,
+  # digits and hyphens) and a name per content language. Regions and offices themselves are site
+  # data entered in the admin, not configuration.
+  relationTypes:
+    - key: branch
+      label: { zh-CN: 分公司, en: Branch, ar: فرع }
+    - key: distributor
+      label: { zh-CN: 代理商, en: Distributor, ar: موزع }
+    - key: service-partner
+      label: { zh-CN: 服务伙伴, en: Service partner, ar: شريك خدمة }
+inquiries:
+  # The inquiry form. Business types visitors choose from (may be empty): a key and a name per
+  # content language; enabled: false stops offering one without touching earlier inquiries.
+  businessTypes:
+    - key: quotation
+      name: { zh-CN: 询价, en: Quotation, ar: عرض سعر }
+    - key: service
+      name: { zh-CN: 售后服务, en: After-sales service, ar: خدمة ما بعد البيع }
+  # Name and message are always in the form and required. E-mail or phone has to be required.
+  builtIn:
+    company: { enabled: true, required: false }
+    email: { enabled: true, required: true }
+    phone: { enabled: true, required: false }
+    country: { enabled: true, required: false }
+    city: { enabled: false, required: false }
+    businessType: { enabled: true, required: true }
+  # Custom fields in the order of the form. Types: text, textarea, number, date, dateRange,
+  # select, multiSelect, country. min and max limit characters or numbers; businessTypes limits
+  # the field to some types. The key and the type of a field must not change later.
+  fields:
+    - key: quantity
+      type: number
+      label: { zh-CN: 数量, en: Quantity, ar: الكمية }
+      integer: true
+      min: 1
+      businessTypes: [quotation]
+    - key: warranty
+      type: select
+      label: { zh-CN: 是否在保, en: Under warranty, ar: ضمن الضمان }
+      hint: { zh-CN: 见保修卡, en: See the warranty card }
+      businessTypes: [service]
+      options:
+        - { key: in-warranty, label: { zh-CN: 在保, en: 'Yes', ar: نعم } }
+        - { key: expired, label: { zh-CN: 已过保, en: 'No', ar: لا } }
+  # Submissions per visitor address within so many minutes.
+  rateLimit: { max: 5, windowMinutes: 10 }
+  # Public site key of Cloudflare Turnstile ('' for none); its secret key is entered in the admin.
+  turnstileSiteKey: ''
+inquiryRouting:
+  # Who gets the mail about an inquiry: the first rule that matches decides, else `default`. A rule
+  # looks at the business type, the catalog type of the item (`when: catalogType`) or a
+  # single-choice field (`when: field`, with `field: <key>`) and matches any of its values.
+  # `emails` are the people who handle inquiries; they need no account. While `default` has none,
+  # inquiries that match no rule are only kept in the admin. The legal entity of a rule is chosen in
+  # the admin and not exported.
+  rules:
+    - when: businessType
+      values: [service]
+      emails: [service@example.com]
+  # Enter your own address here, e.g. `emails: [sales@example.com]`.
+  default: { emails: [] }

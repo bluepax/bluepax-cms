@@ -166,6 +166,7 @@ describe('instance config', () => {
     const config = configFromPreset({ ...answers, type: 'blog' });
     expect(config.storage).toEqual({
       mode: 'local',
+      origin: 'local',
       cacheDays: 365,
       uploadLimitsMb: { image: 20, document: 50, video: 200 },
     });
@@ -175,6 +176,18 @@ describe('instance config', () => {
     expect(() =>
       validateConfig({ ...config, storage: { mode: 'local', uploadLimitsMb: { video: 0 } } }),
     ).toThrow(/storage.uploadLimitsMb.video/);
+    // An exported configuration of a mirrored instance reads back (docs/adr/0029).
+    expect(validateConfig({ ...config, storage: { mode: 'mirror' } }).storage.mode).toBe('mirror');
+    expect(() => validateConfig({ ...config, storage: { mode: 'r2' } })).toThrow(/storage.mode/);
+    // R2 as the origin only with the mirror (docs/adr/0030).
+    const mirrored = { ...config, storage: { mode: 'mirror', origin: 'r2' } };
+    expect(validateConfig(mirrored).storage.origin).toBe('r2');
+    expect(() => validateConfig({ ...config, storage: { mode: 'local', origin: 'r2' } })).toThrow(
+      /storage.origin/,
+    );
+    expect(() => validateConfig({ ...config, storage: { mode: 'mirror', origin: 'cdn' } })).toThrow(
+      /storage.origin/,
+    );
   });
 
   it('trims trailing slashes of the frontend base URL quickly', () => {
@@ -221,8 +234,12 @@ describe('instance config', () => {
     expect(() => routes({ author: '/authors/{slug}' })).toThrow(
       /frontend\.routes\.author: must start with \/\{locale\}/,
     );
-    expect(() => routes({ catalogItem: '/{locale}/{type}/{category}/{slug}' })).toThrow(
-      /frontend\.routes/,
+    // The catalog's templates (docs/adr/0039) need their own placeholders.
+    expect(routes({ catalogItem: '/{locale}/{type}/{category}/p/{slug}' }).catalogItem).toBe(
+      '/{locale}/{type}/{category}/p/{slug}',
+    );
+    expect(() => routes({ catalogItem: '/{locale}/{type}/{slug}' })).toThrow(
+      /frontend\.routes\.catalogItem: must contain/,
     );
   });
 
@@ -274,6 +291,61 @@ describe('instance config', () => {
   });
 });
 
+describe('inquiries section', () => {
+  const base = configFromPreset({ ...answers, type: 'corporate' });
+  const parse = (inquiries: Record<string, unknown>) =>
+    validateConfig({ ...base, inquiries }).inquiries;
+  const fails = (inquiries: Record<string, unknown>, message: RegExp) =>
+    expect(() => parse(inquiries)).toThrow(message);
+  const text = { key: 'po', type: 'text', label: { en: 'PO' } };
+
+  it('has defaults, also in a file written before it existed', () => {
+    expect(validateConfig({ ...base, inquiries: undefined }).inquiries).toEqual(base.inquiries);
+    expect(base.inquiries).toMatchObject({
+      businessTypes: [],
+      fields: [],
+      rateLimit: { max: 5, windowMinutes: 10 },
+      turnstileSiteKey: '',
+    });
+  });
+
+  it('takes texts in content languages only, whatever the spelling of the tag', () => {
+    expect(
+      parse({ fields: [{ ...text, label: { EN: 'PO', 'zh-hans': '单号' } }] }).fields[0]!.label,
+    ).toEqual({ en: 'PO', 'zh-Hans': '单号' });
+    fails({ fields: [{ ...text, label: { fr: 'x' } }] }, /inquiries.fields.0.label.fr/);
+    fails({ businessTypes: [{ key: 'a', name: { fr: 'x' } }] }, /businessTypes.0.name.fr/);
+  });
+
+  it('refuses definitions that contradict themselves', () => {
+    const types = [{ key: 'a' }, { key: 'b' }];
+    fails({ businessTypes: [{ key: 'a' }, { key: 'a' }] }, /businessTypes.1.key/);
+    fails({ fields: [text, text] }, /fields.1.key/);
+    fails({ fields: [{ ...text, key: 'Upper' }] }, /fields.0.key/);
+    fails({ fields: [{ ...text, type: 'file' }] }, /fields.0.type/);
+    fails({ fields: [{ ...text, type: 'select' }] }, /fields.0.options/);
+    fails({ fields: [{ ...text, options: [{ key: 'x' }] }] }, /fields.0.options/);
+    fails({ fields: [{ ...text, min: 5, max: 4 }] }, /fields.0.max/);
+    fails({ fields: [{ ...text, max: 501 }] }, /fields.0.max/);
+    fails({ fields: [{ ...text, type: 'date', min: 1 }] }, /fields.0.min/);
+    fails({ businessTypes: types, fields: [{ ...text, businessTypes: ['c'] }] }, /businessTypes.0/);
+    fails(
+      {
+        businessTypes: types,
+        builtIn: { businessType: { enabled: false } },
+        fields: [{ ...text, businessTypes: ['a'] }],
+      },
+      /fields.0.businessTypes/,
+    );
+    fails({ builtIn: { email: { required: false } } }, /builtIn.email.required/);
+    expect(
+      parse({ builtIn: { email: { enabled: false }, phone: { required: true } } }).builtIn.phone,
+    ).toEqual({ enabled: true, required: true });
+    fails({ rateLimit: { max: 0 } }, /rateLimit.max/);
+    fails({ turnstileSiteKey: '<script>' }, /turnstileSiteKey/);
+  });
+});
+
 describe('example configs', () => {
   it('stay valid and match their presets', async () => {
     const { readFile } = await import('node:fs/promises');
@@ -292,5 +364,53 @@ describe('example configs', () => {
       // The YAML written by an export reads back to the same configuration.
       expect(parseConfigYaml(stringifyConfig(config))).toEqual(config);
     }
+  });
+});
+
+describe('inquiryRouting section', () => {
+  const base = configFromPreset({ ...answers, type: 'corporate' });
+  const inquiries = {
+    businessTypes: [{ key: 'parts' }],
+    fields: [
+      { key: 'area', type: 'select', label: { en: 'Area' }, options: [{ key: 'north' }] },
+      { key: 'po', type: 'text', label: { en: 'PO' } },
+    ],
+  };
+  const parse = (inquiryRouting: unknown) =>
+    validateConfig({ ...base, inquiries, inquiryRouting }).inquiryRouting;
+  const to = { emails: ['desk@example.com'] };
+
+  it('tells nobody until there is an address, whatever the preset', () => {
+    const empty = { rules: [], default: { emails: [] } };
+    expect(base.inquiryRouting).toEqual(empty);
+    expect(configFromPreset({ ...answers, type: 'blog' }).inquiryRouting).toEqual(empty);
+    expect(parse(undefined)).toEqual(empty);
+    expect(parse({ default: {} })).toEqual(empty);
+    expect(parse({ default: to }).default).toEqual(to);
+    expect(() => parse({ default: { admins: true } })).toThrow(/inquiryRouting.default/);
+  });
+
+  it('takes rules about what the configuration has', () => {
+    const rules = [
+      { when: 'businessType', values: ['parts'], ...to },
+      { when: 'field', field: 'area', values: ['north'], ...to },
+    ];
+    expect(parse({ rules }).rules).toEqual([
+      { when: 'businessType', values: ['parts'], ...to },
+      { when: 'field', field: 'area', values: ['north'], ...to },
+    ]);
+  });
+
+  it.each([
+    [{ when: 'businessType', values: ['nothing'], ...to }, /rules.0.values.0/],
+    [{ when: 'catalogType', values: ['nothing'], ...to }, /rules.0.values.0/],
+    [{ when: 'businessType', field: 'area', values: ['parts'], ...to }, /rules.0.field/],
+    [{ when: 'field', field: 'po', values: ['x'], ...to }, /rules.0.field/],
+    [{ when: 'field', values: ['x'], ...to }, /rules.0.field/],
+    [{ when: 'businessType', values: [], ...to }, /rules.0.values/],
+    [{ when: 'businessType', values: ['parts'] }, /rules.0.emails/],
+    [{ when: 'businessType', values: ['parts'], emails: ['x'] }, /rules.0.emails.0/],
+  ])('refuses %j', (rule, message) => {
+    expect(() => parse({ rules: [rule] })).toThrow(message);
   });
 });

@@ -1,8 +1,8 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { driverConformance } from './conformance.ts';
 import {
   assertValidKey,
   createLocalDriver,
@@ -58,48 +58,21 @@ describe('local driver', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  async function text(stream: ReadableStream<Uint8Array> | null): Promise<string | null> {
-    return stream ? new Response(stream).text() : null;
-  }
+  driverConformance(
+    () => driver,
+    () => '/uploads',
+  );
 
-  it('writes, reads, stats and deletes objects', async () => {
-    const key = `2026/11/${hash}.txt`;
-    expect(await driver.exists(key)).toBe(false);
-    expect(await driver.get(key)).toBeNull();
-    expect(await driver.stat(key)).toBeNull();
-
-    const info = await driver.put(key, new TextEncoder().encode('hello world'), {
-      contentType: 'text/plain',
-    });
-    expect(info).toMatchObject({ key, size: 11 });
-    expect(await driver.exists(key)).toBe(true);
-    expect(await text(await driver.get(key))).toBe('hello world');
-    expect(await text(await driver.get(key, { start: 6, end: 10 }))).toBe('world');
-
-    await driver.put(key, Readable.from([Buffer.from('replaced')]), { contentType: 'text/plain' });
-    expect(await text(await driver.get(key))).toBe('replaced');
-
-    await driver.delete(key);
-    await driver.delete(key);
-    expect(await driver.exists(key)).toBe(false);
-  });
-
-  it('lists objects in key order and skips temporary files', async () => {
+  it('skips its temporary files when listing', async () => {
     const keys = [`2026/11/${hash}.png`, `2026/11/${hash}/w480.webp`, `2026/12/${hash}.pdf`];
-    for (const key of [...keys].reverse()) {
+    for (const key of keys) {
       await driver.put(key, new Uint8Array([1, 2, 3]), { contentType: 'application/octet-stream' });
     }
+    await mkdir(join(root, 'uploads', '.tmp'), { recursive: true });
+    await writeFile(join(root, 'uploads', '.tmp', 'x.part'), 'partial');
     const all: string[] = [];
     for await (const o of driver.list()) all.push(o.key);
     expect(all).toEqual(keys);
-
-    const november: string[] = [];
-    for await (const o of driver.list('2026/11/')) november.push(o.key);
-    expect(november).toEqual(keys.slice(0, 2));
-
-    const variants: string[] = [];
-    for await (const o of driver.list(`2026/11/${hash}/`)) variants.push(o.key);
-    expect(variants).toEqual([keys[1]]);
   });
 
   it('removes empty variant folders on delete', async () => {
@@ -120,14 +93,6 @@ describe('local driver', () => {
     const other = createLocalDriver({ root, publicBaseUrl: 'https://cms.example.com/uploads//' });
     expect(other.publicUrl(`2026/11/${hash}.png`)).toBe(
       `https://cms.example.com/uploads/2026/11/${hash}.png`,
-    );
-  });
-
-  it('builds public URLs and refuses invalid keys', async () => {
-    expect(driver.publicUrl(`2026/11/${hash}.png`)).toBe(`/uploads/2026/11/${hash}.png`);
-    await expect(driver.get('../outside')).rejects.toThrow(StorageKeyError);
-    await expect(driver.put('a/../../b', new Uint8Array(), { contentType: 'x' })).rejects.toThrow(
-      StorageKeyError,
     );
   });
 });

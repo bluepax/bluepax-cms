@@ -4,6 +4,7 @@
   import { beforeNavigate } from '$app/navigation';
   import type { SubmitFunction } from '$app/forms';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
+  import type { PickedItem } from '#lib/components/item-picker.svelte';
   import type { PickedPost } from '#lib/components/post-picker.svelte';
   import PreviewLink from '#lib/components/preview-link.svelte';
   import ScheduleControl from '#lib/components/schedule-control.svelte';
@@ -15,7 +16,11 @@
   import { scheduleBadge, scheduleClass, type ScheduleDetails } from '#lib/schedules.ts';
   import { formatDate } from '#lib/ui.ts';
   import SeoPanel, { type SchemaBase, type SeoState } from '#lib/components/seo-panel.svelte';
-  import BlockEditor, { type EditedBlock } from './block-editor.svelte';
+  import BlockEditor, {
+    type CatalogOptions,
+    type EditedBlock,
+    type NetworkOptions,
+  } from './block-editor.svelte';
 
   // The editor of one language: title, blocks and the SEO panel in one form. The status
   // buttons save the form too, so nothing typed is lost. A published language keeps its live
@@ -52,7 +57,11 @@
     site,
     primary,
     postCategories,
+    network,
     posts: initialPosts,
+    catalog,
+    businessTypes,
+    items: initialItems,
     can,
     canDeleteTranslation,
     timeZone,
@@ -72,7 +81,11 @@
     site: { name: string; publisher: { type: string; name: string } };
     primary: string;
     postCategories: { id: string; names: Record<string, string> }[];
+    network: NetworkOptions;
     posts: Record<string, PickedPost>;
+    catalog: CatalogOptions | null;
+    businessTypes: { key: string; name: Record<string, string>; enabled: boolean }[];
+    items: Record<string, PickedItem>;
     can: { publish: boolean; delete: boolean };
     canDeleteTranslation: boolean;
     /** The site's time zone, for scheduled publications. */
@@ -95,6 +108,8 @@
   let media = $state({ ...initialMedia });
   // svelte-ignore state_referenced_locally
   let posts = $state({ ...initialPosts });
+  // svelte-ignore state_referenced_locally
+  let items = $state({ ...initialItems });
   let dirty = $state(false);
   let submitting = $state(false);
 
@@ -305,8 +320,12 @@
         bind:blocks
         bind:media
         bind:posts
+        bind:items
+        {catalog}
+        {businessTypes}
         {primary}
         {postCategories}
+        {network}
         {offered}
         {templates}
         {hiddenFeatures}

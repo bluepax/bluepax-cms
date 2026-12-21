@@ -1,5 +1,7 @@
-# Development database only. Production compose lives in deploy/ (see docs/spec/README.md chapter 9).
+# Development services only: the database and an S3 emulator standing in for Cloudflare R2
+# (docs/adr/0027). Production compose lives in deploy/ (see docs/spec/README.md chapter 9).
 #   docker compose -f deploy/dev/compose.yaml up -d
+#   pnpm --filter @bluepax/storage dev:bucket    # creates the public dev bucket `bluepax-dev`
 name: bluepax-cms-dev
 
 services:
@@ -19,5 +21,23 @@ services:
       interval: 2s
       retries: 30
 
+  # Versity Gateway (Apache-2.0) on a posix folder. Tests: TEST_S3_ENDPOINT=http://127.0.0.1:7070;
+  # dev server: BLUEPAX_R2_ENDPOINT=http://127.0.0.1:7070 (see .env.example). The same image and
+  # credentials run as a service of the CI jobs `test` and `e2e`.
+  s3:
+    image: versity/versitygw:v1.12.0
+    environment:
+      VGW_BACKEND: posix
+      VGW_BACKEND_ARG: /data
+      VGW_PORT: ':7070'
+      VGW_ARGS: --region auto
+      ROOT_ACCESS_KEY_ID: bluepax
+      ROOT_SECRET_ACCESS_KEY: bluepax-dev-secret
+    ports:
+      - 127.0.0.1:7070:7070
+    volumes:
+      - s3data:/data
+
 volumes:
   pgdata:
+  s3data:

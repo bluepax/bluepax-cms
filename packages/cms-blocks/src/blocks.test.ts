@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   BLOCK_KEYS,
+  blockCatalogRefs,
   blockMedia,
   blockSchemas,
   emptyBlockData,
   isLinkUrl,
   MODULE_BLOCKS,
+  RICH_TEXT_MAX_CARDS,
+  richTextCatalogItems,
   richTextSchema,
+  richTextWithCardsSchema,
   type BlockContent,
 } from './index.ts';
 
@@ -20,6 +24,21 @@ describe('blocks', () => {
     for (const key of BLOCK_KEYS) expect(() => emptyBlockData(key), key).not.toThrow();
     expect(emptyBlockData('cards')).toEqual({ title: '', columns: 3, cards: [] });
     expect(MODULE_BLOCKS.catalog).toEqual(['category-entry', 'catalog-list']);
+  });
+
+  it('lets the service network block show everything or a selection', () => {
+    const network = blockSchemas['service-network'];
+    expect(emptyBlockData('service-network')).toEqual({
+      title: '',
+      showLegalEntities: true,
+      showRegions: true,
+      legalEntityIds: [],
+      regionIds: [],
+    });
+    const id = '0b0e7a3e-6f0c-4f0e-9a43-2f6f2f1f6a01';
+    expect(network.safeParse({ showRegions: false, legalEntityIds: [id] }).success).toBe(true);
+    expect(network.safeParse({ regionIds: ['europe'] }).success).toBe(false);
+    expect(network.safeParse({ offices: [id] }).success).toBe(false);
   });
 
   it('limits buttons, columns and unknown fields', () => {
@@ -70,6 +89,103 @@ describe('blocks', () => {
       { path: 'body', mediaId: image, kind: 'image' },
       { path: 'cards.0.icon', mediaId: image, kind: 'image' },
     ]);
+  });
+
+  it('lists the catalog items, categories and types a block names', () => {
+    const item = '33333333-3333-4333-8333-333333333333';
+    const other = '44444444-4444-4444-8444-444444444444';
+    const category = '55555555-5555-4555-8555-555555555555';
+    const card = (itemId: string) => ({ type: 'catalogItem', attrs: { itemId } });
+    const body = richTextWithCardsSchema.parse({
+      type: 'doc',
+      content: [card(item), { type: 'paragraph' }, card(other), card(item)],
+    });
+    const list = emptyBlockData('catalog-list');
+    expect(list).toEqual({ mode: 'manual', itemIds: [], categoryId: null, limit: 6 });
+    const blocks: BlockContent[] = [
+      { type: 'hero', data: { ...emptyBlockData('hero'), selector: { catalogType: 'products' } } },
+      { type: 'hero', data: emptyBlockData('hero') },
+      { type: 'category-entry', data: { catalogType: 'services' } },
+      { type: 'category-entry', data: emptyBlockData('category-entry') },
+      // Each mode names only its own field; the other one is kept but not shown.
+      { type: 'catalog-list', data: { ...list, itemIds: [other, item], categoryId: category } },
+      {
+        type: 'catalog-list',
+        data: { ...list, mode: 'category', itemIds: [other], categoryId: category },
+      },
+      { type: 'catalog-list', data: { ...list, mode: 'category' } },
+      { type: 'rich-text', data: { ...emptyBlockData('rich-text'), body } },
+      { type: 'text-media', data: { ...emptyBlockData('text-media'), body } },
+    ];
+    const refs = blocks.map(blockCatalogRefs);
+    expect(refs.flatMap((ref, block) => ref.types.map((type) => ({ block, ...type })))).toEqual([
+      { block: 0, path: 'selector.catalogType', key: 'products' },
+      { block: 2, path: 'catalogType', key: 'services' },
+    ]);
+    expect(
+      refs.flatMap((ref, block) => ref.categories.map((entry) => ({ block, ...entry }))),
+    ).toEqual([{ block: 5, path: 'categoryId', id: category }]);
+    expect(refs.flatMap((ref, block) => ref.items.map((entry) => ({ block, ...entry })))).toEqual([
+      { block: 4, path: 'itemIds.0', id: other },
+      { block: 4, path: 'itemIds.1', id: item },
+      // A card that is there twice counts once.
+      { block: 7, path: 'body', id: item },
+      { block: 7, path: 'body', id: other },
+      { block: 8, path: 'body', id: item },
+      { block: 8, path: 'body', id: other },
+    ]);
+  });
+
+  it('limits a catalog list to 24 items and 1–24 by category', () => {
+    const schema = blockSchemas['catalog-list'];
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    expect(schema.safeParse({ itemIds: Array.from({ length: 24 }, (_, n) => id(n)) }).success).toBe(
+      true,
+    );
+    expect(schema.safeParse({ itemIds: Array.from({ length: 25 }, (_, n) => id(n)) }).success).toBe(
+      false,
+    );
+    for (const limit of [0, 25, 2.5])
+      expect(schema.safeParse({ limit }).success, `${limit}`).toBe(false);
+    for (const limit of [1, 24]) expect(schema.safeParse({ limit }).success, `${limit}`).toBe(true);
+    expect(schema.safeParse({ mode: 'latest' }).success).toBe(false);
+  });
+});
+
+describe('rich text with catalog item cards', () => {
+  const item = '33333333-3333-4333-8333-333333333333';
+  const card = (attrs: unknown = { itemId: item }) => ({ type: 'catalogItem', attrs });
+  const doc = (...content: unknown[]) => ({ type: 'doc', content });
+
+  it('keeps cards at the top level, with the item only', () => {
+    const parsed = richTextWithCardsSchema.parse(
+      doc(card({ itemId: item, name: 'A name the editor showed' }), { type: 'paragraph' }),
+    );
+    expect(parsed).toEqual(doc({ type: 'catalogItem', attrs: { itemId: item } }));
+    expect(richTextCatalogItems(parsed)).toEqual([item]);
+    expect(richTextCatalogItems(richTextSchema.parse(doc()))).toEqual([]);
+  });
+
+  it('refuses cards inside other elements, cards of no item and too many cards', () => {
+    const many = (count: number) => doc(...Array.from({ length: count }, () => card()));
+    expect(richTextWithCardsSchema.safeParse(many(RICH_TEXT_MAX_CARDS)).success).toBe(true);
+    for (const [name, value] of Object.entries({
+      'too many': many(RICH_TEXT_MAX_CARDS + 1),
+      'in a quote': doc({ type: 'blockquote', content: [card()] }),
+      'in a list': doc({ type: 'bulletList', content: [{ type: 'listItem', content: [card()] }] }),
+      'in a paragraph': doc({ type: 'paragraph', content: [card()] }),
+      'no uuid': doc(card({ itemId: 'pump' })),
+      'no item': doc(card({})),
+      'with content': doc({ ...card(), content: [{ type: 'paragraph' }] }),
+    })) {
+      expect(richTextWithCardsSchema.safeParse(value).success, name).toBe(false);
+    }
+  });
+
+  it('refuses cards where the field does not take them', () => {
+    expect(richTextSchema.safeParse(doc(card())).success).toBe(false);
+    expect(blockSchemas['rich-text'].safeParse({ body: doc(card()) }).success).toBe(true);
+    expect(blockSchemas['text-media'].safeParse({ body: doc(card()) }).success).toBe(true);
   });
 });
 

@@ -11,7 +11,7 @@ import {
   type ContentStatus,
   type Database,
 } from '@bluepax/db';
-import { freshTestDatabase } from '@bluepax/db/testing';
+import { freshTestDatabase, recordQueries } from '@bluepax/db/testing';
 import { configFromPreset } from '@bluepax/presets';
 import { createLocalDriver, type StorageDriver } from '@bluepax/storage';
 import { eq } from 'drizzle-orm';
@@ -22,6 +22,7 @@ import { listAudit } from '../audit.ts';
 import { emptySeo } from '../content/seo.ts';
 import type { PublishQueue } from '../content/schedules.ts';
 import { activeModules, initializeInstance } from '../instance.ts';
+import { switchModule } from '../module-switches.ts';
 import { migrationSetNames, registry } from '../modules.ts';
 import {
   previewSecret,
@@ -42,6 +43,7 @@ import { runScheduledPublication } from '../scheduled-publishing.ts';
 import { createNavItem } from '../modules/site/navigation.ts';
 import { saveBranding, saveGeneral } from '../modules/site/settings.ts';
 import { InvalidInputError } from '../modules/site/values.ts';
+import { saveTracking } from '../modules/tracking/settings.ts';
 import { SlidingWindowLimiter } from '../security/rate-limit.ts';
 import {
   authorListSchema,
@@ -471,6 +473,20 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
       expect((await call('/site')).response.headers.get('access-control-allow-origin')).toBeNull();
     });
 
+    it('reads the settings for a request, not the definitions kept in tables', async () => {
+      // The post categories and the catalog dictionaries are part of the configuration export
+      // only; a request that has nothing to do with them must not read them (docs/adr/0038).
+      const queries = await recordQueries(() =>
+        call('/schema/blocks', { headers: { origin: FRONTEND } }),
+      );
+      expect(queries.length).toBeGreaterThan(0);
+      expect(
+        queries.filter((text) =>
+          /"(post_categories\w*|catalog_types|categories\w*|spec_\w+|brands)"/.test(text),
+        ),
+      ).toEqual([]);
+    });
+
     it('answers 404 for endpoints that are not built and 405 for wrong methods', async () => {
       for (const path of ['/seo/unknown', '/catalog/products/items', '/regions']) {
         expect(await errorOf(path)).toEqual({ status: 404, code: 'not_found' });
@@ -507,7 +523,12 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
         routes: config.frontend.routes,
         reservedSlugs: [],
       });
-      expect(site.mediaOrigin).toEqual({ driver: 'local', baseUrl: `${CMS}/uploads` });
+      expect(site.mediaOrigin).toEqual({
+        driver: 'local',
+        baseUrl: `${CMS}/uploads`,
+        localBaseUrl: `${CMS}/uploads`,
+        r2BaseUrl: null,
+      });
       expect(site.branding.logo?.url.startsWith(`${CMS}/uploads/`)).toBe(true);
       expect(site.branding.themeColor).toBe('#112233');
       // The About page is not published in Chinese: the item has no address there.
@@ -578,6 +599,76 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
       });
     });
 
+    it('sends the tracking settings while the module is on, and null while it is off', async () => {
+      const active = await activeModules(db, registry);
+      // Nothing set yet: the events of the active modules, all on.
+      expect((await get('/site', siteSchema)).tracking).toEqual({
+        gtmContainerId: null,
+        headCode: '',
+        bodyCode: '',
+        events: ['im_click', 'phone_click', 'email_click', 'search'],
+        cspDomains: [],
+      });
+
+      const headCode =
+        '<script>window.dataLayer = window.dataLayer || [];</script>\n<!-- "quoted" & <b> -->';
+      await saveTracking(
+        db,
+        registry,
+        active,
+        {
+          gtmContainerId: 'gtm-abc1234',
+          headCode,
+          bodyCode: '<noscript><img src="https://px.example.com/p.gif" alt="" /></noscript>',
+          events: ['im_click', 'search'],
+          cspDomains: ['px.example.com', '*.Example.org'],
+        },
+        actor,
+      );
+      const site = await get('/site?locale=zh-CN', siteSchema);
+      expect(site.modules).toContain('tracking');
+      expect(site.tracking).toEqual({
+        gtmContainerId: 'GTM-ABC1234',
+        // As entered: not escaped, sanitised or rewritten.
+        headCode,
+        bodyCode: '<noscript><img src="https://px.example.com/p.gif" alt="" /></noscript>',
+        events: ['im_click', 'search'],
+        // GTM's own host comes first once a container is set.
+        cspDomains: [
+          'https://www.googletagmanager.com',
+          'https://px.example.com',
+          'https://*.example.org',
+        ],
+      });
+
+      // Off (chapter 12): the field is null and the module is not listed; the settings stay.
+      const before = (await call('/site')).response.headers.get('etag');
+      await switchModule(db, registry, { id: 'tracking', enabled: false }, actor);
+      const off = await get('/site', siteSchema);
+      expect(off.tracking).toBeNull();
+      expect(off.modules).not.toContain('tracking');
+      expect((await call('/site')).response.headers.get('etag')).not.toBe(before);
+
+      await switchModule(db, registry, { id: 'tracking', enabled: true }, actor);
+      const again = await get('/site', siteSchema);
+      expect(again.tracking).toEqual({ ...site.tracking });
+      expect(again.modules).toContain('tracking');
+      // Leave nothing behind for the other tests.
+      await saveTracking(
+        db,
+        registry,
+        active,
+        {
+          gtmContainerId: '',
+          headCode: '',
+          bodyCode: '',
+          events: ['im_click', 'phone_click', 'email_click', 'search'],
+          cspDomains: [],
+        },
+        actor,
+      );
+    });
+
     it('delivers published pages only, with blocks, safe HTML and the seo object', async () => {
       const page = await get('/pages/about', pageSchema);
       expect(page.path).toBe('/en/about');
@@ -631,6 +722,11 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
         ),
       ).toEqual(['hello']);
       expect((await get('/posts?category=nothing', postListSchema)).total).toBe(0);
+      // Too long for a slug: no such category, tag or author, not "no filter".
+      for (const filter of ['category', 'tag', 'author']) {
+        const body = await get(`/posts?${filter}=${'x'.repeat(201)}`, postListSchema);
+        expect(body.total, filter).toBe(0);
+      }
       expect((await get('/posts?locale=zh-CN', postListSchema)).total).toBe(0);
       const post = await get('/posts/hello', postSchema);
       expect(post).toMatchObject({

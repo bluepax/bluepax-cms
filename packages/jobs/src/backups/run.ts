@@ -54,9 +54,9 @@ const INTERRUPTED = 'interrupted: the process stopped while the backup was runni
 /**
  * Marks results still `running` that cannot be running any more: an earlier attempt of the
  * same job (its process was killed before it could record the failure), or any attempt
- * older than the backup timeout.
+ * older than the backup timeout. Off-site syncs (docs/adr/0032) share the table and the rule.
  */
-async function markInterrupted(db: Executor, now: Date, jobId?: string): Promise<void> {
+export async function markInterrupted(db: Executor, now: Date, jobId?: string): Promise<void> {
   const set = { status: 'failed', error: INTERRUPTED, finishedAt: now };
   if (jobId) {
     await db

@@ -49,7 +49,8 @@ if (route.status === 200 && route.type === 'post') {
 
 方法与端点一一对应（见英文说明中的表格）：`getSite`、`resolveRoute`（总是返回结果，看 `status` 200 / 301 / 410 / 404）、
 `getPage`、`listPosts`（可按 `category` / `tag` / `author` 过滤）、`getPost`、`listPostCategories`、`listTags`、
-`listAuthors`、`getAuthor`、`getBlockSchemas`、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
+`listAuthors`、`getAuthor`、`listRegions`（regions 模块，关闭时 404）、`listCatalogCategories` / `listCatalogItems` /
+`getCatalogItem`（catalog 模块，关闭时 404）、`getBlockSchemas`、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
 `getRobots`、`getLlms`、`listRedirects`、`getFeed`、`search`（站内搜索，不进响应缓存）、`reportEvents` / `reportNotFound`
 （Event API，需要 `events:write`，从不缓存或重试）、`getOpenApi`（不需要 Token）。
 
@@ -84,10 +85,38 @@ CMS 提供数据，前台输出文件（`docs/adr/0023`）：
   Token 需要 `events:write` 权限；每个 Token 每分钟最多 120 次 Event API 请求，请合并上报（示例前台每 10 秒发一批）。
   CMS 按路径与日期汇总记入 404 日志，不记 IP。
 - `/site` 的 `verification` 是搜索引擎的站点验证标签（在 `<head>` 中输出 `<meta name content>`）。
+- `/site` 的 `tracking` 是追踪设置（追踪模块关闭时为 `null`）：`gtmContainerId`（或 `null`）、`headCode` 与
+  `bodyCode`（管理员填的自定义代码，原样输出，CMS 不清洗）、`events`（开着的转化事件，如 `im_click`、`phone_click`、
+  `email_click`、`search`）、`cspDomains`（前台内容安全策略要放行的 `https://host` 来源；设置了容器 ID 时含 GTM
+  自己的域名）。这些只由前台输出。
+
+### 目录
+
+`type` 是目录类型的标识；`getSite().catalogTypes` 列出已启用的类型及其类型页地址。`listCatalogItems(type, { locale,
+category, brand, specs, q, sort, page, pageSize })` 返回卡片（`items`、`total`）与 `filters`——该类型或品类里在用的品牌
+与可筛选规格，前台据此生成筛选表单。`specs` 按规格标识给条件：选项型给选项标识（多个为“或”），数值型给
+`{ min, max }`；`q` 按型号匹配（`a100` 能找到 `A-100`，容许少量错字）或按名称匹配，带 `q` 的列表不进响应缓存。
+筛选表单的字段名可以直接用接口的参数名（`brand`、`spec.<标识>`、`spec.<标识>.min`、`spec.<标识>.max`、`q`、`sort`），
+再用 `catalogListQuery(url.searchParams)` 把页面的查询串变成这个查询（空字段会被去掉）。指向不可筛选规格的
+`spec.*` 参数答 `400 invalid_query`，`details.parameter` 是参数名。`getCatalogItem(type, slug, { locale })` 一次给出
+目录项的全部内容：规格、图库、资料下载、相关项与 `seo`（JSON-LD 为 `ItemPage`，内含 `Product`）。
+
+页面与文章带着它们要显示的目录数据，前台不用再发请求：
+
+- `category-entry` 区块有 `catalogType` 与 `categories`（名称、简介、封面、`itemCount`、`path`）；`catalog-list` 区块有
+  `items`，与 `listCatalogItems` 的卡片相同；
+- 带选型条的 `hero` 区块有 `selector`：目录类型、它的品类、可筛选的枚举规格及在用的选项。把访客的选择作为 `category`
+  （品类的 slug）与 `spec.<标识>` 发到 `selector.type.path`；类型在该语言没有页面时 `selector` 为 `null`；
+- 富文本里的目录项卡片在 HTML 里（`<aside class="catalog-item-card" data-catalog-item="…">`），自己渲染 JSON 文档的前台
+  可以用 `catalogItems`（按目录项 ID；页面、文章、目录项都有）；
+- 文章有 `relatedItems`，按编辑排的顺序。
+
+只包含该语言已发布的目录项；目录模块关闭时这些都为空。`getSite().navigation` 的菜单项可以指向目录类型、品类或目录项
+（`target.type` 为 `catalogType`、`catalogCategory`、`catalogItem`），该语言没有地址的不输出。
 
 ### 站内搜索
 
-`search({ q, locale, type, page, pageSize })` 在一种语言里搜已发布的页面、文章、分类、标签与公开的作者，`q` 的每个词
+`search({ q, locale, type, page, pageSize })` 在一种语言里搜已发布的页面、文章、分类、标签、公开的作者、目录的品类与目录项，`q` 的每个词
 都要命中（最多 200 个字符、10 个词，即 `SEARCH_MAX_LENGTH`、`SEARCH_MAX_TERMS`；超出答 `400 query_too_long`）。
 不分大小写、重音与阿拉伯文字母变体；中日韩文按相邻两字匹配。每条结果有 `type`、`path`、`title`、`excerpt`、约 160 字的
 `snippet` 和其中命中词的位置 `highlights`（UTF-16 下标）。用 `snippetParts(snippet, highlights)` 切成 `{ text, match }`
@@ -97,9 +126,9 @@ CMS 提供数据，前台输出文件（`docs/adr/0023`）：
 ### Webhook
 
 CMS 把事件（`content.published`、`content.unpublished`、`content.deleted`、`content.slug_changed`、`site.updated`、
-`media.replaced`、`webhook.test` 等）以 JSON（`WebhookPayload`：`event`、`occurredAt`、`contentType`、`contentId`、
-`locale`、受影响的前台路径 `paths`、`allPaths`、`pathChange`）POST 到“接入与 API”里设置的 Webhook 地址，并用
-Webhook 密钥签名。`verifyWebhook()` 以常量时间校验签名，拒绝与本机相差超过 5 分钟的时间戳，并识别 24 小时内见过的
+`regions.updated`、`catalog.updated`、`media.replaced`、`media.processed`、`webhook.test` 等）以 JSON（`WebhookPayload`：`event`、`occurredAt`、
+`contentType`、`contentId`、`locale`、受影响的前台路径 `paths`、`allPaths`、`pathChange`）POST 到“接入与 API”里
+设置的 Webhook 地址，并用 Webhook 密钥签名。`verifyWebhook()` 以常量时间校验签名，拒绝与本机相差超过 5 分钟的时间戳，并识别 24 小时内见过的
 投递 ID（重试或重复投递）：
 
 ```ts
@@ -127,6 +156,64 @@ export async function POST({ request }: { request: Request }) {
 - 签名：`X-BluePax-Signature: sha256=<hex>`，即以密钥的 UTF-8 字节为 key，对 `{X-BluePax-Timestamp}.{请求体}` 计算的
   HMAC-SHA256，每次尝试重新签名。
 
+## 询盘
+
+询盘模块开启时，`getSite()` 的 `inquiryForm` 描述表单（关闭时为 `null`）：`fields` 是按顺序排列的字段，带当前语言的名称、
+选项与限制；`schema` 是 JSON Schema 2020-12；`version` 是表单版本。固定字段的 `label` 为空，“姓名”“邮箱”“留言”这些字由前台
+自己写。浏览器把表单交给前台的服务器，前台服务器再用“接入与 API”里的**表单 Key**（`bpxf_…`）转交给 CMS：
+
+```ts
+import { createInquiryClient, readInquiryValues, validateInquiry } from '@bluepax/cms-client';
+
+const inquiries = createInquiryClient({
+  baseUrl: 'https://cms.example.com',
+  formKey: process.env.BLUEPAX_FORM_KEY!,
+});
+
+const { inquiryForm } = await cms.getSite({ locale });
+// 输入框的 name 与字段同名：email、message、fields.<key>；日期范围是 .from 与 .to 两个。
+const values = readInquiryValues(inquiryForm!, formData);
+const errors = validateInquiry(inquiryForm!.schema, values); // 可选，CMS 会再校验一遍
+const result = await inquiries.submit(
+  {
+    submissionId: String(formData.get('submissionId')), // crypto.randomUUID()，每张表单一个
+    formVersion: String(formData.get('formVersion')), // 访客看到的那一版
+    locale,
+    values,
+    sourceUrl: 'https://www.example.com/zh/contact',
+    honeypot: String(formData.get('leave-empty') ?? ''), // 访客看不见的输入框
+    turnstileToken: String(formData.get('cf-turnstile-response') ?? ''),
+  },
+  { ip: visitorIp, userAgent: request.headers.get('user-agent') },
+);
+```
+
+- `received`：已存下。`invalid`：`errors` 逐条给出 `field` 与 `code`（`required`、`not_allowed`、`type`、`too_short`、
+  `too_long`、`too_small`、`too_large`、`option`、`format`）。`outdated`：表单已改动，重新读 `getSite()`，请访客重填。
+  `unverified`：Turnstile 没有通过，重新显示验证。
+- 其余情况抛出 `CmsError`：`rate_limited`（带 `retryAfter`）、Key 不对 401、模块关闭 404。客户端自己不会重发。
+- **让访客可以放心地再提交一次。** 每次画出表单时放进一个随机 UUID（`submissionId`），重新显示表单时保持不变。编号与内容都相同的
+  只存一条、只通知一次，返回第一次的回执；内容改过的算新询盘。出错后 `inquiryMayHaveArrived(error)` 只在确定没有存下时为
+  `false`（没有连上，或 4xx）；其他情况应请访客再提交一次，不要说“没有提交”。
+- **隐藏字段的名字不能像个人资料。** 不要叫 `website`、`url`、`company` 等浏览器或密码管理器会自动填写的名字，否则真人的询盘会
+  变成垃圾。示例前台用 `leave-empty`，并加上 `autocomplete="off"`、`tabindex="-1"`、`data-1p-ignore`、`data-lpignore="true"`、
+  `data-bwignore` 与 `data-form-type="other"`。`honeypot` 只是接口里的字段名。
+- **`ip` 必须是访客的地址**：Cloudflare 后面用 `CF-Connecting-IP`，否则用网关给出的地址。传成前台服务器自己的地址，所有访客
+  就会共用一份次数限制。
+- `inquiryFieldsFor(form, businessType)` 给出所选业务类型该显示的字段；`COUNTRY_CODES` 是国家字段的可选值。有
+  `inquiryForm.turnstileSiteKey` 时显示 Turnstile 组件。
+- `attribution` 放首次访问的 UTM 参数、最近的广告点击 ID、首次访问页面与来路网站；`catalogItemId` 与 `officeId` 说明询盘
+  关于什么。
+- 采集 `attribution`：放在前台自己的 cookie 里（`ATTRIBUTION_DAYS` 为 90）。每次打开页面调用
+  `updateAttribution(readAttribution(cookie), { url, referrer })`，返回新的内容；没有变化时返回传进去的同一个对象。用
+  `writeAttribution(state)` 写入，已做 URL 编码，长度不会超出 cookie 的限制（太长时先去掉首次页面，再缩短
+  UTM，点击 ID 与来路保留）。设置它的响应不要让 CDN 缓存；当地法律要求时先
+  征得同意。
+- `getCatalogItem()` 的 `defaultBusinessType` 与 `contact-cta` 区块的 `data.businessType` 是表单预先选好的业务类型；表单没有业务类型
+  字段，或不提供这一项时为 `null`。
+- 换用别的 JSON Schema 校验器，加上 `INQUIRY_FORMATS` 里的格式后结论相同。OpenAPI 文档在
+  `GET /api/inquiry/v1/openapi.json`。
+
 ## Management API
 
 `@bluepax/cms-client/manage` 给运维与内部系统使用，不给前台。它用 **Management Token**（`bpxm_…`）调用
@@ -150,10 +237,57 @@ if (status.status !== 'ok') {
 ```
 
 `getSystemStatus()`（`GET /system/status`，范围 `system:read`）返回每一项检查（`database`、`worker`、`queues`、
-`backups`、`disk`、`webhooks`、`modules`）的 `status`（`ok`、`warn`、`fail`）、说明码 `reasons` 与数值；最外层的
-`status` 取各项中最差的一项。某项 `fail` 时仍是 200；只有数据库连不上时调用才失败（`CmsError`，`kind: 'server'`，
-状态 503）。结果不缓存。该入口也导出 Zod schema（`systemStatusSchema` 等）与 `MANAGEMENT_ENDPOINTS`；接口文档是
+`backups`、`offsite`、`disk`、`webhooks`、`mail`、`storageSync`、`originCheck`、`modules`）的 `status`（`ok`、`warn`、`fail`）、
+说明码 `reasons` 与数值；最外层的 `status` 取各项中最差的一项。某项 `fail` 时仍是 200；只有数据库连不上时调用才
+失败（`CmsError`，`kind: 'server'`，状态 503）。结果不缓存。该入口也导出 Zod schema（`systemStatusSchema` 等）与 `MANAGEMENT_ENDPOINTS`；接口文档是
 `GET /api/manage/v1/openapi.json`。
+
+前台源站检查（范围 `storage:check`）读取前台页面，提取其中的媒体地址并逐个检查：媒体来自 CMS、R2 还是其他域名，
+哪些地址与分发源不一致、无法访问或指向已删除的文件。
+
+```ts
+const started = await manage.startStorageCheck(); // 或 startStorageCheck(['/about', '/en/blog'])
+// 由 worker 执行；轮询到完成或失败为止。
+let check = started;
+while (check.status === 'queued' || check.status === 'running') {
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  check = await manage.getStorageCheck(started.id); // 或 getStorageCheck('latest')
+}
+console.log(
+  check.counts,
+  check.addresses?.filter((a) => a.problems.length > 0),
+);
+```
+
+`startStorageCheck(urls?)`（`POST /storage/check`）立即返回排队中的这次检查（202）；不带 `urls` 时检查每种内容
+语言的首页与最近的 5 条页面和文章。`urls`（最多 20 个）是与前台基础 URL 同源的绝对地址或路径。已有一次在排队或
+运行时为 409（`check_running`，`details.id` 是那一次）；地址不合格时为 400（`check_urls`，带 `details.invalid`、
+`details.foreign` 或 `details.tooMany`）。`getStorageCheck(id)`（`GET /storage/checks/{id}`）读取一次检查：进行中
+时带进度，结束后带每个页面、每个地址与计数；没有这次检查时为 404。保留最近 20 次。
+
+### 内容与询盘
+
+范围 `content:read` 的 Token 读后台能看到的东西：页面、文章与目录项的各种状态（草稿、待审核、已发布、已下线）及其
+工作副本与定时计划，管理端搜索，以及询盘（含备注、指派与访客的 IP、浏览器信息）。这是个人数据，签发表单里默认不勾选；
+之前签发的 Token 不会得到它。全部只读。
+
+```ts
+const pages = await manage.listPages({ locale: 'en', status: 'draft', pageSize: 50 });
+const page = await manage.getPage(pages.items[0]!.id); // 各语言、工作副本、定时计划
+const hits = await manage.searchContent({ q: '水泵', type: ['page', 'catalog_item'] });
+const inquiries = await manage.listInquiries({ status: 'new', from: '2026-12-01' });
+const inquiry = await manage.getInquiry(inquiries.items[0]!.id);
+```
+
+`listPages`、`listPosts`、`listCatalogItems`（另有 `type`，目录类型 key）接受 `locale`（缺省为主语言）、`status`
+（一种状态，或 `scheduled`、`missing`）、`q`（标题或 slug）、`page` 与 `pageSize`（1–100，缺省 20）；超过最后一页
+是空列表。`getPage`、`getPost`、`getCatalogItem` 按存储的样子给出每种语言（区块与富文本是带 ID 的 JSON，不像 Delivery
+API 那样展开）、工作副本与定时计划。`searchContent` 查每个语言版本（已发布与否）的标题与 slug（目录项还有型号）。
+`listInquiries` 的筛选与后台列表相同（不带 `status` 时不含垃圾）。不认识或重复的参数是 400（`invalid_query`，
+`details.parameter` 指出参数）；目录、询盘模块关闭时它们的端点是 404。响应带 `ETag`。不给后台账号的邮箱：指派人与
+备注作者只有显示名称。询盘的 `visitor`（访客 IP 与浏览器）可能是 `null`：现在凡是 `content:read` 的 Token 都会得到它，
+但以后可能有只读询盘、不读访客信息的范围，两种情况都要处理。搜索（`searchContent`）另有限制：每个 Token 每分钟 30 次，
+每个 CMS 同时最多 2 个；超出时为 429，告诉你要等几秒。
 
 ## 许可
 

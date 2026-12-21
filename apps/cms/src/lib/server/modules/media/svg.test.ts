@@ -6,7 +6,7 @@ import { MediaError } from './errors.ts';
 import { sanitizeSvg } from './files.ts';
 
 const sanitize = vi.fn((): Element | null => null);
-vi.mock('dompurify', () => ({ default: () => ({ sanitize }) }));
+vi.mock('dompurify', () => ({ default: () => ({ sanitize, addHook: vi.fn() }) }));
 
 describe('sanitizeSvg without a DOM from DOMPurify', () => {
   it('refuses the file as invalid', () => {

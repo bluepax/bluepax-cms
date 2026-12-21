@@ -6,6 +6,7 @@
   import type { SubmitFunction } from '$app/forms';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import MediaPicker from '#lib/components/media-picker.svelte';
+  import ItemPicker, { type PickedItem } from '#lib/components/item-picker.svelte';
   import OrderedPicker from '#lib/components/ordered-picker.svelte';
   import RichTextEditor from '#lib/components/rich-text-editor.svelte';
   import SeoPanel, { type SchemaBase, type SeoState } from '#lib/components/seo-panel.svelte';
@@ -53,6 +54,7 @@
     categoryIds: string[];
     tagIds: string[];
     authorIds: string[];
+    catalogItemIds: string[];
     updatedAt: Date;
     sharedCopy: { status: 'draft' | 'in_review'; updatedAt: Date } | null;
   }
@@ -65,6 +67,8 @@
     dir,
     primary,
     options,
+    items: initialItems,
+    catalog,
     reserved,
     frontendBaseUrl,
     routes,
@@ -82,6 +86,10 @@
     dir: 'ltr' | 'rtl';
     primary: string;
     options: { categories: Options; tags: Options; authors: Options };
+    /** Catalog items the post relates to or shows as cards, by ID. */
+    items: Record<string, PickedItem>;
+    /** Whether the catalog module is on: related items and cards can be picked. */
+    catalog: boolean;
     reserved: string[];
     frontendBaseUrl: string;
     routes: RouteTemplates;
@@ -100,6 +108,8 @@
   // Local copies: the parent re-creates this component after every save (keyed by updatedAt).
   // svelte-ignore state_referenced_locally
   const locale = translation.locale;
+  /** As many catalog items as a post relates to (MAX_CATALOG_ITEMS of the posts module). */
+  const MAX_CATALOG_ITEMS = 12;
   // svelte-ignore state_referenced_locally
   let title = $state(translation.title);
   // svelte-ignore state_referenced_locally
@@ -122,6 +132,10 @@
   let tagIds = $state([...post.tagIds]);
   // svelte-ignore state_referenced_locally
   let authorIds = $state([...post.authorIds]);
+  // svelte-ignore state_referenced_locally
+  let catalogItemIds = $state([...post.catalogItemIds]);
+  // svelte-ignore state_referenced_locally
+  let items = $state({ ...initialItems });
   /** The publication date in the browser's time zone, for the datetime-local input. */
   // svelte-ignore state_referenced_locally
   let publishedLocal = $state(
@@ -245,7 +259,7 @@
     <input
       type="hidden"
       name="shared"
-      value={JSON.stringify({ cover, categoryIds, tagIds, authorIds })}
+      value={JSON.stringify({ cover, categoryIds, tagIds, authorIds, catalogItemIds })}
     />
   {/if}
   {#if can.publish && dateDirty}
@@ -436,6 +450,8 @@
       {resolve}
       value={$state.snapshot(body) as never}
       invalid={invalid('body')}
+      cards={catalog}
+      bind:items
       onchange={(doc) => {
         body = doc;
         markDirty();
@@ -511,6 +527,23 @@
         invalid={invalid('tagIds')}
         onchange={markShared}
       />
+      {#if catalog}
+        <ItemPicker
+          id="post-items"
+          label={m.posts_catalog_items()}
+          hint={m.posts_catalog_items_hint({ max: MAX_CATALOG_ITEMS })}
+          empty={m.blocks_catalog_items_empty()}
+          value={catalogItemIds}
+          bind:known={items}
+          {locale}
+          max={MAX_CATALOG_ITEMS}
+          invalid={invalid('catalogItemIds')}
+          onchange={(ids) => {
+            catalogItemIds = ids;
+            markShared();
+          }}
+        />
+      {/if}
       {#if can.taxonomy || can.authors}
         <p class="text-muted-foreground text-xs">
           {#if can.taxonomy}

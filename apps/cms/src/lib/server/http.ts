@@ -4,7 +4,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 /** Paths authenticated by tokens or keys instead of the admin session (chapter 6). */
 const TOKEN_PATHS = ['/api/delivery/', '/api/inquiry/', '/api/manage/'];
 /** Paths reachable without logging in. */
-const PUBLIC_PATHS = ['/login', '/setup', '/api/health'];
+const PUBLIC_PATHS = ['/login', '/forgot-password', '/reset-password', '/setup', '/api/health'];
 /** The local media source (chapter 5); frontends and visitors load media from here. */
 const MEDIA_PREFIX = '/uploads/';
 

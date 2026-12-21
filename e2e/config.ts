@@ -16,9 +16,15 @@ export const E2E = {
    */
   receiver: 'http://127.0.0.1:4175',
   receiverPort: 4175,
+  /** A mail server in the test process (docs/adr/0043): no mail ever leaves the machine. */
+  smtpPort: 4176,
+  /** Stands in for Cloudflare's Turnstile check, in the test process (docs/adr/0044). */
+  turnstilePort: 4177,
   installToken: 'e2e-install-token-not-a-secret',
   /** The instance's backups folder, emptied on every start; tests put backup files there. */
   backupsDir: join(tmpdir(), 'bluepax-e2e-backups'),
+  /** The instance's uploads folder, emptied on every start; tests damage media files there. */
+  uploadsDir: join(tmpdir(), 'bluepax-e2e-uploads'),
   admin: {
     email: 'admin@e2e.example.com',
     name: 'E2E Admin',

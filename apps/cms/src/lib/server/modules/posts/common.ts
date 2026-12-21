@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { pgError } from '../../content/status.ts';
 import { seoSchema } from '../../content/seo.ts';
 import { copiesWithSlug } from '../../content/working-copies.ts';
-import { exportInstanceConfig } from '../../instance.ts';
+import { instanceSettings } from '../../instance.ts';
 import { MediaError } from '../media/errors.ts';
 import {
   prepareMediaUse,
@@ -40,7 +40,7 @@ export async function contentSetup(db: Executor): Promise<{
   /** Route templates, for the address preview. */
   routes: RouteTemplates;
 }> {
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   return {
     languages: config.languages.content.map((l) => ({ code: l.code, dir: l.dir })),
     primary: config.languages.primary,

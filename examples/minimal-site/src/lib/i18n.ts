@@ -1,6 +1,11 @@
 // The few texts of the frontend itself (content and labels come from the CMS). Chinese for `zh*`
 // languages, English otherwise; a real frontend would use its own i18n library.
-import { SEARCH_MAX_LENGTH, SEARCH_MAX_TERMS, type SearchType } from '@bluepax/cms-client';
+import {
+  SEARCH_MAX_LENGTH,
+  SEARCH_MAX_TERMS,
+  type InquiryErrorCode,
+  type SearchType,
+} from '@bluepax/cms-client';
 
 const en = {
   skip: 'Skip to content',
@@ -39,6 +44,8 @@ const en = {
   next: 'Next',
   pageOf: (page: number, pages: number) => `Page ${page} of ${pages}`,
   contact: 'Contact',
+  contactOffice: 'Contact this office',
+  visitWebsite: 'Website',
   search: 'Search',
   searchLabel: 'Search this site',
   searchTitle: (q: string) => `Search: ${q}`,
@@ -52,7 +59,70 @@ const en = {
     postCategory: 'Category',
     tag: 'Tag',
     author: 'Author',
+    catalogCategory: 'Catalog category',
+    catalogItem: 'Catalog item',
   } satisfies Record<SearchType, string>,
+  itemCount: (n: number) => (n === 1 ? '1 item' : `${n} items`),
+  noCategories: 'Nothing here yet.',
+  noItems: 'No items match.',
+  filters: 'Filters',
+  keyword: 'Model or name',
+  brand: 'Brand',
+  model: 'Model',
+  from: 'from',
+  to: 'to',
+  applyFilters: 'Apply',
+  clearFilters: 'Clear',
+  specifications: 'Specifications',
+  applications: 'Applications',
+  downloads: 'Downloads',
+  relatedItems: 'Related',
+  selector: 'Find a product',
+  anyOption: 'Any',
+  selectorSubmit: 'Show',
+  matchingItems: 'Matching items',
+  allCategories: 'All categories',
+  inquiry: 'Inquiry',
+  inquireItem: 'Inquire about this item',
+  inquiryAbout: 'About',
+  inquiryOffice: 'To',
+  inquiryChoose: 'Please choose',
+  inquirySend: 'Send inquiry',
+  inquiryRequired: 'required',
+  inquiryLeaveEmpty: 'Leave this empty',
+  inquirySent: 'Inquiry sent',
+  inquirySentText: 'Thank you. We have received your inquiry and will get back to you.',
+  inquiryNeedsScript: 'Please switch on JavaScript: the check against robots needs it.',
+  inquiryFields: {
+    name: 'Name',
+    company: 'Company',
+    email: 'E-mail',
+    phone: 'Phone',
+    country: 'Country / region',
+    city: 'City',
+    businessType: 'Subject',
+    message: 'Message',
+  } as Record<string, string>,
+  inquiryProblems: {
+    invalid: 'Not sent yet: please check the marked fields.',
+    outdated: 'Not sent yet: the form has changed. Please check your entries and send it again.',
+    unverified: 'Not sent yet: the check against robots failed. Please try again.',
+    rate_limited: 'Not sent: too many inquiries in a short time. Please try again later.',
+    unsure:
+      'We did not get a confirmation. Please press “Send inquiry” once more: it will not arrive twice.',
+    unavailable: 'Not sent: the service cannot be reached. Please try again in a moment.',
+  },
+  inquiryErrors: {
+    required: () => 'Please fill this in.',
+    not_allowed: () => 'This does not belong to the chosen subject.',
+    type: () => 'Please enter a valid value.',
+    too_short: (limit) => `Please enter at least ${limit} characters.`,
+    too_long: (limit) => `Please enter at most ${limit} characters.`,
+    too_small: (limit) => `The smallest value is ${limit}.`,
+    too_large: (limit) => `The largest value is ${limit}.`,
+    option: () => 'Please choose one of the options.',
+    format: () => 'Please check the format.',
+  } as Record<InquiryErrorCode, (limit?: number) => string>,
 };
 
 type Messages = typeof en;
@@ -89,6 +159,8 @@ const zh: Messages = {
   next: '下一页',
   pageOf: (page: number, pages: number) => `第 ${page} / ${pages} 页`,
   contact: '联系',
+  contactOffice: '联系该分部',
+  visitWebsite: '访问网站',
   search: '搜索',
   searchLabel: '搜索本站',
   searchTitle: (q: string) => `搜索：${q}`,
@@ -96,7 +168,75 @@ const zh: Messages = {
   noResults: '没有找到相关内容，换个词试试。',
   queryTooLong: `搜索词太长：最多 ${SEARCH_MAX_LENGTH} 个字符、${SEARCH_MAX_TERMS} 个词。`,
   queryInvalid: '请输入要搜索的词。',
-  searchTypes: { page: '页面', post: '文章', postCategory: '分类', tag: '标签', author: '作者' },
+  searchTypes: {
+    page: '页面',
+    post: '文章',
+    postCategory: '分类',
+    tag: '标签',
+    author: '作者',
+    catalogCategory: '目录品类',
+    catalogItem: '目录项',
+  },
+  itemCount: (n: number) => `共 ${n} 项`,
+  noCategories: '这里还没有内容。',
+  noItems: '没有符合条件的条目。',
+  filters: '筛选',
+  keyword: '型号或名称',
+  brand: '品牌',
+  model: '型号',
+  from: '从',
+  to: '到',
+  applyFilters: '应用',
+  clearFilters: '清除',
+  specifications: '规格',
+  applications: '应用场景',
+  downloads: '资料下载',
+  relatedItems: '相关条目',
+  selector: '选型',
+  anyOption: '不限',
+  selectorSubmit: '查看',
+  matchingItems: '符合条件的条目',
+  allCategories: '全部品类',
+  inquiry: '询盘',
+  inquireItem: '就此询盘',
+  inquiryAbout: '关于',
+  inquiryOffice: '联系分部',
+  inquiryChoose: '请选择',
+  inquirySend: '提交',
+  inquiryRequired: '必填',
+  inquiryLeaveEmpty: '请留空',
+  inquirySent: '提交成功',
+  inquirySentText: '感谢您的询盘，我们已收到，会尽快与您联系。',
+  inquiryNeedsScript: '请开启 JavaScript：人机验证需要用到。',
+  inquiryFields: {
+    name: '姓名',
+    company: '公司',
+    email: '邮箱',
+    phone: '电话',
+    country: '国家 / 地区',
+    city: '城市',
+    businessType: '业务类型',
+    message: '留言',
+  },
+  inquiryProblems: {
+    invalid: '还没有提交：请检查标出的内容。',
+    outdated: '还没有提交：表单刚刚有改动，请核对后重新提交。',
+    unverified: '还没有提交：人机验证没有通过，请再试一次。',
+    rate_limited: '没有提交：短时间内提交次数过多，请稍后再试。',
+    unsure: '没收到确认，请再点一次提交，不会重复。',
+    unavailable: '没有提交：暂时无法连接服务，请稍后再试。',
+  },
+  inquiryErrors: {
+    required: () => '请填写这一项。',
+    not_allowed: () => '这一项不适用于所选的业务类型。',
+    type: () => '请填写有效的内容。',
+    too_short: (limit) => `至少填写 ${limit} 个字符。`,
+    too_long: (limit) => `最多填写 ${limit} 个字符。`,
+    too_small: (limit) => `不能小于 ${limit}。`,
+    too_large: (limit) => `不能大于 ${limit}。`,
+    option: () => '请从选项中选择。',
+    format: () => '格式不正确，请检查。',
+  },
 };
 
 export function messages(locale: string | undefined): Messages {
@@ -107,6 +247,16 @@ export function messages(locale: string | undefined): Messages {
 export function languageName(code: string): string {
   try {
     return new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** The name of a country or region in a language, e.g. `DE` → Germany; the code if unknown. */
+export function countryName(code: string, locale: string): string {
+  if (!code) return '';
+  try {
+    return new Intl.DisplayNames([locale], { type: 'region' }).of(code) ?? code;
   } catch {
     return code;
   }

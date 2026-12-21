@@ -5,6 +5,7 @@ import { error } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { requirePermission } from '#lib/server/guard.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
+import { pickItems } from '#lib/server/modules/catalog/items.ts';
 import { getMediaViews } from '#lib/server/modules/media/library.ts';
 import { authorOptions } from '#lib/server/modules/posts/authors.ts';
 import { PostError } from '#lib/server/modules/posts/errors.ts';
@@ -24,11 +25,12 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
       getPostTranslation(db, post.id, locale),
       currentPostsSetup(),
     ]);
-    const [cover, categories, tags, authors] = await Promise.all([
+    const [cover, categories, tags, authors, items] = await Promise.all([
       revision.shared.cover ? getMediaViews(db, storage, [revision.shared.cover]) : [],
       termOptions(db, 'category'),
       termOptions(db, 'tag'),
       authorOptions(db),
+      pickItems(db, { locale, ids: revision.shared.catalogItemIds }),
     ]);
     const names = (list: { id: string; names: Record<string, string> }[], ids: string[]) =>
       ids.map((id) => {
@@ -46,6 +48,10 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
         categories: names(categories, revision.shared.categoryIds),
         tags: names(tags, revision.shared.tagIds),
         authors: names(authors, revision.shared.authorIds),
+        // Catalog items that were deleted since are left out.
+        catalogItems: items.map((item) =>
+          item.model ? `${item.name} (${item.model})` : item.name,
+        ),
       },
       version: current.updatedAt.toISOString(),
       sharedVersion: post.updatedAt.toISOString(),

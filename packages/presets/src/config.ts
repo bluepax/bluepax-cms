@@ -1,17 +1,27 @@
 // Instance configuration (docs/spec/README.md chapter 2, "实例配置项"): the YAML file in a
 // site's deployment repository and the admin settings are the same data. A config file can
 // initialise an empty instance unattended, and an instance can export its settings back.
-// Sections for modules that are not built yet (catalog, inquiries, ...) are added together with
+// Sections for modules that are not built yet (insights, ...) are added together with
 // those modules; unknown keys are rejected so typos never pass silently.
 import { isSlug, OPTIONAL_MODULES, type OptionalModuleId } from '@bluepax/core';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { BLOCK_KEYS } from './blocks.ts';
+import { catalogConfigSchema, normalizeCatalog } from './catalog.ts';
+import {
+  inquiriesConfigSchema,
+  inquiryRoutingConfigSchema,
+  normalizeInquiries,
+  normalizeInquiryRouting,
+} from './inquiries.ts';
 import {
   DEFAULT_ROUTE_TEMPLATES,
   ROUTE_TEMPLATE_MAX_LENGTH,
+  routeFixedSegments,
   routeTemplateIssues,
 } from './routes.ts';
+import { regionsConfigSchema, type RelationType } from './regions.ts';
+import { trackingConfigSchema } from './tracking.ts';
 
 export const CONFIG_VERSION = 1;
 export const SITE_TYPES = ['corporate', 'blog'] as const;
@@ -22,10 +32,16 @@ export const DEFAULT_UPLOAD_LIMITS_MB = { image: 20, document: 50, video: 200 } 
 /** Upper bound for the configurable upload limits; uploads are held in memory while processed. */
 export const UPLOAD_LIMIT_MAX_MB = 1024;
 /**
- * Defaults of chapter 13: one full backup a day at 03:00 in the site's time zone, keeping the 7
- * latest daily backups and, besides them, the Sunday backups of the 4 weeks before (at most 11).
+ * Defaults of chapter 13: switched on, one full backup a day at 03:00 in the site's time zone,
+ * keeping the 7 latest daily backups and, besides them, the Sunday backups of the 4 weeks before
+ * (at most 11).
  */
-export const DEFAULT_BACKUPS = { time: '03:00', keepDaily: 7, keepWeekly: 4 } as const;
+export const DEFAULT_BACKUPS = {
+  enabled: true,
+  time: '03:00',
+  keepDaily: 7,
+  keepWeekly: 4,
+} as const;
 /** Upper bounds for the retention counts: two months of daily and a year of weekly backups. */
 export const BACKUP_KEEP_DAILY_MAX = 60;
 export const BACKUP_KEEP_WEEKLY_MAX = 52;
@@ -114,6 +130,9 @@ export const routeTemplatesSchema = z
     postCategory: routeTemplate(DEFAULT_ROUTE_TEMPLATES.postCategory),
     tag: routeTemplate(DEFAULT_ROUTE_TEMPLATES.tag),
     author: routeTemplate(DEFAULT_ROUTE_TEMPLATES.author),
+    catalogType: routeTemplate(DEFAULT_ROUTE_TEMPLATES.catalogType),
+    catalogCategory: routeTemplate(DEFAULT_ROUTE_TEMPLATES.catalogCategory),
+    catalogItem: routeTemplate(DEFAULT_ROUTE_TEMPLATES.catalogItem),
   })
   .prefault({})
   .superRefine((routes, ctx) => {
@@ -167,21 +186,52 @@ const contentLanguage = z.strictObject({
   dir: z.enum(['ltr', 'rtl']).optional(),
 });
 
+/** Storage modes (chapter 5, "模式"): local only, or local with an R2 mirror. */
+export const STORAGE_MODES = ['local', 'mirror'] as const;
+export type StorageMode = (typeof STORAGE_MODES)[number];
+
+/** Where the APIs point media URLs (chapter 5, "分发源"): the CMS itself, or R2's public domain. */
+export const MEDIA_ORIGINS = ['local', 'r2'] as const;
+export type MediaOrigin = (typeof MEDIA_ORIGINS)[number];
+
 /** The `storage` section (chapter 2, "存储"; chapter 5). */
-export const storageConfigSchema = z.strictObject({
-  /** R2 is added later in the admin (chapter 5); a fresh instance is local only. */
-  mode: z.literal('local'),
-  /** Media cache lifetime in days: `Cache-Control: max-age=<days × 86400>` (chapter 5). */
-  cacheDays: z.int().min(1).max(3650).default(DEFAULT_CACHE_DAYS),
-  /** Upload limits per kind of file in MB (chapter 13). */
-  uploadLimitsMb: z
-    .strictObject({
-      image: z.int().min(1).max(UPLOAD_LIMIT_MAX_MB).default(DEFAULT_UPLOAD_LIMITS_MB.image),
-      document: z.int().min(1).max(UPLOAD_LIMIT_MAX_MB).default(DEFAULT_UPLOAD_LIMITS_MB.document),
-      video: z.int().min(1).max(UPLOAD_LIMIT_MAX_MB).default(DEFAULT_UPLOAD_LIMITS_MB.video),
-    })
-    .prefault({}),
-});
+export const storageConfigSchema = z
+  .strictObject({
+    /**
+     * `local`, or `mirror` (local + R2, chapter 5): R2 is added and mirroring switched on in the
+     * admin, so a new instance always starts `local` whatever the file says (chapter 2, step 5); the
+     * export writes the current mode (docs/adr/0029).
+     */
+    mode: z.enum(STORAGE_MODES),
+    /**
+     * `local`, or `r2` while mirroring (chapter 5, "分发源"; docs/adr/0030). Like the mode, a new
+     * instance always starts `local`.
+     */
+    origin: z.enum(MEDIA_ORIGINS).default('local'),
+    /** Media cache lifetime in days: `Cache-Control: max-age=<days × 86400>` (chapter 5). */
+    cacheDays: z.int().min(1).max(3650).default(DEFAULT_CACHE_DAYS),
+    /** Upload limits per kind of file in MB (chapter 13). */
+    uploadLimitsMb: z
+      .strictObject({
+        image: z.int().min(1).max(UPLOAD_LIMIT_MAX_MB).default(DEFAULT_UPLOAD_LIMITS_MB.image),
+        document: z
+          .int()
+          .min(1)
+          .max(UPLOAD_LIMIT_MAX_MB)
+          .default(DEFAULT_UPLOAD_LIMITS_MB.document),
+        video: z.int().min(1).max(UPLOAD_LIMIT_MAX_MB).default(DEFAULT_UPLOAD_LIMITS_MB.video),
+      })
+      .prefault({}),
+  })
+  .superRefine((storage, ctx) => {
+    if (storage.origin === 'r2' && storage.mode !== 'mirror') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['origin'],
+        message: 'r2 needs the mode mirror',
+      });
+    }
+  });
 
 export type StorageConfig = z.output<typeof storageConfigSchema>;
 
@@ -191,12 +241,15 @@ const timeOfDay = z
   .regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, 'must be HH:MM (24-hour clock)');
 
 /**
- * The `backups` section (chapter 9, "备份与可观测"; chapter 13 defaults): when the daily full
- * backup runs, in the site's time zone, and how many backups the retention rules keep. Older
- * configuration files without it get the defaults.
+ * The `backups` section (chapter 9, "备份与可观测"; chapter 13 defaults): whether the daily full
+ * backup runs at all (docs/adr/0032), when, in the site's time zone, and how many backups the
+ * retention rules keep. Older configuration files without it, or without `enabled`, get the
+ * defaults.
  */
 export const backupsConfigSchema = z
   .strictObject({
+    /** Off: no daily backup and no off-site sync; backups before migrations still run. */
+    enabled: z.boolean().default(DEFAULT_BACKUPS.enabled),
     time: timeOfDay.default(DEFAULT_BACKUPS.time),
     /** Latest daily backups to keep, one per day. */
     keepDaily: z.int().min(1).max(BACKUP_KEEP_DAILY_MAX).default(DEFAULT_BACKUPS.keepDaily),
@@ -293,6 +346,16 @@ export const instanceConfigSchema = z
     posts: postsConfigSchema,
     backups: backupsConfigSchema,
     logs: logsConfigSchema,
+    /** Chapter 2, "运营：追踪"; kept while the tracking module is off. */
+    tracking: trackingConfigSchema,
+    /** Chapter 2, "区域"; kept while the regions module is off (docs/adr/0036). */
+    regions: regionsConfigSchema,
+    /** Chapter 2, "目录"; kept while the catalog module is off (docs/adr/0037). */
+    catalog: catalogConfigSchema,
+    /** Chapter 2, "询盘"; kept while the inquiries module is off (docs/adr/0044). */
+    inquiries: inquiriesConfigSchema,
+    /** Chapter 2, "询盘": the routing rules (docs/adr/0045). */
+    inquiryRouting: inquiryRoutingConfigSchema,
   })
   .transform((config, ctx) => {
     const codes = config.languages.content.map((l) => l.code);
@@ -332,6 +395,39 @@ export const instanceConfigSchema = z
       im = { ...im, text };
     }
     const categories = postCategories(config.posts.categories, codes, ctx);
+    const relationTypes = relationTypeList(config.regions.relationTypes, codes, ctx);
+    const catalog = normalizeCatalog(config.catalog, codes, ctx, canonicalLocale);
+    const inquiries = normalizeInquiries(config.inquiries, codes, ctx, canonicalLocale);
+    catalog.types.forEach((type, index) => {
+      const wanted = type.defaultBusinessType;
+      if (wanted !== null && !inquiries.businessTypes.some((entry) => entry.key === wanted)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['catalog', 'types', index, 'defaultBusinessType'],
+          message: 'is not a business type of the inquiries section',
+        });
+      }
+    });
+    const inquiryRouting = normalizeInquiryRouting(
+      config.inquiryRouting,
+      inquiries,
+      catalog.types.map((type) => type.key),
+      ctx,
+    );
+    // A type key is the first segment of the catalog's addresses (docs/adr/0039).
+    const taken = new Set([
+      ...config.frontend.reservedSlugs,
+      ...routeFixedSegments(config.frontend.routes),
+    ]);
+    catalog.types.forEach((type, index) => {
+      if (taken.has(type.key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['catalog', 'types', index, 'key'],
+          message: 'is a reserved slug or a fixed segment of a route template',
+        });
+      }
+    });
     return {
       ...config,
       site: {
@@ -350,8 +446,49 @@ export const instanceConfigSchema = z
       modules: { enabled: [...new Set(config.modules.enabled)].sort() as OptionalModuleId[] },
       blocks: { available: BLOCK_KEYS.filter((k) => config.blocks.available.includes(k)) },
       posts: { categories },
+      regions: { relationTypes },
+      catalog,
+      inquiries,
+      inquiryRouting,
     };
   });
+
+/**
+ * Checks the relation types against the content languages: keys are unique, names only in
+ * content languages. A type may have no name in a language; the frontend then shows nothing.
+ */
+function relationTypeList(
+  input: readonly { key: string; label: Record<string, string> }[],
+  codes: readonly string[],
+  ctx: z.RefinementCtx,
+): RelationType[] {
+  const keys = new Set<string>();
+  return input.map((type, index) => {
+    const path = ['regions', 'relationTypes', index];
+    if (keys.has(type.key)) {
+      ctx.addIssue({ code: 'custom', path: [...path, 'key'], message: 'is used twice' });
+    }
+    keys.add(type.key);
+    const given = new Map<string, string>();
+    for (const [key, value] of Object.entries(type.label)) {
+      const code = canonicalLocale(key);
+      if (!code || !codes.includes(code)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...path, 'label', key],
+          message: 'must be one of the content languages',
+        });
+      } else if (value) given.set(code, value);
+    }
+    // Keys follow the order of the content languages so exports are stable.
+    const label: Record<string, string> = {};
+    for (const code of codes) {
+      const value = given.get(code);
+      if (value) label[code] = value;
+    }
+    return { key: type.key, label };
+  });
+}
 
 /**
  * Checks the post categories against the content languages: every named language needs a

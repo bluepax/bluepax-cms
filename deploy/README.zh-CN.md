@@ -40,21 +40,23 @@ docker compose up -d
 
 全部设置都是 `.env` 中的环境变量，密钥不放在任何其他地方。
 
-| 变量                           | 说明                                                                                                   |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `ORIGIN`                       | 必填。CMS 的公开地址。Delivery API 的媒体地址以它开头，表单提交按它做同源检查；未设置时 CMS 拒绝启动。 |
-| `POSTGRES_PASSWORD`            | 必填。只在创建 `pgdata` 卷时使用，之后修改不会改变数据库密码。                                         |
-| `APP_SECRET`、`ENCRYPTION_KEY` | 必填。`ENCRYPTION_KEY` 请在服务器之外另存一份：恢复备份后要用同一个密钥才能读出加密保存的凭据。        |
-| `BLUEPAX_INSTALL_TOKEN`        | 必填。初始化向导会要求输入。                                                                           |
-| `BLUEPAX_IMAGE`                | 镜像与标签。生产环境固定版本号，升级时修改它。                                                         |
-| `BLUEPAX_BIND`、`BLUEPAX_PORT` | CMS 在宿主机上监听的地址，默认 `127.0.0.1:3001`。                                                      |
-| `ADDRESS_HEADER`、`XFF_DEPTH`  | 由网关写入的访客 IP 头（见下文）。                                                                     |
-| `BODY_SIZE_LIMIT`              | 请求体上限，默认 `256M`。必须大于最大上传上限（视频默认 200 MB）；上传以外的请求限制在 10 MB。         |
-| `BLUEPAX_ROLES`                | `web`、`worker` 或两者（默认），见“角色与单独的 worker”。                                              |
-| `BLUEPAX_CONFIG_FILE`          | 可选，首次启动时用于无交互初始化的实例配置文件。                                                       |
+| 变量                           | 说明                                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `ORIGIN`                       | 必填。CMS 的公开地址。Delivery API 的媒体地址以它开头，表单提交按它做同源检查；未设置时 CMS 拒绝启动。                          |
+| `POSTGRES_PASSWORD`            | 必填。只在创建 `pgdata` 卷时使用，之后修改不会改变数据库密码。                                                                  |
+| `APP_SECRET`、`ENCRYPTION_KEY` | 必填。`ENCRYPTION_KEY` 请在服务器之外另存一份：恢复备份后要用同一个密钥才能读出加密保存的凭据，异地备份也用由它派生的密钥加密。 |
+| `BLUEPAX_INSTALL_TOKEN`        | 必填。初始化向导会要求输入。                                                                                                    |
+| `BLUEPAX_IMAGE`                | 镜像与标签。生产环境固定版本号，升级时修改它。                                                                                  |
+| `BLUEPAX_BIND`、`BLUEPAX_PORT` | CMS 在宿主机上监听的地址，默认 `127.0.0.1:3001`。                                                                               |
+| `ADDRESS_HEADER`、`XFF_DEPTH`  | 由网关写入的访客 IP 头（见下文）。                                                                                              |
+| `BODY_SIZE_LIMIT`              | 请求体上限，默认 `256M`。必须大于最大上传上限（视频默认 200 MB）；上传以外的请求限制在 10 MB。                                  |
+| `BLUEPAX_ROLES`                | `web`、`worker` 或两者（默认），见“角色与单独的 worker”。                                                                       |
+| `BLUEPAX_IMAGE_CONCURRENCY`    | 每个 worker 同时处理的图片任务数，1–16（默认 2），见“角色与单独的 worker”。                                                     |
+| `UV_THREADPOOL_SIZE`           | 图片处理等阻塞操作使用的线程数，默认 4。`BLUEPAX_IMAGE_CONCURRENCY` 大于 4 时一并调大。                                         |
+| `BLUEPAX_CONFIG_FILE`          | 可选，首次启动时用于无交互初始化的实例配置文件。                                                                                |
 
 卷：`pgdata`（数据库）、`uploads`（本地媒体存储，`/data/uploads`）与 `backups`（`/data/backups`）。数据库备份不含
-媒体文件：请自行备份 `uploads` 卷，或在 R2 镜像可用后接入。
+媒体文件：请自行备份 `uploads` 卷，或开启 R2 镜像（见“Cloudflare R2”）。
 
 ## 网关
 
@@ -91,18 +93,48 @@ CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓�
 `docker compose stop` 时 worker 不再领取新任务，给正在执行的任务 20 秒；仍未结束的任务（例如很大的备份）会被
 停止，之后自动重试。
 
+### PostgreSQL 扩展
+
+目录模块的迁移会执行 `CREATE EXTENSION IF NOT EXISTS pg_trgm`：目录的型号搜索（`GET /catalog/{type}/items?q=`，
+输入 `a100` 能找到 `A-100`，并容许少量错字）用到三元组索引。无论目录模块是否启用，每个实例都会建这个扩展。
+
+- **本目录的 compose 不需要做任何事**：`postgres:18-alpine` 自带 pg_trgm，`bluepax` 用户是数据库的所有者。
+- **使用其他 PostgreSQL 服务器**（托管的或自建的）：服务器上必须装有 pg_trgm（Debian、Ubuntu 上是
+  `postgresql-contrib` 包；Amazon RDS、Google Cloud SQL、Azure、Supabase、Neon 等托管服务都提供）。它从
+  PostgreSQL 13 起是“受信任”的扩展，数据库的所有者不必是超级用户就能创建。如果服务商要求先在控制台里开启扩展
+  （Azure：服务器参数 `azure.extensions`），请在升级前开启。
+- 扩展建不了时迁移失败，容器不对外服务（见上文），日志里会出现 `pg_trgm`。此时数据库没有任何改动：允许该扩展后
+  重新启动即可。
+- 恢复备份（下文的 `pg_restore`）会按备份重建扩展；目标服务器要和原服务器一样装有 pg_trgm。
+
+### 目录的地址
+
+启用目录模块后，另有三个路由模板决定目录的地址（设置 → 前台 → 路由模板）：目录类型页 `/{locale}/{type}`、
+品类页 `/{locale}/{type}/{category}`、目录项 `/{locale}/{type}/{category}/{slug}`，其中 `{type}` 是目录类型的
+key（如 `products`）。把所有路径都交给 `GET /routes/resolve` 的前台（`examples/minimal-site` 就是这样）不必自己
+维护地址清单即可提供这些页面；如果网关或 CDN 的规则是逐个列出前台的路径前缀，就要放行各个类型 key，新增或改名
+类型后还要再改一次。
+
+目录类型的 key 是保留 slug：页面和文章不能使用它；类型的 key 也不能与页面或文章的 slug、保留 slug、模板里的
+固定段相同。改类型 key、改品类 slug、改已发布目录项的 slug 或把目录项移到另一个品类，都会在每个旧地址留下 301；
+删除的品类或目录项返回 410。前台可以从 `/routes/resolve` 得到这两种结果，也可以用 `GET /seo/redirects` 取整张表。
+
 ## 备份
 
 - **每日备份。** worker 每天在站点时区（设置 → 站点）03:00 做一次全量备份 `/data/backups/daily-<UTC 时间>.dump`。
   保留最近 7 天的每日备份，另保留此前 4 周每周日的那份（最多共 11 份），每次备份成功后删除其余的每日备份。
   失败的备份会重试两次（约 5–10 分钟、10–20 分钟后），失败时不删除任何文件。03:00 时若没有 worker 在运行，
   等 worker 再次运行时补做一次。
-- **设置 → 备份**（仅管理员）：备份时间与保留份数（属于实例配置的 `backups` 一节）、下次备份时间、worker 心跳、
-  备份文件（下载、删除）、最近 20 次结果及错误信息，以及“立即备份”（生成 `manual-…` 备份）。下载备份等于拿走整个
-  数据库：需要 `site.backups` 权限，每次下载都记入操作日志。
+- **总开关。** 在“设置 → 备份”点“关闭每日备份”，就不再做每日备份，也不再同步到异地（实例配置
+  `backups.enabled: false`）。已有的备份都保留，保留规则不再执行；升级前的备份与“立即备份”照常。关闭期间系统状态
+  提示 `disabled`（黄色）。重新开启后 1 分钟内恢复定时，关闭期间的那几天不补做。
+- **设置 → 备份**（仅管理员）：总开关、备份时间与保留份数（属于实例配置的 `backups` 一节）、异地备份、下次备份
+  时间、worker 心跳、备份文件（下载、删除，是否已同步到异地）、最近 20 次结果（备份与异地同步）及错误信息，以及
+  “立即备份”（生成 `manual-…` 备份）。下载备份等于拿走整个数据库：需要 `site.backups` 权限，每次下载都记入操作
+  日志。
 - 手动备份与迁移前备份不会自动删除。
-- 数据库备份不含媒体文件：请自行备份 `uploads` 卷，或在 R2 可用后开启 R2 镜像。备份加密后同步到独立的私有 R2 桶
-  也随 R2 提供。
+- 数据库备份不含媒体文件：请自行备份 `uploads` 卷，或开启 R2 镜像（见“Cloudflare R2”）。每日备份还可以加密后
+  复制到一个私有的 R2 桶（见“异地备份”）。
 
 查看备份：
 
@@ -144,12 +176,264 @@ docker compose up -d
 
 正式依赖之前先演练一次（规范第 9 章：发版前做恢复演练）。
 
+### 异地备份
+
+开启异地备份后，每次每日备份成功，worker 都会把它加密，复制到一个单独的私有 R2 桶。桶里按与本地相同的保留规则
+保留（本地规则不再保留的，桶里也删掉）；手动备份与升级前的备份只留在本地。默认关闭。
+
+1. 在 Cloudflare 控制台为备份再建一个 R2 bucket，例如 `example-backups`。保持私有：不要绑自定义域名，也不要开
+   `r2.dev` 访问。不能用媒体的桶（两边的设置都会拒绝）。是否给它加对象锁定或生命周期规则由你决定；被锁定规则
+   留住的副本会显示为“没能删除”，下次再删。
+2. 创建一个 R2 API Token，权限选“对象读和写”，只授权这个桶。
+3. 在 CMS 的“设置 → 备份 → 异地备份”中填写 Account ID（媒体已接入 R2 时，可点“使用媒体 R2 的 Account ID”
+   带入）、管辖区、Access Key ID、Secret 和 Bucket，保存后点“测试连接”（在 `_bluepax/connection-test/` 下写入、
+   读回、列出并删除一个测试文件）。再点“开启异地备份”：第一次同步会从新到旧复制备份目录里保留的每日备份。
+
+- 每份副本名为 `<备份文件名>.enc`，用 AES-256-GCM 加密，密钥由 `ENCRYPTION_KEY` 经 HKDF-SHA256 派生。文件开头
+  记着密钥指纹，页面在“密钥指纹”处显示同一个值。没有同一个 `ENCRYPTION_KEY` 就解不开：请在服务器之外另存一份。
+- 何时同步：每日备份成功后、开启时、开启状态下测试通过时，以及点“立即同步”时。每次同步上传桶里没有（或大小不
+  对）的保留中的每日备份，并删除规则不再保留的副本。上传失败会重试 4 次，间隔从 5 分钟到 1 小时。
+- 设置改过后要重新测试，通过之前同步暂停。换了 Bucket，下一次同步会把副本传到新桶，旧桶保持原样。“停用异地备份”
+  只停止同步，副本都保留；停用后才能移除设置。
+- 凭证用 `ENCRYPTION_KEY` 加密保存，不属于实例配置，也不随导出。系统状态的 `offsite` 一项按桶里最新的副本判断：
+  超过 26 小时为黄色，超过 50 小时为红色。
+
+### 从异地备份恢复
+
+镜像里带一个小命令 `node build/cli/offsite.js`，用来列出、下载并解密副本。新服务器上还没有数据库，读不到桶的
+凭证，所以凭证只在运行这条命令时提供，不会保存。只有“对象读”权限的 Token 也够用。先在 shell 里设好（Secret
+不回显）：
+
+```bash
+export BLUEPAX_OFFSITE_ACCOUNT_ID=<account id> BLUEPAX_OFFSITE_BUCKET=example-backups
+export BLUEPAX_OFFSITE_ACCESS_KEY_ID=<access key id>
+read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCESS_KEY
+```
+
+（欧盟或 FedRAMP 管辖区的桶另设 `BLUEPAX_OFFSITE_JURISDICTION=eu` 或 `fedramp`。）在新服务器上：
+
+1. 复制 `docker-compose.yml` 与原来的 `.env`（`ENCRYPTION_KEY` 必须相同：它既解密副本，也解密保存的凭据）。
+2. 核对密钥并列出副本：
+
+   ```bash
+   docker compose run --rm --no-deps cms node build/cli/offsite.js key-id
+   docker compose run --rm --no-deps -e BLUEPAX_OFFSITE_ACCOUNT_ID -e BLUEPAX_OFFSITE_BUCKET \
+     -e BLUEPAX_OFFSITE_ACCESS_KEY_ID -e BLUEPAX_OFFSITE_SECRET_ACCESS_KEY \
+     cms node build/cli/offsite.js list
+   ```
+
+   指纹必须与“设置 → 备份”里显示的一致；`ENCRYPTION_KEY` 不同会被拒绝。
+
+3. 把最新的副本（或指定文件名）下载并解密到 `backups` 卷。整个文件校验通过后才使用正式文件名，已有同名文件时
+   不会覆盖：
+
+   ```bash
+   docker compose run --rm --no-deps -e BLUEPAX_OFFSITE_ACCOUNT_ID -e BLUEPAX_OFFSITE_BUCKET \
+     -e BLUEPAX_OFFSITE_ACCESS_KEY_ID -e BLUEPAX_OFFSITE_SECRET_ACCESS_KEY \
+     cms node build/cli/offsite.js download latest
+   ```
+
+4. `docker compose up -d postgres`，再把它恢复到空数据库：
+
+   ```bash
+   docker compose run --rm --no-deps -T --entrypoint cat cms /data/backups/daily-20261129-190000Z.dump \
+     | docker compose exec -T postgres pg_restore -U bluepax -d bluepax --no-owner
+   ```
+
+5. `docker compose up -d`。实例从备份时的状态继续运行（上文“在新服务器上”的说明同样适用），异地备份的设置也在。
+   它对桶里情况的记录停在备份那一刻：在“设置 → 备份”点“立即同步”，页面与系统状态就会重新列出桶里的副本。下载下来
+   的文件大小一致，不会重复上传。
+6. 媒体：如果原实例开着 R2 镜像，恢复出的数据库里有 R2 设置，镜像仍是开启状态。打开“媒体库 → 存储设置 → 存储
+   状态”，点“全量校验”：空的 `uploads` 卷里缺的文件都会从 R2 取回，并按 SHA-256 核对（见“全量校验”）。备份之后
+   才上传的媒体不在恢复后的媒体库里，它们在 R2 上的对象会被计为未知对象，不会删除。没开过镜像的，请用你自己备份
+   的 `uploads` 卷恢复。
+
+用别的方式（Cloudflare 控制台、rclone）下载的副本，用 `node build/cli/offsite.js decrypt <文件.enc> <文件.dump>`
+解密（把所在目录挂进容器）。原地恢复时，用 `download` 把文件放进 `/data/backups` 后，步骤与上文本地备份相同。
+
+## 邮件（SMTP）
+
+在“设置 → 邮件”（仅管理员）填写 SMTP。CMS 用它发送重置密码的链接与密码修改提醒。不填也能正常使用：登录页没有“忘记
+密码”，忘记密码由管理员在“用户”里重置。
+
+1. 从邮件服务商取得服务器地址、端口、加密方式、用户名与密码。很多邮箱要用单独的“授权码”或“应用专用密码”，不是登录
+   邮箱的密码。端口 587 一般选 STARTTLS，465 选 TLS。“不加密”只用于同一内网里的中继。
+2. 发件地址通常要与登录的邮箱一致，或属于服务商已验证的域名。为这个域名设好 SPF 与 DKIM，否则容易进垃圾邮件。
+3. 保存后点“发送测试邮件”，页面会直接显示结果与原因。
+
+- 邮件由 worker 发送。服务器要能连到 SMTP 端口：不少云服务商默认封 25 端口，请用 587 或 465。只开 `web` 角色的进程
+  只发测试邮件。
+- 服务器证书必须有效。内部中继用自建 CA 的，把 CA 证书挂进容器，并用 `NODE_EXTRA_CA_CERTS` 指向它。
+- 暂时的失败会自动重试 8 次（约 2–4 小时）；密码错误、地址被拒这类不会重试。“设置 → 邮件”里的发信记录保留 90 天，
+  失败的可以重发；最近 24 小时有失败时，系统状态的“邮件”一项会提示。
+- 重置链接以 `ORIGIN` 开头，所以 `ORIGIN` 必须是用户打得开的地址。链接 30 分钟内有效，只能用一次。反向代理的访问日志会
+  记下链接，请不要公开这些日志。
+- 申请重置按访客 IP 限制次数。前面有反向代理时，请照“网关”一节让 CMS 得到真实的访客 IP。
+- 更换 `ENCRYPTION_KEY` 后要重新填写 SMTP 密码。更换 `APP_SECRET` 后，还没用的重置链接全部失效。
+
+## 询盘
+
+询盘模块开启后（企业预设默认开启，或在“设置 → 模块”里开）：
+
+1. 在“接入与 API”生成表单 Key，放进前台服务器的环境变量。它只显示一次，而且只有一把：更换后旧的立即失效，要马上改前台。
+2. 业务类型、自定义字段、固定字段与同一访客的次数限制在“询盘”里设置（仅管理员）。
+3. 前台必须转交访客的 IP。Cloudflare 后面是 `CF-Connecting-IP`，否则用网关给出的地址。没有它，CMS 会拒绝这条询盘；传成前台
+   服务器自己的地址，所有访客就会共用一份次数限制。`examples/minimal-site` 从 `ADDRESS_HEADER` 指定的
+   请求头里取。
+4. 配好“设置 → 邮件”，再到“询盘 → 归属与通知”决定哪种询盘通知谁。没有配置 SMTP 时询盘照收，但没有人收到邮件。
+
+- 从上到下第一条匹配的规则生效，其余的用默认规则。收件人只填邮箱，与后台账号无关。新实例一开始没有人：在默认规则里填好
+  邮箱之前，询盘只保存、不通知，询盘列表上一直有提醒。升级时，原来会收到通知的人会写成邮箱。
+- 邮件由 worker 发送，邮件服务器连不上时会重试。“设置 → 邮件”里有发信记录，管理员在询盘详情里能看到这一条的邮件。直接回复
+  邮件就是回复访客。邮件服务器出过故障或设置填错时，改好后在那里点“重发全部失败的”：按原来的收件地址，排在新邮件后面逐步发出。
+- Cloudflare Turnstile 可选：在“询盘 → 表单设置”填站点密钥与私钥。CMS 要能连到 `https://challenges.cloudflare.com`；连不上时
+  照常收下询盘，并标记“未经人机验证”。
+- 私钥用 `ENCRYPTION_KEY` 加密保存，不在导出的配置里。更换 `ENCRYPTION_KEY` 后，或用配置重建实例后，要重新填写。
+- 询盘连同访客 IP 与浏览器信息一直保存，直到有人删除。被隐藏字段拦下的机器提交标为垃圾，不发邮件，30 天后删除；
+  其中有误判的，把状态改成别的：这时发出通知邮件（只发一次），并一直保留。已删除的询盘仍在旧备份里，直到
+  那些备份过期。
+
+### 询盘推送
+
+除了邮件，“询盘 → 推送”（仅管理员）还能把每条新询盘发到最多 10 个地址：飞书、钉钉、企业微信、Slack 的群机器人，或您自己的系统
+（“通用 JSON”）。每个启用的地址都收到询盘的完整内容；访客的 IP 与浏览器信息从不发出。推送由 worker 在单独的队列里发送，
+一个地址慢不会拖慢其他地址、邮件和前台 Webhook。
+
+- **飞书：**在群里“设置 → 群机器人 → 添加机器人 → 自定义机器人”，复制 Webhook 地址
+  （`https://open.feishu.cn/open-apis/bot/v2/hook/…`；Lark 是 `open.larksuite.com`）。安全设置里或者开“签名校验”并把密钥
+  填进 CMS，或者用“自定义关键词”，关键词设为 `询盘`（后台默认语言是英文时设为 `inquiry`）。如果设了 IP 白名单，要包含服务器的
+  出口地址。
+- **钉钉：**在群里“设置 → 机器人 → 添加机器人 → 自定义”，复制 Webhook 地址
+  （`https://oapi.dingtalk.com/robot/send?access_token=…`）。安全设置选“加签”并填入密钥（`SEC` 开头），或选“自定义关键词”，
+  设为 `询盘` / `inquiry`。钉钉每个机器人每分钟最多 20 条，超过后限流 10 分钟；CMS 会稍后重试。
+- **企业微信：**在群里“添加群机器人”，复制 Webhook 地址（`https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…`）。没有
+  另外的密钥：地址里的 key 就是密钥。超过 2048 字节的内容会截断，完整内容在后台。
+- **Slack：**在 api.slack.com 建一个 App，打开“Incoming Webhooks”，为频道添加 Webhook，复制地址
+  （`https://hooks.slack.com/services/…`）。
+- **通用 JSON：**CMS 生成签名密钥，只显示一次。推送带与前台 Webhook 相同的请求头和签名（用 `@bluepax/cms-client` 的
+  `verifyWebhook()` 验证），事件为 `inquiry.created`，询盘内容在 `inquiry` 里。内网地址默认拒绝，打开“允许内网地址”后才发。
+
+四种机器人只接受各平台自己的 `https` 地址。地址与密钥用 `ENCRYPTION_KEY` 加密保存，界面上只显示遮掩后的样子，也不在导出的配置
+里：更换 `ENCRYPTION_KEY` 后、或用配置重建实例后，要重新填写。CMS 要能连到平台主机的 443 端口。
+
+“发送测试消息”立即发一条不含询盘内容的消息并显示结果。推送失败时会间隔逐次拉长、最多重试 8 次，但回答表明重试无用时（签名不对、缺关键词、
+机器人已删除）不再重试；失败会在推送页、询盘列表和系统状态里标出，可以在推送记录里重发（记录保留 30 天）。停用或删除地址后，
+它还在等待的推送停止。重发时发送询盘当时的内容；已删除的询盘不再发送。
+
+## Cloudflare R2
+
+媒体文件始终存放在 `uploads` 卷里，这份是主副本。Cloudflare R2 在 Cloudflare 上再放一份：媒体经 R2 的公开域名
+分发；备份的异地副本放在另一个单独的桶里（见“异地备份”）。“媒体库 → 存储设置”（仅管理员）提供 R2 的接入、连接
+测试、镜像、切换分发源与全量校验。
+
+1. 在 Cloudflare 控制台为媒体建一个 R2 bucket，例如 `example-media`。只有确实需要时才选欧盟或 FedRAMP 管辖区，
+   CMS 里要填同一个管辖区。
+2. 给 bucket 绑定自定义域名（bucket 设置里的“自定义域”），例如 `media.example.com`。`r2.dev` 子域名有限速，
+   只适合开发。
+3. 不让搜索引擎收录 R2 上的文件：在这个域名所在的 Cloudflare 区域里，为该域名加一条响应头转换规则，设置
+   `X-Robots-Tag: noindex`。没有这条规则时，连接测试会通过但给出警告。
+4. 创建一个 R2 API Token，权限为“对象读和写”，只允许访问这个 bucket。记下 Access Key ID 与 Secret Access Key
+   （Secret 只显示一次）。
+5. 在 CMS 的“媒体库 → 存储设置 → Cloudflare R2”填写 Account ID（在 R2 概览页）、管辖区、Access Key ID、Secret、
+   Bucket 和公开域名（`https://media.example.com`），保存后点“测试连接”。测试会在 `_bluepax/connection-test/`
+   下写入一个小文件，读回，经公开域名访问，再删除，并逐步显示结果。
+
+Access Key ID 与 Secret 用 `ENCRYPTION_KEY` 加密保存（这个密钥要和备份一起保管），不属于实例配置，也不会被导出。
+设置每次改动后都要重新测试；只有当前这套设置测试没有失败时才能启用镜像。CMS 需要能经 HTTPS 访问
+`<account id>.r2.cloudflarestorage.com`（其他管辖区为 `<account id>.eu.…` 或 `<account id>.fedramp.…`）和公开域名，
+公开域名必须解析到公网地址。
+
+### 镜像
+
+测试通过后，在同一张卡片里点“启用镜像”：
+
+- worker 在后台把已有文件（回填）、之后上传的文件与生成的衍生图复制到 R2，替换与删除也同步到 R2。“存储设置”页的
+  “存储状态”显示本地与 R2 的文件数和占用空间、待同步数、失败数、回填进度与失败项；系统状态（“关于”页与
+  Management API）的“存储同步”一项报告暂停、失败与长时间没有进展。
+- R2 暂时不可用时上传照常成功（本地是主副本）。同步按退避重试约 3 小时，之后记为失败；失败项每天自动重试一次
+  （本地文件缺失的除外），也可以在“存储状态”里点“重试失败项”。
+- R2 上的对象带 `Cache-Control`（按缓存天数；改了天数后 worker 会重写已有对象的响应头）。已经缓存在 Cloudflare
+  边缘与浏览器里的副本仍按旧的天数到期；要让边缘马上用新的响应头，请在 Cloudflare 清除这个域名的缓存（“缓存 →
+  配置 → 清除缓存”），浏览器里的副本只能等它到期。SVG 带
+  `Content-Disposition: attachment`，直接打开 R2 上的 SVG 地址时会下载而不是显示；上传时还会去掉脚本、事件与外部
+  引用。可选：为 R2 域名再加一条响应头转换规则，当 URI 路径以 `.svg` 结尾时设置
+  `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`，与本地文件路由
+  的做法一致。
+- 镜像开启时不能移除 R2 设置，也不能改 Account ID、管辖区或 Bucket。改 Access Key ID、Secret 或公开域名后同步
+  暂停，重新测试通过后自动继续（分发源为 R2 时公开域名不能改）。要换 Bucket：先停用镜像，改设置并测试，再启用；所有文件会重新上传到新 Bucket，
+  旧 Bucket 里的文件需要自行清理。
+- 停用镜像不删除 R2 上的文件，也不丢失同步记录；之后用同一个 Bucket 再次启用时，只补传停用期间的变化。
+- 导出的实例配置里 `storage.mode` 为 `mirror`（分发源为 R2 时 `storage.origin` 为 `r2`）。用它初始化新实例时
+  两者仍从 `local` 开始：R2 凭证不在配置里，需要在新实例上重新接入。
+
+### 分发源
+
+“分发源”卡片决定 Delivery API 返回的媒体 URL 指向哪里：本服务器（`https://<cms>/uploads/…`，默认）或 R2 的
+公开域名。
+
+- 镜像开启、没有暂停且回填完成后才能切到 R2。想确认 R2 上的文件完整无误，可以先做一次全量校验（见下文）；
+  失败项不阻止切换。
+- 分发源为 R2 时，在 R2 上已同步的文件给 R2 地址；待同步或失败的文件（例如同步暂停期间上传的）在同步完成前
+  仍给本地地址。SVG 一律给本地地址：本服务器会给它加严格的 Content-Security-Policy。后台始终显示本地地址。
+- 每次切换都发 `media.origin_changed` Webhook（`allPaths: true`），让前台全量刷新，并记入审计日志。
+  `GET /site` 返回 `mediaOrigin`：当前分发源，以及 `localBaseUrl` 与 `r2BaseUrl`。前台的 Content-Security-Policy
+  要同时允许两者，因为还没上 R2 的文件仍从本服务器提供；示例前台已经这样做。
+- 随时可以切回本服务器；停用镜像时也会自动切回。要改公开域名，请先切回本服务器；改 Access Key ID 或 Secret
+  只会暂停同步，已同步的文件照常从 R2 分发。
+
+### 全量校验
+
+“存储状态”里的“全量校验”逐个比对 `uploads` 卷里的文件与它在 R2 上的副本，由 worker 在后台运行，页面上显示进度：
+
+- 先列出 bucket，再读取每个本地文件（大小与 SHA-256），并核对 R2 上副本的大小与 `x-amz-meta-sha256`。
+- R2 上缺失或不一致的副本交回镜像重新上传。本地缺失或损坏的文件从 R2 取回，写入前后都按 SHA-256 核对。两端
+  都坏的文件连同媒体一起列出，请替换或删除这个媒体；在之后某次校验不再发现之前，系统状态一直给出警告
+  （`verify_unrecoverable`）。
+- R2 上媒体库不认识的对象（旧 Bucket 的文件、手动上传的文件）只计数并列出前 50 个，不会删除。
+- 需要镜像已开启且没有暂停；同一时间只有一次。10 分钟没有进展的一次（例如 worker 停了）视为中断，可以重新开始；
+  一次最多运行 4 小时。保留最近 20 次。
+
+### 前台源站检查
+
+“存储设置”里的“前台源站检查”告诉你前台的媒体实际来自哪里。worker 在后台读取前台页面，提取其中的媒体地址并
+逐个发送 `HEAD`：
+
+- 默认检查每种内容语言的首页，以及最近发布或更新的 5 条页面与文章（最多 10 页）；也可以自己填最多 20 个地址或
+  路径，须与前台基础 URL 同源。同源的跳转最多跟随 3 次，每页最多读 2 MB；页面里的脚本不会执行，引用的资源也不
+  会加载。
+- 媒体地址指图片、`source`、视频、音频、图标与分享图（`og:image`、`twitter:image`），不论指向哪里；另外，链接或
+  JSON-LD 中以本服务器 `/uploads/` 或 R2 公开域名开头的值也算。每次最多检查 500 个地址。
+- 本服务器与 R2 上的地址逐个与接口此刻会给出的一端比较（分发源为 R2 时：已同步的文件在 R2，SVG 与尚未同步的
+  文件在本服务器）。“与设置不一致”表示前台用的是另一端，例如切换前缓存的地址；“已失效”表示媒体库已经没有这个
+  文件；“无法访问”表示响应不是 2xx（跳转也算）、超时或连接被拒。
+- 其他域名的地址只列出，不判断。前台或 CDN 代理本服务器的文件时，响应带 `X-BluePax-Origin: local`，计为“本服务器
+  （经代理）”。
+- 报告里记下每个地址的部分响应头（如 `server`、`cache-control`、`cf-cache-status`）。Cloudflare 对 `HEAD` 一律
+  回答 `cf-cache-status: DYNAMIC`，文件已在边缘缓存时也一样（`GET` 才显示 `HIT`）：这个头只能说明地址经过
+  Cloudflare，不能说明是否命中缓存。
+- 出站请求与 Webhook 用同样的防护。前台、CMS 或 R2 在本机或内网时（测试时常见），要在“接入与 API”的 Webhook
+  卡片打开“允许内网地址”。
+- 同一时间只有一次；在后台手动开始，或经 Management API（`POST /api/manage/v1/storage/check`，范围
+  `storage:check`；结果见 `GET /api/manage/v1/storage/checks/{id}`）。不会定时运行：需要的话用定时任务调用接口。
+  保留最近 20 次，每次都有完整报告。
+- 系统状态的“前台源站检查”一项在最近一次检查发现不一致、无法访问或已失效的地址，或者一个页面也没有读到时给出
+  警告。切换分发源后旧结果不再计入：前台刷新后请重新检查。
+
 ## 角色与单独的 worker
 
 `BLUEPAX_ROLES` 决定进程运行什么：`web,worker`（默认）在一个容器里提供全部功能。负载变大时，用同一镜像另起一个
 `BLUEPAX_ROLES=worker` 的容器，并把原容器改为 `web`，后台任务就与网页请求分开执行。两个容器必须挂载同一个
-`backups` 卷（worker 写入备份文件，web 角色提供下载），所以要在同一台主机上。只有 worker 角色的容器只响应
-`/api/health`（其他路径一律 404）。
+`uploads` 卷和同一个 `backups` 卷（worker 生成衍生图、写入备份文件，web 角色提供访问与下载），所以要在同一台主机
+上。只有 worker 角色的容器只响应 `/api/health`（其他路径一律 404）。
+
+按进程计数的上限由每个 `web` 容器各自计算：起多个 `web` 容器时，Management API 的搜索是每个容器同时最多 2 个，
+而不是整个实例 2 个。按 Token、按分钟的限速不受影响。
+
+上传图片的衍生图由 worker 在后台生成：约 480、960、1600 像素宽的 AVIF 与 WebP，1200×630 的 OG 图，以及站点
+图标。生成好之前，后台显示“处理中”，接口只返回原文件。`BLUEPAX_IMAGE_CONCURRENCY`（默认 2）设置每个 worker
+进程同时处理几张图片；每张图片处理时约占一个 CPU 核心，大照片还要几百 MB 内存。大于 4 时请一并调大
+`UV_THREADPOOL_SIZE`（默认 4）。两者都在重启后生效。没有任何 worker 在运行时，新图片会一直等待处理，“系统状态”会提示没有
+worker 在运行。
 
 ## 健康检查与版本
 

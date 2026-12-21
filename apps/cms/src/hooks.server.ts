@@ -1,5 +1,6 @@
-import { json, redirect } from '@sveltejs/kit';
+import { error, json, redirect } from '@sveltejs/kit';
 import { sequence, type Handle, type ServerInit } from '@sveltejs/kit/hooks';
+import { m } from '#lib/paraglide/messages.js';
 import { getTextDirection } from '#lib/paraglide/runtime.js';
 import { paraglideMiddleware } from '#lib/paraglide/server.js';
 import {
@@ -9,7 +10,10 @@ import {
   isPublicPath,
   isTokenPath,
 } from '#lib/server/http.ts';
+import { inactiveModules } from '#lib/server/module-switches.ts';
+import { registry } from '#lib/server/modules.ts';
 import { validateSession } from '#lib/server/modules/users/auth.ts';
+import { guardBody, nullCharacterStatus } from '#lib/server/null-characters.ts';
 import { getDatabase, hasRole, isReady, startup } from '#lib/server/runtime.ts';
 import {
   clearSessionCookie,
@@ -103,6 +107,8 @@ const session: Handle = async ({ event, resolve }) => {
   if (token) {
     const valid = await validateSession(getDatabase(), token, new Date());
     if (valid) {
+      // Permission points of modules that are switched off do not count (docs/adr/0035).
+      valid.user.inactiveModules = await inactiveModules(getDatabase(), registry);
       event.locals.user = valid.user;
       event.locals.sessionId = valid.id;
       if (valid.refreshed) setSessionCookie(event.cookies, token, valid.expiresAt);
@@ -139,6 +145,21 @@ const i18n: Handle = ({ event, resolve }) =>
     ),
   );
 
+/**
+ * Refuses U+0000 in addresses, parameters and form fields, which the database cannot hold
+ * (docs/adr/0042). Last, so that it sees the request the routes get and answers in the admin's
+ * language; the token APIs and the media source check their own requests.
+ */
+const nullCharacters: Handle = ({ event, resolve }) => {
+  const { pathname } = event.url;
+  if (isTokenPath(pathname) || isMediaPath(pathname)) return resolve(event);
+  const status = nullCharacterStatus(event.url);
+  if (status === 404) error(404, m.error_not_found());
+  if (status === 400) error(400, m.error_null_character());
+  guardBody(event.request, () => error(400, m.error_null_character()));
+  return resolve(event);
+};
+
 export const handle: Handle = sequence(
   securityHeaders,
   webRole,
@@ -148,4 +169,5 @@ export const handle: Handle = sequence(
   session,
   guard,
   i18n,
+  nullCharacters,
 );

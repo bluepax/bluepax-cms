@@ -4,8 +4,10 @@ import {
   CmsError,
   createManagementClient,
   managementRegistry,
+  storageCheckSchema,
   systemStatusSchema,
   worseStatus,
+  type StorageCheck,
   type SystemStatus,
 } from './manage.ts';
 
@@ -48,19 +50,91 @@ const status: SystemStatus = {
       lastSuccess: { finishedAt: '2026-12-09T03:00:05.000Z', file: 'daily.dump', bytes: 1024 },
       lastFailure: null,
     },
+    offsite: {
+      status: 'ok',
+      reasons: [],
+      enabled: true,
+      bucket: 'bluepax-backups',
+      newest: { file: 'daily-20261209-030000Z.dump', takenAt: '2026-12-09T03:00:00.000Z' },
+      lastSuccess: { finishedAt: '2026-12-09T03:00:20.000Z', uploaded: 1 },
+      lastFailure: null,
+    },
     disk: {
       status: 'ok',
       reasons: [],
       volumes: [{ uses: ['uploads', 'backups'], freeBytes: 5e10, totalBytes: 1e11 }],
+    },
+    mail: {
+      status: 'ok',
+      reasons: [],
+      configured: true,
+      last24h: { sent: 1, failed: 0, pending: 0 },
     },
     webhooks: {
       status: 'ok',
       reasons: [],
       configured: true,
       last24h: { delivered: 3, failed: 0, pending: 0 },
+      inquiries: { addresses: 1, last24h: { delivered: 2, failed: 0, pending: 0 } },
+    },
+    storageSync: {
+      status: 'ok',
+      reasons: ['backfilling'],
+      mode: 'mirror',
+      paused: false,
+      pending: 12,
+      failed: 0,
+      oldestPendingAt: '2026-12-09T09:58:00.000Z',
+      lastSyncedAt: '2026-12-09T09:59:58.000Z',
+      backfill: { total: 40, synced: 28, completedAt: null },
+      origin: 'local',
+      verification: null,
+    },
+    originCheck: {
+      status: 'warn',
+      reasons: ['mismatch'],
+      running: false,
+      latest: {
+        id: '7d3c1f9e-2b4a-4c8d-9e6f-0a1b2c3d4e5f',
+        at: '2026-12-09T09:30:00.000Z',
+        status: 'done',
+        origin: 'r2',
+        pages: 3,
+        pagesFailed: 0,
+        error: null,
+        counts: {
+          addresses: 12,
+          local: 2,
+          proxied: 0,
+          r2: 9,
+          other: 1,
+          mismatch: 1,
+          unreachable: 0,
+          stale: 0,
+          skipped: 0,
+        },
+      },
     },
     modules: { status: 'ok', reasons: [], enabled: ['api', 'media', 'site'] },
   },
+};
+
+const check: StorageCheck = {
+  id: '7d3c1f9e-2b4a-4c8d-9e6f-0a1b2c3d4e5f',
+  status: 'queued',
+  source: 'api',
+  urls: ['https://www.example.test/about'],
+  phase: null,
+  total: null,
+  checked: 0,
+  error: null,
+  createdAt: '2026-12-09T10:00:00.000Z',
+  startedAt: null,
+  finishedAt: null,
+  basis: null,
+  counts: null,
+  pages: null,
+  addresses: null,
 };
 
 function respond(body: unknown, init: ResponseInit = {}): Response {
@@ -107,6 +181,96 @@ describe('createManagementClient', () => {
     expect(calls[0]!.init.method).toBe('GET');
     expect(calls[0]!.init.headers).toMatchObject({ Authorization: `Bearer ${TOKEN}` });
     expect(calls[0]!.init.headers).not.toHaveProperty('If-None-Match');
+  });
+
+  it('starts an origin check with a JSON body and reads it back', async () => {
+    expect(storageCheckSchema.parse(check)).toEqual(check);
+    const { fetch, calls } = recording(() => respond(check, { status: 202 }));
+    const client = createManagementClient({ baseUrl: BASE, token: TOKEN, fetch });
+    await expect(client.startStorageCheck(['/about'])).resolves.toEqual(check);
+    await client.startStorageCheck();
+    await client.getStorageCheck('latest');
+    await client.getStorageCheck('a/b');
+    expect(calls.map((c) => [c.init.method, c.url, c.init.body])).toEqual([
+      ['POST', `${API}/storage/check`, '{"urls":["/about"]}'],
+      ['POST', `${API}/storage/check`, '{}'],
+      ['GET', `${API}/storage/checks/latest`, undefined],
+      ['GET', `${API}/storage/checks/a%2Fb`, undefined],
+    ]);
+    expect(calls[0]!.init.headers).toMatchObject({
+      Authorization: `Bearer ${TOKEN}`,
+      'Content-Type': 'application/json',
+    });
+    expect(calls[2]!.init.headers).not.toHaveProperty('Content-Type');
+
+    const busy = createManagementClient({
+      baseUrl: BASE,
+      token: TOKEN,
+      fetch: recording(() =>
+        respond(
+          { error: { code: 'check_running', message: 'busy', details: { id: check.id } } },
+          { status: 409 },
+        ),
+      ).fetch,
+    });
+    await expect(busy.startStorageCheck()).rejects.toMatchObject({
+      code: 'check_running',
+      status: 409,
+    });
+  });
+
+  it('reads content and inquiries with the query parameters given', async () => {
+    const empty = { items: [], page: 1, pageSize: 20, total: 0 };
+    const { fetch, calls } = recording(() => Response.json(empty));
+    const client = createManagementClient({ baseUrl: BASE, token: TOKEN, fetch });
+    await client.listPages();
+    await client.listPages({
+      locale: 'zh-CN',
+      status: 'scheduled',
+      q: 'a&b',
+      page: 2,
+      pageSize: 50,
+    });
+    await client.listPosts({ q: '' });
+    await client.listCatalogItems({ type: 'products', status: 'missing' });
+    await client.searchContent({ q: 'pump 泵', type: ['page', 'catalog_item'], locale: 'en' });
+    await client.listInquiries({ status: 'all', assignee: 'none', from: '2026-12-01' });
+    await client.getPage('a/b');
+    await client.getPost('id-1');
+    await client.getCatalogItem('id-2');
+    await client.getInquiry('id-3');
+    expect(calls.map((c) => c.url)).toEqual([
+      `${API}/pages`,
+      `${API}/pages?locale=zh-CN&status=scheduled&q=a%26b&page=2&pageSize=50`,
+      `${API}/posts`,
+      `${API}/catalog/items?type=products&status=missing`,
+      `${API}/search?q=pump+%E6%B3%B5&type=page%2Ccatalog_item&locale=en`,
+      `${API}/inquiries?status=all&assignee=none&from=2026-12-01`,
+      `${API}/pages/a%2Fb`,
+      `${API}/posts/id-1`,
+      `${API}/catalog/items/id-2`,
+      `${API}/inquiries/id-3`,
+    ]);
+    for (const call of calls) {
+      expect(new Headers(call.init.headers).get('authorization')).toBe(`Bearer ${TOKEN}`);
+      expect(call.init.method).toBe('GET');
+    }
+  });
+
+  it('registers the content and inquiry schemas for the OpenAPI document', () => {
+    for (const id of [
+      'ManagedPage',
+      'ManagedPageList',
+      'ManagedPost',
+      'ManagedPostList',
+      'ManagedCatalogItem',
+      'ManagedCatalogItemList',
+      'ManagedSearch',
+      'ManagedInquiry',
+      'ManagedInquiryList',
+    ]) {
+      expect([...managementRegistry._idmap.keys()]).toContain(id);
+    }
   });
 
   it('fetches the OpenAPI document without the token', async () => {

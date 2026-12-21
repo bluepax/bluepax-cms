@@ -144,6 +144,13 @@ test('admin error pages keep the menu and say what happened; without a session i
   await page.context().clearCookies();
   await page.goto('/no-such-page');
   await expect(page).toHaveURL(`${E2E.cms}/login?next=%2Fno-such-page`);
+  // After the login the page that was asked for opens, not the home page.
+  await page.goto('/media?view=list');
+  await expect(page).toHaveURL(`${E2E.cms}/login?next=%2Fmedia%3Fview%3Dlist`);
+  await page.locator('input[name=email]').fill(E2E.admin.email);
+  await page.locator('input[name=password]').fill(E2E.admin.password);
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page).toHaveURL(`${E2E.cms}/media?view=list`);
 });
 
 test('the editor publishes a home page and a post', async ({ page }) => {

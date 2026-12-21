@@ -23,11 +23,36 @@ robots.txt、llms.txt 与 RSS，并把 404 上报给 CMS。
   （`jsonLdScript` 转义了 `<`、`>`、`&`，数据无法闭合 `<script>` 元素）。布局另外输出 `/site` 里的搜索引擎站点验证
   标签（`verification`）。
 - **区块**：标准区块见 `src/lib/components/blocks/`；富文本使用接口返回的安全 HTML。`{@html}` 只用于接口的 `html`
-  字段与 JSON-LD。不认识的区块类型被跳过并记录日志。区块 7、8、10 要等目录与区域端点（M4）。
+  字段与 JSON-LD。不认识的区块类型被跳过并记录日志。区块 10（服务网络）显示 CMS 解析进区块的
+  法律主体与分部；分部的“联系该分部”打开询盘表单，没有表单时显示它的邮箱与电话。区块 12（联系行动）按编辑的设置在页面里
+  放询盘表单。区块 7、8（品类入口、目录项列表）显示 CMS 解析进区块的品类与目录项卡片；Hero 的选型条
+  （`selector`）是一个普通的 GET 表单，提交到目录类型的页面，字段为 `category` 与 `spec.<标识>`：带了品类就跳到该品类的
+  列表并保留筛选条件，只带规格就列出整个类型里符合条件的目录项。富文本里的目录项卡片在接口的 HTML 里
+  （`aside.catalog-item-card`，样式在 `app.css`）；文章用卡片显示它的 `relatedItems`。
 - **站内搜索**：`/search?q=…&locale=…`（`search` + `snippetParts`）。每个页面的页头有一个纯 HTML 的 GET 表单，
   搜当前语言，不需要脚本。结果显示类型、标题与片段，命中词用 `<mark>` 标出，每页 10 条。表单的 `maxlength` 拦住大部分
   CMS 会拒绝的查询，CMS 的 `400 query_too_long` 显示为提示。该页 `noindex`、`Cache-Control: private, no-store`，切换
   语言时保留搜索词。
+- **询盘表单**（`InquiryForm.svelte`、`src/routes/inquiry/`、`src/lib/server/inquiry.ts`）：CMS 的询盘模块开启并且设置了
+  `BLUEPAX_FORM_KEY` 时才有。它在 `/inquiry?locale=…`（可带 `&office=<ID>` 或 `&item=<类型>/<slug>`）、区块 12 里，以及每个
+  目录项的按钮后面。表单按 `/site` 的 `inquiryForm` 画出，不需要 JavaScript，只属于某些业务类型的字段由 CSS 显示与隐藏。
+  浏览器把它交给本服务器，服务器检查后加上访客的地址，用表单 Key 转交 CMS；填错时逐个字段提示（422）。在代理后面要设置
+  `ADDRESS_HEADER`（例如 `cf-connecting-ip`），否则所有访客共用一份次数限制。CMS 里配置了 Turnstile 时显示验证组件（它需要
+  JavaScript），安全策略只在带表单的页面放行 `challenges.cloudflare.com`。每张表单有自己的编号，访客没收到确认时可以
+  再提交一次，CMS 只收一条。
+- **访客从哪里来**：有表单时，首次的 UTM、访问页面、来路网站和最近一次的广告点击 ID 存在本站的 HttpOnly cookie
+  `bluepax_attribution` 里，保留 90 天，随询盘一起提交。设置它的响应带 `private, no-store`。CDN 如果直接给出缓存的 HTML，访客
+  的第一个页面就不经过本服务器，来源会丢失。需要先征得同意的网站，在同意之后再调用 `noteVisit`（`routes/+layout.server.ts`）。
+- **追踪**（`/site` 的 `tracking`，由管理员在 CMS 的“追踪”里设置；模块关闭时为 `null`）：
+  `src/lib/server/tracking.ts` 把它变成 HTML，hooks.server.ts 写进 app.html——GTM 容器代码与自定义 head 代码放在
+  `</head>` 之前，GTM 的 `<noscript>` 框架与自定义 body 代码紧跟 `<body>`。自定义代码原样输出，CMS 不清洗，前台也
+  不清洗。每个响应生成一个新的 nonce：`script-src 'self' 'nonce-…'` 加上 CMS 里填的域名，`img-src`、`connect-src`、
+  `frame-src` 也加上这些域名。nonce 会加到容器代码和自定义代码的每个 `<script>` 标签上，所以不带 nonce 的内联脚本、
+  没填的域名仍然被拦——GTM 容器注入的标签，其域名要先在 CMS 里填上（内联的“自定义 HTML”代码会被拦）。CMS 里开着的
+  转化事件（`events`）由 `static/tracking.js` 推入 `dataLayer`：`im_click`、`phone_click`、`email_click`、`search`、
+  `inquiry_submit`（每条询盘一次）。
+  没有容器也没有自定义代码时，以及在预览页上，什么都不输出，策略保持 `script-src 'self'`。带追踪代码的页面不要让 CDN
+  缓存 HTML：缓存的页面会重复使用同一个 nonce。
 - **预览**：`/preview?token=…`（编辑器的“预览”按钮），响应带 `Cache-Control: no-store` 与
   `X-Robots-Tag: noindex, nofollow`。
 - **CMS 不可用时**：响应按 ETag 缓存；CMS 连不上时，已缓存的页面照常显示，其余请求返回 503 并带 `Retry-After`。
@@ -47,7 +72,8 @@ robots.txt、llms.txt 与 RSS，并把 404 上报给 CMS。
    - 可选：在 **Webhook** 中把地址设为 `http://localhost:5180/api/bluepax-webhook`，勾选 **允许内网地址**（否则 CMS
      拒绝投递到 localhost），保存，再 **生成密钥** 并复制。**发送测试事件** 可检查配置，投递记录列在下方。
 3. `cp examples/minimal-site/.env.example examples/minimal-site/.env`，填入 `BLUEPAX_CMS_URL`、
-   `BLUEPAX_DELIVERY_TOKEN`，以及可选的 `BLUEPAX_PREVIEW_SECRET` 与 `BLUEPAX_WEBHOOK_SECRET`。
+   `BLUEPAX_DELIVERY_TOKEN`，以及可选的 `BLUEPAX_PREVIEW_SECRET` 与 `BLUEPAX_WEBHOOK_SECRET`。要用询盘表单，先开启
+   询盘模块，在同一页 **生成表单 Key**，填入 `BLUEPAX_FORM_KEY`。
 4. 运行 `pnpm --filter @bluepax/minimal-site dev --port 5180`，打开 `http://localhost:5180`。
 
 ## 在本仓库之外使用
@@ -68,4 +94,4 @@ ORIGIN=https://www.example.com BLUEPAX_CMS_URL=https://cms.example.com BLUEPAX_D
 
 ## 暂未包含
 
-询盘表单、目录、区域与追踪（M4）；经 Event API 上报 AI 爬虫访问（1.1）。
+经 Event API 上报 AI 爬虫访问（1.1）。

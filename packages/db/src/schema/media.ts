@@ -5,6 +5,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  check,
   index,
   integer,
   jsonb,
@@ -67,6 +68,22 @@ export const media = pgTable(
     uploadedBy: uuid('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
     /** Last time the file was replaced; the media ID stays the same. */
     replacedAt: timestamptz('replaced_at'),
+    /**
+     * Derived files (docs/adr/0028): `ready` when every file the item needs exists (or it needs
+     * none), `pending` while the worker has yet to make them, `failed` when it gave up.
+     */
+    derivedStatus: text('derived_status').notNull().default('ready'),
+    /** Why the last processing failed: `invalid_file`, `missing_original` or `error`. */
+    derivedError: text('derived_error'),
+    /**
+     * Goes up with every request to process the item; a job only records its outcome while the
+     * version it started from is still current.
+     */
+    derivedVersion: integer('derived_version').notNull().default(0),
+    /** When the request was handed to the job queue; null while it still has to be. */
+    derivedQueuedAt: timestamptz('derived_queued_at'),
+    /** When `derived_status` last changed. */
+    derivedUpdatedAt: timestamptz('derived_updated_at').notNull().defaultNow(),
     ...timestamps,
   },
   (t) => [
@@ -74,6 +91,11 @@ export const media = pgTable(
     uniqueIndex('media_key_unique').on(t.key),
     index('media_folder_idx').on(t.folderId, t.createdAt.desc()),
     index('media_created_idx').on(t.createdAt.desc()),
+    // The worker's hand-over looks for these.
+    index('media_derived_unqueued_idx')
+      .on(t.derivedUpdatedAt)
+      .where(sql`${t.derivedStatus} = 'pending' and ${t.derivedQueuedAt} is null`),
+    check('media_derived_status_check', sql`${t.derivedStatus} in ('pending', 'ready', 'failed')`),
   ],
 );
 
@@ -101,14 +123,55 @@ export const mediaObjects = pgTable(
     size: bigint('size', { mode: 'number' }).notNull(),
     sha256: text('sha256').notNull(),
     syncedAt: timestamptz('synced_at'),
+    /** Mirror uploads tried so far (docs/adr/0029); local rows keep 0. */
     attempts: integer('attempts').notNull().default(0),
+    /** Why the last mirror upload failed: the storage error code, or `missing_local`. */
     lastError: text('last_error'),
+    /**
+     * When a mirror row was handed to the `mirror` queue; null while it still has to be (or needs
+     * nothing). Local rows keep null.
+     */
+    queuedAt: timestamptz('queued_at'),
+    /**
+     * `Cache-Control` the object carries on a driver that stores response headers (R2); the worker
+     * rewrites it when the media cache lifetime changes. Null for local rows, whose source sets
+     * the header per request.
+     */
+    cacheControl: text('cache_control'),
     ...timestamps,
   },
   (t) => [
     uniqueIndex('media_objects_driver_key_unique').on(t.driver, t.key),
     index('media_objects_media_idx').on(t.mediaId),
     index('media_objects_status_idx').on(t.driver, t.status),
+    check('media_objects_status_check', sql`${t.status} in ('pending', 'synced', 'failed')`),
+  ],
+);
+
+/**
+ * Objects to delete on a mirror (R2) after their media item was deleted or replaced (docs/adr/0029):
+ * written in the same transaction as the change, so a deletion is not lost while R2 is down. The
+ * worker deletes the object unless a media object with the same key was stored again meanwhile.
+ */
+export const mediaDeletions = pgTable(
+  'media_deletions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Storage driver the object is on, e.g. `r2`. */
+    driver: text('driver').notNull(),
+    key: text('key').notNull(),
+    /** `pending` or `failed`. */
+    status: text('status').notNull().default('pending'),
+    /** When it was handed to the `mirror` queue; null while it still has to be. */
+    queuedAt: timestamptz('queued_at'),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('media_deletions_driver_key_unique').on(t.driver, t.key),
+    index('media_deletions_status_idx').on(t.driver, t.status),
+    check('media_deletions_status_check', sql`${t.status} in ('pending', 'failed')`),
   ],
 );
 
@@ -150,5 +213,186 @@ export const mediaUsages = pgTable(
       t.locale,
     ),
     index('media_usages_target_idx').on(t.module, t.targetType, t.targetId),
+  ],
+);
+
+/** One problem a full verification found and could not repair (docs/adr/0030). */
+export interface VerificationProblem {
+  key: string;
+  mediaId: string;
+  /** `missing` or `corrupt` (size or SHA-256 differ); null when the local copy is fine. */
+  local: 'missing' | 'corrupt' | null;
+  /** `missing` or `mismatch` (size or `x-amz-meta-sha256` differ); null when R2's copy is fine. */
+  r2: 'missing' | 'mismatch' | null;
+}
+
+/** What a finished full verification found and did (docs/adr/0030). */
+export interface VerificationResult {
+  /** Local objects compared. */
+  checked: number;
+  /** Fine on both sides. */
+  ok: number;
+  /** Handed back to the mirror to upload again (all keys). */
+  reuploaded: string[];
+  /** Copied back from R2 to local storage (all keys). */
+  fetched: string[];
+  /**
+   * Bad on R2, but their R2 copy was pending or failed anyway: the mirror deals with them. The
+   * first keys only.
+   */
+  notSynced: { count: number; keys: string[] };
+  unrecoverable: VerificationProblem[];
+  /** Objects on R2 the library does not know (not waiting for deletion either); the first keys. */
+  orphans: { count: number; keys: string[] };
+}
+
+/**
+ * Full verifications of local storage against R2 (docs/adr/0030): an admin starts one, the
+ * worker's `verify` queue runs it. Only the latest few are kept.
+ */
+export const mediaVerifications = pgTable(
+  'media_verifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** `queued`, `running`, `done` or `failed`. */
+    status: text('status').notNull().default('queued'),
+    requestedBy: uuid('requested_by').references(() => users.id, { onDelete: 'set null' }),
+    /** `listing` (R2's keys) or `checking` (each local object) while running. */
+    phase: text('phase'),
+    /** Local objects to compare, once listed. */
+    total: integer('total'),
+    checked: integer('checked').notNull().default(0),
+    result: jsonb('result').$type<VerificationResult>(),
+    error: text('error'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    startedAt: timestamptz('started_at'),
+    finishedAt: timestamptz('finished_at'),
+    /** Last progress; a run that makes none for a while is treated as interrupted. */
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('media_verifications_created_idx').on(t.createdAt.desc()),
+    check(
+      'media_verifications_status_check',
+      sql`${t.status} in ('queued', 'running', 'done', 'failed')`,
+    ),
+  ],
+);
+
+/** Where a media address on the frontend points (docs/adr/0031). */
+export type StorageCheckSource = 'local' | 'r2' | 'other';
+/** The two ends the APIs can point a file at. */
+export type StorageCheckEnd = 'local' | 'r2';
+/** What can be wrong with one address. */
+export type StorageCheckProblem = 'mismatch' | 'unreachable' | 'stale';
+
+/** One frontend page an origin check read. */
+export interface StorageCheckPage {
+  url: string;
+  /** Where the redirects ended; null when nothing was fetched. */
+  finalUrl: string | null;
+  /** Status of the last answer; null without one. */
+  status: number | null;
+  /**
+   * Why the page could not be read: an outbound error (`timeout`, `address_not_allowed`…),
+   * `http_<status>`, `not_html`, `redirect_foreign` or `too_many_redirects`; null when it was.
+   */
+  error: string | null;
+  /** Only the first part of the page was read. */
+  truncated: boolean;
+  /** Media addresses found on the page. */
+  addresses: number;
+}
+
+/** One media address an origin check found on the frontend's pages. */
+export interface StorageCheckAddress {
+  url: string;
+  source: StorageCheckSource;
+  /** An address of another domain whose answer carried `X-BluePax-Origin: local`. */
+  proxied: boolean;
+  /** The object key of a local or R2 address. */
+  key: string | null;
+  /** The media item the key belongs to; null when the library does not know it. */
+  mediaId: string | null;
+  /** Where the APIs point this file now; null for other domains and unknown keys. */
+  expected: StorageCheckEnd | null;
+  problems: StorageCheckProblem[];
+  /** `HEAD`, or `GET` when the server refused `HEAD`; null when it was not checked in time. */
+  method: 'HEAD' | 'GET' | null;
+  status: number | null;
+  /** An outbound error, or `skipped` when the run ran out of time first. */
+  error: string | null;
+  /** The recorded response headers, lower-case names. */
+  headers: Record<string, string>;
+  /** Indexes into the pages it was found on. */
+  pages: number[];
+}
+
+/** What an origin check found (docs/adr/0031). */
+export interface StorageCheckResult {
+  /** What the addresses were judged by, read when the run started. */
+  basis: {
+    origin: StorageCheckEnd;
+    localBaseUrl: string;
+    r2BaseUrl: string | null;
+    allowPrivate: boolean;
+  };
+  pages: StorageCheckPage[];
+  addresses: StorageCheckAddress[];
+  counts: {
+    /** Distinct addresses found, the skipped ones included. */
+    addresses: number;
+    local: number;
+    /** Other domains answering for the local origin. */
+    proxied: number;
+    r2: number;
+    other: number;
+    mismatch: number;
+    unreachable: number;
+    stale: number;
+    /** Not checked: over the limit, or the run ran out of time. */
+    skipped: number;
+  };
+}
+
+/**
+ * Origin checks of the frontend (chapter 5, docs/adr/0031): an admin or a Management Token starts
+ * one, the worker's `origin-check` queue runs it. Only the latest few are kept.
+ */
+export const storageChecks = pgTable(
+  'storage_checks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** `queued`, `running`, `done` or `failed`. */
+    status: text('status').notNull().default('queued'),
+    /** `admin` (the storage page) or `api` (a Management Token). */
+    source: text('source').notNull(),
+    requestedBy: uuid('requested_by').references(() => users.id, { onDelete: 'set null' }),
+    /** The Management Token that started it; no foreign key, tokens belong to the api module. */
+    tokenId: uuid('token_id'),
+    /** The pages asked for; null for the default pages. */
+    urls: jsonb('urls').$type<string[]>(),
+    /** The CMS's `/uploads` prefix as seen by the request that started it. */
+    localBaseUrl: text('local_base_url').notNull(),
+    /** `pages` (reading the frontend) or `addresses` (checking each address) while running. */
+    phase: text('phase'),
+    /** Addresses to check, once the pages are read. */
+    total: integer('total'),
+    checked: integer('checked').notNull().default(0),
+    result: jsonb('result').$type<StorageCheckResult>(),
+    error: text('error'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    startedAt: timestamptz('started_at'),
+    finishedAt: timestamptz('finished_at'),
+    /** Last progress; a run that makes none for a while is treated as interrupted. */
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('storage_checks_created_idx').on(t.createdAt.desc()),
+    check(
+      'storage_checks_status_check',
+      sql`${t.status} in ('queued', 'running', 'done', 'failed')`,
+    ),
+    check('storage_checks_source_check', sql`${t.source} in ('admin', 'api')`),
   ],
 );

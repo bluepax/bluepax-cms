@@ -1,5 +1,6 @@
 import { requirePermission } from '#lib/server/guard.ts';
 import { localizedText, navItemInput, text } from '#lib/server/modules/site/forms.ts';
+import { catalogItemOptions, catalogOptions } from '#lib/server/modules/catalog/references.ts';
 import {
   createNavItem,
   deleteNavItem,
@@ -17,15 +18,19 @@ import { SITE_PERMISSION, siteAction } from '#lib/server/site-actions.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
-  requirePermission(locals, SITE_PERMISSION);
+  const user = requirePermission(locals, SITE_PERMISSION);
   const db = getDatabase();
-  const [header, footer, footerText, pages, categories, posts] = await Promise.all([
+  // Catalog targets can be picked while the catalog module is on (docs/adr/0040).
+  const withCatalog = !user.inactiveModules?.has('catalog');
+  const [header, footer, footerText, pages, categories, posts, catalog, items] = await Promise.all([
     listNav(db, 'header'),
     listNav(db, 'footer'),
     readSiteData(db, 'site.footer'),
     pageOptions(db),
     termOptions(db, 'category'),
     postOptions(db),
+    withCatalog ? catalogOptions(db) : { types: [], categories: [] },
+    withCatalog ? catalogItemOptions(db) : [],
   ]);
   return {
     menus: { header, footer },
@@ -34,6 +39,7 @@ export const load: PageServerLoad = async ({ locals }) => {
     pages,
     categories,
     posts,
+    catalog: { ...catalog, items },
   };
 };
 

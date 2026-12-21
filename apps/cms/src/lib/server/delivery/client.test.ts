@@ -2,7 +2,7 @@
 // operations the CMS serves, and preview tokens the CMS signs must pass the SDK's check.
 import { DELIVERY_API_PREFIX, DELIVERY_ENDPOINTS, verifyPreviewToken } from '@bluepax/cms-client';
 import { describe, expect, it } from 'vitest';
-import { createPreviewToken, PREVIEW_TTL_SECONDS } from '../modules/api/preview.ts';
+import { createPreviewToken, PREVIEW_TTL_SECONDS, PREVIEW_TYPES } from '../modules/api/preview.ts';
 import { DELIVERY_PREFIX } from './http.ts';
 import { OPERATIONS } from './operations.ts';
 
@@ -41,6 +41,15 @@ describe('@bluepax/cms-client', () => {
       target,
       expiresAt,
     });
+    // Every type the CMS signs links for: a frontend that checks the token first must not
+    // refuse the link of a type it could show.
+    for (const type of PREVIEW_TYPES) {
+      const signed = createPreviewToken(secret, { ...target, type }, now);
+      await expect(verifyPreviewToken(secret, signed.token, now), type).resolves.toMatchObject({
+        ok: true,
+        target: { type },
+      });
+    }
     await expect(verifyPreviewToken('bpxp_other', token, now)).resolves.toEqual({
       ok: false,
       reason: 'invalid',

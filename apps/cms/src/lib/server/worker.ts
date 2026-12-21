@@ -1,16 +1,46 @@
-// The worker role (chapter 9, "接口与后台任务"; docs/adr/0019, 0021, 0022): registers the job
-// handlers — those of @bluepax/jobs with the services they need, scheduled publishing, which
-// calls the modules' publish functions, webhook deliveries and the daily clean-up — hands written
-// webhook deliveries to their queue and keeps the schedules in line with the settings.
+// The worker role (chapter 9, "接口与后台任务"; docs/adr/0019, 0021, 0022, 0028, 0029, 0030, 0031,
+// 0032, 0043): registers the job handlers — those of @bluepax/jobs with the services they need
+// (backups and their off-site sync), scheduled publishing, which calls the modules' publish
+// functions, webhook deliveries, mails, the derived files of media, the R2 mirror, full
+// verifications against R2, origin checks of the frontend and the daily clean-up — hands written
+// webhook deliveries and mails, pending media and mirror work to their queues and keeps the
+// schedules in line with the settings.
 // Started only after the migrations and only in processes whose BLUEPAX_ROLES include
 // `worker`; it never sees a request.
 import type { Database } from '@bluepax/db';
-import { runBackup, type Jobs } from '@bluepax/jobs';
+import { offsiteKey, runBackup, runOffsiteSync, type Jobs } from '@bluepax/jobs';
+import type { StorageDriver } from '@bluepax/storage';
 import { readBackupSettings, retentionPolicy, syncBackupSchedule } from './backups.ts';
-import { exportInstanceConfig } from './instance.ts';
+import { instanceSettings } from './instance.ts';
 import { log } from './log.ts';
+import { runMailJob } from './mail/deliver.ts';
+import { cleanupMails, MAIL_RELAY_INTERVAL_MS, relayMails } from './mail/relay.ts';
+import { cleanupHoneypot } from './modules/inquiries/inquiries.ts';
+import {
+  IMAGE_RELAY_INTERVAL_MS,
+  relayImageJobs,
+  runImageJob,
+} from './modules/media/processing.ts';
+import {
+  MIRROR_CONCURRENCY,
+  MIRROR_RELAY_INTERVAL_MS,
+  mirrorRelay,
+  retryMirrorFailures,
+  runMirrorJob,
+} from './modules/media/mirror.ts';
+import { runOriginCheck } from './modules/media/origin-check.ts';
+import { r2Driver } from './modules/media/r2.ts';
+import { runVerification } from './modules/media/verification.ts';
 import { cleanupLogs } from './modules/seo/not-found.ts';
+import { cleanupResets } from './modules/users/password-reset.ts';
+import { offsiteDriver, offsiteSyncAllowed, requestOffsiteSync } from './offsite.ts';
 import { runScheduledPublication } from './scheduled-publishing.ts';
+import {
+  cleanupInquiryWebhooks,
+  PUSH_RELAY_INTERVAL_MS,
+  relayInquiryWebhooks,
+  runInquiryWebhook,
+} from './modules/inquiries/webhooks/deliveries.ts';
 import { cleanupWebhookDeliveries } from './webhooks/cleanup.ts';
 import { runWebhookDelivery } from './webhooks/deliver.ts';
 import { RELAY_INTERVAL_MS, relayDeliveries } from './webhooks/relay.ts';
@@ -24,19 +54,33 @@ const PUBLISH_CONCURRENCY = 2;
 /** Webhook attempts run side by side: a slow receiver holds one for at most 10 seconds. */
 const WEBHOOK_CONCURRENCY = 4;
 
+/** Mails sent side by side: few, as mail servers limit connections per account. */
+const MAIL_CONCURRENCY = 2;
+
 /** The daily clean-up (docs/adr/0022): 04:30 UTC, away from the default 03:00 backup. */
 export const CLEANUP_SCHEDULE = { key: 'daily', cron: '30 4 * * *', tz: 'UTC' } as const;
 
 export interface WorkerOptions {
   jobs: Jobs;
   db: Database;
-  /** Without a backups folder (`vite dev`) the backup jobs are not taken. */
+  /** Where media files are stored; image jobs read originals and write derived files there. */
+  storage: StorageDriver;
+  /** Image jobs this process runs side by side (BLUEPAX_IMAGE_CONCURRENCY, docs/adr/0028). */
+  imageConcurrency: number;
+  /** Without a backups folder (`vite dev`) the backup and off-site jobs are not taken. */
   backupsDir: string | undefined;
   databaseUrl: string;
-  /** ENCRYPTION_KEY: the webhook secret is stored with it. */
+  /**
+   * ENCRYPTION_KEY: the webhook secret, the SMTP password and the R2 keys are stored with it; the
+   * off-site copies are encrypted with a key derived from it.
+   */
   encryptionKey: Buffer;
+  /** BLUEPAX_R2_ENDPOINT (development and tests): where R2 requests go instead of Cloudflare. */
+  r2Endpoint: string | undefined;
   /** `BluePax-CMS-Webhook/<version>`. */
   userAgent: string;
+  /** Mails (docs/adr/0043): ORIGIN, with which their links start, and the key of reset tokens. */
+  mail: { origin: string | undefined; resetKey: Buffer };
 }
 
 export interface Worker {
@@ -46,7 +90,39 @@ export interface Worker {
 export async function startWorker(options: WorkerOptions): Promise<Worker> {
   const { jobs, db, backupsDir: dir } = options;
   const timers: NodeJS.Timeout[] = [];
-  const queues = ['publish', 'webhook', 'cleanup'];
+  const queues = [
+    'publish',
+    'webhook',
+    'inquiry-webhook',
+    'mail',
+    'image',
+    'mirror',
+    'verify',
+    'origin-check',
+    'cleanup',
+  ];
+
+  /** Runs `task` now and then every `ms`, never twice at once; errors are logged. */
+  const every = async (ms: number, failure: string, task: () => Promise<unknown>) => {
+    let running = false;
+    const run = async () => {
+      if (running) return;
+      running = true;
+      try {
+        await task();
+      } catch (error) {
+        log('error', failure, {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        running = false;
+      }
+    };
+    await run();
+    const timer = setInterval(() => void run(), ms);
+    timer.unref();
+    timers.push(timer);
+  };
 
   // Scheduled publications (docs/adr/0021). Jobs that came due while no worker ran wait in the
   // queue and are taken now.
@@ -61,35 +137,92 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       runWebhookDelivery({ db, key: options.encryptionKey, userAgent: options.userAgent }, job),
     { concurrency: WEBHOOK_CONCURRENCY },
   );
-  let relaying = false;
-  const relay = async () => {
-    if (relaying) return;
-    relaying = true;
-    try {
-      await relayDeliveries(db, jobs);
-    } catch (error) {
-      log('error', 'could not hand webhook deliveries to the queue', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      relaying = false;
-    }
-  };
-  await relay();
-  const relayTimer = setInterval(() => void relay(), RELAY_INTERVAL_MS);
-  relayTimer.unref();
-  timers.push(relayTimer);
+  await every(RELAY_INTERVAL_MS, 'could not hand webhook deliveries to the queue', () =>
+    relayDeliveries(db, jobs),
+  );
 
-  // Daily: webhook deliveries (30 days), the 404 log and the audit log (the `logs` section of
-  // the configuration, chapter 13: 90 and 365 days; docs/adr/0023).
+  // Pushes of inquiries (docs/adr/0048): written with the inquiry's mails, a queue of their own.
+  await jobs.work(
+    'inquiry-webhook',
+    (job) =>
+      runInquiryWebhook(
+        {
+          db,
+          key: options.encryptionKey,
+          userAgent: options.userAgent,
+          origin: options.mail.origin,
+        },
+        job,
+      ),
+    { concurrency: WEBHOOK_CONCURRENCY },
+  );
+  await every(PUSH_RELAY_INTERVAL_MS, 'could not hand inquiry pushes to the queue', () =>
+    relayInquiryWebhooks(db, jobs),
+  );
+
+  // Mails (docs/adr/0043): written like webhook deliveries and handed over the same way.
+  await jobs.work(
+    'mail',
+    (job) => runMailJob({ db, key: options.encryptionKey, ...options.mail }, job),
+    { concurrency: MAIL_CONCURRENCY },
+  );
+  await every(MAIL_RELAY_INTERVAL_MS, 'could not hand mails to the queue', () =>
+    relayMails(db, jobs),
+  );
+
+  // Derived files of media (docs/adr/0028): pending items are handed to the queue here; how many
+  // jobs run at once is this process's BLUEPAX_IMAGE_CONCURRENCY. A backlog (a bulk upload) is
+  // worked through without waiting for each poll (docs/adr/0033).
+  await jobs.work('image', (job) => runImageJob({ db, storage: options.storage }, job), {
+    concurrency: options.imageConcurrency,
+    burst: true,
+  });
+  await every(IMAGE_RELAY_INTERVAL_MS, 'could not hand media to the image queue', () =>
+    relayImageJobs(db, jobs),
+  );
+
+  // The R2 mirror (docs/adr/0029): missing uploads, header rewrites and deletions are handed to
+  // the queue here; each job reads the R2 settings afresh, so changed keys apply at once.
+  const r2 = () => r2Driver(db, { key: options.encryptionKey, endpoint: options.r2Endpoint });
+  // A backfill or a header rewrite hands over every object at once (docs/adr/0033).
+  await jobs.work('mirror', (job) => runMirrorJob({ db, storage: options.storage, r2 }, job), {
+    concurrency: MIRROR_CONCURRENCY,
+    burst: true,
+  });
+  await every(
+    MIRROR_RELAY_INTERVAL_MS,
+    'could not hand media to the mirror queue',
+    mirrorRelay(db, jobs),
+  );
+
+  // Full verifications against R2 (docs/adr/0030), one at a time: an admin starts them.
+  await jobs.work('verify', (job) => runVerification({ db, storage: options.storage, r2 }, job));
+  // Origin checks of the frontend (docs/adr/0031), one at a time: an admin or a token starts them.
+  await jobs.work('origin-check', (job) => runOriginCheck({ db }, job));
+
+  // Daily: webhook deliveries and inquiry pushes (30 days), mails (90 days), old reset links,
+  // inquiries the honeypot stopped (30 days), the 404 log and the
+  // audit log (the `logs` section of the configuration, chapter 13: 90 and 365 days;
+  // docs/adr/0023); failed mirror objects are tried once more (docs/adr/0029).
   await jobs.work('cleanup', async () => {
     const webhookDeliveries = await cleanupWebhookDeliveries(db);
-    const { logs } = await exportInstanceConfig(db);
+    const inquiryPushes = await cleanupInquiryWebhooks(db);
+    const mails = await cleanupMails(db);
+    const passwordResets = await cleanupResets(db);
+    // Also while the module is off: what the honeypot stopped is kept 30 days (docs/adr/0044).
+    const honeypotInquiries = await cleanupHoneypot(db);
+    const { logs } = await instanceSettings(db);
     const removed = await cleanupLogs(db, logs);
+    const retried = await retryMirrorFailures(db, { daily: true });
     log('info', 'cleaned up', {
       webhookDeliveries,
+      inquiryPushes,
+      mails,
+      passwordResets,
+      honeypotInquiries,
       notFoundLog: removed.notFound,
       auditLog: removed.audit,
+      mirrorRetried: retried.objects + retried.deletions,
     });
   });
   await jobs.schedule(
@@ -105,22 +238,60 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   );
 
   if (dir) {
-    await jobs.work('backup', (job) =>
-      runBackup(
+    const policy = async () => {
+      const settings = await readBackupSettings(db);
+      if (!settings) throw new Error('the instance is not initialised');
+      return retentionPolicy(settings);
+    };
+    await jobs.work('backup', async (job) => {
+      const daily = job.data.kind === 'daily';
+      // Switched off (docs/adr/0032): a daily backup queued before is not taken.
+      if (daily && (await readBackupSettings(db))?.enabled === false) {
+        log('info', 'daily backup skipped: daily backups are switched off', { job: job.id });
+        return null;
+      }
+      const result = await runBackup(
+        { db, dir, databaseUrl: options.databaseUrl, policy, log },
+        { kind: job.data.kind, jobId: job.id, attempt: job.retryCount, signal: job.signal },
+      );
+      if (daily) {
+        try {
+          if (await offsiteSyncAllowed(db)) await requestOffsiteSync(jobs);
+        } catch (error) {
+          log('error', 'could not start the off-site sync', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      return result;
+    });
+    await jobs.work('offsite', async (job) => {
+      // Switched off, paused by untested values or the daily backup switched off: nothing to do.
+      if (!(await offsiteSyncAllowed(db))) {
+        log('info', 'off-site sync skipped: it is off or waits for a connection test', {
+          job: job.id,
+        });
+        return null;
+      }
+      const target = await offsiteDriver(db, {
+        key: options.encryptionKey,
+        endpoint: options.r2Endpoint,
+      });
+      if (!target) return null;
+      const details = await runOffsiteSync(
         {
           db,
           dir,
-          databaseUrl: options.databaseUrl,
-          policy: async () => {
-            const settings = await readBackupSettings(db);
-            if (!settings) throw new Error('the instance is not initialised');
-            return retentionPolicy(settings);
-          },
+          driver: target.driver,
+          bucket: target.bucket,
+          key: offsiteKey(options.encryptionKey),
+          policy,
           log,
         },
-        { kind: job.data.kind, jobId: job.id, attempt: job.retryCount, signal: job.signal },
-      ),
-    );
+        { jobId: job.id, attempt: job.retryCount, signal: job.signal },
+      );
+      return { uploaded: details.uploaded, removeFailed: details.removeFailed };
+    });
     const sync = async () => {
       try {
         await syncBackupSchedule(db, jobs);
@@ -134,12 +305,12 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     const timer = setInterval(() => void sync(), SYNC_INTERVAL_MS);
     timer.unref();
     timers.push(timer);
-    queues.push('backup');
+    queues.push('backup', 'offsite');
   } else {
     log('warn', 'backups are off in this process: BLUEPAX_BACKUPS_DIR is not set');
   }
 
-  log('info', 'worker started', { queues });
+  log('info', 'worker started', { queues, imageConcurrency: options.imageConcurrency });
   return {
     async stop() {
       for (const timer of timers) clearInterval(timer);

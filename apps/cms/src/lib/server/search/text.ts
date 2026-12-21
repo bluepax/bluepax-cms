@@ -73,10 +73,12 @@ function blockText(block: Block): string[] {
       return [block.data.title, block.data.description];
     case 'rich-text':
       return [block.data.title, richTextPlain(block.data.body)];
+    case 'service-network':
+      // The entities and offices it shows are not page text: they change without the page.
+      return [block.data.title];
     case 'category-entry':
     case 'catalog-list':
     case 'featured-posts':
-    case 'service-network':
     case 'latest-posts':
       return [];
   }

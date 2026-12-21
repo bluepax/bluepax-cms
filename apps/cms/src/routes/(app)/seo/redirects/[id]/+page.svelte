@@ -14,7 +14,8 @@
   const result = $derived(form as { failed?: string; error?: string } | null);
   const bad = $derived(failedFields(form, 'save'));
 
-  function confirmDelete(event: SubmitEvent) {
+  // On the button: `use:enhance` submits whatever a submit listener does.
+  function confirmDelete(event: MouseEvent) {
     if (!confirm(m.seo_redirect_delete_confirm({ from: entry.from }))) event.preventDefault();
   }
 </script>
@@ -58,7 +59,9 @@
     </Card.Root>
   </form>
 
-  <form method="POST" action="?/delete" use:enhance onsubmit={confirmDelete}>
-    <Button type="submit" variant="destructive">{m.seo_redirect_delete()}</Button>
+  <form method="POST" action="?/delete" use:enhance>
+    <Button type="submit" variant="destructive" onclick={confirmDelete}>
+      {m.seo_redirect_delete()}
+    </Button>
   </form>
 </div>

@@ -5,7 +5,12 @@
 import { z } from 'zod';
 import type { BlockKey } from './keys.ts';
 import { isLinkUrl, LINK_MAX_LENGTH } from './links.ts';
-import { richTextMedia, richTextSchema, type RichTextDoc } from './rich-text.ts';
+import {
+  richTextCatalogItems,
+  richTextMedia,
+  richTextWithCardsSchema,
+  type RichTextDoc,
+} from './rich-text.ts';
 
 const text = (max: number) => z.string().trim().max(max).default('');
 /** A media item (its ID), or null for none. */
@@ -40,7 +45,7 @@ export const blockSchemas = {
   }),
   'text-media': z.strictObject({
     title: text(200),
-    body: richTextSchema.default({ type: 'doc', content: [] }),
+    body: richTextWithCardsSchema.default({ type: 'doc', content: [] }),
     image: media,
     /** Image before (`start`) or after (`end`) the text, in reading direction. */
     imagePosition: z.enum(['start', 'end']).default('end'),
@@ -108,7 +113,12 @@ export const blockSchemas = {
     limit: z.int().min(1).max(12).default(3),
   }),
   'service-network': z.strictObject({
-    /** Legal entities and regions to show; empty shows all. */
+    title: text(200),
+    /** Shows the legal entities of the site settings. */
+    showLegalEntities: z.boolean().default(true),
+    /** Shows the regions with their offices. */
+    showRegions: z.boolean().default(true),
+    /** Legal entities and regions to show, in this order; empty shows all in their own order. */
     legalEntityIds: ids(50),
     regionIds: ids(50),
   }),
@@ -129,7 +139,7 @@ export const blockSchemas = {
   }),
   'rich-text': z.strictObject({
     title: text(200),
-    body: richTextSchema.default({ type: 'doc', content: [] }),
+    body: richTextWithCardsSchema.default({ type: 'doc', content: [] }),
   }),
 } as const satisfies Record<BlockKey, z.ZodType>;
 
@@ -209,6 +219,55 @@ export function blockMedia(block: BlockContent): BlockMediaRef[] {
       break;
     case 'rich-text':
       refs.push(...richTextRefs('body', block.data.body));
+      break;
+    default:
+      break;
+  }
+  return refs;
+}
+
+/** What a block names of the catalog; the paths are inside the block data. */
+export interface BlockCatalogRefs {
+  /** Catalog items: picked by hand (`itemIds.<n>`) or shown as cards in rich text (`body`). */
+  items: { path: string; id: string }[];
+  /** Catalog categories (`categoryId`). */
+  categories: { path: string; id: string }[];
+  /** Catalog types by key (`catalogType`, `selector.catalogType`). */
+  types: { path: string; key: string }[];
+}
+
+/**
+ * The catalog items, categories and types a block names (blocks 1, 7 and 8 and the cards of
+ * rich text), for the checks before saving and the protection against deleting what is in use.
+ * A catalog list names its hand-picked items only in the manual mode and its category only in
+ * the category mode: the other field is kept but not shown.
+ */
+export function blockCatalogRefs(block: BlockContent): BlockCatalogRefs {
+  const refs: BlockCatalogRefs = { items: [], categories: [], types: [] };
+  const cards = (path: string, doc: RichTextDoc) => {
+    for (const id of richTextCatalogItems(doc)) refs.items.push({ path, id });
+  };
+  switch (block.type) {
+    case 'hero':
+      if (block.data.selector) {
+        refs.types.push({ path: 'selector.catalogType', key: block.data.selector.catalogType });
+      }
+      break;
+    case 'category-entry':
+      if (block.data.catalogType) {
+        refs.types.push({ path: 'catalogType', key: block.data.catalogType });
+      }
+      break;
+    case 'catalog-list':
+      if (block.data.mode === 'manual') {
+        block.data.itemIds.forEach((id, i) => refs.items.push({ path: `itemIds.${i}`, id }));
+      } else if (block.data.categoryId) {
+        refs.categories.push({ path: 'categoryId', id: block.data.categoryId });
+      }
+      break;
+    case 'text-media':
+    case 'rich-text':
+      cards('body', block.data.body);
       break;
     default:
       break;

@@ -2,9 +2,10 @@
 // docs/adr/0012). Written out node by node from the JSON, never parsed from HTML: only the
 // semantic elements of chapter 3 exist, every text and attribute is escaped, links keep only
 // the targets the editor accepts and images come from the media library. No dependency, so
-// there is nothing to sanitise afterwards.
+// there is nothing to sanitise afterwards. A catalog item card (docs/adr/0040) is written from
+// the item as it is now; a card of an item that is not published in the language is left out.
 import { isLinkUrl } from '@bluepax/cms-blocks';
-import type { Media } from '@bluepax/cms-client/contract';
+import type { CatalogItemSummary, Media } from '@bluepax/cms-client/contract';
 
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
@@ -23,9 +24,13 @@ const isObject = (v: unknown): v is Json =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const children = (node: Json): unknown[] => (Array.isArray(node.content) ? node.content : []);
 
+/** The card of a catalog item by ID; null when it is not published in the language. */
+export type CardLookup = (itemId: string) => CatalogItemSummary | null;
+
 interface Context {
   media: (id: string) => Media | null;
   locale: string;
+  cards: CardLookup;
 }
 
 /** Deeper nesting than the editor allows is cut off rather than followed. */
@@ -72,6 +77,48 @@ function image(node: Json, ctx: Context): string {
   return `<img ${attrs.join(' ')}>`;
 }
 
+/**
+ * A catalog item card: a link to the item with its image, name and model, and the specs marked
+ * for cards. `data-catalog-item` carries the item's ID, so a frontend can replace the markup
+ * with its own card from the `catalogItems` of the response.
+ */
+function card(node: Json, ctx: Context): string {
+  const id = isObject(node.attrs) ? node.attrs.itemId : undefined;
+  const item = typeof id === 'string' ? ctx.cards(id) : null;
+  if (!item) return '';
+  const picture = item.image?.kind === 'image' ? item.image : null;
+  const img = picture
+    ? `<img src="${escapeHtml(picture.url)}" alt="${escapeHtml(picture.alt[ctx.locale] ?? '')}"${
+        picture.width && picture.height
+          ? ` width="${picture.width}" height="${picture.height}"`
+          : ''
+      } loading="lazy" decoding="async">`
+    : '';
+  const model = item.model
+    ? `<span class="catalog-item-card-model">${escapeHtml(item.model)}</span>`
+    : '';
+  const summary = item.summary
+    ? `<p class="catalog-item-card-summary">${escapeHtml(item.summary)}</p>`
+    : '';
+  const specs = item.specs
+    .map((spec) => {
+      const value =
+        spec.number !== null
+          ? `${spec.number}${spec.unit ? ` ${spec.unit}` : ''}`
+          : (spec.text ?? spec.options.map((option) => option.label).join(', '));
+      return `<dt>${escapeHtml(spec.name)}</dt><dd>${escapeHtml(value)}</dd>`;
+    })
+    .join('');
+  return (
+    `<aside class="catalog-item-card" data-catalog-item="${escapeHtml(item.id)}">` +
+    `<a href="${escapeHtml(item.path)}">${img}` +
+    `<span class="catalog-item-card-name">${escapeHtml(item.name)}</span>${model}</a>` +
+    summary +
+    (specs ? `<dl class="catalog-item-card-specs">${specs}</dl>` : '') +
+    `</aside>`
+  );
+}
+
 function span(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 2 && value <= 100
     ? value
@@ -115,8 +162,12 @@ function blocks(nodes: readonly unknown[], ctx: Context, depth: number): string 
       case 'image':
         html += image(node, ctx);
         break;
+      case 'catalogItem':
+        // Only at the top level of a document, like in the schema.
+        if (depth === 0) html += card(node, ctx);
+        break;
       default:
-        // Unknown nodes (e.g. catalog item cards before the catalog module) are left out.
+        // Unknown nodes are left out.
         break;
     }
   }
@@ -153,12 +204,16 @@ function tableRows(table: Json, ctx: Context, depth: number): string {
     .join('');
 }
 
-/** The HTML of a rich text document; images are looked up in `media`. */
+/**
+ * The HTML of a rich text document; images are looked up in `media`, catalog item cards in
+ * `cards` (without it every card is left out).
+ */
 export function richTextHtml(
   doc: unknown,
   media: (id: string) => Media | null,
   locale: string,
+  cards: CardLookup = () => null,
 ): string {
   if (!isObject(doc) || doc.type !== 'doc') return '';
-  return blocks(children(doc), { media, locale }, 0);
+  return blocks(children(doc), { media, locale, cards }, 0);
 }

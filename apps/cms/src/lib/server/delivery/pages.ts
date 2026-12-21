@@ -1,10 +1,15 @@
 // `GET /pages/{slug}` (docs/spec/README.md chapter 6; docs/adr/0009, 0012): a published block page
 // in one language. Block `data` stays exactly as the block JSON Schema describes it; what the CMS
-// derives sits next to it: the safe HTML of rich text fields and the posts of post blocks. Media
-// referenced by blocks and rich text come once, in `media`, by ID. Blocks this instance no longer
-// offers are left out, features of switched-off modules get their "off" value (chapter 3).
+// derives sits next to it: the safe HTML of rich text fields, the posts of post blocks and the
+// legal entities and regions of the service network block (office logos come inside them), the
+// categories and items of the catalog blocks and the options of the Hero's selector bar
+// (docs/adr/0040). Media referenced by blocks and rich text come once, in `media`, by ID, and
+// so do the cards of catalog items that rich text shows, in `catalogItems`. Blocks this
+// instance no longer offers are left out, features of switched-off modules get their "off"
+// value (chapter 3).
 import {
   BLOCK_FEATURES,
+  blockCatalogRefs,
   blockMedia,
   blockSchemas,
   isBlockKey,
@@ -15,12 +20,15 @@ import { and, asc, eq } from 'drizzle-orm';
 import { addressesOf, entryPath } from '../content/routes.ts';
 import { findCopy } from '../content/working-copies.ts';
 import { log } from '../log.ts';
+import { preselectedBusinessType } from '../modules/inquiries/form.ts';
 import { blockOffer } from '../modules/pages/blocks.ts';
 import { readContent } from '../modules/pages/pages.ts';
-import type { DeliveredBlock, Page } from '@bluepax/cms-client/contract';
+import type { CatalogItemSummary, DeliveredBlock, Page } from '@bluepax/cms-client/contract';
+import { catalogCards, categoryEntry, publishedItemCards, selectorBar } from './catalog.ts';
 import { iso, notFound, requestLocale, type DeliveryContext } from './context.ts';
 import { richTextHtml } from './html.ts';
 import { compact, publishedPostSummaries } from './posts.ts';
+import { serviceNetwork } from './regions.ts';
 import { buildSeo, firstImage, PublisherCache, websiteNode } from './seo.ts';
 
 const t = schema.pagesTranslations;
@@ -96,6 +104,12 @@ function offeredBlocks(
     for (const [field, feature] of Object.entries(BLOCK_FEATURES[block.type] ?? {})) {
       if (!offer.modules.has(feature.module)) data[field] = feature.off;
     }
+    if (block.type === 'contact-cta') {
+      data.businessType = preselectedBusinessType(
+        ctx.config.inquiries,
+        data.businessType as string | null,
+      );
+    }
     blocks.push({ id: block.id, type: block.type, data } as BlockContent & { id: string });
   }
   return blocks;
@@ -105,6 +119,7 @@ async function deliverBlock(
   ctx: DeliveryContext,
   locale: string,
   block: BlockContent & { id: string },
+  cards: Record<string, CatalogItemSummary>,
 ): Promise<DeliveredBlock> {
   const delivered: DeliveredBlock = {
     id: block.id,
@@ -114,9 +129,35 @@ async function deliverBlock(
   };
   const media = (id: string) => ctx.media.get(id);
   switch (block.type) {
+    case 'hero':
+      // `data.selector` is null already while the catalog module is off.
+      if (block.data.selector) {
+        delivered.selector = await selectorBar(ctx, locale, block.data.selector.catalogType);
+      }
+      break;
     case 'text-media':
     case 'rich-text':
-      delivered.html.body = richTextHtml(block.data.body, media, locale);
+      delivered.html.body = richTextHtml(block.data.body, media, locale, (id) => cards[id] ?? null);
+      break;
+    case 'category-entry': {
+      const entry = await categoryEntry(ctx, locale, block.data.catalogType);
+      delivered.catalogType = entry.catalogType;
+      delivered.categories = entry.categories;
+      break;
+    }
+    case 'catalog-list':
+      delivered.items =
+        block.data.mode === 'manual'
+          ? await publishedItemCards(ctx, locale, {
+              ids: block.data.itemIds,
+              limit: block.data.itemIds.length,
+            })
+          : block.data.categoryId
+            ? await publishedItemCards(ctx, locale, {
+                categoryId: block.data.categoryId,
+                limit: block.data.limit,
+              })
+            : [];
       break;
     case 'featured-posts':
       delivered.posts = await publishedPostSummaries(ctx, locale, {
@@ -132,6 +173,12 @@ async function deliverBlock(
         limit: block.data.limit,
       });
       break;
+    case 'service-network': {
+      const network = await serviceNetwork(ctx, locale, block.data);
+      delivered.legalEntities = network.legalEntities;
+      delivered.regions = network.regions;
+      break;
+    }
     default:
       break;
   }
@@ -150,8 +197,20 @@ export async function pageBody(
   const blocks = offeredBlocks(ctx, options.blocks ?? (await storedBlocks(ctx, row)));
   const mediaIds = blocks.flatMap((block) => blockMedia(block).map((ref) => ref.mediaId));
   await ctx.media.load([...mediaIds, row.seo.ogImage]);
+  // The cards of every rich text field of the page, read once.
+  const catalogItems = await catalogCards(
+    ctx,
+    row.locale,
+    blocks.flatMap((block) =>
+      blockCatalogRefs(block).items.some((ref) => ref.path === 'body')
+        ? [(block.data as { body: unknown }).body]
+        : [],
+    ),
+  );
   const delivered: DeliveredBlock[] = [];
-  for (const block of blocks) delivered.push(await deliverBlock(ctx, row.locale, block));
+  for (const block of blocks) {
+    delivered.push(await deliverBlock(ctx, row.locale, block, catalogItems));
+  }
   const route = row.isHome ? 'home' : 'page';
   const path = entryPath(ctx.routing.templates, {
     type: 'page',
@@ -195,6 +254,7 @@ export async function pageBody(
     updatedAt: row.updatedAt.toISOString(),
     blocks: delivered,
     media: ctx.media.map(mediaIds),
+    catalogItems,
     seo,
   };
 }

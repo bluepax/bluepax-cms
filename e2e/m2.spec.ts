@@ -5,39 +5,16 @@ import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { join } from 'node:path';
-import { expect, test, type Cookie, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
 import { systemStatusSchema } from '../packages/cms-client/src/manage.ts';
 import { createPool } from '../packages/db/src/index.ts';
 import { E2E } from './config.ts';
+import { logIn } from './login.ts';
 
 test.describe.configure({ mode: 'serial' });
 
 /** A backup file placed in the instance's backups folder (taking a real one needs pg_dump). */
 const BACKUP = 'manual-20261128-120000Z.dump';
-
-/** Session cookie per account: the login form allows 20 attempts per address in 10 minutes. */
-const sessions = new Map<string, Cookie[]>();
-
-/** Signs in, with the account's earlier session while the server still accepts it. */
-async function logIn(page: Page, account: { email: string; password: string }): Promise<void> {
-  const saved = sessions.get(account.email);
-  if (saved) {
-    await page.context().addCookies(saved);
-    await page.goto('/');
-    if (page.url() === `${E2E.cms}/`) return;
-    await page.context().clearCookies();
-  }
-  await page.goto('/login');
-  await page.locator('input[name=email]').fill(account.email);
-  await page.locator('input[name=password]').fill(account.password);
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page).toHaveURL(`${E2E.cms}/`);
-  const cookies = await page.context().cookies(E2E.cms);
-  sessions.set(
-    account.email,
-    cookies.filter((c) => c.name === 'bluepax_session'),
-  );
-}
 
 test.beforeAll(async () => {
   await writeFile(join(E2E.backupsDir, BACKUP), 'PGDMP fake backup for the e2e tests');
@@ -69,13 +46,16 @@ test('the admin changes the schedule, downloads and deletes a backup', async ({ 
 
   await page.locator('input[name=time]').fill('04:30');
   await page.locator('input[name=keepDaily]').fill('10');
-  await page.getByRole('button', { name: 'Save' }).click();
+  // The page has a second form, the off-site backup's (docs/adr/0032).
+  await page.locator('form[action="?/settings"]').getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Saved; the backup schedule is updated.')).toBeVisible();
   await expect(page.getByText('Every day at 04:30 (UTC)')).toBeVisible();
   await expect(page.getByText('The latest 10 daily backups are kept')).toBeVisible();
   // The settings are part of the exported instance configuration.
   const config = await (await page.request.get('/settings/config/download')).text();
-  expect(config).toContain('backups:\n  time: 04:30\n  keepDaily: 10\n  keepWeekly: 4\n');
+  expect(config).toContain(
+    'backups:\n  enabled: true\n  time: 04:30\n  keepDaily: 10\n  keepWeekly: 4\n',
+  );
 
   const row = page.getByRole('row').filter({ hasText: BACKUP });
   await expect(row).toBeVisible();
@@ -313,24 +293,55 @@ test('a scheduled page goes live at its time, a cancelled one never, and writers
   expect((await delivery('/pages/never-shown?locale=en')).status()).toBe(404);
 });
 
-/** The latest webhook delivery of the instance. */
-async function latestDelivery(): Promise<{
+interface WebhookDelivery {
   id: string;
   event: string;
   status: string;
   attempts: number;
   error: string | null;
-}> {
+}
+
+/** The instance's webhook deliveries, newest first. */
+async function webhookDeliveries(): Promise<WebhookDelivery[]> {
   const pool = instanceDatabase();
   try {
-    const result = await pool.query(
+    const result = await pool.query<WebhookDelivery>(
       `select id, event, status, attempt_count as attempts, error from webhook_deliveries
-       order by created_at desc, id desc limit 1`,
+       order by created_at desc, id desc`,
     );
-    return result.rows[0];
+    return result.rows;
   } finally {
     await pool.end();
   }
+}
+
+/** A webhook delivery by its ID. */
+async function webhookDelivery(id: string): Promise<WebhookDelivery> {
+  const found = (await webhookDeliveries()).find((d) => d.id === id);
+  if (!found) throw new Error(`no webhook delivery ${id}`);
+  return found;
+}
+
+/** The IDs of every webhook delivery so far: read before an action that writes one. */
+async function webhookDeliveryIds(): Promise<string[]> {
+  return (await webhookDeliveries()).map((d) => d.id);
+}
+
+/**
+ * The `event` delivery an action wrote, once it is there: the one delivery of that event whose ID
+ * is not in `before` (read before the action). Taking the newest delivery instead can return the
+ * previous one, whose status and attempts may already look like the awaited ones.
+ */
+async function newWebhookDelivery(
+  event: string,
+  before: readonly string[],
+): Promise<WebhookDelivery> {
+  const added = async () =>
+    (await webhookDeliveries()).filter((d) => d.event === event && !before.includes(d.id));
+  await expect.poll(async () => (await added()).length, { timeout: 10_000 }).toBeGreaterThan(0);
+  const found = await added();
+  expect(found, `one new ${event} delivery`).toHaveLength(1);
+  return found[0]!;
 }
 
 /**
@@ -436,8 +447,18 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
   site.stdout.on('data', (chunk: Buffer) => {
     siteLog += chunk.toString();
   });
-  const settled = (status: string) =>
-    expect.poll(async () => (await latestDelivery()).status, { timeout: 20_000 }).toBe(status);
+  // Every step pins the delivery it waits for by ID (newWebhookDelivery): the previous one may
+  // already have the awaited status or number of attempts.
+  const settled = (id: string, status: string) =>
+    expect.poll(async () => (await webhookDelivery(id)).status, { timeout: 20_000 }).toBe(status);
+  /** What the receiver got for a delivery, in order. */
+  const relayedOf = (id: string) =>
+    relayed.filter((entry) => entry.headers['x-bluepax-delivery-id'] === id);
+  /** A delivery's row in the list on /integration. */
+  const deliveryRow = (id: string) =>
+    page.locator('main tr').filter({ has: page.locator(`a[href="/integration/webhooks/${id}"]`) });
+  const sendTestEvent = () =>
+    page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
   try {
     await expect
       .poll(
@@ -451,17 +472,17 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
       .toBe(200);
 
     // A test event: signed, verified by the frontend, listed as delivered.
-    await page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
+    let before = await webhookDeliveryIds();
+    await sendTestEvent();
     await expect(page.getByText(/^Test event queued/)).toBeVisible();
-    await settled('delivered');
-    const test = await latestDelivery();
-    expect(test.event).toBe('webhook.test');
-    expect(relayed.at(-1)!.headers['x-bluepax-delivery-id']).toBe(test.id);
-    expect(relayed.at(-1)!.answer).toEqual({ status: 200, body: '{"ok":true}' });
+    const test = await newWebhookDelivery('webhook.test', before);
+    await settled(test.id, 'delivered');
+    expect(relayedOf(test.id).map((entry) => entry.answer)).toEqual([
+      { status: 200, body: '{"ok":true}' },
+    ]);
     await expect.poll(() => siteLog).toContain(`[webhook] webhook.test ${test.id}`);
     await page.reload();
-    const row = page.locator('main tr').filter({ hasText: 'webhook.test' }).first();
-    await expect(row.getByText('Delivered')).toBeVisible();
+    await expect(deliveryRow(test.id).getByText('Delivered')).toBeVisible();
 
     // Publishing a page: the frontend drops what it had cached for that page.
     await page.goto(`${E2E.site}/en`);
@@ -473,12 +494,14 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
     await heroTitle.fill('Announced by a webhook');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('Saved as unpublished changes')).toBeVisible();
+    before = await webhookDeliveryIds();
     await page.getByRole('button', { name: 'Publish changes' }).click();
     await expect(page.getByText('Saved and published.')).toBeVisible();
-    await settled('delivered');
-    const published = await latestDelivery();
-    expect(published.event).toBe('content.published');
-    const payload = JSON.parse(relayed.at(-1)!.body);
+    const published = await newWebhookDelivery('content.published', before);
+    await settled(published.id, 'delivered');
+    const announcements = relayedOf(published.id);
+    expect(announcements).toHaveLength(1);
+    const payload = JSON.parse(announcements[0]!.body);
     expect(payload).toMatchObject({ event: 'content.published', contentType: 'page' });
     expect(payload.paths).toContain('/en');
     const announced = `[webhook] content.published ${published.id}: `;
@@ -490,23 +513,27 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
     // frontend recognises it as a duplicate.
     mode = 'lose-answer';
     await page.goto('/integration');
-    await page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
-    await expect.poll(async () => (await latestDelivery()).attempts, { timeout: 20_000 }).toBe(1);
-    const lost = await latestDelivery();
-    expect(lost).toMatchObject({ status: 'pending', error: 'http_status' });
+    before = await webhookDeliveryIds();
+    await sendTestEvent();
+    const lost = await newWebhookDelivery('webhook.test', before);
+    await expect
+      .poll(async () => (await webhookDelivery(lost.id)).attempts, { timeout: 20_000 })
+      .toBe(1);
+    expect(await webhookDelivery(lost.id)).toMatchObject({
+      status: 'pending',
+      error: 'http_status',
+    });
     await page.reload();
-    await expect(
-      page.locator('main tr').filter({ hasText: 'webhook.test' }).first().getByText('Retrying'),
-    ).toBeVisible();
+    await expect(deliveryRow(lost.id).getByText('Retrying')).toBeVisible();
     mode = 'pass';
     await retryNow(lost.id);
-    await settled('delivered');
-    const [first, retry] = relayed.slice(-2);
-    expect(retry!.headers['x-bluepax-delivery-id']).toBe(lost.id);
-    expect(first!.headers['x-bluepax-delivery-id']).toBe(lost.id);
+    await settled(lost.id, 'delivered');
+    const attempts = relayedOf(lost.id);
+    expect(attempts).toHaveLength(2);
+    const [first, retry] = attempts;
     expect(retry!.headers['x-bluepax-signature']).not.toBe(first!.headers['x-bluepax-signature']);
     expect(retry!.answer).toEqual({ status: 200, body: '{"duplicate":true}' });
-    expect((await latestDelivery()).attempts).toBe(2);
+    expect((await webhookDelivery(lost.id)).attempts).toBe(2);
 
     // Replayed or forged requests: a duplicate, and a 401.
     const replay = (body: string) =>
@@ -524,10 +551,11 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
 
     // 410: failed at once, no retry; resent from its page as a new delivery.
     mode = 'gone';
-    await page.locator('main form[action="?/webhookTest"]').getByRole('button').click();
-    await settled('failed');
-    const gone = await latestDelivery();
-    expect(gone).toMatchObject({ attempts: 1, error: 'gone' });
+    before = await webhookDeliveryIds();
+    await sendTestEvent();
+    const gone = await newWebhookDelivery('webhook.test', before);
+    await settled(gone.id, 'failed');
+    expect(await webhookDelivery(gone.id)).toMatchObject({ attempts: 1, error: 'gone' });
     mode = 'pass';
     await page.goto(`/integration/webhooks/${gone.id}`);
     await expect(
@@ -537,9 +565,10 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
     await expect(page).not.toHaveURL(new RegExp(gone.id));
     const resent = /\/integration\/webhooks\/([0-9a-f-]{36})/.exec(page.url())![1]!;
     await expect(page.getByRole('link', { name: gone.id })).toBeVisible();
-    await settled('delivered');
-    expect(relayed.at(-1)!.headers['x-bluepax-delivery-id']).toBe(resent);
-    expect(relayed.at(-1)!.answer).toEqual({ status: 200, body: '{"ok":true}' });
+    await settled(resent, 'delivered');
+    expect(relayedOf(resent).map((entry) => entry.answer)).toEqual([
+      { status: 200, body: '{"ok":true}' },
+    ]);
   } finally {
     site.kill();
     receiver.closeAllConnections();
@@ -550,7 +579,7 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
 test('editors cannot see or change the webhook', async ({ page }) => {
   await logIn(page, E2E.editor);
   expect((await page.goto('/integration'))?.status()).toBe(403);
-  const delivery = await latestDelivery();
+  const delivery = (await webhookDeliveries())[0]!;
   expect((await page.goto(`/integration/webhooks/${delivery.id}`))?.status()).toBe(403);
   for (const action of ['webhook', 'webhookSecret', 'webhookTest', 'resend']) {
     const response = await page.request.post(`/integration?/${action}`, {
@@ -1000,7 +1029,21 @@ test('the admin issues a Management Token that reads the system status, and noth
   // Its own OpenAPI document, without a token.
   const openapi = await manage('/openapi.json', { token: null });
   expect(openapi.status()).toBe(200);
-  expect(Object.keys((await openapi.json()).paths)).toEqual(['/system/status']);
+  expect(Object.keys((await openapi.json()).paths)).toEqual([
+    '/system/status',
+    '/storage/check',
+    '/storage/checks/{id}',
+    // Reading content and inquiries (docs/adr/0049).
+    '/pages',
+    '/pages/{id}',
+    '/posts',
+    '/posts/{id}',
+    '/catalog/items',
+    '/catalog/items/{id}',
+    '/search',
+    '/inquiries',
+    '/inquiries/{id}',
+  ]);
 
   // The console on "接入与 API" calls it from the CMS's own origin.
   await page.locator('#console-api').selectOption('management');
@@ -1041,4 +1084,250 @@ test('editors cannot issue Management Tokens or see the system status', async ({
   expect((await page.goto('/about'))?.status()).toBe(200);
   await expect(page.getByRole('heading', { name: 'About' })).toBeVisible();
   await expect(page.getByTestId('system-status')).toHaveCount(0);
+});
+
+/**
+ * Clicks a button that asks first and answers Cancel: the question is the expected one and the
+ * page sends nothing. (A question in a submit listener did not stop `use:enhance`, which sent the
+ * form anyway; see apps/cms/src/routes/forms.test.ts.)
+ */
+async function clickAndCancel(page: Page, button: Locator, question: string): Promise<void> {
+  const sent: string[] = [];
+  const record = (request: Request) => {
+    if (request.method() === 'POST') sent.push(request.url());
+  };
+  const asked: string[] = [];
+  page.on('request', record);
+  page.once('dialog', (dialog) => {
+    asked.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await button.click();
+  // A form sent by the click has started its request before the page runs a later task.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  page.off('request', record);
+  expect(asked).toEqual([question]);
+  expect(sent).toEqual([]);
+}
+
+/** Clicks a button that asks first and answers OK. */
+async function clickAndConfirm(page: Page, button: Locator): Promise<void> {
+  page.once('dialog', (dialog) => void dialog.accept());
+  await button.click();
+}
+
+/** The stored (encrypted) preview and webhook secrets: replacing one changes it. */
+async function storedSecrets(): Promise<{ preview: string | null; webhook: string | null }> {
+  const pool = instanceDatabase();
+  try {
+    const result = await pool.query<{ preview: string | null; webhook: string | null }>(
+      'select preview_secret as preview, webhook_secret as webhook from frontends',
+    );
+    expect(result.rows).toHaveLength(1);
+    return result.rows[0]!;
+  } finally {
+    await pool.end();
+  }
+}
+
+test('Cancel in a confirmation changes nothing, and OK goes ahead', async ({ page }) => {
+  test.setTimeout(90_000);
+  await logIn(page, E2E.admin);
+
+  // Deleting a backup.
+  const backup = 'manual-20261212-080000Z.dump';
+  await writeFile(join(E2E.backupsDir, backup), 'PGDMP kept by Cancel');
+  await page.goto('/settings/backups');
+  const backupRow = page.getByRole('row').filter({ hasText: backup });
+  await clickAndCancel(
+    page,
+    backupRow.getByRole('button', { name: 'Delete' }),
+    `Delete backup ${backup}? This cannot be undone.`,
+  );
+  await page.reload();
+  await expect(backupRow).toBeVisible();
+  expect(await readFile(join(E2E.backupsDir, backup), 'utf8')).toBe('PGDMP kept by Cancel');
+  await clickAndConfirm(page, backupRow.getByRole('button', { name: 'Delete' }));
+  await expect(page.getByText('Backup deleted.')).toBeVisible();
+  await expect(backupRow).toHaveCount(0);
+  expect((await page.request.get(`/settings/backups/${backup}`)).status()).toBe(404);
+
+  // Replacing the preview secret and rotating the webhook secret (the first one of each is
+  // created without a question).
+  await page.goto('/integration');
+  const previewForm = page.locator('main form[action="?/preview"]');
+  const webhookForm = page.locator('main form[action="?/webhookSecret"]');
+  if ((await storedSecrets()).preview === null) {
+    await previewForm.getByRole('button', { name: 'Create preview secret' }).click();
+    await expect(page.getByText('New preview secret')).toBeVisible();
+  }
+  if ((await storedSecrets()).webhook === null) {
+    await webhookForm.getByRole('button', { name: 'Create secret' }).click();
+    await expect(page.getByTestId('webhook-secret')).toBeVisible();
+  }
+  await page.reload();
+  const before = await storedSecrets();
+  await clickAndCancel(
+    page,
+    previewForm.getByRole('button', { name: 'Replace preview secret' }),
+    'Replace the preview secret? Existing preview links stop working, and the frontend needs the new secret.',
+  );
+  await clickAndCancel(
+    page,
+    webhookForm.getByRole('button', { name: 'Rotate secret' }),
+    'Rotate the webhook secret? The old secret stops working at once and every delivery from now on, retries included, is signed with the new one; deliveries fail until the frontend has it, and can be resent below.',
+  );
+  await page.reload();
+  expect(await storedSecrets()).toEqual(before);
+  await expect(page.getByText('New preview secret')).toHaveCount(0);
+  await expect(page.getByTestId('webhook-secret')).toHaveCount(0);
+
+  await clickAndConfirm(page, previewForm.getByRole('button', { name: 'Replace preview secret' }));
+  await expect(page.getByText('New preview secret')).toBeVisible();
+  await clickAndConfirm(page, webhookForm.getByRole('button', { name: 'Rotate secret' }));
+  await expect(page.getByTestId('webhook-secret')).toHaveText(/^\s*bpxw_/);
+  const after = await storedSecrets();
+  expect(after.preview).not.toBe(before.preview);
+  expect(after.webhook).not.toBe(before.webhook);
+
+  // Revoking a Delivery Token.
+  const issue = page.locator('main form[action="?/issue"]');
+  await issue.locator('input[name=name]').fill('e2e confirm');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  const token = ((await page.getByTestId('issued-token').textContent()) ?? '').trim();
+  const delivery = async () =>
+    (
+      await page.request.get('/api/delivery/v1/site', {
+        headers: { authorization: `Bearer ${token}` },
+      })
+    ).status();
+  expect(await delivery()).toBe(200);
+  const tokenRow = page.getByRole('row').filter({ hasText: 'e2e confirm' });
+  await clickAndCancel(
+    page,
+    tokenRow.getByRole('button', { name: 'Revoke' }),
+    'Revoke this token? Requests with it are refused from now on; this cannot be undone.',
+  );
+  await page.reload();
+  await expect(tokenRow.getByText('Active', { exact: true })).toBeVisible();
+  expect(await delivery()).toBe(200);
+  await clickAndConfirm(page, tokenRow.getByRole('button', { name: 'Revoke' }));
+  await expect(page.getByText('Token revoked.')).toBeVisible();
+  await expect(tokenRow.getByText('Revoked', { exact: true })).toBeVisible();
+  expect(await delivery()).toBe(401);
+
+  // Deleting a redirect from the table and from its own page.
+  for (const from of ['/confirm-check-list', '/confirm-check-page']) {
+    await page.goto('/seo/redirects/new');
+    await page.locator('input[name=from]').fill(from);
+    await page.locator('select[name=status]').selectOption('410');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page).toHaveURL(`${E2E.cms}/seo/redirects?saved`);
+  }
+  const redirectRow = (from: string) => page.locator('main tr').filter({ hasText: from });
+  await clickAndCancel(
+    page,
+    redirectRow('/confirm-check-list').getByRole('button', { name: 'Delete' }),
+    'Delete the redirect from /confirm-check-list? The path will answer 404 afterwards.',
+  );
+  await page.reload();
+  await expect(redirectRow('/confirm-check-list')).toBeVisible();
+  await clickAndConfirm(
+    page,
+    redirectRow('/confirm-check-list').getByRole('button', { name: 'Delete' }),
+  );
+  await expect(page.getByText('Redirect deleted.')).toBeVisible();
+  await expect(redirectRow('/confirm-check-list')).toHaveCount(0);
+
+  await redirectRow('/confirm-check-page')
+    .getByRole('link', { name: '/confirm-check-page' })
+    .click();
+  await expect(page).toHaveURL(/\/seo\/redirects\/[0-9a-f-]{36}$/);
+  const entry = page.url();
+  await clickAndCancel(
+    page,
+    page.getByRole('button', { name: 'Delete redirect' }),
+    'Delete the redirect from /confirm-check-page? The path will answer 404 afterwards.',
+  );
+  expect((await page.reload())?.status()).toBe(200);
+  await expect(page.locator('input[name=from]')).toHaveValue('/confirm-check-page');
+  await clickAndConfirm(page, page.getByRole('button', { name: 'Delete redirect' }));
+  await expect(page).toHaveURL(`${E2E.cms}/seo/redirects?deleted`);
+  await expect(page.getByText('Redirect deleted.')).toBeVisible();
+  await expect(redirectRow('/confirm-check-page')).toHaveCount(0);
+  expect((await page.goto(entry))?.status()).toBe(404);
+});
+
+// PostgreSQL text cannot hold U+0000, so whatever carries one is refused before it reaches a
+// query (docs/adr/0042): 400 for a parameter or a form, 404 for an address.
+test('a null character in an address, a parameter or a form is refused, not a server error', async ({
+  page,
+}) => {
+  await logIn(page, E2E.admin);
+  const status = async (path: string) => (await page.request.get(path)).status();
+  const parameters = [
+    '/pages?q=%00',
+    '/pages?locale=%00',
+    '/posts?q=a%00b',
+    '/posts/picker?locale=en&q=%00',
+    '/media?q=%00',
+    '/media/picker?mime=%00',
+    '/seo/redirects?q=%00',
+    '/seo/not-found?q=%00',
+  ];
+  const addresses = ['/pages/%00', '/posts/tags/a%00', '/settings/backups/%00', '/no%00such'];
+  expect(
+    Object.fromEntries(
+      await Promise.all(
+        [...parameters, ...addresses].map(async (path) => [path, await status(path)]),
+      ),
+    ),
+  ).toEqual(
+    Object.fromEntries([
+      ...parameters.map((path) => [path, 400]),
+      ...addresses.map((path) => [path, 404]),
+    ]),
+  );
+
+  // A form as the admin's own pages post it: an ordinary field, a field's name, a JSON field
+  // (where the character is an escape) and a file's name.
+  const post = async (action: string, form: FormData) => {
+    const response = await page.request.post(action, {
+      headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
+      multipart: form,
+    });
+    const body = (await response.json()) as { type: string; status?: number; location?: string };
+    return { type: body.type, status: body.status ?? response.status(), location: body.location };
+  };
+  const form = (fields: Record<string, string | File>) => {
+    const data = new FormData();
+    for (const [name, value] of Object.entries(fields)) data.append(name, value);
+    return data;
+  };
+  const draft = { locale: 'en', title: 'Null characters', slug: 'null-characters' };
+  const refused = { type: 'error', status: 400 };
+  expect(await post('/pages/new?/create', form({ ...draft, title: 'a\0b' }))).toMatchObject(
+    refused,
+  );
+  expect(await post('/pages/new?/create', form({ ...draft, locale: '\0' }))).toMatchObject(refused);
+  const created = await post('/pages/new?/create', form(draft));
+  expect(created.type).toBe('redirect');
+  const address = new URL(created.location!, E2E.cms).pathname;
+  const save = (text: string) => {
+    const content = [{ type: 'paragraph', content: [{ type: 'text', text }] }];
+    const blocks = [{ type: 'rich-text', data: { body: { type: 'doc', content } } }];
+    return post(`${address}?/save`, form({ ...draft, blocks: JSON.stringify(blocks) }));
+  };
+  expect(await save('ab')).toMatchObject({ type: 'success' });
+  expect(await save('a\0b')).toMatchObject({ type: 'failure', status: 400 });
+  expect(await post(`${address}?/deletePage`, form({ locale: draft.locale }))).toMatchObject({
+    type: 'redirect',
+  });
+
+  // Anyone can reach the login form.
+  await page.context().clearCookies();
+  expect(
+    await post('/login?/password', form({ email: 'a\0@e2e.example.com', password: 'x' })),
+  ).toMatchObject(refused);
+  expect(await status('/login?next=%00')).toBe(400);
 });

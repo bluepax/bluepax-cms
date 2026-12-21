@@ -2,7 +2,7 @@
 // writes media usages adds how its records are named and where they are edited.
 import { schema, type Executor } from '@bluepax/db';
 import { inArray } from 'drizzle-orm';
-import { exportInstanceConfig } from './instance.ts';
+import { instanceSettings } from './instance.ts';
 import type { MediaUsage } from './modules/media/library.ts';
 
 export interface UsageLink {
@@ -60,13 +60,48 @@ function postsUsage(usage: MediaUsage): { label: string; href: string } | undefi
   };
 }
 
+/** Regions module usages: the logo of an office. */
+function regionsUsage(usage: MediaUsage): { label: string; href: string } | undefined {
+  if (usage.targetType !== 'office' || usage.field !== 'logo') return undefined;
+  return { label: 'media_usage_office_logo', href: `/regions/offices/${usage.targetId}` };
+}
+
+/**
+ * Catalog module usages (docs/adr/0037): an item's gallery, downloads, an image in its
+ * description or its OG image; a category's cover or OG image; a brand's logo.
+ */
+function catalogUsage(usage: MediaUsage): { label: string; href: string } | undefined {
+  const query = usage.locale ? `?locale=${encodeURIComponent(usage.locale)}` : '';
+  const field = usage.field === 'seo.ogImage' ? 'og' : usage.field;
+  if (usage.targetType === 'catalog_item') {
+    return {
+      label: `media_usage_catalog_item_${field}`,
+      href: `/catalog/${usage.targetId}${query}`,
+    };
+  }
+  if (usage.targetType === 'catalog_category') {
+    return {
+      label: `media_usage_catalog_category_${field}`,
+      href: `/catalog/categories/${usage.targetId}${query}`,
+    };
+  }
+  if (usage.targetType === 'brand' && usage.field === 'logo') {
+    return { label: 'media_usage_brand_logo', href: `/catalog/brands/${usage.targetId}` };
+  }
+  return undefined;
+}
+
 export function describeUsage(usage: MediaUsage): UsageLink {
   const known =
     usage.module === 'pages' && usage.targetType === 'page'
       ? pageUsage(usage)
       : usage.module === 'posts'
         ? postsUsage(usage)
-        : KNOWN[`${usage.module}/${usage.targetType}/${usage.targetId}/${usage.field}`];
+        : usage.module === 'regions'
+          ? regionsUsage(usage)
+          : usage.module === 'catalog'
+            ? catalogUsage(usage)
+            : KNOWN[`${usage.module}/${usage.targetType}/${usage.targetId}/${usage.field}`];
   return {
     label: known?.label ?? null,
     fallback: `${usage.module} · ${usage.targetType} ${usage.targetId} · ${usage.field}`,
@@ -102,11 +137,21 @@ const NAMED = {
     id: schema.authorsTranslations.entityId,
     name: schema.authorsTranslations.name,
   },
+  'catalog/catalog_item': {
+    table: schema.catalogItemsTranslations,
+    id: schema.catalogItemsTranslations.entityId,
+    name: schema.catalogItemsTranslations.name,
+  },
+  'catalog/catalog_category': {
+    table: schema.categoriesTranslations,
+    id: schema.categoriesTranslations.entityId,
+    name: schema.categoriesTranslations.name,
+  },
 } as const;
 
 /**
  * describeUsage for a list, with the names of the records (page and post titles, names of
- * categories, tags and authors) filled in: in the usage's language, or for a field shared by
+ * categories, tags, authors and offices) filled in: in the usage's language, or for a field shared by
  * all languages in the primary language (else any language the record has).
  */
 export async function describeUsages(
@@ -115,7 +160,7 @@ export async function describeUsages(
 ): Promise<UsageLink[]> {
   const names = new Map<string, string>();
   const shared = usages.some((u) => u.locale === '' && u.module !== 'site');
-  const primary = shared ? (await exportInstanceConfig(db)).languages.primary : '';
+  const primary = shared ? (await instanceSettings(db)).languages.primary : '';
   for (const [key, t] of Object.entries(NAMED)) {
     const ids = [
       ...new Set(
@@ -132,6 +177,42 @@ export async function describeUsages(
       if (row.locale === primary || !names.has(`${key} ${row.id} `)) {
         names.set(`${key} ${row.id} `, row.name);
       }
+    }
+  }
+  // Offices keep their names per language in one column.
+  const officeIds = [
+    ...new Set(
+      usages
+        .filter((u) => u.module === 'regions' && u.targetType === 'office')
+        .map((u) => u.targetId),
+    ),
+  ];
+  if (officeIds.length > 0) {
+    const rows = await db
+      .select({ id: schema.regionalOffices.id, name: schema.regionalOffices.name })
+      .from(schema.regionalOffices)
+      .where(inArray(schema.regionalOffices.id, officeIds));
+    for (const row of rows) {
+      const name = row.name[primary] ?? Object.values(row.name)[0];
+      if (name) names.set(`regions/office ${row.id} `, name);
+    }
+  }
+  // So do brands.
+  const brandIds = [
+    ...new Set(
+      usages
+        .filter((u) => u.module === 'catalog' && u.targetType === 'brand')
+        .map((u) => u.targetId),
+    ),
+  ];
+  if (brandIds.length > 0) {
+    const rows = await db
+      .select({ id: schema.brands.id, name: schema.brands.name })
+      .from(schema.brands)
+      .where(inArray(schema.brands.id, brandIds));
+    for (const row of rows) {
+      const name = row.name[primary] ?? Object.values(row.name)[0];
+      if (name) names.set(`catalog/brand ${row.id} `, name);
     }
   }
   return usages.map((usage) => {

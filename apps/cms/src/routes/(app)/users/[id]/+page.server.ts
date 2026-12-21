@@ -85,7 +85,7 @@ export const actions: Actions = {
     change(event, 'users.unlock', () => unlockUser(getDatabase(), event.params.id)),
   password: (event) =>
     change(event, 'users.password_reset', (_actorId, form) =>
-      setPassword(getDatabase(), event.params.id, secretField(form, 'password')),
+      setPassword(getDatabase(), event.params.id, secretField(form, 'password'), { by: 'admin' }),
     ),
   endSession: (event) =>
     change(event, 'users.session_end', async (_actorId, form) => {

@@ -5,7 +5,7 @@
 // secret refuse forged or expired links without a request. Web Crypto only, so it runs in
 // Node.js, Deno, Bun and edge runtimes.
 
-export const PREVIEW_TYPES = ['page', 'post'] as const;
+export const PREVIEW_TYPES = ['page', 'post', 'catalogItem'] as const;
 export type PreviewType = (typeof PREVIEW_TYPES)[number];
 
 export interface PreviewTarget {

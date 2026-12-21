@@ -149,7 +149,11 @@
       site={data.site}
       primary={data.primary}
       postCategories={data.postCategories}
+      network={data.network}
       posts={data.posts}
+      catalog={data.catalog}
+      businessTypes={data.businessTypes}
+      items={data.items}
       can={data.can}
       canDeleteTranslation={data.page.translations.length > 1}
       timeZone={data.timeZone}

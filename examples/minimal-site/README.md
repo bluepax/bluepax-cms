@@ -11,8 +11,8 @@ robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
 - **Server-side only.** Pages render on the server (`csr = false`); the Delivery Token is read from
   `$app/env/private` in `src/lib/server/` and never reaches a browser. Server-side calls need no CORS.
 - **One catch-all route.** Every path goes to `GET /routes/resolve`: a 301 redirects, a 410 or a 404
-  renders the error page with that status, a 200 renders the page, post, category, tag or author it
-  names. Addresses always come from the CMS's route templates. The CMS's redirect table answers
+  renders the error page with that status, a 200 renders the page, post, category, tag, author,
+  catalog type, catalog category or catalog item it names. Addresses always come from the CMS's route templates. The CMS's redirect table answers
   there too: its 301s may lead to another site (`redirectTarget` keeps the visitor's query unless
   the target has its own), deleted content answers 410.
 - **SEO files** (`src/routes/`): `/sitemap.xml` (the index, which robots.txt names) and
@@ -29,12 +29,59 @@ robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
   The layout adds the search engines' site verification tags from `/site` (`verification`).
 - **Blocks**: the standard blocks (`src/lib/components/blocks/`); rich text is the API's safe HTML.
   `{@html}` is only used for the API's `html` fields and for JSON-LD. Unknown block types are skipped
-  and logged. Blocks 7, 8 and 10 wait for the catalog and regions endpoints (M4).
+  and logged. Block 10 (service network) shows the
+  legal entities and the offices by region that the CMS resolves into the block; an office's
+  "contact this office" link leads to the inquiry form, or shows its e-mail address and phone number
+  while there is no form. Block 12 (contact call to action) has the inquiry form in the page when the
+  editor asked for it. Blocks 7 and 8 (category entry, catalog list) show the categories and the item cards the
+  CMS resolves into the block. The Hero's selector bar (`selector`) is a plain GET form to the page
+  of its catalog type with the fields `category` and `spec.<key>`: with a category the type page
+  redirects to that category's list and keeps the filters, with filters alone it lists the matching
+  items of the whole type. Catalog item cards in rich text come inside the API's HTML
+  (`aside.catalog-item-card`, styled in `app.css`); a post shows its `relatedItems` as cards.
+- **Catalog** (`src/lib/components/catalog/`), while the CMS's catalog module is on: the page of a
+  catalog type lists its categories (`listCatalogCategories`), a category page lists its items
+  (`listCatalogItems`) and an item page shows everything of the item (`getCatalogItem`): gallery,
+  specs, applications, description, downloads and related items. A category that shows filters
+  has a plain GET form whose fields carry the API's own parameter names (`brand`, `spec.<key>`,
+  `spec.<key>.min`, `spec.<key>.max`, `q`), built from `filters` of the list, so a filtered list
+  is an address that works without JavaScript; `catalogListQuery(url.searchParams)` passes the
+  query on. A filter the list does not have (an old or hand-written address) answers 400.
 - **Search** at `/search?q=…&locale=…` (`search` + `snippetParts`): a plain GET form in the header
   of every page searches the shown language, no JavaScript needed. Results show their type, title,
   and snippet with the matched words in `<mark>`, ten per page. `maxlength` on the form stops most
   queries the CMS would refuse; its `400 query_too_long` is shown as a notice. The page is
   `noindex` with `Cache-Control: private, no-store`, and the language switcher keeps the query.
+- **Inquiry form** (`InquiryForm.svelte`, `src/routes/inquiry/`, `src/lib/server/inquiry.ts`), while the
+  CMS's inquiries module is on and `BLUEPAX_FORM_KEY` is set: at `/inquiry?locale=…` (with
+  `&office=<id>` or `&item=<type>/<slug>`), in block 12 and behind a button on every catalog item. It
+  is drawn from `inquiryForm` of `/site` and works without JavaScript; fields for some business types
+  only come and go by CSS. The browser posts it to this server, which checks it, adds the visitor's
+  address and passes it on with the form key; mistakes come back field by field with 422. Behind a
+  proxy set `ADDRESS_HEADER` (e.g. `cf-connecting-ip`), or all visitors share one limit. With
+  Turnstile set up in the CMS the widget is shown, which does need JavaScript, and the policy allows
+  `challenges.cloudflare.com` on pages with a form only. Every form has a number of its own, so a
+  visitor who got no confirmation can send it again and the CMS keeps one inquiry.
+- **Where visitors come from**: while there is a form, the first campaign (UTM), landing page and
+  referring site and the latest ad click IDs are kept for 90 days in the first-party, HttpOnly cookie
+  `bluepax_attribution` and sent along with an inquiry. Responses that set it are
+  `private, no-store`. Let your CDN cache no HTML that skips this server on a visitor's first page, or
+  the campaign is lost. Where consent is needed first, call `noteVisit` (`routes/+layout.server.ts`)
+  only once it is given.
+- **Tracking** (`tracking` of `/site`, set by admins under "追踪" in the CMS; `null` while the module
+  is off): `src/lib/server/tracking.ts` turns it into HTML and hooks.server.ts writes it into
+  app.html — the GTM container snippet and the custom head code before `</head>`, the GTM
+  `<noscript>` frame and the custom body code right after `<body>`. Custom code is output as it is;
+  the CMS does not sanitise it and neither does the site. Every response gets a fresh nonce:
+  `script-src 'self' 'nonce-…'` plus the hosts listed in the CMS, and the same hosts for `img-src`,
+  `connect-src` and `frame-src`. The nonce is put on the container snippet and on every `<script>` tag
+  of the custom code, so inline scripts without it and hosts that are not listed stay blocked — a tag
+  a GTM container injects needs its host listed in the CMS (inline "Custom HTML" tags are blocked).
+  The conversion events switched on in the CMS (`events`) are pushed to `dataLayer` by
+  `static/tracking.js`: `im_click`, `phone_click`, `email_click`, `search` and `inquiry_submit`
+  (once per inquiry). With no container and
+  no custom code, and on preview pages, nothing is output and the policy stays `script-src 'self'`.
+  Do not let a CDN cache the HTML of pages with tracking code: a cached page repeats its nonce.
 - **Preview** at `/preview?token=…` (the editors' "预览" button): `Cache-Control: no-store` and
   `X-Robots-Tag: noindex, nofollow`.
 - **CMS unavailable**: responses are cached with their ETags; while the CMS cannot be reached, cached
@@ -60,7 +107,8 @@ robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
      setup; the deliveries are listed below it.
 3. `cp examples/minimal-site/.env.example examples/minimal-site/.env` and fill in
    `BLUEPAX_CMS_URL`, `BLUEPAX_DELIVERY_TOKEN` and, optionally, `BLUEPAX_PREVIEW_SECRET` and
-   `BLUEPAX_WEBHOOK_SECRET`.
+   `BLUEPAX_WEBHOOK_SECRET`. For the inquiry form switch the inquiries module on, create the form key
+   there (**生成表单 Key**) and put it into `BLUEPAX_FORM_KEY`.
 4. `pnpm --filter @bluepax/minimal-site dev --port 5180` and open `http://localhost:5180`.
 
 ## Use it outside this repository
@@ -85,4 +133,4 @@ up to 10 seconds; those still queued when it stops are lost.
 
 ## Not included yet
 
-Inquiry forms, catalog, regions and tracking (M4); AI crawler reports through the Event API (1.1).
+AI crawler reports through the Event API (1.1).

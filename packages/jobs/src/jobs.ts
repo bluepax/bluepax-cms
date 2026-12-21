@@ -36,6 +36,11 @@ export interface JobsOptions {
   heartbeatSeconds?: number;
   /** pg-boss's `TestClock` in tests. */
   clock?: Clock;
+  /**
+   * Seconds between refreshes of the queue statistics (pg-boss's supervise, monitor and queue
+   * cache, 60 by default). Tests only: `burst` reads them.
+   */
+  statsIntervalSeconds?: number;
 }
 
 /** A queue's options and how many of its jobs wait, run or failed recently. */
@@ -107,6 +112,13 @@ export class Jobs {
       instanceName: options.name,
       ...(options.heartbeatSeconds ? { instanceHeartbeatSeconds: options.heartbeatSeconds } : {}),
       ...(options.clock ? { clock: options.clock } : {}),
+      ...(options.statsIntervalSeconds
+        ? {
+            superviseIntervalSeconds: options.statsIntervalSeconds,
+            monitorIntervalSeconds: options.statsIntervalSeconds,
+            queueCacheIntervalSeconds: options.statsIntervalSeconds,
+          }
+        : {}),
       // No OpenTelemetry SDK is registered; keep pg-boss from storing trace context on jobs.
       openTelemetry: { enabled: false },
     });
@@ -180,21 +192,29 @@ export class Jobs {
    * Takes jobs from a queue, one at a time per worker; `concurrency` workers run side by side in
    * this process. A handler that throws fails the attempt: pg-boss retries it with backoff
    * until the queue's `retryLimit`. Only processes with the worker role may take jobs.
+   *
+   * A worker waits for the next poll (2 s) after every job, so `concurrency` workers finish at
+   * most `concurrency` jobs per poll however short the jobs are. With `burst`, while more jobs
+   * are ready than workers run, a worker takes the next job at once, until a poll comes back
+   * empty. pg-boss reads the backlog from its queue statistics, counted once a minute and read
+   * once a minute, so a burst starts 1 to 2 minutes after the backlog appears (docs/adr/0033).
    */
   async work<N extends QueueName>(
     name: N,
     handler: JobHandler<N>,
-    options: { concurrency?: number; pollingIntervalSeconds?: number } = {},
+    options: { concurrency?: number; pollingIntervalSeconds?: number; burst?: boolean } = {},
   ): Promise<void> {
     if (!this.#worker) throw new Error('only a process with the worker role takes jobs');
+    const concurrency = options.concurrency ?? 1;
     await this.#boss.work<JobData[N]>(
       name,
       {
         batchSize: 1,
-        localConcurrency: options.concurrency ?? 1,
+        localConcurrency: concurrency,
         ...(options.pollingIntervalSeconds
           ? { pollingIntervalSeconds: options.pollingIntervalSeconds }
           : {}),
+        ...(options.burst ? { burstWhenReadyExceeds: concurrency } : {}),
       },
       async ([job]) => {
         if (!job) return;

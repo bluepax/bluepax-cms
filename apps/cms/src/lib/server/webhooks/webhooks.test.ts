@@ -23,7 +23,7 @@ import { freshTestDatabase } from '@bluepax/db/testing';
 import { WEBHOOK_RETRY_LIMIT } from '@bluepax/jobs';
 import { configFromPreset } from '@bluepax/presets';
 import { createLocalDriver } from '@bluepax/storage';
-import { asc, eq, sql } from 'drizzle-orm';
+import { asc, eq, inArray, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { listAudit } from '../audit.ts';
@@ -41,7 +41,13 @@ import {
   WebhookError,
   webhookState,
 } from '../modules/api/webhooks.ts';
-import { replaceMedia, uploadMedia, type MediaContext } from '../modules/media/library.ts';
+import {
+  replaceMedia,
+  reprocessMedia,
+  uploadMedia,
+  type MediaContext,
+} from '../modules/media/library.ts';
+import { processMedia } from '../modules/media/processing.ts';
 import type { BlockOffer } from '../modules/pages/blocks.ts';
 import {
   changeStatus,
@@ -513,15 +519,31 @@ describe.skipIf(!baseUrl)('webhooks', { timeout: 60_000 }, () => {
       );
       await db.delete(schema.webhookDeliveries);
       await replaceMedia(ctx, mediaId, { name: 'b.png', data: await png(200) }, limits, admin);
-      expect(await deliveries()).toMatchObject([
-        {
-          event: 'media.replaced',
-          contentType: 'media',
-          contentId: mediaId,
-          allPaths: false,
-          paths: [(await addresses({ type: 'page', id })).en],
-        },
-      ]);
+      const announced = {
+        contentType: 'media',
+        contentId: mediaId,
+        allPaths: false,
+        paths: [(await addresses({ type: 'page', id })).en],
+      };
+      expect(await deliveries()).toMatchObject([{ event: 'media.replaced', ...announced }]);
+
+      // Once the worker made the new file's variants, the same pages hear of it (docs/adr/0028).
+      await db.delete(schema.webhookDeliveries);
+      expect(await processMedia(ctx, mediaId, { final: true })).toBe('done');
+      expect(await deliveries()).toMatchObject([{ event: 'media.processed', ...announced }]);
+      // Nothing new made, nothing sent; an item used nowhere sends nothing either.
+      await db.delete(schema.webhookDeliveries);
+      await reprocessMedia(db, mediaId, admin);
+      expect(await processMedia(ctx, mediaId, { final: true })).toBe('done');
+      const { id: unused } = await uploadMedia(
+        ctx,
+        { name: 'c.png', data: await png(90) },
+        null,
+        limits,
+        admin,
+      );
+      expect(await processMedia(ctx, unused, { final: true })).toBe('done');
+      expect(await deliveries()).toEqual([]);
     },
   );
 
@@ -722,5 +744,61 @@ describe.skipIf(!baseUrl)('webhooks', { timeout: 60_000 }, () => {
     expect(await getDelivery(db, old)).toBeNull();
     expect(await getDelivery(db, lost)).toMatchObject({ state: 'failed', error: 'abandoned' });
     expect(await getDelivery(db, recent)).toMatchObject({ state: 'pending' });
+  });
+
+  it('locks the rows it cleans up in ID order, like the other writers of the table', async () => {
+    const d = schema.webhookDeliveries;
+    const ids = [
+      await sendTestEvent(db, admin),
+      await sendTestEvent(db, admin),
+      await sendTestEvent(db, admin),
+      await sendTestEvent(db, admin),
+    ].sort();
+    const [lowest, ...others] = ids as [string, ...string[]];
+    const expire = (id: string) =>
+      db
+        .update(d)
+        .set({ status: 'delivered', createdAt: sql`now() - interval '31 days'` })
+        .where(eq(d.id, id));
+    // The lowest ID is written last, so a scan in storage order meets it after the others.
+    for (const id of others) await expire(id);
+    await expire(lowest);
+
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => (locked = resolve));
+    const holder = db.transaction(async (tx) => {
+      await tx.select({ id: d.id }).from(d).where(eq(d.id, lowest)).for('update');
+      locked();
+      await held;
+    });
+    await holding;
+    const cleanup = cleanupWebhookDeliveries(db);
+    try {
+      // The clean-up now waits for the lowest ID and holds none of the others meanwhile.
+      await expect
+        .poll(async () => {
+          const rows = await db.execute<{ waiting: number }>(
+            sql`select count(*)::int as waiting from pg_stat_activity
+                where datname = current_database() and wait_event_type = 'Lock'`,
+          );
+          return rows.rows[0]?.waiting;
+        })
+        .toBe(1);
+      await db.transaction(async (tx) => {
+        const free = await tx
+          .select({ id: d.id })
+          .from(d)
+          .where(inArray(d.id, others))
+          .orderBy(d.id)
+          .for('update', { noWait: true });
+        expect(free.map((row) => row.id)).toEqual(others);
+      });
+    } finally {
+      release();
+      await holder;
+    }
+    expect(await cleanup).toEqual({ deleted: 4, abandoned: 0 });
   });
 });

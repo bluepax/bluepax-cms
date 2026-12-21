@@ -2,7 +2,7 @@
   import type { Site } from '@bluepax/cms-client';
   import { page } from '$app/state';
   import { messages } from '#lib/i18n.ts';
-  import { safeHref } from '#lib/links.ts';
+  import { mailtoHref, safeHref } from '#lib/links.ts';
   import NavList from './NavList.svelte';
 
   let { site }: { site: Site } = $props();
@@ -19,7 +19,7 @@
     {#if site.contact.email || site.contact.phone}
       <p class="contact">
         <span>{t.contact}:</span>
-        {#if site.contact.email}<a href={`mailto:${site.contact.email}`}>
+        {#if site.contact.email}<a href={mailtoHref(site.contact.email)}>
             {site.contact.email}
           </a>{/if}
         {#if site.contact.phone}<a href={`tel:${site.contact.phone}`}>{site.contact.phone}</a>{/if}

@@ -12,7 +12,7 @@ import type { ModuleRegistry } from '@bluepax/core';
 import type { Database } from '@bluepax/db';
 import type { StorageDriver } from '@bluepax/storage';
 import { bearer, errorResponse, jsonResponse as json, rateLimited } from '../api-http.ts';
-import { exportInstanceConfig } from '../instance.ts';
+import { instanceSettings } from '../instance.ts';
 import { log } from '../log.ts';
 import { authenticateDeliveryToken } from '../modules/api/tokens.ts';
 import { SlidingWindowLimiter } from '../security/rate-limit.ts';
@@ -53,7 +53,7 @@ const ALLOWED_HEADERS = 'Authorization, Content-Type, If-None-Match';
 
 /** Origins a browser may call from: the frontend's and the CMS's own (chapter 6, "CORS 白名单"). */
 async function allowedOrigins(db: Database, own: string): Promise<Set<string>> {
-  const { frontend } = await exportInstanceConfig(db);
+  const { frontend } = await instanceSettings(db);
   return new Set([new URL(frontend.baseUrl).origin, own]);
 }
 
@@ -166,6 +166,10 @@ export async function handleDeliveryRequest(
     if (!ctx.active.has(operation.module)) {
       return errorResponse(404, 'not_found', 'Unknown endpoint', undefined, { ...cors, ...rate });
     }
+    if (Object.values(params).some((value) => value.includes('\0'))) {
+      return errorResponse(404, 'not_found', 'Not found', undefined, { ...cors, ...rate });
+    }
+    checkQuery(url.searchParams);
     const body = operation.method === 'POST' ? await readJson(request) : undefined;
     const result = await operation.handler(ctx, {
       query: url.searchParams,
@@ -187,6 +191,23 @@ export async function handleDeliveryRequest(
     }
     log('error', 'delivery request failed', { path, error: String(error) });
     return errorResponse(500, 'internal_error', 'Something went wrong', undefined, cors);
+  }
+}
+
+/**
+ * PostgreSQL text cannot hold U+0000, so a parameter with one would fail in whatever query reads
+ * it. No value the CMS stores has it: in a path it names nothing (404), in the query it is a
+ * mistake of the caller (400). Checked here, once for every endpoint.
+ */
+function checkQuery(query: URLSearchParams): void {
+  for (const [name, value] of query) {
+    if (!name.includes('\0') && !value.includes('\0')) continue;
+    // A frontend path, whatever a visitor typed: `/routes/resolve` answers that nothing is there.
+    if (name === 'path') continue;
+    const parameter = name.replaceAll('\0', '');
+    throw new DeliveryError(400, 'invalid_query', `${parameter} must not contain U+0000`, {
+      parameter,
+    });
   }
 }
 

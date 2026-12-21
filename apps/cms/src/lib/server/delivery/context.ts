@@ -1,12 +1,13 @@
 // What every Delivery handler works with (docs/adr/0012): the database, the storage, the CMS's
-// public origin for absolute media URLs, the instance configuration and the active modules,
-// read once per request.
+// public origin for absolute media URLs, the instance configuration, the media distribution
+// origin (docs/adr/0030) and the active modules, read once per request.
 import type { ModuleId, ModuleRegistry } from '@bluepax/core';
 import type { Database } from '@bluepax/db';
-import { canonicalLocale, type InstanceConfig } from '@bluepax/presets';
+import { canonicalLocale } from '@bluepax/presets';
 import type { StorageDriver } from '@bluepax/storage';
 import { routingSetup, type RoutingSetup } from '../content/routes.ts';
-import { activeModules, exportInstanceConfig } from '../instance.ts';
+import { activeModules, instanceSettings, type InstanceSettings } from '../instance.ts';
+import { mediaDistribution, type MediaDistribution } from '../modules/media/origin.ts';
 import { MediaLoader } from './media.ts';
 
 /** An error answered as `{ error: { code, message, details } }` (chapter 6). */
@@ -32,7 +33,9 @@ export interface DeliveryContext {
   storage: StorageDriver;
   /** The CMS's public origin, e.g. `https://cms.example.com` (adapter-node's ORIGIN). */
   origin: string;
-  config: InstanceConfig;
+  config: InstanceSettings;
+  /** Where media URLs point: the CMS, or R2's public domain for the files synced there. */
+  distribution: MediaDistribution;
   routing: RoutingSetup;
   registry: ModuleRegistry;
   active: ReadonlySet<ModuleId>;
@@ -51,16 +54,18 @@ export async function deliveryContext(options: {
   previewSecret?: () => Promise<string | null>;
 }): Promise<DeliveryContext> {
   const { db, storage, origin, registry, previewSecret } = options;
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
+  const distribution = await mediaDistribution(db, config.storage);
   return {
     db,
     storage,
     origin,
     config,
+    distribution,
     routing: routingSetup(config),
     registry,
     active: await activeModules(db, registry),
-    media: new MediaLoader(db, storage, origin),
+    media: new MediaLoader(db, storage, origin, distribution),
     now: options.now ?? new Date(),
     ...(previewSecret && { previewSecret }),
   };
@@ -108,10 +113,12 @@ export function pagination(params: URLSearchParams): Pagination {
   return { page, pageSize, offset: (page - 1) * pageSize };
 }
 
-/** A slug filter or path parameter; anything that is not a slug cannot exist. */
+/**
+ * A slug filter, or null when it is not given (or empty). A value that cannot be a slug — too
+ * long, say — stays a filter: it matches nothing, instead of listing everything.
+ */
 export function slugParam(value: string | null): string | null {
-  if (value === null || value === '') return null;
-  return value.length <= 200 ? value : null;
+  return value === '' ? null : value;
 }
 
 export function iso(date: Date | null): string | null {

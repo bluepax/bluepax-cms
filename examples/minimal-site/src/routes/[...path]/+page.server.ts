@@ -23,7 +23,7 @@ export const load: PageServerLoad = async ({ url, fetch, locals }) => {
   const page = pageParam(url);
   if (page === null) error(404, 'Not found', { code: 'not_found' });
   return {
-    view: await fromCms(viewOf(client, route, page), locals),
+    view: await fromCms(viewOf(client, route, page, url.searchParams), locals),
     alternates: route.alternates,
   };
 };

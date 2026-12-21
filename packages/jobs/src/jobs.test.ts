@@ -122,7 +122,14 @@ describe.skipIf(!baseUrl)('Jobs (pg-boss)', { timeout: 30_000 }, () => {
         oldestDueAt: new Date(now.getTime() - 10 * 60_000),
         failed: 0,
       },
+      { name: 'image', due: 0, oldestDueAt: null, failed: 0 },
+      { name: 'inquiry-webhook', due: 0, oldestDueAt: null, failed: 0 },
+      { name: 'mail', due: 0, oldestDueAt: null, failed: 0 },
+      { name: 'mirror', due: 0, oldestDueAt: null, failed: 0 },
+      { name: 'offsite', due: 0, oldestDueAt: null, failed: 0 },
+      { name: 'origin-check', due: 0, oldestDueAt: null, failed: 0 },
       { name: 'publish', due: 0, oldestDueAt: null, failed: 0 },
+      { name: 'verify', due: 0, oldestDueAt: null, failed: 0 },
       { name: 'webhook', due: 0, oldestDueAt: null, failed: 1 },
     ]);
   });
@@ -156,6 +163,21 @@ describe.skipIf(!baseUrl)('Jobs (pg-boss)', { timeout: 30_000 }, () => {
       { state: 'completed', retryCount: 1 },
       { state: 'completed', retryCount: 0 },
     ]);
+  });
+
+  it('takes the next job at once while a backlog waits, with burst', async () => {
+    // Without burst one worker finishes one job per poll (2 s): these 12 would take 24 s. That
+    // capped the R2 backfill at about 2 objects a second (docs/adr/0033).
+    const worker = jobs({ statsIntervalSeconds: 1 });
+    await worker.start();
+    const keys = Array.from({ length: 12 }, (_, i) => `2026/12/burst-${i}.png`);
+    for (const key of keys) await worker.send('mirror', { key }, { singletonKey: key });
+    const done: string[] = [];
+    const started = Date.now();
+    await worker.work('mirror', async (job) => void done.push(job.data.key), { burst: true });
+    await vi.waitFor(() => expect(done).toHaveLength(12), { timeout: 20_000, interval: 100 });
+    expect(Date.now() - started).toBeLessThan(12_000);
+    expect(done.sort()).toEqual([...keys].sort());
   });
 
   it(

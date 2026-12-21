@@ -23,8 +23,12 @@ declare global {
       contentLanguage?: DocumentLanguage;
       /** Seconds for `Retry-After` when the CMS is unavailable (503). */
       retryAfter?: number;
-      /** Origin the media URLs start with, for the Content-Security-Policy. */
-      mediaOrigin?: string;
+      /** Origins the media URLs start with (CMS and R2), for the Content-Security-Policy. */
+      mediaOrigins?: string[];
+      /** `tracking` of the site as the layout loaded it; null while the module is off. */
+      tracking?: Site['tracking'];
+      /** The attribution cookie was set: the response is for this visitor only. */
+      visitNoted?: boolean;
     }
     interface PageData {
       site?: Site;

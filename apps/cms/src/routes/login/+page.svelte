@@ -44,10 +44,15 @@
         <Alert.Root variant="destructive" class="mb-4">
           <Alert.Description>{error}</Alert.Description>
         </Alert.Root>
+      {:else if data.resetDone && !totp}
+        <Alert.Root class="mb-4" role="status">
+          <Alert.Description>{m.login_reset_done()}</Alert.Description>
+        </Alert.Root>
       {/if}
 
       {#if totp}
         <form method="POST" action="?/totp" use:enhance class="grid gap-4">
+          <input type="hidden" name="next" value={data.next} />
           <p class="text-muted-foreground text-sm">{m.login_totp_hint()}</p>
           <div class="grid gap-2">
             <Label for="code">{m.login_totp_code()}</Label>
@@ -64,6 +69,7 @@
         </form>
       {:else}
         <form method="POST" action="?/password" use:enhance class="grid gap-4">
+          <input type="hidden" name="next" value={data.next} />
           <div class="grid gap-2">
             <Label for="email">{m.login_email()}</Label>
             <Input
@@ -86,6 +92,11 @@
             />
           </div>
           <Button type="submit" class="w-full">{m.login_submit()}</Button>
+          {#if data.canReset}
+            <a class="text-muted-foreground text-center text-sm underline" href="/forgot-password">
+              {m.login_forgot()}
+            </a>
+          {/if}
         </form>
       {/if}
     </Card.Content>

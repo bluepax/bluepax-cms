@@ -1,10 +1,13 @@
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import * as api from './schema/api.ts';
+import * as catalog from './schema/catalog.ts';
 import * as core from './schema/core.ts';
+import * as inquiries from './schema/inquiries.ts';
 import * as media from './schema/media.ts';
 import * as pages from './schema/pages.ts';
 import * as posts from './schema/posts.ts';
+import * as regions from './schema/regions.ts';
 import * as seo from './schema/seo.ts';
 import * as site from './schema/site.ts';
 
@@ -21,9 +24,35 @@ export {
   type TokenKind,
 } from './schema/api.ts';
 export type { WebhookAttempt, WebhookDeliveryStatus } from './schema/api.ts';
-export type { DraftStatus, ScheduleStatus } from './schema/core.ts';
+export { SPEC_TYPES, type ItemDownload, type SpecType } from './schema/catalog.ts';
+export type { DraftStatus, MailStatus, ScheduleStatus } from './schema/core.ts';
+export {
+  INQUIRY_DELIVERY_KINDS,
+  INQUIRY_STATUSES,
+  INQUIRY_WEBHOOK_TEMPLATES,
+  ROUTING_CONDITIONS,
+  type InquiryCatalogItem,
+  type InquiryDeliveryKind,
+  type InquiryWebhookTemplate,
+  type InquiryEntity,
+  type InquiryOffice,
+  type InquiryStatus,
+  type RoutingCondition,
+  type TurnstileState,
+} from './schema/inquiries.ts';
+export type {
+  StorageCheckAddress,
+  StorageCheckEnd,
+  StorageCheckPage,
+  StorageCheckProblem,
+  StorageCheckResult,
+  StorageCheckSource,
+  VerificationProblem,
+  VerificationResult,
+} from './schema/media.ts';
 export type { ContentStatus, SeoFields } from './schema/pages.ts';
 export type { PostSource, RichTextJson } from './schema/posts.ts';
+export { OFFICE_LINK_TYPES, type OfficeLinkType } from './schema/regions.ts';
 export {
   REDIRECT_SOURCES,
   REDIRECT_STATUSES,
@@ -32,7 +61,18 @@ export {
 } from './schema/seo.ts';
 export type { AddressLines, Localized } from './schema/site.ts';
 
-export const fullSchema = { ...core, ...site, ...media, ...pages, ...posts, ...seo, ...api };
+export const fullSchema = {
+  ...core,
+  ...site,
+  ...media,
+  ...pages,
+  ...posts,
+  ...seo,
+  ...api,
+  ...regions,
+  ...catalog,
+  ...inquiries,
+};
 export type Database = NodePgDatabase<typeof fullSchema>;
 /** A database or a transaction on it; functions that write take this so callers can group writes. */
 export type Executor = Database | Parameters<Parameters<Database['transaction']>[0]>[0];

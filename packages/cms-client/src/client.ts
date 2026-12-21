@@ -8,6 +8,9 @@ import type {
   Author,
   AuthorList,
   BlockSchemas,
+  CatalogCategoryList,
+  CatalogItem,
+  CatalogItemList,
   DeliveryEvent,
   EventsResult,
   Feed,
@@ -17,6 +20,7 @@ import type {
   PostList,
   Preview,
   RedirectList,
+  RegionList,
   Resolution,
   SearchResults,
   Robots,
@@ -94,6 +98,79 @@ export interface TermListQuery extends LocaleQuery, PagingQuery {
 
 export type AuthorListQuery = LocaleQuery & PagingQuery;
 
+export interface CatalogCategoryListQuery extends LocaleQuery {
+  /** Only the category with this slug (for a category page's `seo`). */
+  slug?: string | undefined;
+}
+
+/** The filter of one spec: option keys of an enum spec (any of them), or bounds of a number. */
+export type CatalogSpecFilter =
+  | string
+  | readonly string[]
+  | { min?: number | string | undefined; max?: number | string | undefined };
+
+export interface CatalogItemListQuery extends LocaleQuery, PagingQuery {
+  /** Only items of the category with this slug. */
+  category?: string | undefined;
+  /** Only items of these brands (keys, any of them). */
+  brand?: string | readonly string[] | undefined;
+  /**
+   * Filters by spec key, sent as `spec.<key>`, `spec.<key>.min` and `spec.<key>.max`. Only what
+   * the list's `filters` name can be filtered by: the API answers 400 for anything else.
+   */
+  specs?: Record<string, CatalogSpecFilter | undefined> | undefined;
+  /** Model (without case, spaces and punctuation, small typing errors allowed) or name. */
+  q?: string | undefined;
+  /** `order` (the editors' order, the default), `newest` or `name`; with `q`, best match first. */
+  sort?: 'order' | 'newest' | 'name' | undefined;
+}
+
+const SPEC_PARAM = /^spec\.([a-z][a-z0-9-]*)(\.min|\.max)?$/;
+
+/**
+ * The catalog filters of a frontend page's own query string, for `listCatalogItems`: a page
+ * whose filter form uses the API's parameter names (`brand`, `spec.<key>`, `spec.<key>.min`,
+ * `spec.<key>.max`, `q`, `sort`, `page`) passes its `url.searchParams` through this. Empty
+ * fields and other parameters are left out.
+ */
+export function catalogListQuery(
+  params: Pick<URLSearchParams, 'get' | 'getAll' | 'keys'>,
+): CatalogItemListQuery {
+  const list = (name: string) =>
+    params
+      .getAll(name)
+      .flatMap((value) => value.split(','))
+      .map((value) => value.trim())
+      .filter((value) => value !== '');
+  const specs: Record<string, CatalogSpecFilter> = {};
+  for (const name of new Set(params.keys())) {
+    const match = SPEC_PARAM.exec(name);
+    if (!match) continue;
+    const key = match[1]!;
+    if (match[2]) {
+      const value = (params.get(name) ?? '').trim();
+      if (value === '') continue;
+      const current = specs[key];
+      const range = typeof current === 'object' && !Array.isArray(current) ? current : {};
+      specs[key] = { ...range, [match[2] === '.min' ? 'min' : 'max']: value };
+    } else {
+      const values = list(name);
+      if (values.length > 0) specs[key] = values;
+    }
+  }
+  const brand = list('brand');
+  const q = (params.get('q') ?? '').trim();
+  const sort = params.get('sort');
+  const page = Number(params.get('page'));
+  return {
+    ...(brand.length > 0 && { brand }),
+    ...(Object.keys(specs).length > 0 && { specs }),
+    ...(q !== '' && { q }),
+    ...((sort === 'order' || sort === 'newest' || sort === 'name') && { sort }),
+    ...(Number.isInteger(page) && page > 1 && { page }),
+  };
+}
+
 export interface SitemapSegmentQuery {
   /** Segment of the type, from 1 (see `getSitemapIndex`). */
   page?: number | undefined;
@@ -108,7 +185,7 @@ export interface RedirectListQuery {
 export interface SearchQuery extends LocaleQuery, PagingQuery {
   /** The words to find, all of them (at most 200 characters and 10 words). */
   q: string;
-  /** Only these content types; all of them when left out. */
+  /** Only these content types; all of them when left out or an empty list. */
   type?: SearchType | readonly SearchType[] | undefined;
 }
 
@@ -232,13 +309,81 @@ export class CmsClient {
     return this.#call('getAuthor', { slug }, { ...query }, options);
   }
 
+  /**
+   * `GET /regions`: the regions with their offices and the relation types, in one language.
+   * 404 while the regions module is off.
+   */
+  listRegions(query: LocaleQuery = {}, options?: RequestOptions): Promise<RegionList> {
+    return this.#call('listRegions', {}, { ...query }, options);
+  }
+
+  /**
+   * `GET /catalog/{type}/categories`: a catalog type (by its key, e.g. `products`) and its
+   * categories in a language, in the editors' order. 404 for a type that is not enabled and
+   * while the catalog module is off.
+   */
+  listCatalogCategories(
+    type: string,
+    query: CatalogCategoryListQuery = {},
+    options?: RequestOptions,
+  ): Promise<CatalogCategoryList> {
+    return this.#call('listCatalogCategories', { type }, { ...query }, options);
+  }
+
+  /**
+   * `GET /catalog/{type}/items`: published items of a catalog type as cards, optionally of one
+   * category and filtered by brand, specs and `q`; `filters` in the answer says what the list
+   * can be filtered by. Lists with `q` are not kept in the response cache.
+   */
+  listCatalogItems(
+    type: string,
+    query: CatalogItemListQuery = {},
+    options?: RequestOptions,
+  ): Promise<CatalogItemList> {
+    const { brand, specs, ...rest } = query;
+    const extra: [string, string][] = [];
+    for (const [key, filter] of Object.entries(specs ?? {})) {
+      if (filter === undefined) continue;
+      if (typeof filter === 'string' || Array.isArray(filter)) {
+        const keys = [filter].flat().filter((value) => value !== '');
+        if (keys.length > 0) extra.push([`spec.${key}`, keys.join(',')]);
+      } else {
+        const range = filter as { min?: number | string; max?: number | string };
+        for (const bound of ['min', 'max'] as const) {
+          const value = range[bound];
+          if (value !== undefined && value !== '') extra.push([`spec.${key}.${bound}`, `${value}`]);
+        }
+      }
+    }
+    // In a fixed order, so the same filters are the same cache entry.
+    extra.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    const brands = typeof brand === 'string' ? brand : brand?.join(',');
+    return this.#call(
+      'listCatalogItems',
+      { type },
+      { ...rest, brand: brands || undefined },
+      options,
+      { cache: !rest.q, extra },
+    );
+  }
+
+  /** `GET /catalog/{type}/items/{slug}`: a published catalog item with everything of it. */
+  getCatalogItem(
+    type: string,
+    slug: string,
+    query: LocaleQuery = {},
+    options?: RequestOptions,
+  ): Promise<CatalogItem> {
+    return this.#call('getCatalogItem', { type, slug }, { ...query }, options);
+  }
+
   /** `GET /schema/blocks`: JSON Schemas of the blocks this instance offers and of rich text. */
   getBlockSchemas(options?: RequestOptions): Promise<BlockSchemas> {
     return this.#call('getBlockSchemas', {}, {}, options);
   }
 
   /**
-   * `GET /preview/{token}`: the page or post of a preview link, whatever its status. Never
+   * `GET /preview/{token}`: the page, post or catalog item of a preview link, whatever its status. Never
    * cached. Render it with `noindex` and `Cache-Control: no-store`.
    */
   getPreview(token: string, options?: RequestOptions): Promise<Preview> {
@@ -339,7 +484,7 @@ export class CmsClient {
     params: Record<string, string>,
     query: Query,
     options: RequestOptions | undefined,
-    flags: { cache: boolean } = { cache: true },
+    flags: { cache: boolean; extra?: readonly (readonly [string, string])[] } = { cache: true },
   ): Promise<T> {
     const endpoint = DELIVERY_ENDPOINTS[operation];
     let path: string = endpoint.path;
@@ -354,6 +499,7 @@ export class CmsClient {
       const value = query[name];
       if (value !== undefined && value !== '') search.set(name, String(value));
     }
+    for (const [name, value] of flags.extra ?? []) search.set(name, value);
     const qs = search.toString();
     const url = `${this.#shared.root}${path}${qs ? `?${qs}` : ''}`;
     return this.#request(url, options, { auth: true, cache: flags.cache });

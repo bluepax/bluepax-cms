@@ -1,0 +1,2 @@
+CREATE INDEX "drafts_in_review_idx" ON "drafts" USING btree ("entity_type","updated_at" DESC NULLS LAST) WHERE "drafts"."status" = 'in_review';--> statement-breakpoint
+CREATE INDEX "revisions_published_idx" ON "revisions" USING btree ("published_at" DESC NULLS LAST,"id" DESC NULLS LAST);

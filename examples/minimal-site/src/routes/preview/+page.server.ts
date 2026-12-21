@@ -9,6 +9,7 @@ import {
   logUnknownBlocks,
   siteFor,
 } from '#lib/server/content.ts';
+import { withInquiryForm } from '#lib/server/inquiry.ts';
 import type { PageServerLoad } from './$types';
 
 // The preview route of the editors' "预览" button: `/preview?token=…` (chapter 6, checklist step
@@ -34,9 +35,10 @@ export const load: PageServerLoad = async ({ url, fetch, locals }) => {
     }
     cmsFailure(cause, locals);
   }
-  const content = preview.type === 'page' ? preview.page : preview.post;
+  const content =
+    preview.type === 'page' ? preview.page : preview.type === 'post' ? preview.post : preview.item;
   if (preview.type === 'page') logUnknownBlocks(preview.page);
-  const site = await fromCms(siteFor(client, content.locale), locals);
+  const site = withInquiryForm(await fromCms(siteFor(client, content.locale), locals));
   locals.contentLanguage = { lang: content.locale, dir: directionOf(site, content.locale) };
   return { preview, site, alternates: null };
 };

@@ -83,6 +83,20 @@ const FIELD_NAMES: Record<string, () => string> = {
   categoryIds: m.posts_categories,
   tagIds: m.posts_tags,
   authorIds: m.posts_authors,
+  catalogItemIds: m.posts_catalog_items,
+  // Catalog items.
+  name: m.catalog_items_name,
+  description: m.catalog_item_description,
+  applications: m.catalog_item_applications,
+  categoryId: m.catalog_items_category,
+  model: m.catalog_items_model,
+  brandId: m.catalog_item_brand,
+  gallery: m.catalog_item_gallery,
+  downloads: m.catalog_item_downloads,
+  relatedIds: m.catalog_item_related,
+  sortOrder: m.settings_sort_order,
+  specs: m.catalog_item_specs,
+  defaultBusinessType: m.business_type_default,
 };
 
 /** Names of changed fields in the admin language, e.g. "Title, Blocks". */

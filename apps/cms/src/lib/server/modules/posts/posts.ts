@@ -7,7 +7,8 @@
 // writes both through `writeContent` / `writeShared` and stores a version snapshot.
 import {
   richTextMedia,
-  richTextSchema,
+  richTextCatalogItems,
+  richTextWithCardsSchema,
   EMPTY_RICH_TEXT,
   type RichTextDoc,
 } from '@bluepax/cms-blocks';
@@ -40,6 +41,7 @@ import {
   type ScheduleInfo,
   type ScheduleMark,
 } from '../../content/schedules.ts';
+import { catalogTypeKeys } from '../../content/routes.ts';
 import { emptySeo, seoSchema } from '../../content/seo.ts';
 import {
   TRANSITIONS,
@@ -65,7 +67,7 @@ import {
   type CopyRow,
   type RevisionSummary,
 } from '../../content/working-copies.ts';
-import { exportInstanceConfig } from '../../instance.ts';
+import { instanceSettings } from '../../instance.ts';
 import { log } from '../../log.ts';
 import { trackContent } from '../../webhooks/outbox.ts';
 import { clearMediaUsages, type MediaContext } from '../media/library.ts';
@@ -88,11 +90,18 @@ import {
   type Language,
   type MediaUse,
 } from './common.ts';
-import { claimAddresses, goneAddresses, recordGone, recordSlugMove } from '../seo/auto.ts';
+import {
+  addressesBefore,
+  goneAddresses,
+  keepAddress,
+  recordGone,
+  recordPublication,
+} from '../seo/auto.ts';
 import { postBodyText } from '../../search/text.ts';
 import { containsFolded } from '../../search/admin.ts';
 import { PostError } from './errors.ts';
 import { blockUses, navUses } from './references.ts';
+import { missingCatalogItems } from '../catalog/references.ts';
 
 export const TITLE_MAX_LENGTH = 200;
 export const EXCERPT_MAX_LENGTH = 1000;
@@ -101,6 +110,8 @@ export const MAX_TAKEAWAYS = 10;
 export const MAX_CATEGORIES = 10;
 export const MAX_TAGS = 50;
 export const MAX_AUTHORS = 10;
+/** Catalog items a post relates to (docs/adr/0040). */
+export const MAX_CATALOG_ITEMS = 12;
 
 const target = (postId: string, locale?: string) => ({
   module: 'posts',
@@ -118,14 +129,17 @@ export interface PostsSetup {
   frontendBaseUrl: string;
   /** Route templates, for the address preview. */
   routes: RouteTemplates;
-  /** Reserved slugs: the configured ones and the fixed segments of the route templates. */
+  /**
+   * Reserved slugs: the configured ones, and under `routes` the fixed segments of the route
+   * templates and the catalog type keys.
+   */
   reserved: { configured: string[]; routes: string[] };
   /** The site's time zone, which scheduled publications are entered and shown in. */
   timeZone: string;
 }
 
 export async function postsSetup(db: Executor): Promise<PostsSetup> {
-  const config = await exportInstanceConfig(db);
+  const config = await instanceSettings(db);
   return {
     languages: config.languages.content.map((l) => ({ code: l.code, dir: l.dir })),
     primary: config.languages.primary,
@@ -133,7 +147,7 @@ export async function postsSetup(db: Executor): Promise<PostsSetup> {
     routes: config.frontend.routes,
     reserved: {
       configured: config.frontend.reservedSlugs,
-      routes: routeFixedSegments(config.frontend.routes),
+      routes: [...routeFixedSegments(config.frontend.routes), ...(await catalogTypeKeys(db))],
     },
     timeZone: config.site.timezone,
   };
@@ -388,6 +402,8 @@ export interface PostShared {
   tagIds: string[];
   /** In the order they are credited. */
   authorIds: string[];
+  /** Catalog items the post relates to, in the order they are shown (docs/adr/0040). */
+  catalogItemIds: string[];
 }
 
 export interface TranslationSummary extends LanguageStatus {
@@ -411,16 +427,23 @@ export interface PostSummary extends PostShared {
 
 async function sharedOf(db: Executor, postId: string, cover: string | null): Promise<PostShared> {
   // In a transaction when a post is saved (savePost).
-  const [categories, tags, authors] = await allQueries(db, [
+  const [categories, tags, authors, items] = await allQueries(db, [
     () => linkedIds(db, 'category', [postId]),
     () => linkedIds(db, 'tag', [postId]),
     () => linkedIds(db, 'author', [postId]),
+    () =>
+      db
+        .select({ id: schema.postCatalogItems.itemId })
+        .from(schema.postCatalogItems)
+        .where(eq(schema.postCatalogItems.postId, postId))
+        .orderBy(asc(schema.postCatalogItems.sortOrder)),
   ]);
   return {
     cover,
     categoryIds: categories.get(postId) ?? [],
     tagIds: tags.get(postId) ?? [],
     authorIds: authors.get(postId) ?? [],
+    catalogItemIds: items.map((row) => row.id),
   };
 }
 
@@ -435,6 +458,8 @@ export function readShared(value: unknown): PostShared {
     categoryIds: storedIds(stored.categoryIds),
     tagIds: storedIds(stored.tagIds),
     authorIds: storedIds(stored.authorIds),
+    // Absent in working copies and snapshots from before the field existed.
+    catalogItemIds: storedIds(stored.catalogItemIds),
   };
 }
 
@@ -524,7 +549,7 @@ type TranslationRow = typeof schema.postsTranslations.$inferSelect;
 /** The content of the language version itself (live when it is published). */
 function rowContent(row: TranslationRow): PostContent {
   const seo = seoSchema.safeParse(row.seo);
-  const body = richTextSchema.safeParse(row.body);
+  const body = richTextWithCardsSchema.safeParse(row.body);
   return {
     title: row.title,
     slug: row.slug,
@@ -539,7 +564,7 @@ function rowContent(row: TranslationRow): PostContent {
 export function readContent(value: unknown): PostCopy {
   const stored = (value ?? {}) as Partial<Record<keyof PostCopy, unknown>>;
   const seo = seoSchema.safeParse(stored.seo);
-  const body = richTextSchema.safeParse(stored.body);
+  const body = richTextWithCardsSchema.safeParse(stored.body);
   const text = (v: unknown) => (typeof v === 'string' ? v : '');
   return {
     title: text(stored.title),
@@ -598,6 +623,98 @@ export async function getPostTranslation(
       : null,
     liveUpdatedAt: row.updatedAt,
     schedule: await scheduleInfo(db, 'post', postId, locale),
+  };
+}
+
+/** One language of a post for the Management API: the version itself and its working copy. */
+export interface PostLanguageVersions {
+  locale: string;
+  status: ContentStatus;
+  source: PostSource;
+  publishedAt: Date | null;
+  modifiedAt: Date | null;
+  unpublishedAt: Date | null;
+  updatedAt: Date;
+  content: PostContent;
+  workingCopy: {
+    status: DraftStatus;
+    createdAt: Date;
+    updatedAt: Date;
+    /** A publication date that applies when the copy is published. */
+    publishedAt: Date | null;
+    content: PostContent;
+  } | null;
+  schedule: ScheduleInfo | null;
+}
+
+interface CopyOf<T> {
+  status: DraftStatus;
+  createdAt: Date;
+  updatedAt: Date;
+  content: T;
+}
+
+/**
+ * A post with its live shared fields and every language as stored, each next to its working
+ * copy (docs/adr/0049); null when there is no such post. Reads only.
+ */
+export async function postVersions(
+  db: Executor,
+  id: string,
+): Promise<{
+  id: string;
+  createdAt: Date;
+  updatedAt: Date;
+  shared: PostShared;
+  sharedWorkingCopy: CopyOf<PostShared> | null;
+  translations: PostLanguageVersions[];
+} | null> {
+  if (!isUuid(id)) return null;
+  const [post] = await db.select().from(schema.posts).where(eq(schema.posts.id, id));
+  if (!post) return null;
+  const t = schema.postsTranslations;
+  const rows = await db.select().from(t).where(eq(t.entityId, id)).orderBy(asc(t.locale));
+  const sharedCopy = await findCopy(db, 'post', id, SHARED);
+  const translations: PostLanguageVersions[] = [];
+  for (const row of rows) {
+    const copy = await findCopy(db, 'post', id, row.locale);
+    const stored = copy ? readContent(copy.content) : undefined;
+    translations.push({
+      locale: row.locale,
+      status: row.status,
+      source: row.source,
+      publishedAt: row.publishedAt,
+      modifiedAt: row.modifiedAt,
+      unpublishedAt: row.unpublishedAt,
+      updatedAt: row.updatedAt,
+      content: rowContent(row),
+      workingCopy:
+        copy && stored
+          ? {
+              status: copy.status,
+              createdAt: copy.createdAt,
+              updatedAt: copy.updatedAt,
+              publishedAt: stored.publishedAt ? new Date(stored.publishedAt) : null,
+              content: contentOf(stored),
+            }
+          : null,
+      schedule: await scheduleInfo(db, 'post', id, row.locale),
+    });
+  }
+  return {
+    id: post.id,
+    createdAt: post.createdAt,
+    updatedAt: post.updatedAt,
+    shared: await sharedOf(db, id, post.cover),
+    sharedWorkingCopy: sharedCopy
+      ? {
+          status: sharedCopy.status,
+          createdAt: sharedCopy.createdAt,
+          updatedAt: sharedCopy.updatedAt,
+          content: readShared(sharedCopy.content),
+        }
+      : null,
+    translations,
   };
 }
 
@@ -725,6 +842,8 @@ const sharedSchema = z.strictObject({
   categoryIds: idList(MAX_CATEGORIES),
   tagIds: idList(MAX_TAGS),
   authorIds: idList(MAX_AUTHORS),
+  // Optional, so a client from before the field existed can still save.
+  catalogItemIds: idList(MAX_CATALOG_ITEMS).default([]),
 });
 
 const takeawaysSchema = z
@@ -733,7 +852,7 @@ const takeawaysSchema = z
   .pipe(z.array(z.string()).max(MAX_TAKEAWAYS));
 
 function parseBody(value: unknown): RichTextDoc {
-  const body = richTextSchema.safeParse(value ?? EMPTY_RICH_TEXT);
+  const body = richTextWithCardsSchema.safeParse(value ?? EMPTY_RICH_TEXT);
   if (!body.success) throw new PostError('invalid', { fields: ['body'] });
   return body.data;
 }
@@ -785,12 +904,25 @@ function sharedMediaUses(shared: PostShared): MediaUse[] {
     : [];
 }
 
-/** Locks the categories, tags and authors of the shared fields; unknown ones fail. */
+/** Catalog items that the body shows as cards must exist; they are locked like linked records. */
+async function requireCards(tx: Executor, body: RichTextDoc): Promise<void> {
+  const missing = await missingCatalogItems(tx, richTextCatalogItems(body));
+  if (missing.size > 0) throw new PostError('invalid', { fields: ['body'] });
+}
+
+/**
+ * Locks the categories, tags, authors and catalog items of the shared fields; unknown ones
+ * fail.
+ */
 async function requireLinked(tx: Executor, shared: PostShared): Promise<void> {
   const missing: string[] = [];
   const check = async (
     ids: string[],
-    table: typeof schema.postCategories | typeof schema.tags | typeof schema.authors,
+    table:
+      | typeof schema.postCategories
+      | typeof schema.tags
+      | typeof schema.authors
+      | typeof schema.catalogItems,
     field: string,
   ) => {
     if (ids.length === 0) return;
@@ -804,6 +936,7 @@ async function requireLinked(tx: Executor, shared: PostShared): Promise<void> {
   await check(shared.categoryIds, schema.postCategories, 'categoryIds');
   await check(shared.tagIds, schema.tags, 'tagIds');
   await check(shared.authorIds, schema.authors, 'authorIds');
+  await check(shared.catalogItemIds, schema.catalogItems, 'catalogItemIds');
   if (missing.length > 0) throw new PostError('invalid', { fields: missing });
 }
 
@@ -811,6 +944,12 @@ async function writeLinks(tx: Executor, postId: string, shared: PostShared): Pro
   await tx.delete(schema.postCategoryLinks).where(eq(schema.postCategoryLinks.postId, postId));
   await tx.delete(schema.postTagLinks).where(eq(schema.postTagLinks.postId, postId));
   await tx.delete(schema.postAuthorLinks).where(eq(schema.postAuthorLinks.postId, postId));
+  await tx.delete(schema.postCatalogItems).where(eq(schema.postCatalogItems.postId, postId));
+  if (shared.catalogItemIds.length > 0) {
+    await tx
+      .insert(schema.postCatalogItems)
+      .values(shared.catalogItemIds.map((itemId, sortOrder) => ({ postId, itemId, sortOrder })));
+  }
   if (shared.categoryIds.length > 0) {
     await tx
       .insert(schema.postCategoryLinks)
@@ -1033,7 +1172,7 @@ export interface PostInput {
   title: string;
   slug: string;
   excerpt: string;
-  /** Rich text as submitted; see richTextSchema. */
+  /** Rich text as submitted; see richTextWithCardsSchema. */
   body: unknown;
   keyTakeaways: string[];
   /** SEO fields as submitted; see seoSchema. */
@@ -1195,6 +1334,7 @@ async function storePost(
   }
 
   // The language's own fields.
+  await requireCards(tx, content.body);
   const own = rowContent(row);
   const before = copy ? readContent(copy.content) : { ...own };
   if (content.slug !== row.slug) await checkSlug(tx, 'post', locale, content.slug, postId);
@@ -1343,6 +1483,7 @@ async function publishLocked(
     await checkSlug(tx, 'post', locale, content.slug, postId, { copies: false });
   }
   const webhook = await trackContent(tx, { type: 'post', id: postId });
+  const addresses = await addressesBefore(tx, part, locale);
 
   const previous = await latestRevision(tx, 'post', postId, locale);
   if (!previous && row.status === 'published') {
@@ -1423,14 +1564,13 @@ async function publishLocked(
       details: { locale, from: liveSlug, to: content.slug, published: true },
       ip: actor.ip,
     });
-    // The live address moved: a 301 from the old one (docs/adr/0023).
-    await recordSlugMove(tx, part, { from: liveSlug, to: content.slug }, actor);
   }
-  // Content first: no redirect entry starts at a live address.
-  await claimAddresses(tx, { type: 'post', id: postId }, actor);
+  // A live address that moved, and the last one of a language that was offline, get a 301; no
+  // redirect entry starts at a live address (docs/adr/0023, 0041).
+  await recordPublication(tx, { type: 'post', id: postId }, locale, addresses, actor);
   // Its addresses in every language, the category, tag, author and post-list pages before and
   // after (shared fields may have changed them), and the move of this one's (docs/adr/0022).
-  await webhook?.emit('content.published', { locale, slugChange: locale });
+  await webhook?.emit('content.published', { locale, moved: true });
   return { revisionId, slugChanged };
 }
 
@@ -1474,6 +1614,7 @@ async function applyAction(
   const to = TRANSITIONS[action].to;
   const webhook =
     action === 'unpublish' ? await trackContent(tx, { type: 'post', id: postId }) : null;
+  if (action === 'unpublish') await keepAddress(tx, { type: 'post', id: postId }, locale);
   await tx
     .update(t)
     .set({
@@ -1795,6 +1936,7 @@ export async function getPostRevision(
     categoryIds: post.categoryIds,
     tagIds: post.tagIds,
     authorIds: post.authorIds,
+    catalogItemIds: post.catalogItemIds,
   };
   return {
     ...summary,

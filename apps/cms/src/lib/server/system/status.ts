@@ -2,8 +2,9 @@
 // `GET /api/manage/v1/system/status` answers and the admins' "关于" page shows. Every check is
 // worked out afresh from small, indexed reads; each has a state, the reasons for it (codes the
 // admin UI translates) and its values. The overall state is the worst check. Checks for features
-// that are not there yet (storage and off-site sync, the origin check, mail, data-source sync,
-// AI usage) are left out until those features ship.
+// that are not there yet (data-source sync, AI usage) are left out until those features ship;
+// the origin check of the frontend (docs/adr/0031) and the off-site sync (docs/adr/0032) joined in M3,
+// mail (docs/adr/0043) in M4.
 import { stat, statfs } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import {
@@ -13,8 +14,12 @@ import {
   type DatabaseCheck,
   type DiskCheck,
   type DiskVolume,
+  type MailCheck,
   type ModulesCheck,
+  type OffsiteCheck,
+  type OriginCheckCheck,
   type QueuesCheck,
+  type StorageSyncCheck,
   type SystemStatus,
   type WebhooksCheck,
   type WorkerCheck,
@@ -23,8 +28,17 @@ import type { ModuleRegistry } from '@bluepax/core';
 import { schema, type Database } from '@bluepax/db';
 import type { Jobs } from '@bluepax/jobs';
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
+import { readBackupSettings } from '../backups.ts';
 import { activeModules } from '../instance.ts';
+import { mailCounts } from '../mail/log.ts';
+import { mailEnabled } from '../mail/outbox.ts';
 import { webhookState } from '../modules/api/webhooks.ts';
+import { pushCounts } from '../modules/inquiries/webhooks/addresses.ts';
+import { mirrorState, mirrorStats } from '../modules/media/mirror.ts';
+import { checkRunning, latestFinishedCheck } from '../modules/media/origin-check.ts';
+import { mediaDistribution } from '../modules/media/origin.ts';
+import { verifications } from '../modules/media/verification.ts';
+import { offsiteReadiness, type OffsiteRunDetails } from '../offsite.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -40,11 +54,11 @@ export const STATUS_LIMITS = {
   queueWarnMs: 5 * MINUTE,
   /** …and after this long `fail`. */
   queueFailMs: 30 * MINUTE,
-  /** Failed jobs, scheduled publications and webhook deliveries count for this long. */
+  /** Failed jobs, scheduled publications, webhook deliveries and mails count for this long. */
   recentMs: 24 * HOUR,
   /** The latest successful daily backup is late (`warn`) after this long… */
   backupWarnMs: 26 * HOUR,
-  /** …and missing (`fail`) after this long. */
+  /** …and missing (`fail`) after this long; the same limits hold for the newest off-site copy. */
   backupFailMs: 50 * HOUR,
   /** Free space below either is `warn`. */
   diskWarnRatio: 0.1,
@@ -52,6 +66,13 @@ export const STATUS_LIMITS = {
   /** Free space below either is `fail`. */
   diskFailRatio: 0.05,
   diskFailBytes: 1 * GB,
+  /**
+   * With R2 work waiting, nothing synced for this long is `warn` (docs/adr/0029); counted from the
+   * latest of: the last upload, the oldest waiting item, enabling, a retry, the passed test…
+   */
+  storageSyncWarnMs: 30 * MINUTE,
+  /** …and for this long `fail`. */
+  storageSyncFailMs: 6 * HOUR,
 } as const;
 
 export interface DiskSpace {
@@ -178,6 +199,10 @@ async function queuesCheck(
   };
 }
 
+/** When a backup or sync finished (or started, if it never did). */
+const finished = (run: { finishedAt: Date | null; startedAt: Date }) =>
+  run.finishedAt ?? run.startedAt;
+
 async function backupsCheck(deps: StatusDeps, now: Date): Promise<BackupsCheck> {
   const daily = (status: 'succeeded' | 'failed') =>
     deps.db
@@ -188,11 +213,13 @@ async function backupsCheck(deps: StatusDeps, now: Date): Promise<BackupsCheck> 
       .limit(1);
   const [[success], [failure]] = await Promise.all([daily('succeeded'), daily('failed')]);
   const findings = new Findings<BackupsCheck['reasons'][number]>();
-  const finished = (run: { finishedAt: Date | null; startedAt: Date }) =>
-    run.finishedAt ?? run.startedAt;
+  const settings = await readBackupSettings(deps.db);
   if (!deps.backupsDir) {
     // Nothing can be backed up here, so the age of the latest backup says nothing.
     findings.add('warn', 'not_configured');
+  } else if (settings?.enabled === false) {
+    // Switched off by an admin (docs/adr/0032): no age to judge, but worth a look.
+    findings.add('warn', 'disabled');
   } else {
     let since = success ? finished(success) : null;
     if (!since) {
@@ -217,6 +244,63 @@ async function backupsCheck(deps: StatusDeps, now: Date): Promise<BackupsCheck> 
     ...findings,
     lastSuccess: success
       ? { finishedAt: finished(success).toISOString(), file: success.file, bytes: success.bytes }
+      : null,
+    lastFailure: failure
+      ? { finishedAt: finished(failure).toISOString(), error: failure.error }
+      : null,
+  };
+}
+
+/**
+ * The off-site copies of the daily backups (docs/adr/0032): judged by the newest daily backup in
+ * the bucket as the latest successful sync left it, with the limits of the local backups.
+ */
+async function offsiteCheck(deps: StatusDeps, now: Date): Promise<OffsiteCheck> {
+  const latest = (status: 'succeeded' | 'failed') =>
+    deps.db
+      .select()
+      .from(schema.backupRuns)
+      .where(and(eq(schema.backupRuns.kind, 'offsite'), eq(schema.backupRuns.status, status)))
+      .orderBy(desc(schema.backupRuns.startedAt))
+      .limit(1);
+  const [readiness, settings, [success], [failure]] = await Promise.all([
+    offsiteReadiness(deps.db),
+    readBackupSettings(deps.db),
+    latest('succeeded'),
+    latest('failed'),
+  ]);
+  const details = success?.details as OffsiteRunDetails | null | undefined;
+  const newest = details?.remote?.[0] ?? null;
+  const findings = new Findings<OffsiteCheck['reasons'][number]>();
+  if (!readiness?.enabled) {
+    findings.add('ok', 'not_enabled');
+  } else if (settings?.enabled === false) {
+    // The backups check warns already; nothing new is made to copy.
+    findings.add('ok', 'backups_disabled');
+  } else {
+    if (!readiness.tested) findings.add('warn', 'untested');
+    let since = newest ? new Date(newest.takenAt) : null;
+    if (!since) {
+      findings.add('ok', 'never_succeeded');
+      since = readiness.enabledAt ?? now;
+    }
+    const age = now.getTime() - since.getTime();
+    if (age > STATUS_LIMITS.backupFailMs) findings.add('fail', 'offsite_late');
+    else if (age > STATUS_LIMITS.backupWarnMs) findings.add('warn', 'offsite_late');
+    if (failure && (!success || failure.startedAt > success.startedAt)) {
+      findings.add('warn', 'last_failed');
+    }
+  }
+  return {
+    ...findings,
+    enabled: readiness?.enabled ?? false,
+    bucket: readiness?.bucket ?? null,
+    newest: newest ? { file: newest.name, takenAt: newest.takenAt } : null,
+    lastSuccess: success
+      ? {
+          finishedAt: finished(success).toISOString(),
+          uploaded: details?.uploaded?.length ?? 0,
+        }
       : null,
     lastFailure: failure
       ? { finishedAt: finished(failure).toISOString(), error: failure.error }
@@ -279,8 +363,10 @@ async function diskCheck(deps: StatusDeps): Promise<DiskCheck> {
   return { ...findings, volumes: [...volumes.values()] };
 }
 
-async function webhooksCheck(db: Database, since: Date): Promise<WebhooksCheck> {
-  const [{ configured }, rows] = await Promise.all([
+/** With the pushes of inquiries while that module is on (docs/adr/0048). */
+async function webhooksCheck(deps: StatusDeps, since: Date): Promise<WebhooksCheck> {
+  const { db } = deps;
+  const [{ configured }, rows, inquiries] = await Promise.all([
     webhookState(db),
     db
       .select({
@@ -290,12 +376,127 @@ async function webhooksCheck(db: Database, since: Date): Promise<WebhooksCheck> 
       .from(schema.webhookDeliveries)
       .where(gte(schema.webhookDeliveries.createdAt, since))
       .groupBy(schema.webhookDeliveries.status),
+    activeModules(db, deps.registry).then((active) =>
+      active.has('inquiries') ? pushCounts(db, since) : null,
+    ),
   ]);
   const last24h = { delivered: 0, failed: 0, pending: 0 };
   for (const row of rows) last24h[row.status] = row.n;
   const findings = new Findings<WebhooksCheck['reasons'][number]>();
   if (last24h.failed > 0) findings.add('warn', 'failed_deliveries');
+  if (inquiries && inquiries.last24h.failed > 0) findings.add('warn', 'failed_inquiry_deliveries');
+  return { ...findings, configured, last24h, inquiries };
+}
+
+/** Without SMTP settings no mail is written: nothing to warn about (docs/adr/0043). */
+async function mailCheck(db: Database, since: Date): Promise<MailCheck> {
+  const [configured, last24h] = await Promise.all([mailEnabled(db), mailCounts(db, since)]);
+  const findings = new Findings<MailCheck['reasons'][number]>();
+  if (last24h.failed > 0) findings.add('warn', 'failed_mails');
   return { ...findings, configured, last24h };
+}
+
+async function storageSyncCheck(db: Database, now: Date): Promise<StorageSyncCheck> {
+  const state = await mirrorState(db);
+  const [stats, distribution, { finished, done }] = await Promise.all([
+    mirrorStats(db, state),
+    mediaDistribution(db),
+    verifications(db),
+  ]);
+  const findings = new Findings<StorageSyncCheck['reasons'][number]>();
+  if (!state.enabled) {
+    findings.add('ok', 'not_enabled');
+  } else {
+    if (!state.backfillCompletedAt) findings.add('ok', 'backfilling');
+    if (state.paused) findings.add('warn', 'paused');
+    if (stats.failed > 0) findings.add('warn', 'sync_failed');
+    if (!state.paused && stats.pending > 0) {
+      const since = Math.max(
+        ...[
+          stats.lastSyncedAt,
+          stats.oldestPendingAt,
+          state.enabledAt,
+          state.retriedAt,
+          state.testedAt,
+        ].map((t) => t?.getTime() ?? 0),
+      );
+      const idle = now.getTime() - since;
+      if (idle > STATUS_LIMITS.storageSyncFailMs) findings.add('fail', 'sync_stalled');
+      else if (idle > STATUS_LIMITS.storageSyncWarnMs) findings.add('warn', 'sync_stalled');
+    }
+    // Until a later run gets to the end and finds nothing left (docs/adr/0030).
+    if ((done?.result?.unrecoverable.length ?? 0) > 0) {
+      findings.add('warn', 'verify_unrecoverable');
+    }
+  }
+  const iso = (t: Date | null) => t?.toISOString() ?? null;
+  return {
+    ...findings,
+    mode: state.enabled ? 'mirror' : 'local',
+    paused: state.paused,
+    pending: stats.pending,
+    failed: stats.failed,
+    oldestPendingAt: iso(stats.oldestPendingAt),
+    lastSyncedAt: iso(stats.lastSyncedAt),
+    backfill: stats.backfill
+      ? {
+          total: stats.backfill.total,
+          synced: stats.backfill.synced,
+          completedAt: iso(stats.backfill.completedAt),
+        }
+      : null,
+    origin: distribution.origin,
+    verification:
+      finished && finished.finishedAt
+        ? {
+            at: finished.finishedAt.toISOString(),
+            status: finished.status === 'done' ? 'done' : 'failed',
+            unrecoverable: finished.result?.unrecoverable.length ?? null,
+            orphans: finished.result?.orphans.count ?? null,
+          }
+        : null,
+  };
+}
+
+/**
+ * The latest origin check of the frontend that finished (docs/adr/0031): problems are `warn`, never
+ * `fail`; a check that judged by another media origin than the current one no longer counts.
+ */
+async function originCheckCheck(db: Database): Promise<OriginCheckCheck> {
+  const [latest, running, distribution] = await Promise.all([
+    latestFinishedCheck(db),
+    checkRunning(db),
+    mediaDistribution(db),
+  ]);
+  const findings = new Findings<OriginCheckCheck['reasons'][number]>();
+  if (!latest) {
+    findings.add('ok', 'never_checked');
+  } else if (latest.origin !== null && latest.origin !== distribution.origin) {
+    findings.add('ok', 'outdated');
+  } else if (latest.status !== 'done') {
+    findings.add('warn', 'check_failed');
+  } else {
+    if ((latest.counts?.mismatch ?? 0) > 0) findings.add('warn', 'mismatch');
+    if ((latest.counts?.unreachable ?? 0) > 0) findings.add('warn', 'unreachable');
+    if ((latest.counts?.stale ?? 0) > 0) findings.add('warn', 'stale');
+  }
+  return {
+    ...findings,
+    running,
+    latest:
+      latest && latest.finishedAt
+        ? {
+            id: latest.id,
+            at: latest.finishedAt.toISOString(),
+            status: latest.status === 'done' ? 'done' : 'failed',
+            origin: latest.origin,
+            pages: latest.pages,
+            pagesFailed: latest.pagesFailed,
+            error: latest.error,
+            counts: latest.counts,
+          }
+        : null,
+  };
 }
 
 async function modulesCheck(deps: StatusDeps): Promise<ModulesCheck> {
@@ -313,14 +514,31 @@ export async function systemStatus(deps: StatusDeps): Promise<SystemStatus> {
   const database = await databaseCheck(deps.db);
   const processes = await workerProcesses(deps.jobs, now);
   const worker = workerCheck(processes, now);
-  const [queues, backups, disk, webhooks, modules] = await Promise.all([
-    queuesCheck(deps, processes.alive, now, since),
-    backupsCheck(deps, now),
-    diskCheck(deps),
-    webhooksCheck(deps.db, since),
-    modulesCheck(deps),
-  ]);
-  const checks = { database, worker, queues, backups, disk, webhooks, modules };
+  const [queues, backups, offsite, disk, webhooks, mail, storageSync, originCheck, modules] =
+    await Promise.all([
+      queuesCheck(deps, processes.alive, now, since),
+      backupsCheck(deps, now),
+      offsiteCheck(deps, now),
+      diskCheck(deps),
+      webhooksCheck(deps, since),
+      mailCheck(deps.db, since),
+      storageSyncCheck(deps.db, now),
+      originCheckCheck(deps.db),
+      modulesCheck(deps),
+    ]);
+  const checks = {
+    database,
+    worker,
+    queues,
+    backups,
+    offsite,
+    disk,
+    webhooks,
+    mail,
+    storageSync,
+    originCheck,
+    modules,
+  };
   const status = Object.values(checks).reduce<CheckStatus>(
     (worst, check) => worseStatus(worst, check.status),
     'ok',

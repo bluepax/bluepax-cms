@@ -247,6 +247,104 @@ main {
   border-radius: 0.25rem;
 }
 
+.catalog-card img {
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  width: 100%;
+  border-radius: 0.25rem;
+}
+
+/* Catalog */
+.catalog-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.5rem;
+  align-items: flex-end;
+  margin-block: 1.5rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.catalog-filters fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.catalog-filters legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.catalog-filters input[type='search'],
+.catalog-filters input[type='number'] {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  font: inherit;
+}
+
+.catalog-filters input[type='number'] {
+  width: 7rem;
+}
+
+.catalog-filters .actions {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin: 0;
+}
+
+.catalog-filters button {
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.4rem;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+}
+
+.specs {
+  margin: 0;
+}
+
+.specs > div {
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  padding-block: 0.4rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.specs dt {
+  color: var(--muted);
+}
+
+.specs dd {
+  margin: 0;
+  text-align: end;
+}
+
+.specs.compact {
+  font-size: 0.9rem;
+}
+
+.catalog-item .gallery {
+  display: grid;
+  gap: 1rem;
+  margin-block: 1.5rem;
+}
+
+.catalog-item .gallery img {
+  width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+}
+
 .pagination {
   display: flex;
   gap: 1rem;
@@ -379,6 +477,62 @@ main {
   width: auto;
 }
 
+.service-network .entities,
+.service-network .offices {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1.5rem;
+}
+
+.service-network .entities > li,
+.service-network .offices > li {
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 1rem;
+}
+
+.service-network .offices img {
+  max-height: 3rem;
+  width: auto;
+}
+
+.service-network .contact .button {
+  justify-self: start;
+  align-self: start;
+  margin-inline: 0;
+}
+
+.service-network h4,
+.service-network p {
+  margin-block: 0.25rem;
+}
+
+.service-network .address {
+  white-space: pre-line;
+}
+
+.service-network .tags {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+}
+
+.service-network .tags li {
+  background: var(--soft);
+  border-radius: 999px;
+  padding: 0.125rem 0.625rem;
+}
+
+.service-network .contact {
+  display: grid;
+  gap: 0.125rem;
+}
+
 .contact-cta {
   padding-block: 3rem;
   background: var(--soft);
@@ -389,8 +543,66 @@ main {
   justify-content: center;
 }
 
-.pending {
-  display: none;
+/* The Hero's selector bar */
+.selector-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: flex-end;
+  margin-top: 1.5rem;
+}
+
+.selector-bar label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.selector-bar select,
+.selector-bar button {
+  font: inherit;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  background: #fff;
+  color: #111;
+}
+
+/* A catalog item card inside rich text, as the CMS writes it. */
+.catalog-item-card {
+  margin-block: 1.5rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.catalog-item-card a {
+  display: grid;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.catalog-item-card img {
+  max-width: 16rem;
+  height: auto;
+  border-radius: 0.25rem;
+}
+
+.catalog-item-card-model {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.catalog-item-card-specs {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+}
+
+.catalog-item-card-specs dd {
+  margin: 0;
 }
 
 /* Preview and errors */
@@ -471,4 +683,76 @@ mark {
   padding: 0.75rem 1rem;
   border-radius: 0.4rem;
   background: var(--soft);
+}
+
+/* The inquiry form */
+.inquiry-form {
+  max-width: 40rem;
+  margin: 1.5rem auto;
+  text-align: start;
+}
+
+/* In line with the heading of the form's own page. */
+.page-header ~ .inquiry-form {
+  margin-inline: 0;
+}
+
+.inquiry-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.inquiry-form .fields {
+  display: grid;
+  gap: 1rem;
+}
+
+.inquiry-form .field > label,
+.inquiry-form legend {
+  display: block;
+  padding: 0;
+  margin-block-end: 0.25rem;
+  font-weight: 600;
+}
+
+.inquiry-form .field > input,
+.inquiry-form .field > select,
+.inquiry-form .field > textarea,
+.inquiry-form [type='date'] {
+  width: 100%;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.inquiry-form .choice [type='date'] {
+  width: auto;
+}
+
+.inquiry-form [aria-invalid] {
+  border-color: #b3261e;
+}
+
+.inquiry-form .choice {
+  display: inline-block;
+  margin-inline-end: 1rem;
+}
+
+.inquiry-form p {
+  margin: 0;
+}
+
+.inquiry-form .field-error {
+  margin-block-start: 0.25rem;
+  color: #b3261e;
+}
+
+.inquiry-form button {
+  font: inherit;
+  cursor: pointer;
 }

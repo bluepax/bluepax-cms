@@ -23,10 +23,10 @@ export const DELIVERY_SCOPES = ['delivery:read', 'events:write'] as const;
 export type DeliveryScope = (typeof DELIVERY_SCOPES)[number];
 
 /**
- * Scopes of a Management Token (chapter 6, docs/adr/0025). Reading content, inquiries and the
- * origin check add theirs when they ship (M3, M4).
+ * Scopes of a Management Token (chapter 6, docs/adr/0025): the system status, the origin check
+ * (docs/adr/0031), and reading content and inquiries (docs/adr/0049).
  */
-export const MANAGEMENT_SCOPES = ['system:read'] as const;
+export const MANAGEMENT_SCOPES = ['system:read', 'storage:check', 'content:read'] as const;
 export type ManagementScope = (typeof MANAGEMENT_SCOPES)[number];
 
 /** Kinds of API token: the frontend's Delivery Tokens and the internal systems' Management Tokens. */
@@ -36,7 +36,8 @@ export type TokenKind = (typeof TOKEN_KINDS)[number];
 /**
  * The frontend's secrets; at most one row. The preview secret signs preview links and the
  * webhook secret signs webhook deliveries (both encrypted with ENCRYPTION_KEY, since the CMS
- * signs with them; docs/adr/0012, 0022). The form key follows with `inquiries` (M4).
+ * signs with them; docs/adr/0012, 0022). The form key authenticates the Inquiry API and is
+ * kept as a hash only (docs/adr/0044).
  */
 export const frontends = pgTable(
   'frontends',
@@ -52,6 +53,11 @@ export const frontends = pgTable(
     webhookSecretChangedAt: timestamptz('webhook_secret_changed_at'),
     /** Loopback and private network targets are refused unless the admin allows them. */
     webhookAllowPrivate: boolean('webhook_allow_private').notNull().default(false),
+    /** SHA-256 of the form key, hex; null before the first one is created. */
+    formKeyHash: text('form_key_hash'),
+    formKeyChangedAt: timestamptz('form_key_changed_at'),
+    /** Updated at most once a minute. */
+    formKeyLastUsedAt: timestamptz('form_key_last_used_at'),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
   },
