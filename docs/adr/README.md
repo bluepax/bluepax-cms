@@ -57,3 +57,4 @@
 | [0048](0048-inquiry-webhooks.md)                     | 询盘推送：通用 JSON 与四种群机器人模板                                     | 已采纳            |
 | [0049](0049-management-content.md)                   | Management API：读内容、管理端搜索与读询盘                                 | 已采纳            |
 | [0050](0050-dashboard.md)                            | 仪表盘：后台首页的卡片与提醒                                               | 已采纳            |
+| [0051](0051-m4-acceptance.md)                        | M4 总验收：发现、修正与留到 1.0 之后的事                                   | 已采纳            |

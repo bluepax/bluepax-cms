@@ -1,5 +1,6 @@
 // Small client-side helpers shared by admin pages.
 import type { SubmitFunction } from '$app/forms';
+import { page } from '$app/state';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 
@@ -11,9 +12,15 @@ export function errorText(code: string | null | undefined): string | null {
   return messages[`error_${code}`]?.() ?? code;
 }
 
+/**
+ * A time in the site's time zone, which the admin layout puts into the page data: the same on
+ * server and client, and the same as the home page, the inquiries and the schedules show.
+ * Outside the admin layout (no `timeZone` in the page data) it is the runtime's own zone.
+ */
 export function formatDate(value: Date | string | null | undefined): string {
   if (!value) return m.never();
-  return new Date(value).toLocaleString(getLocale() === 'zh' ? 'zh-CN' : 'en');
+  const timeZone = (page.data as { timeZone?: string }).timeZone;
+  return new Date(value).toLocaleString(getLocale() === 'zh' ? 'zh-CN' : 'en', { timeZone });
 }
 
 /** Like formatDate, in a given time zone (e.g. the site's), the same on server and client. */

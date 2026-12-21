@@ -426,6 +426,9 @@ Access Key ID 与 Secret 用 `ENCRYPTION_KEY` 加密保存（这个密钥要和�
 `uploads` 卷和同一个 `backups` 卷（worker 生成衍生图、写入备份文件，web 角色提供访问与下载），所以要在同一台主机
 上。只有 worker 角色的容器只响应 `/api/health`（其他路径一律 404）。
 
+按进程计数的上限由每个 `web` 容器各自计算：起多个 `web` 容器时，Management API 的搜索是每个容器同时最多 2 个，
+而不是整个实例 2 个。按 Token、按分钟的限速不受影响。
+
 上传图片的衍生图由 worker 在后台生成：约 480、960、1600 像素宽的 AVIF 与 WebP，1200×630 的 OG 图，以及站点
 图标。生成好之前，后台显示“处理中”，接口只返回原文件。`BLUEPAX_IMAGE_CONCURRENCY`（默认 2）设置每个 worker
 进程同时处理几张图片；每张图片处理时约占一个 CPU 核心，大照片还要几百 MB 内存。大于 4 时请一并调大

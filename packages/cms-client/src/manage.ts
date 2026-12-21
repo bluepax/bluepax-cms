@@ -1081,7 +1081,8 @@ export class ManagementClient {
 
   /**
    * `GET /search` (scope `content:read`): titles and slugs of pages, posts and catalog items that
-   * contain `q`, in every state and language (or one `locale`); `type` narrows it.
+   * contain `q`, in every state and language (or one `locale`); `type` narrows it, and an empty
+   * list is the same as leaving it out: every type.
    */
   searchContent(
     query: {

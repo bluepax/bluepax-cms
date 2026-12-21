@@ -89,13 +89,31 @@
   </aside>
 
   <div class="flex min-w-0 flex-1 flex-col">
-    <header class="flex items-center justify-between border-b px-4 py-3 md:hidden">
-      <span class="font-semibold">{m.app_name()}</span>
-      <nav class="flex gap-3 text-sm">
+    <!-- Narrow screens: the menu is one row that scrolls sideways, so no label is squeezed
+         into a column of single characters and the page itself never gets wider. -->
+    <header class="border-b md:hidden">
+      <div class="px-4 pt-3 font-semibold">{m.app_name()}</div>
+      <nav class="flex gap-1 overflow-x-auto px-2 py-2 text-sm whitespace-nowrap">
         {#each nav as item (item.href)}
-          <a href={item.href}>{item.label}</a>
+          <a
+            href={item.href}
+            class="shrink-0 rounded-md px-2 py-1"
+            class:bg-accent={active(item.href)}
+            class:font-medium={active(item.href)}
+            aria-current={active(item.href) ? 'page' : undefined}
+          >
+            {item.label}
+          </a>
         {/each}
-        <a href="/account">{m.nav_account()}</a>
+        <a
+          href="/account"
+          class="shrink-0 rounded-md px-2 py-1"
+          class:bg-accent={active('/account')}
+          class:font-medium={active('/account')}
+          aria-current={active('/account') ? 'page' : undefined}
+        >
+          {m.nav_account()}
+        </a>
       </nav>
     </header>
     <main class="mx-auto w-full max-w-6xl flex-1 p-6">

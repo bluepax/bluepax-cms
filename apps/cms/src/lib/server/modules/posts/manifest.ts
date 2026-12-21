@@ -27,7 +27,13 @@ export const postsModule = defineModule({
     { name: POSTS_TAXONOMY, kind: 'content' },
     { name: POSTS_AUTHORS, kind: 'content' },
   ],
-  menu: [{ label: 'nav_posts', href: '/posts', permission: POSTS_EDIT }],
+  // One entry "文章": it opens the first section the user may use (see adminMenu), so a role
+  // with only the categories and tags, or only the authors, still finds its pages.
+  menu: [
+    { label: 'nav_posts', href: '/posts', permission: POSTS_EDIT },
+    { label: 'nav_posts', href: '/posts/categories', permission: POSTS_TAXONOMY },
+    { label: 'nav_posts', href: '/posts/authors', permission: POSTS_AUTHORS },
+  ],
   endpoints: [
     { method: 'GET', path: '/delivery/v1/posts' },
     { method: 'GET', path: '/delivery/v1/posts/{slug}' },

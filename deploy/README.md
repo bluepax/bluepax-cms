@@ -549,6 +549,10 @@ same `uploads` and `backups` volumes (the worker makes the derived images and wr
 files, the web role serves them), so they run on the same host. A worker-only container answers
 only `/api/health` (everything else is 404).
 
+Limits that count per process are kept by each `web` container on its own: with several `web`
+containers the Management API's search runs at most 2 searches at once in each of them, not 2
+for the whole instance. The limits per token and per minute are not affected.
+
 The worker makes the derived images of uploads in the background: AVIF and WebP about 480, 960
 and 1600 pixels wide, the 1200×630 OG image and the site icons. Until they are ready the admin
 shows "Processing" and the APIs return the original only. `BLUEPAX_IMAGE_CONCURRENCY` (default 2)

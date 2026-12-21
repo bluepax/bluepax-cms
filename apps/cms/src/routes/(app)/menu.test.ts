@@ -52,6 +52,11 @@ describe('default editor role', () => {
     expect(hrefs(['catalog.manage'])).toEqual(['/catalog/types']);
     expect(hrefs(['catalog.edit', 'catalog.categories', 'catalog.manage'])).toEqual(['/catalog']);
     expect(hrefs(['catalog.publish'])).toEqual([]);
+    // The same for "文章": categories and tags, or authors, without the posts themselves.
+    expect(hrefs(['posts.taxonomy'])).toEqual(['/posts/categories']);
+    expect(hrefs(['posts.authors'])).toEqual(['/posts/authors']);
+    expect(hrefs(['posts.edit', 'posts.taxonomy', 'posts.authors'])).toEqual(['/posts']);
+    expect(hrefs(['posts.publish'])).toEqual([]);
     expect(adminMenu(testUser('admin', []), registry.all()).map((item) => item.label)).toSatisfy(
       (labels: string[]) => new Set(labels).size === labels.length,
     );

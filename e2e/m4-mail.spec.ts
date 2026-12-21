@@ -337,8 +337,8 @@ test('two-step verification still asks for its code, and old links do not work',
     // The code of the enrolment cannot be used twice; the next one can.
     await visitor.locator('#code').fill(totpCode(secret, Math.floor(Date.now() / 30_000) + 1));
     await visitor.getByRole('button', { name: 'Verify' }).click();
-    await expect(visitor).toHaveURL(`${E2E.cms}/`);
-    await visitor.goto('/account');
+    // The page asked for before the code opens once the code is accepted.
+    await expect(visitor).toHaveURL(`${E2E.cms}/account`);
     await expect(visitor.getByRole('button', { name: 'Turn off' })).toBeVisible();
   } finally {
     await elsewhere.close();

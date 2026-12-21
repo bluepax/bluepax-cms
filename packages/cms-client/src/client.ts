@@ -185,7 +185,7 @@ export interface RedirectListQuery {
 export interface SearchQuery extends LocaleQuery, PagingQuery {
   /** The words to find, all of them (at most 200 characters and 10 words). */
   q: string;
-  /** Only these content types; all of them when left out. */
+  /** Only these content types; all of them when left out or an empty list. */
   type?: SearchType | readonly SearchType[] | undefined;
 }
 
