@@ -65,7 +65,7 @@ EXPOSE 3001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10m --start-interval=5s --retries=3 \
     CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.PORT}/api/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 LABEL org.opencontainers.image.title="BluePax CMS" \
-      org.opencontainers.image.description="Open-source headless CMS for corporate websites and blogs" \
+      org.opencontainers.image.description="Open-source (MIT) headless CMS for corporate websites and blogs: admin interface, Delivery, Preview, Inquiry and Management APIs and the background worker in one image. Needs PostgreSQL 16 or later; frontends connect with the npm package @bluepax/cms-client. Start with deploy/docker-compose.yml and deploy/README.md in the repository." \
       org.opencontainers.image.source="https://github.com/bluepax/bluepax-cms" \
       org.opencontainers.image.licenses="MIT"
 ENTRYPOINT ["/sbin/tini", "--"]
