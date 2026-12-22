@@ -1730,6 +1730,7 @@
   "tracking_hint": "These settings are sent through the API and output by the frontend only; the admin never loads any tracking code.",
   "tracking_gtm": "GTM container ID",
   "tracking_gtm_hint": "Like GTM-XXXXXXX; leave empty to use no Google Tag Manager.",
+  "tracking_gtm_region_note": "In a country or region where Google cannot be reached, do not set up anything for GTM (the container ID or custom code that relies on Google): tracking and what depends on it would not work properly.",
   "tracking_gtm_invalid": "A container ID is GTM- followed by 4 to 12 letters or digits.",
   "tracking_code": "Custom code",
   "tracking_code_hint": "Output on every page of the frontend as it is, neither sanitised nor rewritten; at most 20 KB each. Not output on previews.",

@@ -1730,6 +1730,7 @@
   "tracking_hint": "这些设置经接口下发，只由前台输出；管理界面不加载任何追踪代码。",
   "tracking_gtm": "GTM 容器 ID",
   "tracking_gtm_hint": "形如 GTM-XXXXXXX；留空表示不使用 Google Tag Manager。",
+  "tracking_gtm_region_note": "如果处在 Google 无法访问的国家或地区，请不要设置 GTM 相关内容（容器 ID 与依赖 Google 的自定义代码），以免追踪等功能无法正常使用。",
   "tracking_gtm_invalid": "容器 ID 应为 GTM- 加 4–12 位字母或数字。",
   "tracking_code": "自定义代码",
   "tracking_code_hint": "原样输出到前台的每个页面，不做净化或改写；各不超过 20 KB。预览页不输出。",
