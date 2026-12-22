@@ -370,7 +370,7 @@ With the inquiries module on (corporate preset, or "Settings → Modules"):
 ### Inquiry pushes
 
 Besides mail, "Inquiries → Pushes" (admins only) sends every new inquiry to up to ten addresses: a
-group bot on Feishu, DingTalk, WeCom or Slack, or a system of your own ("Generic JSON"). Every
+group bot on Feishu, DingTalk or Slack, a WeCom message push (formerly "group robot"), or a system of your own ("Generic JSON"). Every
 enabled address gets the full inquiry; the visitor's IP address and browser are never sent. The
 worker sends pushes in a queue of their own, so a slow address holds up neither the other addresses
 nor the mails nor the frontend webhook.
@@ -384,7 +384,8 @@ nor the mails nor the frontend webhook.
   (`https://oapi.dingtalk.com/robot/send?access_token=…`). For security choose "Sign" and enter the
   secret (`SEC…`), or "Custom keywords" with `询盘` / `inquiry`. DingTalk takes 20 messages a
   minute per bot and then blocks it for 10 minutes; the CMS tries again later.
-- **WeCom:** in the group, "Add group robot". Copy the webhook address
+- **WeCom:** in the group's settings, add a "message push" (消息推送, formerly "group robot"; not the
+  "smart robot" in the sidebar). Copy the webhook address
   (`https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…`). There is no secret: the key in the
   address is the secret. Texts longer than 2,048 bytes are cut; the rest is in the admin.
 - **Slack:** create an app at api.slack.com, turn on "Incoming Webhooks", add a webhook to the
