@@ -1,5 +1,5 @@
 # Development services only: the database and an S3 emulator standing in for Cloudflare R2
-# (docs/adr/0027). Production compose lives in deploy/ (see docs/spec/README.md chapter 9).
+# (docs/adr/0027). Production compose lives in deploy/ (see docs/spec/README.md chapter 21).
 #   docker compose -f deploy/dev/compose.yaml up -d
 #   pnpm --filter @bluepax/storage dev:bucket    # creates the public dev bucket `bluepax-dev`
 name: bluepax-cms-dev

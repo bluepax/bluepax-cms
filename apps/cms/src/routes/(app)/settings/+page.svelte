@@ -16,7 +16,7 @@
   const bad = $derived(failedFields(form, 'general'));
   const badLogs = $derived(failedFields(form, 'logs'));
   const reason = $derived((form as { reason?: string } | null)?.reason);
-  // The image field follows the publisher type; fallbacks in spec ch.2 "发布者" (docs/adr/0008).
+  // The image field follows the publisher type; fallbacks in spec ch.3 "发布者" (docs/adr/0008).
   let publisherType = $derived(site.publisher.type);
 </script>
 

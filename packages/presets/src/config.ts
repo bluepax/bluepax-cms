@@ -1,4 +1,4 @@
-// Instance configuration (docs/spec/README.md chapter 2, "实例配置项"): the YAML file in a
+// Instance configuration (docs/spec/README.md chapter 3, "实例配置项"): the YAML file in a
 // site's deployment repository and the admin settings are the same data. A config file can
 // initialise an empty instance unattended, and an instance can export its settings back.
 // Sections for modules that are not built yet (insights, ...) are added together with
@@ -26,13 +26,13 @@ import { trackingConfigSchema } from './tracking.ts';
 export const CONFIG_VERSION = 1;
 export const SITE_TYPES = ['corporate', 'blog'] as const;
 export const ADMIN_LOCALES = ['zh', 'en'] as const;
-/** Defaults of chapter 13: media cache 365 days; uploads 20 MB images, 50 MB documents, 200 MB videos. */
+/** Defaults of chapter 25: media cache 365 days; uploads 20 MB images, 50 MB documents, 200 MB videos. */
 export const DEFAULT_CACHE_DAYS = 365;
 export const DEFAULT_UPLOAD_LIMITS_MB = { image: 20, document: 50, video: 200 } as const;
 /** Upper bound for the configurable upload limits; uploads are held in memory while processed. */
 export const UPLOAD_LIMIT_MAX_MB = 1024;
 /**
- * Defaults of chapter 13: switched on, one full backup a day at 03:00 in the site's time zone,
+ * Defaults of chapter 25: switched on, one full backup a day at 03:00 in the site's time zone,
  * keeping the 7 latest daily backups and, besides them, the Sunday backups of the 4 weeks before
  * (at most 11).
  */
@@ -45,7 +45,7 @@ export const DEFAULT_BACKUPS = {
 /** Upper bounds for the retention counts: two months of daily and a year of weekly backups. */
 export const BACKUP_KEEP_DAILY_MAX = 60;
 export const BACKUP_KEEP_WEEKLY_MAX = 52;
-/** Chapter 13: the 404 log is kept 90 days and the audit log 365 days. */
+/** Chapter 25: the 404 log is kept 90 days and the audit log 365 days. */
 export const DEFAULT_LOG_RETENTION = { notFoundDays: 90, auditDays: 365 } as const;
 /** Bounds of the retention days: at least a week of 404s and 90 days of audit entries. */
 export const LOG_RETENTION_LIMITS = {
@@ -119,7 +119,7 @@ const routeTemplate = (fallback: string) =>
   z.string().trim().max(ROUTE_TEMPLATE_MAX_LENGTH).default(fallback);
 
 /**
- * Route templates (chapter 6, "路由模板"); templates left out keep their default, so config files
+ * Route templates (chapter 16, "路由模板"); templates left out keep their default, so config files
  * from before the templates stay valid. Checked as a whole: no two may share an address.
  */
 export const routeTemplatesSchema = z
@@ -141,7 +141,7 @@ export const routeTemplatesSchema = z
     }
   });
 
-/** The `frontend` section (chapter 2, "前台"). */
+/** The `frontend` section (chapter 3, "前台"). */
 export const frontendConfigSchema = z.strictObject({
   baseUrl,
   routes: routeTemplatesSchema,
@@ -167,7 +167,7 @@ export const serviceKey = z
   .trim()
   .regex(/^[a-z][a-z0-9-]{1,31}$/, 'must be a lowercase key such as whatsapp');
 
-/** Instant messaging (chapter 8): one channel, its number and a prefilled text per language. */
+/** Instant messaging (chapter 11): one channel, its number and a prefilled text per language. */
 const instantMessaging = z.strictObject({
   channel: serviceKey,
   /** Phone number or account name, in the form the channel expects. */
@@ -186,31 +186,31 @@ const contentLanguage = z.strictObject({
   dir: z.enum(['ltr', 'rtl']).optional(),
 });
 
-/** Storage modes (chapter 5, "模式"): local only, or local with an R2 mirror. */
+/** Storage modes (chapter 10, "模式"): local only, or local with an R2 mirror. */
 export const STORAGE_MODES = ['local', 'mirror'] as const;
 export type StorageMode = (typeof STORAGE_MODES)[number];
 
-/** Where the APIs point media URLs (chapter 5, "分发源"): the CMS itself, or R2's public domain. */
+/** Where the APIs point media URLs (chapter 10, "分发源"): the CMS itself, or R2's public domain. */
 export const MEDIA_ORIGINS = ['local', 'r2'] as const;
 export type MediaOrigin = (typeof MEDIA_ORIGINS)[number];
 
-/** The `storage` section (chapter 2, "存储"; chapter 5). */
+/** The `storage` section (chapter 3, "存储"; chapter 10). */
 export const storageConfigSchema = z
   .strictObject({
     /**
-     * `local`, or `mirror` (local + R2, chapter 5): R2 is added and mirroring switched on in the
-     * admin, so a new instance always starts `local` whatever the file says (chapter 2, step 5); the
+     * `local`, or `mirror` (local + R2, chapter 10): R2 is added and mirroring switched on in the
+     * admin, so a new instance always starts `local` whatever the file says (chapter 3, step 5); the
      * export writes the current mode (docs/adr/0029).
      */
     mode: z.enum(STORAGE_MODES),
     /**
-     * `local`, or `r2` while mirroring (chapter 5, "分发源"; docs/adr/0030). Like the mode, a new
+     * `local`, or `r2` while mirroring (chapter 10, "分发源"; docs/adr/0030). Like the mode, a new
      * instance always starts `local`.
      */
     origin: z.enum(MEDIA_ORIGINS).default('local'),
-    /** Media cache lifetime in days: `Cache-Control: max-age=<days × 86400>` (chapter 5). */
+    /** Media cache lifetime in days: `Cache-Control: max-age=<days × 86400>` (chapter 10). */
     cacheDays: z.int().min(1).max(3650).default(DEFAULT_CACHE_DAYS),
-    /** Upload limits per kind of file in MB (chapter 13). */
+    /** Upload limits per kind of file in MB (chapter 25). */
     uploadLimitsMb: z
       .strictObject({
         image: z.int().min(1).max(UPLOAD_LIMIT_MAX_MB).default(DEFAULT_UPLOAD_LIMITS_MB.image),
@@ -241,7 +241,7 @@ const timeOfDay = z
   .regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, 'must be HH:MM (24-hour clock)');
 
 /**
- * The `backups` section (chapter 9, "备份与可观测"; chapter 13 defaults): whether the daily full
+ * The `backups` section (chapter 23, "备份与可观测"; chapter 25 defaults): whether the daily full
  * backup runs at all (docs/adr/0032), when, in the site's time zone, and how many backups the
  * retention rules keep. Older configuration files without it, or without `enabled`, get the
  * defaults.
@@ -268,7 +268,7 @@ const retentionDays = (key: keyof typeof LOG_RETENTION_LIMITS) =>
     .default(DEFAULT_LOG_RETENTION[key]);
 
 /**
- * The `logs` section (chapter 2, "运营：日志保留天数"; chapter 13 defaults): how many days the
+ * The `logs` section (chapter 3, "运营：日志保留天数"; chapter 25 defaults): how many days the
  * 404 log and the audit log are kept; the daily clean-up deletes older entries (docs/adr/0023).
  * Older configuration files without it get the defaults.
  */
@@ -297,7 +297,7 @@ const postCategory = z.strictObject({
 });
 
 /**
- * The `posts` section (chapter 2, "文章：预置分类"): the post categories an instance starts with.
+ * The `posts` section (chapter 3, "文章：预置分类"): the post categories an instance starts with.
  * The export writes the current categories, so a fresh instance gets the same ones.
  */
 export const postsConfigSchema = z
@@ -346,15 +346,15 @@ export const instanceConfigSchema = z
     posts: postsConfigSchema,
     backups: backupsConfigSchema,
     logs: logsConfigSchema,
-    /** Chapter 2, "运营：追踪"; kept while the tracking module is off. */
+    /** Chapter 3, "运营：追踪"; kept while the tracking module is off. */
     tracking: trackingConfigSchema,
-    /** Chapter 2, "区域"; kept while the regions module is off (docs/adr/0036). */
+    /** Chapter 3, "区域"; kept while the regions module is off (docs/adr/0036). */
     regions: regionsConfigSchema,
-    /** Chapter 2, "目录"; kept while the catalog module is off (docs/adr/0037). */
+    /** Chapter 3, "目录"; kept while the catalog module is off (docs/adr/0037). */
     catalog: catalogConfigSchema,
-    /** Chapter 2, "询盘"; kept while the inquiries module is off (docs/adr/0044). */
+    /** Chapter 3, "询盘"; kept while the inquiries module is off (docs/adr/0044). */
     inquiries: inquiriesConfigSchema,
-    /** Chapter 2, "询盘": the routing rules (docs/adr/0045). */
+    /** Chapter 3, "询盘": the routing rules (docs/adr/0045). */
     inquiryRouting: inquiryRoutingConfigSchema,
   })
   .transform((config, ctx) => {
@@ -599,7 +599,7 @@ export function parseConfigYaml(text: string): InstanceConfig {
 /** Same format as the config file; never contains secrets. */
 export function stringifyConfig(config: InstanceConfig): string {
   const header =
-    '# BluePax CMS instance configuration, see docs/spec/README.md chapter 2.\n' +
+    '# BluePax CMS instance configuration, see docs/spec/README.md chapter 3.\n' +
     "# Keep it in the site's deployment repository; it initialises an empty instance unattended.\n";
   return header + stringify(config, { lineWidth: 0 });
 }

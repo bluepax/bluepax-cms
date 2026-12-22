@@ -75,7 +75,7 @@ export const handle: Handle = async ({ event, resolve }) => {
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Content-Security-Policy': contentSecurityPolicy(event.locals, tracking, nonce, turnstile),
   };
-  // Previews are never cached or indexed (chapter 6, checklist step 5), error pages included.
+  // Previews are never cached or indexed (chapter 20, checklist step 5), error pages included.
   if (event.route.id === '/preview') {
     headers['Cache-Control'] = 'no-store';
     headers['X-Robots-Tag'] = 'noindex, nofollow';

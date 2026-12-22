@@ -1,4 +1,4 @@
-// Affected paths of webhook events (docs/spec/README.md chapter 6: "Webhook 的受影响路径" come
+// Affected paths of webhook events (docs/spec/README.md chapter 16: "Webhook 的受影响路径" come
 // from the route templates; docs/adr/0022). A snapshot holds the addresses of a content item in
 // every language and the pages that show it — taken before and after a change, their union is
 // what the frontend refreshes, so old and new addresses are both in it.

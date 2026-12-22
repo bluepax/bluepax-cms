@@ -1,4 +1,4 @@
-// The daily clean-up of webhook deliveries (docs/spec/README.md chapter 13: kept 30 days;
+// The daily clean-up of webhook deliveries (docs/spec/README.md chapter 25: kept 30 days;
 // docs/adr/0022), run by the `cleanup` queue. A delivery still pending a day after it was handed
 // to the queue lost its job somehow: it is failed as `abandoned` rather than left hanging.
 import { schema, type Executor } from '@bluepax/db';

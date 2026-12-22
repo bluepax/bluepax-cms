@@ -1,11 +1,11 @@
-# Release pipeline, see docs/spec/README.md chapter 11 ("发布流程").
+# Release pipeline, see docs/spec/README.md chapter 27 ("发布流程").
 # Triggered by an annotated tag vX.Y.Z or vX.0.0-beta.N on main. No token is stored in the
 # repository: the image and the GitHub Release use the workflow's own GITHUB_TOKEN, the npm packages
 # go to npmjs through npm trusted publishing (GitHub OIDC) with provenance (docs/adr/0017). The
 # trusted publisher configured on npmjs names this file, so renaming it breaks npm publishing.
 # Any failed step stops the pipeline before the GitHub Release is created; re-running the
 # workflow for the same tag skips npm versions that were already published.
-# The image goes to GHCR as ghcr.io/bluepax/bluepax-cms with the tags of chapter 11; its digest
+# The image goes to GHCR as ghcr.io/bluepax/bluepax-cms with the tags of chapter 27; its digest
 # is written into the release notes (docs/adr/0015).
 name: release
 

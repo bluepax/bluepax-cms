@@ -1,4 +1,4 @@
-// The brand dictionary (docs/spec/README.md chapter 4; docs/adr/0037): brands with a key that
+// The brand dictionary (docs/spec/README.md chapter 8; docs/adr/0037): brands with a key that
 // never changes, a name per content language, a logo and an order, and the switch that turns
 // the whole dictionary off. A brand that catalog items use cannot be deleted.
 import { schema, type Database, type Executor } from '@bluepax/db';

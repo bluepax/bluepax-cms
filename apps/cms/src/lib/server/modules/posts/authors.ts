@@ -1,4 +1,4 @@
-// Authors of posts (docs/spec/README.md chapters 4 and 6; docs/adr/0010): display name, job
+// Authors of posts (docs/spec/README.md chapters 7 and 17; docs/adr/0010): display name, job
 // title, bio, slug and SEO fields per content language; avatar, sameAs, whether there is a
 // public author page and the linked admin account are shared. An author exists in a language
 // when it has a translation there. A blog names one author as its main author, the Person

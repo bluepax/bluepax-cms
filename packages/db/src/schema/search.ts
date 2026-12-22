@@ -1,4 +1,4 @@
-// Full-text search columns (docs/spec/README.md chapter 4, "全文检索"; docs/adr/0024). Every
+// Full-text search columns (docs/spec/README.md chapter 24, "全文检索"; docs/adr/0024). Every
 // routable translation table has a stored generated `search_vector` with a GIN index. It is
 // computed by the database functions of the core migration `0005_search_functions`, which also
 // prepare the query words, so the text is folded and split the same way on both sides.

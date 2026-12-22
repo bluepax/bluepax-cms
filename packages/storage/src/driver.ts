@@ -1,4 +1,4 @@
-// Storage abstraction, see docs/spec/README.md chapter 5 ("驱动接口"). Every file read or write
+// Storage abstraction, see docs/spec/README.md chapter 10 ("驱动接口"). Every file read or write
 // goes through a StorageDriver; business code never touches paths or object storage SDKs.
 // Built-in drivers: `local` and `r2` (docs/adr/0027). A new driver only implements this interface
 // and registers its factory in `DRIVERS`.
@@ -66,7 +66,7 @@ export interface StorageDriver {
   publicUrl(key: string): string;
   /**
    * Replaces the response headers stored with an existing object without sending its bytes
-   * again, e.g. a new `Cache-Control` after the media cache lifetime changed (chapter 5).
+   * again, e.g. a new `Cache-Control` after the media cache lifetime changed (chapter 10).
    * Only drivers that store headers have it; the local source sets them per request.
    */
   setHeaders?(key: string, headers: ObjectHeaders): Promise<void>;

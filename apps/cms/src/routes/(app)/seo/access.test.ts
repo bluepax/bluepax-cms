@@ -1,4 +1,4 @@
-// Chapter 12: editors cannot reach robots and the site verification tags, in the UI or through
+// Chapter 28: editors cannot reach robots and the site verification tags, in the UI or through
 // the API (docs/adr/0023). Every load and form action of the SEO area is called as an editor,
 // as an account without the module and without a session: the admin-only pages answer 403 to
 // editors, everything answers 403 without `seo.edit` and sends anonymous requests to the login

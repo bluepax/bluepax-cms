@@ -10,7 +10,7 @@ import type { PageServerLoad } from './$types';
 
 const STATUS_FILTERS = [...schema.CONTENT_STATUSES, 'scheduled', 'missing'] as const;
 
-// The catalog items of every catalog type in one list, by language (chapter 4, "目录项").
+// The catalog items of every catalog type in one list, by language (chapter 8, "目录项").
 export const load: PageServerLoad = async ({ locals, url }) => {
   requirePermission(locals, CATALOG_EDIT);
   const db = getDatabase();

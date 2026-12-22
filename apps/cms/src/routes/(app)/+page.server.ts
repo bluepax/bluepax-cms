@@ -6,7 +6,7 @@ import { backupsDir, getDatabase, getJobs, uploadsDir } from '#lib/server/runtim
 import { systemStatus } from '#lib/server/system/status.ts';
 import type { PageServerLoad } from './$types';
 
-// The admin home (chapter 3, "仪表盘"; docs/adr/0050): read only, nothing is written here.
+// The admin home (chapter 5, "仪表盘"; docs/adr/0050): read only, nothing is written here.
 export const load: PageServerLoad = async ({ locals }) => {
   const user = requireUser(locals);
   const db = getDatabase();

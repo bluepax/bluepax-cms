@@ -5,7 +5,7 @@ import { can } from '#lib/server/modules/users/auth.ts';
 import { getDatabase } from '#lib/server/runtime.ts';
 import type { LayoutServerLoad } from './$types';
 
-// What every inquiries page needs (chapter 8; docs/adr/0044). Each page and action checks its
+// What every inquiries page needs (chapter 11; docs/adr/0044). Each page and action checks its
 // own permission, which also answers 404 while the module is off.
 export const load: LayoutServerLoad = async ({ locals }) => {
   const user = requireUser(locals);

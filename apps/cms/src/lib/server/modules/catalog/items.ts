@@ -1,4 +1,4 @@
-// Catalog items (docs/spec/README.md chapters 3 and 4; docs/adr/0037, 0020, 0021). Each content
+// Catalog items (docs/spec/README.md chapters 6 and 8; docs/adr/0037, 0020, 0021). Each content
 // language is a translation row with its own slug, name, description, applications, SEO fields,
 // status and dates; the category, model, brand, gallery, downloads, related items, sort order
 // and spec values are shared by all languages. The rules are those of posts: live data only
@@ -405,7 +405,7 @@ export async function specFields(db: Executor): Promise<SpecField[]> {
   }));
 }
 
-/** Whether a spec applies to items of a category (chapter 4, "适用的目录与品类"). */
+/** Whether a spec applies to items of a category (chapter 8, "适用的目录与品类"). */
 export function specApplies(
   spec: Pick<SpecField, 'typeIds' | 'categoryIds'>,
   category: { id: string; catalogTypeId: string },
@@ -983,7 +983,7 @@ function contentMediaUses(content: Pick<ItemContent, 'seo' | 'description'>): Me
 
 /**
  * The first gallery image is the main image and the OG image of every language without its own
- * (as a post's cover, chapter 3), so it gets the purpose `og`.
+ * (as a post's cover, chapter 6), so it gets the purpose `og`.
  */
 function sharedMediaUses(shared: Pick<ItemShared, 'gallery' | 'downloads'>): MediaUse[] {
   return [
@@ -1610,7 +1610,7 @@ async function auditUnschedule(
  * What publishing a locked language would do to the shared fields: the working copy checked
  * against the dictionaries as they are now (what is gone is left out), whether it differs from
  * the live fields, and the other published languages it would reach. Without all of those in
- * `confirmShared`, `shared_confirm` names them (chapter 3: "影响其他已发布语言时先提示").
+ * `confirmShared`, `shared_confirm` names them (chapter 6: "影响其他已发布语言时先提示").
  */
 async function sharedReach(
   tx: Executor,
@@ -1648,8 +1648,8 @@ async function sharedReach(
 }
 
 /**
- * An item's address is `/{locale}/{type}/{category}/{slug}` (chapter 6), so a language can only
- * be live while the item's category exists in it (chapter 4; docs/adr/0038). Checks the category
+ * An item's address is `/{locale}/{type}/{category}/{slug}` (chapter 16), so a language can only
+ * be live while the item's category exists in it (chapter 8; docs/adr/0038). Checks the category
  * the publication of `locale` would leave the item in: for that language, and for the other
  * published ones when the publication moves the item into another category. The category row is
  * locked, so a language version of it cannot be deleted meanwhile (deleteCategoryTranslation).
@@ -2139,7 +2139,7 @@ export async function getItemRevision(
 }
 
 /**
- * Loads a snapshot into the working copy — the language's fields and the shared ones (chapter 3:
+ * Loads a snapshot into the working copy — the language's fields and the shared ones (chapter 6:
  * rollback never changes the live version); it is reviewed and published like any edit. A brand,
  * related item, spec or option deleted since is left out; a deleted category or media item makes
  * it fail. Values of specs that do not apply to the snapshot's category stay as they are now.
@@ -2183,7 +2183,7 @@ async function freeSlug(tx: Executor, locale: string, slug: string): Promise<str
 }
 
 /**
- * Copies an item into a category, which may belong to another catalog type (chapter 4): a new
+ * Copies an item into a category, which may belong to another catalog type (chapter 8): a new
  * item whose languages are all drafts, with the texts (SEO fields too, except the canonical URL),
  * gallery, downloads, brand, model and the spec values that apply to the target category — as the editor shows them, working copies
  * included. Related items, schedules and the version history are not copied; slugs avoid those

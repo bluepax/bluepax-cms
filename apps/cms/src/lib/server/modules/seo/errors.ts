@@ -44,7 +44,7 @@ export interface SeoErrorDetails {
   file?: 'encoding' | 'header' | 'empty' | 'too_large' | 'too_many_rows';
 }
 
-/** HTTP status of each code: conflicts are 409 (chapter 6), a missing entry 404, others 400. */
+/** HTTP status of each code: conflicts are 409 (chapter 15), a missing entry 404, others 400. */
 export function seoErrorStatus(code: SeoErrorCode): 400 | 404 | 409 {
   if (code === 'not_found') return 404;
   if (code === 'from_taken' || code === 'from_live') return 409;

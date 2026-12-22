@@ -1,4 +1,4 @@
-// Chapter 8, "询盘" and chapter 6, the Inquiry API (docs/adr/0044): from the form definition over
+// Chapter 11, "询盘" and chapter 15, the Inquiry API (docs/adr/0044): from the form definition over
 // `POST /api/inquiry/v1/inquiries` — called through the published SDK — to the list, the export
 // and the deletion. Turnstile is a local stand-in; nothing leaves the machine. Integration
 // test: needs a PostgreSQL server (TEST_DATABASE_URL).

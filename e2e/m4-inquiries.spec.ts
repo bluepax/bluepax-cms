@@ -1,4 +1,4 @@
-// End-to-end tests of the inquiries module (chapter 8, docs/adr/0044), against the instance the
+// End-to-end tests of the inquiries module (chapter 11, docs/adr/0044), against the instance the
 // M1–M3 spec files set up: a blog, where the module is off until the first test switches it on.
 // The last one switches it off again. Inquiries are sent through the SDK; people are fictional.
 import { readFile } from 'node:fs/promises';

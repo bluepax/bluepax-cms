@@ -1,4 +1,4 @@
-// Chapters 3 and 6 (docs/adr/0012, 0039): whoever may edit a kind of content may ask for its
+// Chapters 6 and 15 (docs/adr/0012, 0039): whoever may edit a kind of content may ask for its
 // preview link, and nobody else. The endpoint is called as a user who lacks the permission of
 // the type asked for and must answer 403 before it touches the database.
 import { isHttpError, isRedirect } from '@sveltejs/kit';

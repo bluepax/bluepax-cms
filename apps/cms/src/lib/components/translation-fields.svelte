@@ -6,7 +6,7 @@
   import { m } from '#lib/paraglide/messages.js';
 
   // Title (or name) and slug of a new record or language version. The slug is suggested from a
-  // Latin title; for other scripts the editor types it (lowercase Latin, chapter 6).
+  // Latin title; for other scripts the editor types it (lowercase Latin, chapter 16).
   let {
     dir,
     lang,

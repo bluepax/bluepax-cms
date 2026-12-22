@@ -1,4 +1,4 @@
-// The media addresses on one frontend page (docs/spec/README.md chapter 5, "前台源站检查";
+// The media addresses on one frontend page (docs/spec/README.md chapter 10, "前台源站检查";
 // docs/adr/0031). The page is parsed with jsdom, which neither runs its scripts nor loads anything
 // it refers to. Media are what the usual media places hold (images, sources, video, audio, icons,
 // share images), wherever they point, and any attribute value or JSON-LD string that starts with

@@ -6,9 +6,9 @@ import { backupsDir, getDatabase, getJobs, uploadsDir } from '#lib/server/runtim
 import { systemStatus } from '#lib/server/system/status.ts';
 import type { PageServerLoad } from './$types';
 
-// Version, build number, build time and commit (chapter 11), the same as GET /api/health. Admins
+// Version, build number, build time and commit (chapter 27), the same as GET /api/health. Admins
 // (`api.manage`, who also hold the Management Tokens) see the system status as well, the same as
-// GET /api/manage/v1/system/status (chapter 3, docs/adr/0025); for editors it is not worked out.
+// GET /api/manage/v1/system/status (chapter 5, docs/adr/0025); for editors it is not worked out.
 export const load: PageServerLoad = async (event) => {
   const { locals } = event;
   const { version, build, builtAt, commit } = __BLUEPAX_BUILD_INFO__;

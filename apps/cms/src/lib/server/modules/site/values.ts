@@ -1,4 +1,4 @@
-// Value schemas shared by the site settings (docs/spec/README.md chapter 3, `site`).
+// Value schemas shared by the site settings (docs/spec/README.md chapter 4, `site`).
 import { canonicalLocale, ConfigError } from '@bluepax/presets';
 import { z } from 'zod';
 import type { Localized } from '@bluepax/db';

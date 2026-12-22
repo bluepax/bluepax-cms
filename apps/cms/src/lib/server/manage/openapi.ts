@@ -1,4 +1,4 @@
-// The OpenAPI 3.1 document of the Management API (docs/spec/README.md chapter 6, docs/adr/0025),
+// The OpenAPI 3.1 document of the Management API (docs/spec/README.md chapter 19, docs/adr/0025),
 // generated from its operations table and the schemas of `@bluepax/cms-client/manage`:
 // `GET /api/manage/v1/openapi.json`. Apart from the Delivery document, which frontend developers
 // read. Its title is "BluePax CMS" (chapter 1).

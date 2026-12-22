@@ -1,4 +1,4 @@
-// The Delivery API v1 operations the client calls (docs/spec/README.md chapter 6, docs/adr/0013),
+// The Delivery API v1 operations the client calls (docs/spec/README.md chapter 17, docs/adr/0013),
 // keyed by their OpenAPI `operationId`. The CMS's tests compare this table with its own
 // operations table (paths and query parameters), so the client cannot fall behind the API.
 

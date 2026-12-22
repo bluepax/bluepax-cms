@@ -97,7 +97,7 @@ export interface CatalogErrorDetails {
   locales?: string[];
 }
 
-/** HTTP status of each code: conflicts are 409 (chapter 6), a missing record 404, others 400. */
+/** HTTP status of each code: conflicts are 409 (chapter 15), a missing record 404, others 400. */
 export function catalogErrorStatus(code: CatalogErrorCode): 400 | 404 | 409 {
   if (code === 'not_found') return 404;
   if (

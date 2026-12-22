@@ -1,4 +1,4 @@
-// The push addresses of "询盘 → 推送" (docs/spec/README.md chapter 8, "推送"; docs/adr/0048), admins
+// The push addresses of "询盘 → 推送" (docs/spec/README.md chapter 11, "推送"; docs/adr/0048), admins
 // only: at most 10, each with a template; URLs and secrets stored encrypted and never shown again,
 // the record of pushes with resends. The audit log names addresses, never their URL or secret.
 import { schema, type Database, type Executor, type InquiryWebhookTemplate } from '@bluepax/db';

@@ -1,4 +1,4 @@
-// What a frontend path shows (chapter 6, frontend checklist step 2): `/routes/resolve` says what
+// What a frontend path shows (chapter 20, frontend checklist step 2): `/routes/resolve` says what
 // the path is, then the matching endpoint gives the content.
 import {
   catalogListQuery,
@@ -85,7 +85,7 @@ export function directionOf(site: Site, locale: string): 'ltr' | 'rtl' {
   return site.languages.content.find((l) => l.code.toLowerCase() === lower)?.dir ?? 'ltr';
 }
 
-/** Block types this frontend does not know are skipped; the server log says which (chapter 6). */
+/** Block types this frontend does not know are skipped; the server log says which (chapter 15). */
 export function logUnknownBlocks(page: Page): void {
   for (const block of page.blocks) {
     if (!knownBlock(block)) console.warn(`[cms] unknown block type ${block.type} on ${page.path}`);

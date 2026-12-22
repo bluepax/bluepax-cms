@@ -1,4 +1,4 @@
-// Site settings (docs/spec/README.md chapter 3, `site`; docs/adr/0007).
+// Site settings (docs/spec/README.md chapter 4, `site`; docs/adr/0007).
 // Two kinds of data: sections of the instance configuration (`site`, `languages`), which the
 // config file holds too and the export writes back, and site data that is entered in the
 // admin only (contact, social links, footer, branding, SMTP), stored as `site.*` settings rows.
@@ -155,7 +155,7 @@ export interface LogRetentionInput {
 }
 
 /**
- * How many days the 404 log and the audit log are kept (the `logs` section, chapter 2
+ * How many days the 404 log and the audit log are kept (the `logs` section, chapter 3
  * "运营"; docs/adr/0023); the daily clean-up deletes older entries.
  */
 export function saveLogRetention(db: Database, input: LogRetentionInput, actor: Actor) {
@@ -240,7 +240,7 @@ export interface FrontendInput {
 }
 
 /**
- * Reserved slugs of the frontend section (chapter 2, "前台"). A slug that a page or post already
+ * Reserved slugs of the frontend section (chapter 3, "前台"). A slug that a page or post already
  * uses cannot become reserved (`slug_in_use`, with the pages and posts); rename them first. Nor
  * can the key of a catalog type (`catalog_type_key`, with the keys): its pages live at that
  * segment (docs/adr/0039).
@@ -323,7 +323,7 @@ export interface RouteTemplatesInput {
 const SHOWN_CHANGES = 20;
 
 /**
- * Route templates of the frontend section (chapter 6, docs/adr/0011). Refused with the fields
+ * Route templates of the frontend section (chapter 16, docs/adr/0011). Refused with the fields
  * `routes.<route>`: templates with issues (`route_templates`, with the issues of
  * routeTemplateIssues), fixed segments that pages or posts use as slugs (`slug_in_use`, since
  * fixed segments are reserved) or that are the key of a catalog type (`catalog_type_key`), and
@@ -585,7 +585,7 @@ export const saveBranding = (media: MediaContext, input: unknown, actor: Actor) 
   saveSiteData(media.db, 'site.branding', input, actor, { media });
 
 // ---------------------------------------------------------------------------------------------
-// SMTP (chapter 8: notification mail is sent with these settings; the sender name is always
+// SMTP (chapter 12: notification mail is sent with these settings; the sender name is always
 // "BluePax CMS", chapter 1). The password is encrypted with ENCRYPTION_KEY and never shown.
 
 export const SMTP_SECURITY = ['starttls', 'tls', 'none'] as const;

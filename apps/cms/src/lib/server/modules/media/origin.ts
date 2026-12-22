@@ -1,4 +1,4 @@
-// The distribution origin of media (docs/spec/README.md chapter 5, "分发源"; docs/adr/0030): the
+// The distribution origin of media (docs/spec/README.md chapter 10, "分发源"; docs/adr/0030): the
 // APIs point media URLs at the CMS (`local`) or at R2's public domain (`r2`). The local copy stays
 // the primary one either way; with R2 as the origin each file whose R2 copy is not synced yet
 // (and every SVG) still points at the CMS.

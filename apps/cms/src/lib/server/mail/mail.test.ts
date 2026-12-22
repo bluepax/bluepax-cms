@@ -1,4 +1,4 @@
-// Sending mail and resetting passwords by mail (docs/spec/README.md chapters 3, 8 and 13;
+// Sending mail and resetting passwords by mail (docs/spec/README.md chapters 12 and 25;
 // docs/adr/0043): rows commit with their change, the worker sends each once to a real SMTP server in
 // the test process, retries what may pass and gives up on what cannot, and a reset link works once,
 // for a while, for the right account. Needs PostgreSQL (TEST_DATABASE_URL) and openssl.

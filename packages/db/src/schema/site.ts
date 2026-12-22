@@ -1,4 +1,4 @@
-// Tables of the site module, see docs/spec/README.md chapters 3 and 4 and docs/adr/0007.
+// Tables of the site module, see docs/spec/README.md chapters 4, 7 and 24 and docs/adr/0007.
 // Texts that differ per content language are JSONB maps keyed by BCP 47 code
 // (`{ "zh-CN": "…", "en": "…" }`); languages without a text are left out.
 import {
@@ -33,7 +33,7 @@ export interface AddressLines {
   region?: string;
 }
 
-/** Legal entities (chapter 4, may be empty): the companies behind the site. */
+/** Legal entities (chapter 7, may be empty): the companies behind the site. */
 export const legalEntities = pgTable('legal_entities', {
   id: uuid('id').primaryKey().defaultRandom(),
   sortOrder: integer('sort_order').notNull().default(0),
@@ -76,7 +76,7 @@ export const entityLocations = pgTable(
 
 /**
  * Navigation and footer menus. Pages are flat; the hierarchy of the site is expressed
- * here (chapter 4). An item links to a page, a post category, a post or a URL; items with none
+ * here (chapter 7). An item links to a page, a post category, a post or a URL; items with none
  * of these are headings, e.g. footer columns.
  */
 export const navItems = pgTable(

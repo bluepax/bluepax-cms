@@ -1,4 +1,4 @@
-// Tells the outside about an inquiry (docs/spec/README.md chapter 8, "邮件"; docs/adr/0045, 0046),
+// Tells the outside about an inquiry (docs/spec/README.md chapter 11, "邮件"; docs/adr/0045, 0046),
 // in the transaction that stores it or, for one the honeypot stopped, that first takes it out of
 // the spam. Both ways come through here, once per inquiry and never for spam: whatever else is
 // to hear of a new inquiry belongs in this function, as the pushes do (docs/adr/0048).

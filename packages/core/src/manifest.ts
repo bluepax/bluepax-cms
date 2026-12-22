@@ -1,6 +1,6 @@
 import type { ModuleId } from './modules.ts';
 
-// Module manifest, see docs/spec/README.md chapter 3 ("模块规范").
+// Module manifest, see docs/spec/README.md chapter 4 ("模块规范").
 // The core only depends on manifests; it never imports a module's internals.
 
 export interface MenuItem {
@@ -17,7 +17,7 @@ export interface PermissionDeclaration {
   name: string;
   /**
    * `content`: content actions, granted to the default editor role when the module's
-   * "编辑" column in chapter 3 is ✓. `settings`: settings and administration, admin only.
+   * "编辑" column in chapter 4 is ✓. `settings`: settings and administration, admin only.
    */
   kind: 'content' | 'settings';
 }
@@ -51,10 +51,10 @@ export interface ModuleManifest {
   blocks?: readonly string[];
   /** Background job names the module registers. */
   jobs?: readonly string[];
-  /** Webhook events the module emits, `<object>.<event>` as listed in chapter 6 (e.g. `content.published`). */
+  /** Webhook events the module emits, `<object>.<event>` as listed in chapter 18 (e.g. `content.published`). */
   webhookEvents?: readonly string[];
   /**
-   * Conversion events of the module that the tracking settings can switch (chapter 8, "追踪";
+   * Conversion events of the module that the tracking settings can switch (chapter 13, "追踪";
    * docs/adr/0035). The frontend decides how an event is named and sent.
    */
   conversionEvents?: readonly ConversionEventDeclaration[];

@@ -1,8 +1,8 @@
-// Image processing with sharp, see docs/spec/README.md chapter 5 ("媒体处理"): AVIF and WebP
+// Image processing with sharp, see docs/spec/README.md chapter 10 ("媒体处理"): AVIF and WebP
 // variants about 480 / 960 / 1600 wide, a 1200×630 JPG of at most about 300 KB for images used
-// as OG image, and favicon / Apple Touch / PWA icons for the site icon (chapter 3, `site`).
+// as OG image, and favicon / Apple Touch / PWA icons for the site icon (chapter 4, `site`).
 // The worker calls these for one job at a time (processing.ts, docs/adr/0028): how many jobs run
-// side by side is the `image` queue's concurrency (BLUEPAX_IMAGE_CONCURRENCY, chapter 9).
+// side by side is the `image` queue's concurrency (BLUEPAX_IMAGE_CONCURRENCY, chapter 2).
 import sharp, { type Sharp } from 'sharp';
 import { MediaError } from './errors.ts';
 

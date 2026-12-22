@@ -56,7 +56,7 @@ pnpm add @bluepax/cms-client@beta
 ```
 
 See the [SDK's README](packages/cms-client/README.md), the
-[minimal SvelteKit frontend](examples/minimal-site/README.md) that only uses it, and chapter 6 of
+[minimal SvelteKit frontend](examples/minimal-site/README.md) that only uses it, and chapter 15–20 of
 the [specification](docs/spec/README.md).
 
 ## Documentation

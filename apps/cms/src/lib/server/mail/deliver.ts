@@ -1,4 +1,4 @@
-// One attempt to send a mail, run by the `mail` queue (docs/spec/README.md chapter 8, "邮件发送";
+// One attempt to send a mail, run by the `mail` queue (docs/spec/README.md chapter 12, "邮件发送";
 // docs/adr/0043) or by the test button. Every attempt uses the SMTP settings as they are now and
 // writes the mail anew. An attempt claims the row first, so no two ever send the same mail at
 // once; the result is recorded right after the server answered. A mail can arrive twice only when

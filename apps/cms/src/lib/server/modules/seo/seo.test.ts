@@ -1,4 +1,4 @@
-// The redirect table and the 404 log in the database (docs/spec/README.md chapters 3, 6 and 13;
+// The redirect table and the 404 log in the database (docs/spec/README.md chapters 16, 17 and 25;
 // docs/adr/0023): automatic 301s on slug changes, 410s on deletion, content first, manual
 // entries, the CSV import, the one replay of the audit log, the 404 log with its daily limit,
 // and the cleanup of both logs. Needs PostgreSQL (TEST_DATABASE_URL).

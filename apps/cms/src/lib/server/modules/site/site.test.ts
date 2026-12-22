@@ -252,7 +252,7 @@ describe.skipIf(!baseUrl)('site module', { timeout: 30_000 }, () => {
     await saveGeneral(db, general, actor);
     const { site } = await exportInstanceConfig(db);
     expect(site).toMatchObject({ ...general, im: null });
-    // Changing the type switches no module (chapter 2).
+    // Changing the type switches no module (chapter 3).
     expect((await exportInstanceConfig(db)).modules.enabled).toContain('catalog');
 
     const entry = await lastAudit();

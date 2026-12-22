@@ -1,4 +1,4 @@
-// `GET /site` (docs/spec/README.md chapter 6; docs/adr/0007, 0011, 0012): the site settings in one
+// `GET /site` (docs/spec/README.md chapter 17; docs/adr/0007, 0011, 0012): the site settings in one
 // language. Texts per language come in the requested language only (empty when not filled in);
 // menu items that point at content carry that content's address in the language, or null when
 // it has none there; an item that points at the catalog is left out instead (docs/adr/0040).

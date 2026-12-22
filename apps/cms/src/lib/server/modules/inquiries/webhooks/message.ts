@@ -1,4 +1,4 @@
-// The text of a push (docs/spec/README.md chapter 8, "推送"; docs/adr/0048): what the mail says of
+// The text of a push (docs/spec/README.md chapter 11, "推送"; docs/adr/0048): what the mail says of
 // an inquiry, as plain text for a chat. Visitors write most of it, so nothing they wrote may become
 // markup, a mention, a forged line or a broken character, and a message that is too long for the
 // platform is cut between characters with a note that the admin has the rest.

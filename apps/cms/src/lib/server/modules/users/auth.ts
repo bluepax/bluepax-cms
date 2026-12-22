@@ -1,4 +1,4 @@
-// Login, lockout and sessions, see docs/spec/README.md chapters 3, 9 and 13:
+// Login, lockout and sessions, see docs/spec/README.md chapters 12, 22 and 25:
 // Argon2id passwords, optional TOTP, 5 failures in 15 minutes lock the account for 15 minutes,
 // sessions are stored in the database and expire 7 days after the last activity.
 import { schema, type Database, type Executor } from '@bluepax/db';
@@ -29,7 +29,7 @@ export interface AuthUser {
   totpEnabled: boolean;
   /**
    * Optional modules that are switched off, set for each request (hooks.server.ts). Their
-   * permission points do not count for anyone, administrators included (chapter 3, "模块开关").
+   * permission points do not count for anyone, administrators included (chapter 4, "模块开关").
    */
   inactiveModules?: ReadonlySet<string>;
 }

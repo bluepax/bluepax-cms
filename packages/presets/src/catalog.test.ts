@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { configFromPreset, validateConfig } from './index.ts';
 
-// The `catalog` section of the instance configuration (docs/spec/README.md chapter 2, "目录";
+// The `catalog` section of the instance configuration (docs/spec/README.md chapter 3, "目录";
 // docs/adr/0037): what a config file may say, what it means, and what is refused.
 const answers = {
   name: 'Example Site',

@@ -14,7 +14,7 @@
   import Steps from './Steps.svelte';
   import TextMedia from './TextMedia.svelte';
 
-  // The 13 standard blocks (chapter 4). Unknown types are skipped; the load logs them.
+  // The 13 standard blocks (chapter 7). Unknown types are skipped; the load logs them.
   let { blocks, ctx }: { blocks: DeliveredBlock[]; ctx: BlockContext } = $props();
 </script>
 

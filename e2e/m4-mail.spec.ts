@@ -1,4 +1,4 @@
-// End-to-end tests of sending mail and of resetting a password by mail (chapters 3 and 8,
+// End-to-end tests of sending mail and of resetting a password by mail (chapter 12,
 // docs/adr/0043), against the instance the earlier spec files set up. The mail server runs in the
 // test process; addresses are fictional.
 import { expect, test, type Page } from '@playwright/test';

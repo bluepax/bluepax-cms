@@ -1,4 +1,4 @@
-// The Inquiry API v1 (docs/spec/README.md chapter 6; docs/adr/0044): the body of
+// The Inquiry API v1 (docs/spec/README.md chapter 15; docs/adr/0044): the body of
 // `POST /api/inquiry/v1/inquiries` and its answer. What the visitor typed is in `values` and is
 // checked strictly against the form's schema (`validateInquiry`); the rest describes where the
 // inquiry came from and is never a reason to turn a visitor away (docs/adr/0046): texts that are

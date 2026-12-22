@@ -37,7 +37,7 @@ import { listRoles, updateRole } from './modules/users/accounts.ts';
 import { can } from './modules/users/auth.ts';
 import { testUser } from './testing.ts';
 
-// Chapter 3, "模块开关"; chapter 12: a module that is switched off has no menu, permissions,
+// Chapter 4, "模块开关"; chapter 28: a module that is switched off has no menu, permissions,
 // endpoints, `/site` fields or blocks, and its data is still there when it comes back
 // (docs/adr/0035). Integration test: needs a PostgreSQL server (TEST_DATABASE_URL).
 const baseUrl = process.env.TEST_DATABASE_URL;

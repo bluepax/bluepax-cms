@@ -1,5 +1,5 @@
-// The `regions` section of the instance configuration (docs/spec/README.md chapter 2, "区域";
-// chapter 4, "区域与分部"; docs/adr/0036): the relation types an office can have, e.g. subsidiary
+// The `regions` section of the instance configuration (docs/spec/README.md chapter 3, "区域";
+// chapter 9, "区域与分部"; docs/adr/0036): the relation types an office can have, e.g. subsidiary
 // or distributor. They are a dictionary of the instance, so a config file rebuilds them; regions
 // and offices themselves are site data and are entered in the admin.
 import { z } from 'zod';

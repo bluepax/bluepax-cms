@@ -1,4 +1,4 @@
-// Typed blocks (docs/spec/README.md chapters 4 and 6). A page's `blocks` may contain types this
+// Typed blocks (docs/spec/README.md chapters 7 and 15). A page's `blocks` may contain types this
 // version of `@bluepax/cms-blocks` does not know yet (a newer CMS, or a module's block): the
 // frontend ignores and logs them instead of failing.
 import type { BlockData, BlockKey } from '@bluepax/cms-blocks';

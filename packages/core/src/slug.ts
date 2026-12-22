@@ -1,4 +1,4 @@
-// Slugs of routable content (docs/spec/README.md chapters 4 and 6): lowercase Latin letters and
+// Slugs of routable content (docs/spec/README.md chapters 16 and 24): lowercase Latin letters and
 // digits in groups joined by single hyphens, e.g. `about-us`. Addresses are always lowercase.
 // Checked with a loop rather than a regex, so long input never backtracks.
 

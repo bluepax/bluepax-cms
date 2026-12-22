@@ -1,4 +1,4 @@
-// One attempt of a webhook delivery, run by the `webhook` queue (docs/spec/README.md chapter 6;
+// One attempt of a webhook delivery, run by the `webhook` queue (docs/spec/README.md chapter 18;
 // docs/adr/0022). Every attempt uses the webhook URL and secret as they are now, is signed with
 // the time it is sent, takes at most 10 seconds from DNS to the last byte read, follows no
 // redirect and keeps at most the first 1024 bytes of the response. 2xx delivers; 410, a URL that

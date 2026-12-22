@@ -1,4 +1,4 @@
-// The mail outbox (docs/spec/README.md chapter 8, "邮件发送"; docs/adr/0043). A mail is a row of
+// The mail outbox (docs/spec/README.md chapter 12, "邮件发送"; docs/adr/0043). A mail is a row of
 // `notification_log`, written in the transaction of the change it tells of: it commits or rolls
 // back with the change, so no mail is missed and none is sent for what did not happen. The worker
 // hands pending rows to the `mail` queue (relay.ts). Nothing is written while SMTP is not set up.

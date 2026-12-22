@@ -1,6 +1,6 @@
-// The `seo` object of routable content (docs/spec/README.md chapters 3 and 6, docs/adr/0012):
+// The `seo` object of routable content (docs/spec/README.md chapters 6 and 15, docs/adr/0012):
 // title, description, canonical, robots, OG with the fallbacks filled in, hreflang and JSON-LD
-// with the publisher of chapter 2 ("发布者"). The fallbacks end at the global defaults of the
+// with the publisher of chapter 3 ("发布者"). The fallbacks end at the global defaults of the
 // `seo` module (docs/adr/0023): the default description of the language and the default share
 // image.
 import { schema, type SeoFields } from '@bluepax/db';
@@ -22,13 +22,13 @@ export function ogLocale(locale: string): string {
   return locale.replace(/-/g, '_');
 }
 
-/** The first of the candidates that is an image (chapter 3: OG image → cover or first image). */
+/** The first of the candidates that is an image (chapter 6: OG image → cover or first image). */
 export function firstImage(candidates: readonly (Media | null)[]): Media | null {
   return candidates.find((m) => m?.kind === 'image') ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------
-// Publisher (chapter 2, "发布者")
+// Publisher (chapter 3, "发布者")
 
 /**
  * The publisher in a language: Organization — the configured name or the site name, its own

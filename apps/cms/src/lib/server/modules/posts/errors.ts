@@ -58,7 +58,7 @@ export interface PostErrorDetails {
   locales?: string[];
 }
 
-/** HTTP status of each code: conflicts are 409 (chapter 6), a missing record 404, others 400. */
+/** HTTP status of each code: conflicts are 409 (chapter 15), a missing record 404, others 400. */
 export function postErrorStatus(code: PostErrorCode): 400 | 404 | 409 {
   if (code === 'not_found') return 404;
   if (code === 'slug_taken' || code === 'edit_conflict' || code === 'shared_confirm') return 409;

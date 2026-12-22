@@ -1,9 +1,9 @@
-// Signed preview links (docs/spec/README.md chapters 3 and 6, docs/adr/0012). An editor creates
+// Signed preview links (docs/spec/README.md chapters 6 and 15, docs/adr/0012). An editor creates
 // a link to the frontend's preview route, `{baseUrl}/preview?token=<token>`; the frontend's
 // server calls `GET /api/delivery/v1/preview/{token}` and renders the language version as it is
 // now, whatever its status (pages and posts have no working copies before M2). The token is
 // `<payload>.<signature>`: base64url JSON and its HMAC-SHA256 with the preview secret, so the
-// frontend can check it with the same secret. It is valid for one hour (chapter 13).
+// frontend can check it with the same secret. It is valid for one hour (chapter 25).
 import { sign, verifySigned } from '../../security/crypto.ts';
 
 export const PREVIEW_TTL_SECONDS = 60 * 60;

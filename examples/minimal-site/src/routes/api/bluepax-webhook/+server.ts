@@ -4,7 +4,7 @@ import { BLUEPAX_WEBHOOK_SECRET } from '$app/env/private';
 import { forgetCached } from '#lib/server/cms.ts';
 import type { RequestHandler } from './$types';
 
-// The CMS's webhook (chapter 6, checklist step 1; docs/adr/0022): register
+// The CMS's webhook (chapter 20, checklist step 1; docs/adr/0022): register
 // `<this frontend>/api/bluepax-webhook` and its secret on the CMS page "接入与 API". Each request
 // is verified (signature, timestamp, delivery ID seen before), then the cached responses of the
 // paths it names are dropped. A repeated delivery gets a 200 without being handled again.

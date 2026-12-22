@@ -1,4 +1,4 @@
-// Cookies of the admin UI (chapter 9): the session cookie is HttpOnly, Secure, SameSite=Lax.
+// Cookies of the admin UI (chapter 22): the session cookie is HttpOnly, Secure, SameSite=Lax.
 import type { Cookies } from '@sveltejs/kit';
 
 export const SESSION_COOKIE = 'bluepax_session';

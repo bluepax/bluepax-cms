@@ -8,8 +8,8 @@ import { getDatabase } from '#lib/server/runtime.ts';
 import { SITE_PERMISSION, siteAction } from '#lib/server/site-actions.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// The frontend section of the instance configuration (chapter 2, "前台"): route templates
-// (chapter 6, docs/adr/0011) and reserved slugs. Admin only (`site.manage`).
+// The frontend section of the instance configuration (chapter 3, "前台"): route templates
+// (chapter 16, docs/adr/0011) and reserved slugs. Admin only (`site.manage`).
 export const load: PageServerLoad = async ({ locals }) => {
   requirePermission(locals, SITE_PERMISSION);
   const db = getDatabase();

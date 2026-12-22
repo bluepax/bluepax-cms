@@ -1,7 +1,7 @@
 // Form actions of the catalog module. Items need `catalog.edit`; publishing, taking offline
 // and scheduling also `catalog.publish`, deleting `catalog.delete`. Categories need
 // `catalog.categories`; catalog types and the spec and brand dictionaries need `catalog.manage`,
-// which only admins have (chapter 3). UI and API refuse alike (chapter 12).
+// which only admins have (chapter 4). UI and API refuse alike (chapter 28).
 import { error, fail, type RequestEvent } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { requirePermission } from './guard.ts';

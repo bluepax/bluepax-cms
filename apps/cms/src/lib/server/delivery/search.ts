@@ -1,4 +1,4 @@
-// `GET /search` (docs/spec/README.md chapter 6, "站内搜索"; docs/adr/0024): published content of a
+// `GET /search` (docs/spec/README.md chapter 17, "站内搜索"; docs/adr/0024): published content of a
 // language whose search vector matches every word of `q` — page and post language versions that
 // are published, categories and tags with a translation, authors with a public author page and,
 // while the catalog module is on, catalog categories with a version and published catalog items

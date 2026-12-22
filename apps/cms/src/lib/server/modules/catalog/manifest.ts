@@ -11,7 +11,7 @@ export const CATALOG_CATEGORIES = 'catalog.categories';
 /** Define catalog types, the spec dictionary and the brand dictionary: settings, admins only. */
 export const CATALOG_MANAGE = 'catalog.manage';
 
-// catalog module (chapter 3; chapter 4; docs/adr/0037), optional: catalog types, categories,
+// catalog module (chapter 4; chapter 8; docs/adr/0037), optional: catalog types, categories,
 // items with spec values, the spec and brand dictionaries. Editors have the content actions; the
 // definitions are for admins. Items are published per language through working copies like
 // posts. The Delivery endpoints (docs/adr/0039) answer 404 while the module is off; its items

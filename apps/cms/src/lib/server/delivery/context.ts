@@ -10,7 +10,7 @@ import { activeModules, instanceSettings, type InstanceSettings } from '../insta
 import { mediaDistribution, type MediaDistribution } from '../modules/media/origin.ts';
 import { MediaLoader } from './media.ts';
 
-/** An error answered as `{ error: { code, message, details } }` (chapter 6). */
+/** An error answered as `{ error: { code, message, details } }` (chapter 15). */
 export class DeliveryError extends Error {
   override name = 'DeliveryError';
   readonly status: number;
@@ -106,7 +106,7 @@ function integerParam(params: URLSearchParams, name: string, fallback: number, m
   return number;
 }
 
-/** `page` / `pageSize` (chapter 6: default 20, at most 100). */
+/** `page` / `pageSize` (chapter 15: default 20, at most 100). */
 export function pagination(params: URLSearchParams): Pagination {
   const page = integerParam(params, 'page', 1, MAX_PAGE);
   const pageSize = integerParam(params, 'pageSize', DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);

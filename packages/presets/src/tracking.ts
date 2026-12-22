@@ -1,5 +1,5 @@
-// The `tracking` section of the instance configuration (docs/spec/README.md chapter 2, "运营";
-// chapter 8, "追踪"; docs/adr/0035): what the frontend needs to output tracking code. The CMS
+// The `tracking` section of the instance configuration (docs/spec/README.md chapter 3, "运营";
+// chapter 13, "追踪"; docs/adr/0035): what the frontend needs to output tracking code. The CMS
 // only stores and hands it out with `GET /site`; the admin never loads any of it.
 import { z } from 'zod';
 

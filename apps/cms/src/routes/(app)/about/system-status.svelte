@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The system status on "关于" for admins (chapter 3, docs/adr/0025): the same checks as
+  // The system status on "关于" for admins (chapter 5, docs/adr/0025): the same checks as
   // GET /api/manage/v1/system/status, worked out when the page loads.
   import { invalidateAll } from '$app/navigation';
   import type { CheckStatus, SystemCheckName, SystemStatus } from '@bluepax/cms-client/manage';

@@ -1,7 +1,7 @@
-// Chapter 12: editors cannot reach tracking, in the UI or through the API (the form action is
+// Chapter 28: editors cannot reach tracking, in the UI or through the API (the form action is
 // the only way to change it; neither the Delivery nor the Management API writes it). The page
 // load and the action are called as an editor, as an account without the permission and
-// without a session, and — chapter 3, "模块开关" — as an admin while the module is switched off:
+// without a session, and — chapter 4, "模块开关" — as an admin while the module is switched off:
 // all of them are turned away before anything touches the database.
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { describe, expect, it } from 'vitest';

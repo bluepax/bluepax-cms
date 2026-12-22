@@ -1,5 +1,5 @@
 // XML of the sitemap and the RSS feed from the `/seo/sitemap` and `/feed` data (docs/spec/README.md
-// chapter 6, "SEO 数据与事件"; docs/adr/0023). The CMS sends data, the frontend serves the files:
+// chapter 17, "SEO 数据与事件"; docs/adr/0023). The CMS sends data, the frontend serves the files:
 // `/sitemap.xml` (the index), one file per segment and an RSS file per language. robots.txt and
 // llms.txt come finished in the `text` of their endpoints.
 import type { Feed, SitemapIndex, SitemapSegment } from './contract.ts';

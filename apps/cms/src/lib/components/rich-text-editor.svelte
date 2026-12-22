@@ -98,7 +98,7 @@
   import type { PickedItem } from './item-picker.svelte';
   import MediaDialog, { type PickedMedia } from './media-dialog.svelte';
 
-  // Rich text with semantic elements only (docs/spec/README.md chapter 3): H2–H4, paragraphs,
+  // Rich text with semantic elements only (docs/spec/README.md chapter 6): H2–H4, paragraphs,
   // lists, tables, quotes, images and links, plus strong and emphasis. No colours, fonts,
   // alignment or HTML; the document is stored as JSON (docs/adr/0009). With `cards` it can
   // also hold catalog item cards, picked from /catalog/picker (docs/adr/0040).

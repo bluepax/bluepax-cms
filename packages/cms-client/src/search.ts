@@ -1,4 +1,4 @@
-// Site search (docs/spec/README.md chapter 6, "站内搜索"; docs/adr/0024): the limits of
+// Site search (docs/spec/README.md chapter 17, "站内搜索"; docs/adr/0024): the limits of
 // `GET /search` and a helper that cuts a result's snippet at its highlights, so a frontend
 // renders `<mark>` elements without building HTML. No Zod: the runtime entry and the contract
 // share these.

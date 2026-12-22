@@ -40,7 +40,7 @@ import { registry } from '#lib/server/modules.ts';
 import { encryptionKey, getDatabase } from '#lib/server/runtime.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// "接入与 API" (chapter 6, docs/adr/0012, 0022, 0025): the frontend base URL, Delivery Tokens,
+// "接入与 API" (chapter 15, docs/adr/0012, 0022, 0025): the frontend base URL, Delivery Tokens,
 // Management Tokens, the preview secret, the form key (docs/adr/0044), the webhook with its deliveries, and the API
 // documentation with a console. Admin only (`api.manage`): editors get 403, also for every form.
 export const load: PageServerLoad = async ({ locals, url }) => {

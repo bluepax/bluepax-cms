@@ -1,4 +1,4 @@
-// The job of a scheduled publication (docs/spec/README.md chapters 3 and 9; docs/adr/0021). A
+// The job of a scheduled publication (docs/spec/README.md chapters 2 and 6; docs/adr/0021). A
 // job on the `publish` queue wakes up at the scheduled time and runs the module's own publish
 // function — publishPage / publishPost / publishItem, the one publish path (docs/adr/0020) — in the name of the
 // account that scheduled it. Registered by the worker; it only ever sees the job, never a request.

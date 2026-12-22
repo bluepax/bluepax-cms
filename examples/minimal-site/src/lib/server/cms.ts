@@ -23,7 +23,7 @@ function create(): CmsClient {
     baseUrl: BLUEPAX_CMS_URL,
     token: BLUEPAX_DELIVERY_TOKEN,
     // Revalidates with ETags, and keeps serving cached pages while the CMS is unreachable
-    // (chapter 6, frontend checklist step 7).
+    // (chapter 20, frontend checklist step 7).
     cache,
     staleIfError: true,
     onStale: ({ url, error }) => console.warn(`[cms] ${error.code}: serving the cached ${url}`),

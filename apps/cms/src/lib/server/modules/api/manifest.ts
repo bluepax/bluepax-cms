@@ -3,7 +3,7 @@ import { defineModule } from '@bluepax/core';
 /** The "接入与 API" page: frontend base URL, Delivery Tokens, preview secret, webhook (admins). */
 export const API_MANAGE = 'api.manage';
 
-// api module (chapter 3): the frontend (its base URL), its secrets and its webhook (docs/adr/0022),
+// api module (chapter 4): the frontend (its base URL), its secrets and its webhook (docs/adr/0022),
 // the OpenAPI document and the Delivery API layer (tokens, rate limits, CORS; docs/adr/0012). The
 // content endpoints and webhook events are declared by the modules that own them. The form
 // key of the inquiries module is issued on the same page while that module is on (docs/adr/0044).

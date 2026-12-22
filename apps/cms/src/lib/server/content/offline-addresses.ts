@@ -1,4 +1,4 @@
-// The addresses of languages that were taken offline (docs/spec/README.md chapter 6; docs/adr/0041,
+// The addresses of languages that were taken offline (docs/spec/README.md chapter 16; docs/adr/0041,
 // 0042). Taking a language offline keeps its whole address, since any part of it can change before the
 // language is published again or deleted: the slug, the route template, and for a catalog item
 // its category, the category's slug and the type key. Authors have no publication: switching their

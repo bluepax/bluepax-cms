@@ -1,6 +1,6 @@
 // Starts the built CMS (apps/cms/build, run `pnpm build` first) for the end-to-end tests: an
 // empty database `<TEST_DATABASE_URL's database>_e2e`, emptied upload and backup folders and
-// throw-away secrets, so every run begins at the setup wizard (chapter 12, docs/adr/0016).
+// throw-away secrets, so every run begins at the setup wizard (chapter 28, docs/adr/0016).
 //   TEST_DATABASE_URL=postgres://… node e2e/serve.ts
 import { randomBytes } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';

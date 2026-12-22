@@ -1,4 +1,4 @@
-// The inquiry form on both ends (docs/spec/README.md chapter 8, "表单字段"; docs/adr/0044): the
+// The inquiry form on both ends (docs/spec/README.md chapter 11, "表单字段"; docs/adr/0044): the
 // CMS describes the form in `GET /site` as a JSON Schema, and `validateInquiry` checks values
 // against it — in a frontend before it submits and in the CMS when it receives them, so both
 // agree. It understands the keywords the CMS uses, not all of JSON Schema; any other JSON Schema

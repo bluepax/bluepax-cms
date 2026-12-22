@@ -1,4 +1,4 @@
-// The CSV export of the inquiries (docs/spec/README.md chapter 8; docs/adr/0044): every inquiry of
+// The CSV export of the inquiries (docs/spec/README.md chapter 11; docs/adr/0044): every inquiry of
 // the list's filter with its attribution and custom fields, the ones no longer in the form
 // included. UTF-8 with a byte order mark, so Excel reads it as such. Visitors wrote most of it:
 // a cell that a spreadsheet would take for a formula starts with an apostrophe.

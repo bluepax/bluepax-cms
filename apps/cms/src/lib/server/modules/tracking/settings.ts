@@ -1,4 +1,4 @@
-// Settings of the tracking module (docs/spec/README.md chapter 8, "追踪"; docs/adr/0035): the
+// Settings of the tracking module (docs/spec/README.md chapter 13, "追踪"; docs/adr/0035): the
 // GTM container ID, custom head and body code, the conversion event switches and the hosts for
 // the frontend's Content-Security-Policy. They are the `tracking` section of the instance
 // configuration, edited by admins only and sent with `GET /site` while the module is on. The
@@ -12,7 +12,7 @@ import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import type { Actor } from '../site/settings.ts';
 import { configInputError } from '../site/values.ts';
 
-/** The module's only permission: settings, so admins only (chapter 12). */
+/** The module's only permission: settings, so admins only (chapter 28). */
 export const TRACKING_PERMISSION = 'tracking.manage';
 
 export interface ConversionEventSwitch {
@@ -107,7 +107,7 @@ export function trackingWarnings(tracking: TrackingConfig): TrackingWarning[] {
  * the ones left unticked are switched off, and switches of events that are not listed now
  * (their module is off) stay as they were. Invalid input throws an InvalidInputError naming
  * the fields. Custom code that repeats the container ID is saved all the same and comes back
- * as a warning (chapter 8). A change is audited (field names only, never the code) and
+ * as a warning (chapter 13). A change is audited (field names only, never the code) and
  * announced as `site.updated`.
  */
 export async function saveTracking(

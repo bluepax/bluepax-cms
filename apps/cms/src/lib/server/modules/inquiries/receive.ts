@@ -1,4 +1,4 @@
-// Takes one submission (docs/spec/README.md chapter 8; docs/adr/0044): the values must match the
+// Takes one submission (docs/spec/README.md chapter 11; docs/adr/0044): the values must match the
 // current form exactly, then the limit per visitor, the honeypot and Turnstile have their say,
 // and the inquiry is stored together with the mails its routing rule asks for (docs/adr/0045).
 // The HTTP layer (lib/server/inquiry/http.ts) has checked the form

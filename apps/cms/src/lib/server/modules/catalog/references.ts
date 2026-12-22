@@ -1,4 +1,4 @@
-// Where the catalog is used outside itself (docs/spec/README.md chapter 4; docs/adr/0040): the
+// Where the catalog is used outside itself (docs/spec/README.md chapter 8; docs/adr/0040): the
 // blocks of pages (the Hero's selector bar, the category entry, the catalog list), catalog item
 // cards in rich text (page blocks, post bodies, item descriptions), the related items of posts
 // and menu items — live or in a working copy. What is used cannot be deleted, a block or a

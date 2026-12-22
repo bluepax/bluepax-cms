@@ -11,7 +11,7 @@ import { SEO_MANAGE, seoAction } from '#lib/server/seo-actions.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // Site verification tags (docs/adr/0023), sent to the frontend in `GET /site`. Admin only
-// (chapter 12).
+// (chapter 28).
 export const load: PageServerLoad = async ({ locals }) => {
   requirePermission(locals, SEO_MANAGE);
   return {

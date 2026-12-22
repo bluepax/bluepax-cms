@@ -1,5 +1,5 @@
 # Builds the image from deploy/Dockerfile for linux/amd64 and linux/arm64 and pushes it to GHCR,
-# see docs/spec/README.md chapter 11 ("镜像标签") and docs/adr/0015. Called by ci.yml (`edge`,
+# see docs/spec/README.md chapter 27 ("镜像标签") and docs/adr/0015. Called by ci.yml (`edge`,
 # after every push to dev that passed CI) and release.yml (version tags). Only the workflow's
 # own GITHUB_TOKEN is used. The org.opencontainers.image.source label links the package to
 # this repository.

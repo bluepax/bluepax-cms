@@ -1,5 +1,5 @@
 // @bluepax/cms-client: typed SDK of the BluePax CMS Delivery API v1 and Inquiry API v1
-// (docs/spec/README.md chapter 6, docs/adr/0013, 0044). This entry has no runtime dependency on
+// (docs/spec/README.md chapter 15, docs/adr/0013, 0044). This entry has no runtime dependency on
 // Zod; the response schemas are in `@bluepax/cms-client/contract`.
 export * from './client.ts';
 export * from './errors.ts';

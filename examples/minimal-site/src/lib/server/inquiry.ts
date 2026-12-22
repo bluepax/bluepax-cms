@@ -1,4 +1,4 @@
-// The inquiry form on this frontend's server (chapter 8; docs/adr/0045): the browser posts to
+// The inquiry form on this frontend's server (chapter 11; docs/adr/0045): the browser posts to
 // /inquiry, and this server passes the inquiry on to the CMS with the form key, the visitor's
 // address and where the visitor came from. Server-only, like the Delivery client.
 import {

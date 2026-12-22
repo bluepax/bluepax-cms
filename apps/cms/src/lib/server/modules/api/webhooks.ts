@@ -1,4 +1,4 @@
-// The webhook of the one frontend (docs/spec/README.md chapter 6; docs/adr/0022), on the "接入与
+// The webhook of the one frontend (docs/spec/README.md chapter 18; docs/adr/0022), on the "接入与
 // API" page, admins only: its URL and the "allow private addresses" switch, its secret (stored
 // encrypted, shown once), the deliveries of the last 30 days, manual resends and test events.
 // The events themselves are written by the modules (../../webhooks/outbox.ts).

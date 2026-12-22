@@ -1,4 +1,4 @@
-// Posts (docs/spec/README.md chapters 3, 4 and 6; docs/adr/0010, 0020). Each content language is
+// Posts (docs/spec/README.md chapters 6, 7 and 17; docs/adr/0010, 0020). Each content language is
 // a translation row with its own slug, title, excerpt, rich text body, key takeaways, SEO fields,
 // status and dates; cover, categories, tags and authors are shared by all languages. The status
 // is managed per language with the same rules as pages. Live data only changes when a language
@@ -890,8 +890,8 @@ function contentMediaUses(content: Pick<PostContent, 'seo' | 'body'>): MediaUse[
 }
 
 /**
- * The cover is the OG image of every language without its own (chapter 3), so it gets the
- * purpose `og`: the 1200×630 JPG that the Delivery API returns is derived from it (chapter 5).
+ * The cover is the OG image of every language without its own (chapter 6), so it gets the
+ * purpose `og`: the 1200×630 JPG that the Delivery API returns is derived from it (chapter 10).
  */
 function sharedMediaUses(shared: PostShared): MediaUse[] {
   return shared.cover
@@ -1421,7 +1421,7 @@ async function auditUnschedule(
 /**
  * The other published languages that publishing a locked language would change too, through
  * the shared fields' working copy; empty when the shared fields stay as they are. Without all of
- * them in `confirmShared`, `shared_confirm` names them (chapter 3: "影响其他已发布语言时先提示").
+ * them in `confirmShared`, `shared_confirm` names them (chapter 6: "影响其他已发布语言时先提示").
  */
 async function sharedReach(
   tx: Executor,
@@ -1445,7 +1445,7 @@ async function sharedReach(
 /**
  * Publishes a locked language: its working copy (or the version itself when it is not live)
  * together with the shared fields' working copy. When the shared changes reach other published
- * languages, those must be in `confirmShared` (chapter 3: "影响其他已发布语言时先提示"), else
+ * languages, those must be in `confirmShared` (chapter 6: "影响其他已发布语言时先提示"), else
  * `shared_confirm` names them. What must still hold is checked again (slug, categories, tags,
  * authors, media); then the content goes live, the working copies are removed and a snapshot is
  * stored. A slug change of a live address is logged here (`posts.slug_change`). This is the one
@@ -1950,7 +1950,7 @@ export async function getPostRevision(
 }
 
 /**
- * Loads a snapshot into the working copy — the language's fields and the shared ones (chapter 3:
+ * Loads a snapshot into the working copy — the language's fields and the shared ones (chapter 6:
  * rollback never changes the live version); it is reviewed and published like any edit. The same
  * checks as a save apply, so categories, tags, authors or media deleted since make it fail.
  */

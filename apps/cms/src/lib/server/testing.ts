@@ -16,7 +16,7 @@ export function testUser(key: string, permissions: Iterable<string>): AuthUser {
 }
 
 /**
- * An account with the default editor role as initialisation seeds it (chapter 3, "角色"):
+ * An account with the default editor role as initialisation seeds it (chapter 4, "角色"):
  * every content permission of every registered module, so the access tests check the role
  * that real editors get, including permissions added by later modules.
  */

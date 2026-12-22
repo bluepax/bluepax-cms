@@ -1,4 +1,4 @@
-// End-to-end test of reading content and inquiries through the Management API (chapter 6,
+// End-to-end test of reading content and inquiries through the Management API (chapter 19,
 // "Management API"; docs/adr/0049): the admin issues a token with `content:read`, ticked on
 // purpose, and reads pages, search results and the inquiries the earlier specs left. Read only:
 // no endpoint changes an inquiry. Runs after the push tests, with the inquiries module on.

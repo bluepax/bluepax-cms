@@ -12,7 +12,7 @@ import {
 import { withInquiryForm } from '#lib/server/inquiry.ts';
 import type { PageServerLoad } from './$types';
 
-// The preview route of the editors' "预览" button: `/preview?token=…` (chapter 6, checklist step
+// The preview route of the editors' "预览" button: `/preview?token=…` (chapter 20, checklist step
 // 5). hooks.server.ts answers it with `Cache-Control: no-store` and `X-Robots-Tag: noindex`.
 export const load: PageServerLoad = async ({ url, fetch, locals }) => {
   const token = url.searchParams.get('token');

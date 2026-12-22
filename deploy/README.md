@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 One instance per site: the `cms` container (admin UI, every API and the background roles in one
 Node.js process) and PostgreSQL, run with docker compose. HTTPS ends at a gateway in front of it.
-Background and decisions: chapter 9 of the [specification](../docs/spec/README.md) and
+Background and decisions: chapters 2 and 21–23 of the [specification](../docs/spec/README.md) and
 [ADR 0015](../docs/adr/0015-image-compose-and-startup.md).
 
 | File                 | Purpose                                                    |
@@ -243,7 +243,7 @@ Restore on a new server, from a file downloaded in Settings → Backups:
    instance's worker (its registration is in the backup too) until three missed heartbeats
    mark it offline. Neither affects the new instance.
 
-Try this once before you rely on it (chapter 9: a restore drill before each release).
+Try this once before you rely on it (chapter 23: a restore drill before each release).
 
 ### Off-site backup
 

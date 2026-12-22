@@ -1,4 +1,4 @@
-// Process roles, see docs/spec/README.md chapter 9: one image, and BLUEPAX_ROLES
+// Process roles, see docs/spec/README.md chapter 2: one image, and BLUEPAX_ROLES
 // decides whether this process serves the web (admin UI + APIs) and/or runs jobs.
 
 export const ROLES = ['web', 'worker'] as const;

@@ -1,4 +1,4 @@
-// When the daily backup runs (chapter 13: every day at 03:00 in the site's time zone). The
+// When the daily backup runs (chapter 25: every day at 03:00 in the site's time zone). The
 // schedule is a pg-boss schedule row; any role may write it, only worker processes act on it.
 import type { Jobs } from '../jobs.ts';
 

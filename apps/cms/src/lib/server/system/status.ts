@@ -1,4 +1,4 @@
-// The system status (docs/spec/README.md chapter 6, "健康检查"; docs/adr/0025): what
+// The system status (docs/spec/README.md chapter 19, "健康检查"; docs/adr/0025): what
 // `GET /api/manage/v1/system/status` answers and the admins' "关于" page shows. Every check is
 // worked out afresh from small, indexed reads; each has a state, the reasons for it (codes the
 // admin UI translates) and its values. The overall state is the worst check. Checks for features

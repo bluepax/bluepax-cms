@@ -1,4 +1,4 @@
-// The queues and what their jobs carry, see docs/spec/README.md chapter 9 ("接口与后台任务")
+// The queues and what their jobs carry, see docs/spec/README.md chapter 2 ("接口与后台任务")
 // and docs/adr/0019. Every background task is a pg-boss job on one of these queues; the
 // handlers only ever receive the job, never a request.
 import type { Queue } from 'pg-boss';
@@ -58,16 +58,16 @@ export const BACKUP_TIMEOUT_SECONDS = 4 * 60 * 60;
 export const PUBLISH_RETRY_LIMIT = 3;
 
 /**
- * Retries of a webhook delivery after the first attempt (chapter 13: exponential backoff, at most
+ * Retries of a webhook delivery after the first attempt (chapter 25: exponential backoff, at most
  * 8 times); the last one records the failure.
  */
 export const WEBHOOK_RETRY_LIMIT = 8;
 
-/** Seconds one webhook attempt may take in all (chapter 13: 10 s), well below the job's expiry. */
+/** Seconds one webhook attempt may take in all (chapter 25: 10 s), well below the job's expiry. */
 export const WEBHOOK_TIMEOUT_SECONDS = 10;
 
 /**
- * Retries of a mail after the first attempt (chapter 13: exponential backoff, at most 8 times);
+ * Retries of a mail after the first attempt (chapter 25: exponential backoff, at most 8 times);
  * the last one records the failure.
  */
 export const MAIL_RETRY_LIMIT = 8;
@@ -78,7 +78,7 @@ export const MAIL_TIMEOUT_SECONDS = 45;
 /** Retries of an image job after an unexpected error; the last one records the failure. */
 export const IMAGE_RETRY_LIMIT = 2;
 
-/** Image jobs a worker runs side by side unless BLUEPAX_IMAGE_CONCURRENCY says otherwise (chapter 9). */
+/** Image jobs a worker runs side by side unless BLUEPAX_IMAGE_CONCURRENCY says otherwise (chapter 2). */
 export const DEFAULT_IMAGE_CONCURRENCY = 2;
 
 /**

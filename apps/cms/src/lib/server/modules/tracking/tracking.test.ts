@@ -29,7 +29,7 @@ import {
   type TrackingInput,
 } from './settings.ts';
 
-// Chapter 8, "追踪" (docs/adr/0035): what an admin can store, what is refused, what is warned
+// Chapter 13, "追踪" (docs/adr/0035): what an admin can store, what is refused, what is warned
 // about, and what the audit log and the configuration export keep. Integration test: needs a
 // PostgreSQL server (TEST_DATABASE_URL).
 const baseUrl = process.env.TEST_DATABASE_URL;

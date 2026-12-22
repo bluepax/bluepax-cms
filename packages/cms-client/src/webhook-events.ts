@@ -1,4 +1,4 @@
-// Webhook event names and content types (docs/spec/README.md chapter 6, "Webhook 事件";
+// Webhook event names and content types (docs/spec/README.md chapter 18, "Webhook 事件";
 // docs/adr/0022), without Zod, so the runtime entry and the contract share them.
 
 /**

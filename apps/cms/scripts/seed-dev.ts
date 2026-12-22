@@ -1,4 +1,4 @@
-// Development only (docs/spec/README.md chapter 2): initialises the local database from the
+// Development only (docs/spec/README.md chapter 3): initialises the local database from the
 // fictional example config and adds a fictional admin. It is not part of the image and never
 // runs in a production deployment.
 //   pnpm --filter @bluepax/cms seed:dev

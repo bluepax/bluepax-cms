@@ -3,7 +3,7 @@
 [English](README.md) | 简体中文
 
 一个站点一个实例：`cms` 容器（管理界面、全部接口与后台角色在同一个 Node.js 进程中）加 PostgreSQL，用 docker compose
-运行，HTTPS 在前面的网关终止。背景与决策见[设计规范](../docs/spec/README.md)第 9 章与
+运行，HTTPS 在前面的网关终止。背景与决策见[设计规范](../docs/spec/README.md)第 2、21–23 章与
 [ADR 0015](../docs/adr/0015-image-compose-and-startup.md)。
 
 | 文件                 | 用途                                                  |
@@ -201,7 +201,7 @@ docker compose up -d
    那一次显示为“进行中”，直到任务超时（4 小时）后标为“中断”；worker 一栏在最初约 90 秒内还会列出原实例的
    worker（它的登记也在备份里），连续三个心跳周期没有心跳后自动视为离线。这两处都不影响新实例运行。
 
-正式依赖之前先演练一次（规范第 9 章：发版前做恢复演练）。
+正式依赖之前先演练一次（规范第 23 章：发版前做恢复演练）。
 
 ### 异地备份
 

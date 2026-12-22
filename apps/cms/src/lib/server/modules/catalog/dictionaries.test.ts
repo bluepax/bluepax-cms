@@ -54,7 +54,7 @@ import {
 } from './specs.ts';
 import { createType, deleteType, getType, listTypes, updateType } from './types.ts';
 
-// Chapter 4, catalog types, "规格定义" and the brand dictionary (docs/adr/0037): what admins can
+// Chapter 8, catalog types, "规格定义" and the brand dictionary (docs/adr/0037): what admins can
 // store, what is refused, and what keeps a definition from being deleted. Integration test:
 // needs a PostgreSQL server (TEST_DATABASE_URL).
 const baseUrl = process.env.TEST_DATABASE_URL;

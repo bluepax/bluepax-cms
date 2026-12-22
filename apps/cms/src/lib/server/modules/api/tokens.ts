@@ -1,4 +1,4 @@
-// API tokens (docs/spec/README.md chapters 6 and 9; docs/adr/0012, 0025), issued by admins on the
+// API tokens (docs/spec/README.md chapters 15, 19 and 22; docs/adr/0012, 0025), issued by admins on the
 // "接入与 API" page, of two kinds:
 // - Delivery Tokens (`bpxd_…`) for the one frontend: `delivery:read`, `events:write`.
 // - Management Tokens (`bpxm_…`) for operations and internal systems: `system:read`. They are
@@ -50,7 +50,7 @@ const SHOWN_LENGTH = 11;
 export const MAX_ACTIVE_TOKENS = 10;
 /** Expiry choices of the form, in days; null never expires. */
 export const TOKEN_EXPIRY_DAYS = [30, 90, 365] as const;
-/** By default a Delivery Token can do what the frontend needs (chapter 6). */
+/** By default a Delivery Token can do what the frontend needs (chapter 15). */
 export const DEFAULT_SCOPES: readonly DeliveryScope[] = DELIVERY_SCOPES;
 /** `last_used_at` is written at most this often per token. */
 const LAST_USED_INTERVAL_MS = 60_000;

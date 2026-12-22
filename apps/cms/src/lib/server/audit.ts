@@ -1,4 +1,4 @@
-// Audit log (chapter 9): logins, permissions, settings, publishing, deletions, tokens, storage.
+// Audit log (chapter 22): logins, permissions, settings, publishing, deletions, tokens, storage.
 import { schema, type Database, type Executor } from '@bluepax/db';
 import { desc, eq, lt } from 'drizzle-orm';
 

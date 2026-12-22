@@ -1,4 +1,4 @@
-// The admin home (chapter 3, "仪表盘"; docs/adr/0050): which cards and reminders each account
+// The admin home (chapter 5, "仪表盘"; docs/adr/0050): which cards and reminders each account
 // sees, modules that are off, the order of both presets, empty instances, limits and order,
 // several languages of one item, where each state lands, honeypot and spam inquiries, and that
 // every number equals the list it links to. Integration test: needs a PostgreSQL server

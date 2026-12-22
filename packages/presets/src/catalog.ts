@@ -1,5 +1,5 @@
-// The `catalog` section of the instance configuration (docs/spec/README.md chapter 2, "目录";
-// chapter 4; docs/adr/0037): the catalog types, the categories an instance starts with, the spec
+// The `catalog` section of the instance configuration (docs/spec/README.md chapter 3, "目录";
+// chapter 8; docs/adr/0037): the catalog types, the categories an instance starts with, the spec
 // dictionary with its options and scopes, and the brand dictionary with its switch. They are
 // definitions of the instance, so a config file rebuilds them; catalog items, covers, logos and
 // the categories' descriptions and SEO fields are content and are entered in the admin.

@@ -19,7 +19,7 @@
     sourceText,
   } from './check-texts.ts';
 
-  // "前台源站检查" of chapter 5 (docs/adr/0031): which pages are read, an optional list of pages,
+  // "前台源站检查" of chapter 10 (docs/adr/0031): which pages are read, an optional list of pages,
   // the progress of a running check, the latest finished one (where the frontend's media come
   // from and the addresses with problems) and the earlier ones.
   let {

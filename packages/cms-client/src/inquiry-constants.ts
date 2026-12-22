@@ -1,4 +1,4 @@
-// Names of the Inquiry API (docs/spec/README.md chapters 6 and 8; docs/adr/0044), without Zod, so
+// Names of the Inquiry API (docs/spec/README.md chapters 11 and 15; docs/adr/0044), without Zod, so
 // the runtime entry and the contract share them.
 
 /** Path prefix of the Inquiry API on the CMS. */

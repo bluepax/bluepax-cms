@@ -1,4 +1,4 @@
-// Chapter 3 and 12: editors use the media library but not the storage settings, in the UI and
+// Chapter 4 and 28: editors use the media library but not the storage settings, in the UI and
 // through the API. Every media page load, form action and endpoint is called as a user who
 // lacks the permission and must answer 403 before it touches the database; without a session
 // they redirect to the login page.

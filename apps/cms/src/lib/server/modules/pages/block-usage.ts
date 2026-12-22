@@ -1,4 +1,4 @@
-// How many page language versions use blocks that need an optional module (chapter 3, "模块
+// How many page language versions use blocks that need an optional module (chapter 4, "模块
 // 开关"; docs/adr/0035): asked before the module is switched off, since those blocks stay in the
 // content but are no longer given out.
 import type { ModuleId, ModuleRegistry } from '@bluepax/core';
@@ -46,7 +46,7 @@ export async function blockUsage(
 
 /**
  * Language versions of pages that hold a block of one of the given types, in the stored content
- * or in a working copy: asked before those types leave the available blocks (chapter 3, "模块
+ * or in a working copy: asked before those types leave the available blocks (chapter 4, "模块
  * 开关"; docs/adr/0037). A language with the block in both counts once.
  */
 export async function blockTypeUsage(db: Executor, types: readonly string[]): Promise<number> {

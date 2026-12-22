@@ -1,4 +1,4 @@
-// Regions and their offices (docs/spec/README.md chapter 4, "区域与分部"; docs/adr/0036). Site
+// Regions and their offices (docs/spec/README.md chapter 9, "区域与分部"; docs/adr/0036). Site
 // data of the regions module: entered by admins, live once saved, not part of the config file
 // or a seed. The relation types offices choose from are the `regions` section of the instance
 // configuration. Every change is audited and announced as `regions.updated`.

@@ -1,4 +1,4 @@
-// Automatic entries of the redirect table (docs/spec/README.md chapters 3 and 6, docs/adr/0023),
+// Automatic entries of the redirect table (docs/spec/README.md chapter 16, docs/adr/0023),
 // written in the transaction of the change that causes them:
 //
 // - a live address moves (a slug at publication or on saving a category, tag or public author;

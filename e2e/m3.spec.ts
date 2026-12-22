@@ -1,4 +1,4 @@
-// End-to-end tests of the M3 items (chapter 12, docs/adr/0026–0032), against the same instance
+// End-to-end tests of the M3 items (chapter 28, docs/adr/0026–0032), against the same instance
 // as m1.spec.ts and m2.spec.ts. R2 is the S3 emulator (deploy/dev/compose.yaml, the CI service
 // `s3`): without TEST_S3_ENDPOINT the R2 tests are skipped.
 import { spawn } from 'node:child_process';

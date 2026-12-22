@@ -53,7 +53,7 @@ pnpm add @bluepax/cms-client@beta
 ```
 
 详见 [SDK 说明](packages/cms-client/README.zh-CN.md)、只依赖它的[最小 SvelteKit 示例前台](examples/minimal-site/README.zh-CN.md)
-与[设计规范](docs/spec/README.md)第 6 章。
+与[设计规范](docs/spec/README.md)第 15–20 章。
 
 ## 文档
 

@@ -1,4 +1,4 @@
-// Navigation and footer menus (docs/spec/README.md chapters 3 and 4). Pages are flat; the
+// Navigation and footer menus (docs/spec/README.md chapters 4 and 7). Pages are flat; the
 // site hierarchy is expressed by nesting menu items. Items link to a page, a post category, a
 // post, or a catalog type, category or item (docs/adr/0040) — their address per language
 // follows the route templates — or to a frontend path or a URL.

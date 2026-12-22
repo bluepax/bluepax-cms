@@ -1,4 +1,4 @@
-// The post categories of the instance configuration (chapter 2, "文章：预置分类"; docs/adr/0010).
+// The post categories of the instance configuration (chapter 3, "文章：预置分类"; docs/adr/0010).
 // An instance starts with the categories of its config file or preset; the export writes the
 // current categories back in the same format, so a fresh instance gets the same ones. Only the
 // names and slugs belong to the configuration; descriptions and SEO fields are content.

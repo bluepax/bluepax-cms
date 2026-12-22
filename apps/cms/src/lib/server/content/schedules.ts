@@ -1,4 +1,4 @@
-// Scheduled publications (docs/spec/README.md chapter 3, "定时发布"; docs/adr/0021). A row in
+// Scheduled publications (docs/spec/README.md chapter 6, "定时发布"; docs/adr/0021). A row in
 // `publish_schedules` per item and language says when it is published and which pg-boss job on
 // the `publish` queue does it. The job only carries the row's ID: when it runs, the module's own
 // publish function (publishPage / publishPost, the one publish path of docs/adr/0020) claims the

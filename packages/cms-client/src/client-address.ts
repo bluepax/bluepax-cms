@@ -1,4 +1,4 @@
-// The visitor's address behind Cloudflare or not (docs/spec/README.md chapter 9, "网关要求";
+// The visitor's address behind Cloudflare or not (docs/spec/README.md chapter 21, "网关要求";
 // docs/adr/0052). One rule for the CMS and every frontend: `CF-Connecting-IP` counts only when
 // the address the request came from is one of Cloudflare's, so a request that did not pass
 // through Cloudflare cannot name its own address. No runtime dependency: addresses are parsed

@@ -1,4 +1,4 @@
-// Process startup, see docs/spec/README.md chapter 9 ("启动顺序") and docs/adr/0015, 0019:
+// Process startup, see docs/spec/README.md chapter 21 ("启动顺序") and docs/adr/0015, 0019:
 // take the advisory lock, back up the database when migrations are pending, apply them,
 // install or upgrade the job queue's schema, release the lock, then start the configured
 // roles. Any failure throws, so the process exits before adapter-node listens and never
@@ -80,7 +80,7 @@ export function uploadsDir(): string {
   return BLUEPAX_UPLOADS_DIR ?? DEFAULT_LOCAL_ROOT;
 }
 
-/** Local media storage (chapter 5); the primary copy of every media file. */
+/** Local media storage (chapter 10); the primary copy of every media file. */
 export function getStorage(): StorageDriver {
   storage ??= createLocalDriver({ root: uploadsDir(), publicBaseUrl: UPLOADS_PATH });
   return storage;
@@ -177,7 +177,7 @@ async function initializeFromConfigFile(): Promise<void> {
   });
 }
 
-/** Smallest BODY_SIZE_LIMIT that fits the default video upload limit (chapter 13). */
+/** Smallest BODY_SIZE_LIMIT that fits the default video upload limit (chapter 25). */
 const MIN_BODY_SIZE_LIMIT = 200 * 1024 * 1024;
 
 /** Settings adapter-node reads itself and a production instance cannot do without. */

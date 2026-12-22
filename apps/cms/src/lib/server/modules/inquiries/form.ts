@@ -1,5 +1,5 @@
 // The inquiry form as `GET /site` gives it and the Inquiry API checks it (docs/spec/README.md
-// chapter 8, "表单字段"; docs/adr/0044), made from the `inquiries` section of the configuration.
+// chapter 11, "表单字段"; docs/adr/0044), made from the `inquiries` section of the configuration.
 // The schema holds no texts, so it is the same in every language, and its hash is the version
 // of the form: what changes an answer's validity changes the version, a corrected label does not.
 import { createHash } from 'node:crypto';

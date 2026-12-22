@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# BluePax CMS image (ghcr.io/bluepax/bluepax-cms), see docs/spec/README.md chapters 9–11 and
+# BluePax CMS image (ghcr.io/bluepax/bluepax-cms), see docs/spec/README.md chapters 2, 21, 26 and 27 and
 # docs/adr/0015. Build from the repository root:
 #   docker build -f deploy/Dockerfile -t bluepax-cms:local \
 #     --build-arg BLUEPAX_BUILD="$(git rev-list --count --first-parent HEAD)" \
@@ -22,11 +22,11 @@ COPY . .
 # docs/adr/0004) with the registry's metadata.
 RUN --mount=type=cache,id=bluepax-pnpm,target=/pnpm,sharing=locked \
     pnpm install --frozen-lockfile --store-dir /pnpm/store --cache-dir /pnpm/cache
-# Build information (chapter 11): shown on the admin's About page and by GET /api/health.
+# Build information (chapter 27): shown on the admin's About page and by GET /api/health.
 ARG BLUEPAX_VERSION BLUEPAX_BUILD BLUEPAX_COMMIT BLUEPAX_BUILT_AT
 RUN pnpm --filter @bluepax/cms build
 
-# ---- deps: production dependencies only (chapter 10), installed for the target platform: sharp
+# ---- deps: production dependencies only (chapter 26), installed for the target platform: sharp
 # and argon2 ship prebuilt native binaries per platform and C library.
 FROM node:26-alpine3.24 AS deps
 ARG PNPM_VERSION

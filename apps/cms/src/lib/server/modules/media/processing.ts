@@ -1,4 +1,4 @@
-// Derived files made by the worker, see docs/spec/README.md chapter 5 ("媒体处理") and
+// Derived files made by the worker, see docs/spec/README.md chapter 10 ("媒体处理") and
 // docs/adr/0028. Changes to the library only mark an item `pending` (library.ts,
 // `requestDerived`); the worker's hand-over sends each such item a job on the `image` queue,
 // and the job makes whatever the item lacks: responsive AVIF / WebP variants, the OG image and

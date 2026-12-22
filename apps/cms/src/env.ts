@@ -1,4 +1,4 @@
-// Environment variables, see docs/spec/README.md chapter 9. Secrets only come from here.
+// Environment variables, see docs/spec/README.md chapter 21. Secrets only come from here.
 // Secrets are optional at build time and checked at startup (docs/adr/0005).
 import { defineEnvVars } from '@sveltejs/kit/env';
 import { z } from 'zod';
@@ -25,12 +25,12 @@ export const variables = defineEnvVars({
   },
   BLUEPAX_INSTALL_TOKEN: {
     description:
-      'One-time install token the setup wizard asks for, at least 16 characters (chapter 2)',
+      'One-time install token the setup wizard asks for, at least 16 characters (chapter 3)',
     schema: z.string().min(16, 'must be at least 16 characters').optional(),
   },
   BLUEPAX_CONFIG_FILE: {
     description:
-      'Instance config (YAML) that initialises an empty instance unattended at startup (chapter 2)',
+      'Instance config (YAML) that initialises an empty instance unattended at startup (chapter 3)',
     schema: (value) => value || undefined,
   },
   BLUEPAX_ROLES: {
@@ -41,19 +41,19 @@ export const variables = defineEnvVars({
   },
   BLUEPAX_UPLOADS_DIR: {
     description:
-      'Root folder of the local media storage (chapter 5); defaults to /data/uploads, the uploads volume',
+      'Root folder of the local media storage (chapter 10); defaults to /data/uploads, the uploads volume',
     schema: (value) => value || undefined,
   },
   BLUEPAX_BACKUPS_DIR: {
     description:
-      'Folder for database backups (chapter 9): before migrations, daily and manual; defaults to ' +
+      'Folder for database backups (chapter 23): before migrations, daily and manual; defaults to ' +
       '/data/backups, the backups volume. Without it `vite dev` takes no backups at all',
     schema: (value) => value || undefined,
   },
   BLUEPAX_IMAGE_CONCURRENCY: {
     description:
       'Image jobs (derived files of media) a worker process runs side by side, 1–16 (default 2, ' +
-      "chapter 9). Above 4, raise UV_THREADPOOL_SIZE too: sharp works in libuv's thread pool",
+      "chapter 2). Above 4, raise UV_THREADPOOL_SIZE too: sharp works in libuv's thread pool",
     schema: z
       .string()
       .regex(/^\d+$/, 'must be a whole number')

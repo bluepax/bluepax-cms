@@ -1,4 +1,4 @@
-// The catalog in the Delivery API (docs/spec/README.md chapter 6, "目录接口"; chapter 12:
+// The catalog in the Delivery API (docs/spec/README.md chapter 17, "目录接口"; chapter 28:
 // "目录接口按规格筛选、型号匹配"; docs/adr/0039): `/catalog/{type}/categories`, `/items` with the
 // spec and brand filters, `/items/{slug}`, the preview of an item, and the catalog in `/site`,
 // `/routes/resolve`, `/search`, the sitemap and llms.txt. Needs a PostgreSQL server
@@ -1089,7 +1089,7 @@ describe.skipIf(!baseUrl)('delivery catalog', { timeout: 60_000 }, () => {
           { '@type': 'PropertyValue', name: 'Material', value: 'Steel' },
         ]),
       });
-      // No price, no offer (chapter 6: the catalog shows no prices).
+      // No price, no offer (chapter 17: the catalog shows no prices).
       expect(JSON.stringify(page)).not.toMatch(/offers|price/i);
       expect(page.breadcrumb).toMatchObject({
         '@type': 'BreadcrumbList',

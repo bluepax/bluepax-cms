@@ -1,5 +1,5 @@
 // The visitor's address of a request and Cloudflare's address ranges (docs/spec/README.md
-// chapter 9, "网关要求"; docs/adr/0052). The rule itself is `resolveClientAddress` of
+// chapter 21, "网关要求"; docs/adr/0052). The rule itself is `resolveClientAddress` of
 // @bluepax/cms-client, shared with every frontend. Here: the ranges this process judges by —
 // those shipped with the version until the stored ones are read —, the worker's daily read of
 // Cloudflare's official list, and what `GET /network` and the system status say about them.

@@ -1,4 +1,4 @@
-// Where a webhook may be sent (docs/spec/README.md chapter 6, "投递地址"; docs/adr/0022): http or
+// Where a webhook may be sent (docs/spec/README.md chapter 18, "投递地址"; docs/adr/0022): http or
 // https only, and never to an address the CMS's network position would make dangerous (SSRF).
 // The host is resolved once per attempt, every address it resolves to is checked, and the
 // connection uses only the checked addresses, so a DNS answer that changes between the check and
