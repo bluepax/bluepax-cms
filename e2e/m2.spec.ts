@@ -6,7 +6,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
-import { systemStatusSchema } from '../packages/cms-client/src/manage.ts';
+import type { Network } from '../packages/cms-client/src/contract.ts';
+import { systemStatusSchema, type SystemStatus } from '../packages/cms-client/src/manage.ts';
 import { createPool } from '../packages/db/src/index.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
@@ -1060,6 +1061,42 @@ test('the admin issues a Management Token that reads the system status, and noth
   await expect(card.getByText('Database', { exact: true })).toBeVisible();
   await expect(card.getByText('Background worker', { exact: true })).toBeVisible();
   await expect(card.getByText(/^Answered in [\d.]+ ms$/)).toBeVisible();
+
+  // The visitor's address (docs/adr/0052). The browser connects straight to the CMS, so the
+  // address is the machine's own, with the hint for a gateway that reports nothing; no worker
+  // here reaches Cloudflare, so the ranges are the shipped ones.
+  const visitor = card.getByRole('listitem').filter({ hasText: 'Visitor address' });
+  await expect(visitor).toContainText(
+    /This request did not come through Cloudflare\. Your address as seen here: (127\.0\.0\.1|::1)/,
+  );
+  await expect(visitor).toContainText('The address seen is a private one');
+  await expect(visitor).toContainText(/the list shipped with this version, entries: \d+/);
+  await expect(visitor).toContainText('OK');
+  // A CF-Connecting-IP that Cloudflare did not send is not believed: neither on the page…
+  await page.setExtraHTTPHeaders({ 'cf-connecting-ip': '203.0.113.7', 'cf-ray': 'e2e-SJC' });
+  await page.reload();
+  await expect(visitor).toContainText(/Your address as seen here: (127\.0\.0\.1|::1)/);
+  await expect(card).not.toContainText('203.0.113.7');
+  await page.setExtraHTTPHeaders({});
+  // …nor by the API.
+  const forged = await page.request.get(`${E2E.cms}/api/manage/v1/system/status`, {
+    headers: { authorization: `Bearer ${token}`, 'cf-connecting-ip': '203.0.113.7' },
+  });
+  const { clientAddress } = ((await forged.json()) as SystemStatus).checks;
+  expect(clientAddress).toMatchObject({
+    status: 'ok',
+    reasons: ['private_address'],
+    viaCloudflare: false,
+    ranges: { source: 'builtin', updatedAt: null },
+  });
+  expect(clientAddress.address).toMatch(/^(127\.0\.0\.1|::1)$/);
+  // Frontends read the same ranges.
+  const network = await page.request.get(`${E2E.cms}/api/delivery/v1/network`, {
+    headers: { authorization: `Bearer ${seoToken}` },
+  });
+  expect(network.status()).toBe(200);
+  expect(((await network.json()) as Network).cloudflare).toMatchObject({ source: 'builtin' });
+  expect(((await network.json()) as Network).cloudflare.ranges).toContain('173.245.48.0/20');
 
   // Revoked, it is refused at once.
   await page.goto('/integration');
