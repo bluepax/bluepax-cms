@@ -155,7 +155,7 @@
   "status_reason_low_space": "Low disk space: under 10% or 2 GB free (failing under 5% or 1 GB).",
   "status_reason_unavailable": "The disk space cannot be read.",
   "status_reason_failed_deliveries": "Webhook deliveries failed in the last 24 hours; see Integration & API.",
-  "status_reason_failed_inquiry_deliveries": "Some inquiry pushes failed in the last 24 hours; see Inquiries → Pushes.",
+  "status_reason_failed_inquiry_deliveries": "Some inquiry pushes failed in the last 24 hours and have not been sent again successfully; see Inquiries → Pushes.",
   "status_reason_failed_mails": "Mails failed to send in the last 24 hours; see Settings → Email.",
   "status_reason_not_enabled": "R2 mirroring is off; files are stored on this server only.",
   "status_reason_backfilling": "Files from before mirroring was enabled are being copied to R2.",

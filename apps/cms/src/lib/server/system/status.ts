@@ -33,7 +33,7 @@ import { activeModules } from '../instance.ts';
 import { mailCounts } from '../mail/log.ts';
 import { mailEnabled } from '../mail/outbox.ts';
 import { webhookState } from '../modules/api/webhooks.ts';
-import { pushCounts } from '../modules/inquiries/webhooks/addresses.ts';
+import { failedInquiryDeliveries, pushCounts } from '../modules/inquiries/webhooks/addresses.ts';
 import { mirrorState, mirrorStats } from '../modules/media/mirror.ts';
 import { checkRunning, latestFinishedCheck } from '../modules/media/origin-check.ts';
 import { mediaDistribution } from '../modules/media/origin.ts';
@@ -366,7 +366,7 @@ async function diskCheck(deps: StatusDeps): Promise<DiskCheck> {
 /** With the pushes of inquiries while that module is on (docs/adr/0048). */
 async function webhooksCheck(deps: StatusDeps, since: Date): Promise<WebhooksCheck> {
   const { db } = deps;
-  const [{ configured }, rows, inquiries] = await Promise.all([
+  const [{ configured }, rows, pushes] = await Promise.all([
     webhookState(db),
     db
       .select({
@@ -377,15 +377,20 @@ async function webhooksCheck(deps: StatusDeps, since: Date): Promise<WebhooksChe
       .where(gte(schema.webhookDeliveries.createdAt, since))
       .groupBy(schema.webhookDeliveries.status),
     activeModules(db, deps.registry).then((active) =>
-      active.has('inquiries') ? pushCounts(db, since) : null,
+      active.has('inquiries')
+        ? Promise.all([pushCounts(db, since), failedInquiryDeliveries(db, since)])
+        : null,
     ),
   ]);
   const last24h = { delivered: 0, failed: 0, pending: 0 };
   for (const row of rows) last24h[row.status] = row.n;
   const findings = new Findings<WebhooksCheck['reasons'][number]>();
   if (last24h.failed > 0) findings.add('warn', 'failed_deliveries');
-  if (inquiries && inquiries.last24h.failed > 0) findings.add('warn', 'failed_inquiry_deliveries');
-  return { ...findings, configured, last24h, inquiries };
+  // Only failures somebody still has to deal with warn: the count of the inquiry list's and the
+  // dashboard's notice. A push sent again and delivered, or stopped by an admin, stays in
+  // `last24h.failed` as what happened (docs/adr/0051).
+  if (pushes && pushes[1] > 0) findings.add('warn', 'failed_inquiry_deliveries');
+  return { ...findings, configured, last24h, inquiries: pushes ? pushes[0] : null };
 }
 
 /** Without SMTP settings no mail is written: nothing to warn about (docs/adr/0043). */

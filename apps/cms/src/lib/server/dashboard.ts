@@ -496,7 +496,10 @@ async function reminders(input: DashboardInput, inquiriesOn: boolean): Promise<R
     if (can(user, 'site.manage') && !(await mailEnabled(db))) found.push({ kind: 'mail_off' });
     if (can(user, INQUIRIES_MANAGE)) {
       if (await defaultRuleEmpty(db)) found.push({ kind: 'nobody_told' });
-      const failed = await failedInquiryDeliveries(db, input.now);
+      const failed = await failedInquiryDeliveries(
+        db,
+        new Date((input.now ?? new Date()).getTime() - 24 * 60 * 60 * 1000),
+      );
       if (failed > 0) found.push({ kind: 'push_failed', count: failed });
     }
   }

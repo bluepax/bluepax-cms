@@ -149,6 +149,9 @@
 `webhooks` 一项加 `inquiries`：启用的地址数与最近 24 小时的送达 / 失败 / 等待数（测试不算）；有失败时 `warn`，原因
 `failed_inquiry_deliveries`。`inquiries` 模块关闭时为 `null`。只加字段，不改原有的含义（[0025](0025-management-api-and-system-status.md)）。
 
+2026-12-22 补记：是否 `warn` 改为只看还要人处理的失败推送（与询盘列表的提醒同一个计数），重发送达后警告随即消失；
+三个数不变。见 [0051](0051-m4-acceptance.md) 的线上环节补记。
+
 ## 留给后面的
 
 - **第 8 项（Management API 读写询盘）**：推送与 API 无关，API 改状态（例如把垃圾改回）若要“救回”询盘，必须走 `updateInquiry`，

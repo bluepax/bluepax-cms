@@ -155,7 +155,7 @@
   "status_reason_low_space": "磁盘剩余空间不足：低于 10% 或 2 GB（低于 5% 或 1 GB 为故障）。",
   "status_reason_unavailable": "读不到磁盘信息。",
   "status_reason_failed_deliveries": "最近 24 小时有投递失败的 Webhook，详情见“接入与 API”。",
-  "status_reason_failed_inquiry_deliveries": "最近 24 小时有推送失败的询盘，详情见“询盘 → 推送”。",
+  "status_reason_failed_inquiry_deliveries": "最近 24 小时有推送失败、还没有重发成功的询盘，详情见“询盘 → 推送”。",
   "status_reason_failed_mails": "最近 24 小时有邮件发送失败，详情见“设置 → 邮件”。",
   "status_reason_not_enabled": "没有启用 R2 镜像，文件只存放在本服务器。",
   "status_reason_backfilling": "正在把启用镜像前就有的文件复制到 R2。",
