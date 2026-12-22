@@ -10,6 +10,7 @@ export * from './webhooks.ts';
 export * from './inquiry-client.ts';
 export * from './inquiry-form.ts';
 export * from './attribution.ts';
+export * from './client-address.ts';
 export * from './json-ld.ts';
 export * from './routes.ts';
 export * from './blocks.ts';
@@ -51,6 +52,7 @@ export type {
   Media,
   MediaVariant,
   NavItem,
+  Network,
   OgImage,
   Page,
   Post,

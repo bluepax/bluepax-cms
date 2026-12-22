@@ -38,6 +38,7 @@ export const DELIVERY_ENDPOINTS = {
   },
   getCatalogItem: { path: '/catalog/{type}/items/{slug}', query: ['locale'] },
   getBlockSchemas: { path: '/schema/blocks', query: [] },
+  getNetwork: { path: '/network', query: [] },
   getPreview: { path: '/preview/{token}', query: [] },
   getSitemapIndex: { path: '/seo/sitemap', query: [] },
   getSitemapSegment: { path: '/seo/sitemap/{type}', query: ['page'] },

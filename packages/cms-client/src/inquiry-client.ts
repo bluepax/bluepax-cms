@@ -25,7 +25,8 @@ export interface InquiryClientOptions {
 /** Who submits, as the frontend's server sees them. */
 export interface InquiryVisitor {
   /**
-   * The visitor's address: `CF-Connecting-IP` behind Cloudflare, otherwise the one the gateway
+   * The visitor's address, as `createClientAddressResolver` finds it: the one Cloudflare
+   * reports for requests from Cloudflare's addresses, otherwise the one the gateway
    * reports. Limits and Turnstile go by it, so never pass the frontend server's own.
    */
   ip: string;

@@ -189,6 +189,20 @@ export const regionListSchema = z
   })
   .meta({ id: 'RegionList' });
 
+export const networkSchema = z
+  .object({
+    cloudflare: z.object({
+      ranges: z
+        .array(z.string())
+        .describe("Cloudflare's address ranges (CIDR), the China Network's included"),
+      source: z
+        .enum(['official', 'builtin'])
+        .describe('Read from Cloudflare by the CMS, or the list shipped with its version'),
+      updatedAt: nullableDate.describe('When the CMS read them from Cloudflare'),
+    }),
+  })
+  .meta({ id: 'Network' });
+
 export const blockSchema = z
   .object({
     id: z.uuid(),
@@ -1040,6 +1054,7 @@ export type RelationTypeOption = z.infer<typeof relationTypeSchema>;
 export type RegionalOffice = z.infer<typeof regionalOfficeSchema>;
 export type Region = z.infer<typeof regionSchema>;
 export type RegionList = z.infer<typeof regionListSchema>;
+export type Network = z.infer<typeof networkSchema>;
 export type CatalogTypeRef = z.infer<typeof catalogTypeRefSchema>;
 export type CatalogCategoryRef = z.infer<typeof catalogCategoryRefSchema>;
 export type CatalogBrand = z.infer<typeof catalogBrandSchema>;
