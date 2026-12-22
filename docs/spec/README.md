@@ -517,13 +517,13 @@ bluepax-cms/
 │  ├─ minimal-site/        # 最小 SvelteKit 前台
 │  └─ config/              # corporate.yaml、blog.yaml
 ├─ deploy/                 # docker-compose、.env.example、网关示例
-├─ docs/                   # 使用文档；docs/spec/（本规范）、docs/adr/（架构决策）
+├─ docs/                   # 架构说明、前台接入指南；docs/spec/（本规范）、docs/adr/（架构决策）、docs/acceptance/（验收记录）
 └─ .github/
 ```
 
 **仓库文件清单**
 
-- `README.md` / `README.zh-CN.md`：定位、截图、快速开始（compose 一条命令起实例）、前台接入链接。
+- `README.md` / `README.zh-CN.md`：定位、截图、系统构成、项目结构、快速开始（compose 一条命令起实例）、前台接入步骤与各文档的链接。
 - `LICENSE`（MIT）、`THIRD_PARTY_NOTICES.md`（CI 生成）。
 - `CONTRIBUTING.md`：开发环境、分支与提交规范（第 27 章）、DCO 签名（`git commit -s`）。
 - `CODE_OF_CONDUCT.md`（Contributor Covenant 2.1）、`SECURITY.md`（私下报告渠道：GitHub Security Advisories）。
