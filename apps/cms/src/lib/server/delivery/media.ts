@@ -1,4 +1,4 @@
-// Media in Delivery responses (docs/spec/README.md chapter 6: absolute URLs at the current
+// Media in Delivery responses (docs/spec/README.md chapter 15: absolute URLs at the current
 // distribution origin, size, alt per language and derived files; docs/adr/0012). Local URLs start
 // with the CMS's public origin; with R2 as the origin, each file synced there gets its R2 URL
 // (docs/adr/0030).
@@ -85,7 +85,7 @@ export class MediaLoader {
 }
 
 /**
- * The OG image of a media item (chapter 5: always the derived 1200×630 JPG). An image saved
+ * The OG image of a media item (chapter 10: always the derived 1200×630 JPG). An image saved
  * before it was used as an OG image may not have one yet; then the original stands in.
  */
 export function ogImageOf(media: Media | null, locale: string): OgImage | null {

@@ -1,4 +1,4 @@
-// Settings of the seo module (docs/spec/README.md chapters 3 and 6, docs/adr/0023), entered in
+// Settings of the seo module (docs/spec/README.md chapters 4 and 17, docs/adr/0023), entered in
 // the admin only and stored as `seo.*` settings rows like the site data:
 //
 // - `seo.defaults` — the default description per content language and the default share
@@ -26,7 +26,7 @@ import { InvalidInputError, localized, mergeLocalized, parseInput } from '../sit
 
 /** Permission of the redirects, the 404 log, the defaults and the previews (editors too). */
 export const SEO_EDIT = 'seo.edit';
-/** Permission of robots and the verification tags (admins only, chapter 12). */
+/** Permission of robots and the verification tags (admins only, chapter 28). */
 export const SEO_MANAGE = 'seo.manage';
 
 /**

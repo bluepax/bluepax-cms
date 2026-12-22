@@ -1,4 +1,4 @@
-// Route templates (docs/spec/README.md chapter 6, "路由模板"; docs/adr/0011). The CMS builds every
+// Route templates (docs/spec/README.md chapter 16, "路由模板"; docs/adr/0011). The CMS builds every
 // frontend address from them (canonical URLs, hreflang, sitemap, RSS, llms.txt, internal links,
 // webhook paths) and resolves paths with them; the frontend implements its routes from the same
 // templates, which `GET /site` delivers. They live in the `frontend` configuration section.
@@ -27,7 +27,7 @@ export const ROUTE_KINDS = [
 export type RouteKind = (typeof ROUTE_KINDS)[number];
 export type RouteTemplates = Readonly<Record<RouteKind, string>>;
 
-/** Defaults of chapter 6; the corporate and blog presets use the same ones. */
+/** Defaults of chapter 16; the corporate and blog presets use the same ones. */
 export const DEFAULT_ROUTE_TEMPLATES: RouteTemplates = {
   home: '/{locale}',
   page: '/{locale}/{slug}',
@@ -183,7 +183,7 @@ function sharedAddress(a: string[], ka: RouteKind, b: string[], kb: RouteKind): 
 }
 
 /**
- * Checks the templates (chapter 6): `{locale}` first, the placeholders the content has, fixed
+ * Checks the templates (chapter 16): `{locale}` first, the placeholders the content has, fixed
  * segments that are slugs, and no two templates that can produce the same address. Fixed
  * segments are reserved slugs, so a page or post `{slug}` never takes one; categories, tags and
  * authors are not checked against reserved slugs, so their `{slug}` can. Catalog type keys are
@@ -223,7 +223,7 @@ export function routeTemplateIssues(templates: RouteTemplates): RouteTemplateIss
 
 /**
  * Fixed segments of the templates, e.g. `blog` and `authors`. They are reserved slugs
- * (chapter 6: "模板中的固定段自动加入保留 slug"), so no page or post can take their address.
+ * (chapter 16: "模板中的固定段自动加入保留 slug"), so no page or post can take their address.
  */
 export function routeFixedSegments(templates: RouteTemplates = DEFAULT_ROUTE_TEMPLATES): string[] {
   const segments = new Set<string>();
@@ -236,7 +236,7 @@ export function routeFixedSegments(templates: RouteTemplates = DEFAULT_ROUTE_TEM
 }
 
 // Frontends fill templates with the same function, so it lives in the published SDK
-// (docs/adr/0013): the address a template gives, e.g. `/zh-cn/blog/hello` (chapter 6: always
+// (docs/adr/0013): the address a template gives, e.g. `/zh-cn/blog/hello` (chapter 16: always
 // lowercase).
 export { routePath, type RouteValues } from '@bluepax/cms-client/routes';
 

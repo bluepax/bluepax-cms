@@ -1,4 +1,4 @@
-// Build information injected at build time, see docs/spec/README.md chapter 11.
+// Build information injected at build time, see docs/spec/README.md chapter 27.
 // CI passes the values explicitly (on main the build number comes from the merged dev
 // commit); local builds fall back to git.
 import { execFileSync } from 'node:child_process';

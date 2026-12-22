@@ -31,7 +31,7 @@ import { blockTypeUsage } from './modules/pages/block-usage.ts';
 import { createPage, pagesSetup, saveTranslation } from './modules/pages/pages.ts';
 import { InvalidInputError } from './modules/site/values.ts';
 
-// Chapter 3, "模块开关" (docs/adr/0037): the available blocks. A module's blocks join the list
+// Chapter 4, "模块开关" (docs/adr/0037): the available blocks. A module's blocks join the list
 // when an admin first switches it on; after that the admin ticks them on the modules page.
 // Unticking blocks that are given out and in use asks first, and the pages API follows the
 // ticks. Integration test: needs a PostgreSQL server (TEST_DATABASE_URL).

@@ -1,4 +1,4 @@
-// Delivery endpoints of the posts module (docs/spec/README.md chapter 6; docs/adr/0010, 0012):
+// Delivery endpoints of the posts module (docs/spec/README.md chapter 17; docs/adr/0010, 0012):
 // `/posts`, `/posts/{slug}`, `/post-categories`, `/tags`, `/authors`, `/authors/{slug}`. Only
 // published languages; a category, tag or author exists in a language when it has a
 // translation there, so references without one are left out (no fallback to other languages).
@@ -641,7 +641,7 @@ async function authorItems(
   return items;
 }
 
-/** Authors exist on the frontend only with a public author page (chapter 6). */
+/** Authors exist on the frontend only with a public author page (chapter 16). */
 const publicAuthors = (locale: string) =>
   and(eq(aut.locale, locale), eq(schema.authors.publicPage, true));
 

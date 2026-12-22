@@ -1,4 +1,4 @@
-// Inquiry API v1 (docs/spec/README.md chapter 6, docs/adr/0044): every request goes through
+// Inquiry API v1 (docs/spec/README.md chapter 15, docs/adr/0044): every request goes through
 // handleInquiryRequest, which checks the module, the form key and the limits.
 import { clientIp } from '#lib/server/http.ts';
 import { handleInquiryRequest } from '#lib/server/inquiry/http.ts';

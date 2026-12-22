@@ -29,7 +29,7 @@ import {
 import { SITE_PERMISSION, siteAction } from '#lib/server/site-actions.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
-// "设置 → 备份" (chapter 9, "备份与可观测"; docs/adr/0019, 0032): the switch, schedule and
+// "设置 → 备份" (chapter 23, "备份与可观测"; docs/adr/0019, 0032): the switch, schedule and
 // retention, the off-site backup, the backup files and the latest results. Admin only, like every
 // settings page, and the backups have a permission of their own: downloading one hands out the
 // whole database, and the off-site bucket holds all of them.

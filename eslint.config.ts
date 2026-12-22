@@ -29,7 +29,7 @@ export default tseslint.config(
   {
     files: ['**/*.svelte', '**/*.svelte.ts'],
     rules: {
-      // The admin UI is always served at the root of its own domain (chapter 9) and menu
+      // The admin UI is always served at the root of its own domain (chapter 21) and menu
       // links come from module manifests, so links are plain paths, not resolve() calls.
       'svelte/no-navigation-without-resolve': 'off',
     },

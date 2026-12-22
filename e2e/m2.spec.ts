@@ -1,4 +1,4 @@
-// End-to-end tests of the M2 items (chapter 12, docs/adr/0018–0025), against the same
+// End-to-end tests of the M2 items (chapter 28, docs/adr/0018–0025), against the same
 // instance as m1.spec.ts. Playwright runs the files in name order in one worker, so the admin
 // and editor accounts from m1.spec.ts exist here.
 import { spawn } from 'node:child_process';
@@ -109,7 +109,7 @@ test('a published page changes only when published, and a rollback only fills th
   // Shown in the status bar and on the language tab.
   const changes = page.getByText('Unpublished changes', { exact: true });
   await expect(changes).toHaveCount(2);
-  // Chapter 12: saved, but the frontend still gets the published version.
+  // Chapter 28: saved, but the frontend still gets the published version.
   expect(await liveHero()).toBe('Notes from an end-to-end test');
 
   // Published: now it is live, and the history has a snapshot more.
@@ -1005,7 +1005,7 @@ test('the admin issues a Management Token that reads the system status, and noth
   expect((await foreign.json()).error.code).toBe('origin_not_allowed');
   expect(foreign.headers()['access-control-allow-origin']).toBeUndefined();
 
-  // Chapter 12, item 5: no endpoint changes robots, the verification tags or other settings.
+  // Chapter 28, item 5: no endpoint changes robots, the verification tags or other settings.
   for (const path of ['/seo/robots', '/seo/verification', '/site/settings']) {
     for (const method of ['put', 'post', 'delete'] as const) {
       const changed = await page.request[method](`/api/manage/v1${path}`, {

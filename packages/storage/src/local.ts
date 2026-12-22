@@ -1,5 +1,5 @@
-// Local driver (chapter 5): objects are files below a root folder, `/data/uploads` in the
-// container (the `uploads` volume, chapter 9). The local copy is always the primary copy. Files
+// Local driver (chapter 10): objects are files below a root folder, `/data/uploads` in the
+// container (the `uploads` volume, chapter 21). The local copy is always the primary copy. Files
 // carry no headers: the local source (/uploads) sets them per request, so `setHeaders` is absent.
 import { randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';

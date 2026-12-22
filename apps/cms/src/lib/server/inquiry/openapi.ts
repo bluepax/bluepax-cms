@@ -1,4 +1,4 @@
-// The OpenAPI 3.1 document of the Inquiry API (docs/spec/README.md chapter 6; docs/adr/0044):
+// The OpenAPI 3.1 document of the Inquiry API (docs/spec/README.md chapter 15; docs/adr/0044):
 // `GET /api/inquiry/v1/openapi.json`, from the schemas of `@bluepax/cms-client/contract`.
 import { CLIENT_IP_HEADER, CLIENT_UA_HEADER, INQUIRY_API_PREFIX } from '@bluepax/cms-client';
 import {

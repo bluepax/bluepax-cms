@@ -1,4 +1,4 @@
-// Mirroring media to Cloudflare R2 (docs/spec/README.md chapter 5, "模式", "写入", "接入 R2" and
+// Mirroring media to Cloudflare R2 (docs/spec/README.md chapter 10, "模式", "写入", "接入 R2" and
 // "存储状态"; docs/adr/0029). The local copy stays the primary one: uploads, replacements and
 // deletions only change the database, and the worker brings R2 in line afterwards.
 //
@@ -182,7 +182,7 @@ export async function enableMirror(db: Database, actor: Actor): Promise<void> {
 
 /**
  * Switches mirroring off. Files on R2 and the rows stay; uploads continue locally. With R2 as the
- * distribution origin, the origin goes back to local first (chapter 5; docs/adr/0030).
+ * distribution origin, the origin goes back to local first (chapter 10; docs/adr/0030).
  */
 export async function disableMirror(db: Database, actor: Actor): Promise<void> {
   await db.transaction(async (tx) => {

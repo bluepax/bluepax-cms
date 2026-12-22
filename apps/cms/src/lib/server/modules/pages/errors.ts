@@ -47,7 +47,7 @@ export interface PageErrorDetails {
   title?: string;
 }
 
-/** HTTP status of each code: conflicts are 409 (chapter 6), a missing page 404, others 400. */
+/** HTTP status of each code: conflicts are 409 (chapter 15), a missing page 404, others 400. */
 export function pageErrorStatus(code: PageErrorCode): 400 | 404 | 409 {
   if (code === 'not_found') return 404;
   if (code === 'slug_taken' || code === 'edit_conflict') return 409;

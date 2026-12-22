@@ -1,4 +1,4 @@
-// The rules of the redirect table (docs/spec/README.md chapters 3 and 6, docs/adr/0023), on the
+// The rules of the redirect table (docs/spec/README.md chapter 16, docs/adr/0023), on the
 // entries in memory, so manual edits, CSV imports, moved addresses and deletions follow the same
 // rules and can be tested without a database. The table holds one invariant: no entry leads to
 // another entry's source, so every 301 is one hop and the table has no loops.

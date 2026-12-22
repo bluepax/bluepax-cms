@@ -1,4 +1,4 @@
-// The SEO data and the Event API of the Delivery API (docs/spec/README.md chapter 6, "SEO 数据与
+// The SEO data and the Event API of the Delivery API (docs/spec/README.md chapter 17, "SEO 数据与
 // 事件"; docs/adr/0023): sitemap index and segments, robots.txt, llms.txt, the redirect table,
 // the RSS feed and `/routes/resolve` with 301 and 410, each checked against the contract; the
 // Event API with its scope, body checks, own rate limit and CORS; the global defaults as the last

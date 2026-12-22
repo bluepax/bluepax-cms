@@ -1,4 +1,4 @@
-// SEO fields of routable content per language (docs/spec/README.md chapter 3, "SEO 面板"):
+// SEO fields of routable content per language (docs/spec/README.md chapter 6, "SEO 面板"):
 // pages now, posts, catalog items, categories and authors later.
 import type { SeoFields } from '@bluepax/db';
 import { httpUrl } from '@bluepax/presets';

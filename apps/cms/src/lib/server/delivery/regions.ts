@@ -1,5 +1,5 @@
 // `GET /regions` and what the service network block (block 10) shows (docs/spec/README.md
-// chapters 4 and 6; docs/adr/0036): the regions with their offices in one language. Regions and
+// chapters 9 and 17; docs/adr/0036): the regions with their offices in one language. Regions and
 // offices are live once saved; one without a name in the language is not given out in it, and
 // neither is a region left without offices there. Everything comes at once: an instance has at
 // most 100 regions and 1,000 offices.

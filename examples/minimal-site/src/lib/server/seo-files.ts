@@ -1,4 +1,4 @@
-// The SEO files of this frontend (chapter 6, checklist step 4; docs/adr/0023): the CMS sends the
+// The SEO files of this frontend (chapter 20, checklist step 4; docs/adr/0023): the CMS sends the
 // data of `/seo/*` and `/feed`, the SDK writes the sitemap and RSS XML, robots.txt and llms.txt
 // come finished. Crawlers may keep them for five minutes; the CMS client revalidates with ETags.
 import { SITEMAP_TYPES, type SitemapType } from '@bluepax/cms-client';

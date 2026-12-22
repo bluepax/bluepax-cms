@@ -1,4 +1,4 @@
-// Signing of webhook deliveries (docs/spec/README.md chapter 6; docs/adr/0022). Every attempt is
+// Signing of webhook deliveries (docs/spec/README.md chapter 18; docs/adr/0022). Every attempt is
 // signed anew with the time it is sent: `X-BluePax-Signature: sha256=<hex>`, the HMAC-SHA256 of
 // `{timestamp}.{body}` keyed with the webhook secret's UTF-8 bytes. `verifyWebhook()` of
 // @bluepax/cms-client checks exactly this (webhooks.test.ts runs it on requests signed here).

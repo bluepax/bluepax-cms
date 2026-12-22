@@ -1,4 +1,4 @@
-// Limits of the SEO data and the Event API (docs/spec/README.md chapter 6, "SEO 数据与事件";
+// Limits of the SEO data and the Event API (docs/spec/README.md chapter 17, "SEO 数据与事件";
 // docs/adr/0023), without Zod, so the runtime entry and the contract share them.
 
 /** Content types of the sitemap segments, in the order of the index; the catalog's are empty while its module is off. */

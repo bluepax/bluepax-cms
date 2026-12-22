@@ -1,4 +1,4 @@
-// The available blocks (`blocks.available`, docs/spec/README.md chapter 3, "模块开关";
+// The available blocks (`blocks.available`, docs/spec/README.md chapter 4, "模块开关";
 // docs/adr/0037): the block types editors may add and the APIs give out. A module's blocks join
 // the list when an admin first switches the module on (see `switchModule`); after that the list
 // is the admin's, edited on the modules page of the settings. A block that leaves the list stays

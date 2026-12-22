@@ -1,4 +1,4 @@
-// Chapter 3 and 12: the default editor role holds content permissions only. Its admin menu
+// Chapter 4 and 28: the default editor role holds content permissions only. Its admin menu
 // (manifests filtered by permission, as the (app) layout builds it) shows the content modules
 // and never settings, tokens ("接入与 API") or users; storage settings are not a menu item.
 import { describe, expect, it } from 'vitest';

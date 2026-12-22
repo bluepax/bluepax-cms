@@ -1,4 +1,4 @@
-// The spec dictionary (docs/spec/README.md chapter 4, "规格定义"; docs/adr/0037): specs with a
+// The spec dictionary (docs/spec/README.md chapter 8, "规格定义"; docs/adr/0037): specs with a
 // key and a type that never change, a name per content language, a unit, the switches for
 // filters and cards, where they apply (whole catalog types and single categories) and, for enum
 // specs, their options. A spec or option that catalog items use cannot be deleted.

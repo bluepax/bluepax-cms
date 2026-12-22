@@ -1,4 +1,4 @@
-// The full-text search functions of core migration 0005 (docs/spec/README.md chapter 4; chapter 12:
+// The full-text search functions of core migration 0005 (docs/spec/README.md chapter 24; chapter 28:
 // "搜索对大小写、重音符号、阿拉伯文变体做归一化"; docs/adr/0024).
 import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';

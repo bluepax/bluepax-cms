@@ -1,5 +1,5 @@
 # Cloudflare Tunnel in front of BluePax CMS, see deploy/README.md ("Gateway") and
-# docs/spec/README.md chapter 9. HTTPS ends at Cloudflare; cloudflared on the same host connects
+# docs/spec/README.md chapter 21. HTTPS ends at Cloudflare; cloudflared on the same host connects
 # out to Cloudflare, so the server needs no open ports. In deploy/.env set:
 #   ORIGIN=https://cms.example.com
 #   ADDRESS_HEADER=CF-Connecting-IP

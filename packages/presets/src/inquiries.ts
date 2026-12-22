@@ -1,5 +1,5 @@
-// The `inquiries` section of the instance configuration (docs/spec/README.md chapter 2, "询盘";
-// chapter 8; docs/adr/0044): the business types, which built-in form fields are used, the custom
+// The `inquiries` section of the instance configuration (docs/spec/README.md chapter 3, "询盘";
+// chapter 11; docs/adr/0044): the business types, which built-in form fields are used, the custom
 // form fields with their options and rules, the submission limit and the Turnstile site key. They
 // are definitions of the instance, so a config file rebuilds them; the inquiries themselves, the
 // form key and the Turnstile secret are not part of it.
@@ -23,7 +23,7 @@ export const INQUIRY_BUILT_IN_FIELDS = [
 ] as const;
 export type InquiryBuiltInField = (typeof INQUIRY_BUILT_IN_FIELDS)[number];
 
-/** Types of custom fields (chapter 8, "自定义字段"). */
+/** Types of custom fields (chapter 11, "自定义字段"). */
 export const INQUIRY_FIELD_TYPES = [
   'text',
   'textarea',
@@ -41,7 +41,7 @@ export const INQUIRY_TEXT_LIMITS = { text: 500, textarea: 5000 } as const;
 /** Numbers beyond this lose digits on the way through JSON. */
 export const INQUIRY_NUMBER_LIMIT = 1_000_000_000_000;
 
-/** Submissions per visitor address (chapter 13). */
+/** Submissions per visitor address (chapter 25). */
 export const DEFAULT_INQUIRY_RATE_LIMIT = { max: 5, windowMinutes: 10 } as const;
 export const INQUIRY_RATE_LIMITS = {
   max: { min: 1, max: 1000 },
@@ -252,7 +252,7 @@ export function normalizeInquiries(
 }
 
 // ---------------------------------------------------------------------------------------------
-// The `inquiryRouting` section (chapter 8, "归属"; docs/adr/0045): who gets the mail about an
+// The `inquiryRouting` section (chapter 11, "归属"; docs/adr/0045): who gets the mail about an
 // inquiry. Like the catalog it lives in tables, because its rules also point at legal
 // entities, which an instance does not share with the next: the export leaves the entity out. The
 // recipients are plain addresses (docs/adr/0047).

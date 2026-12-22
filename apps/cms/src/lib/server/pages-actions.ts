@@ -1,6 +1,6 @@
 // Form actions of the page editor. Every action needs `pages.edit`; publishing, taking offline
-// and choosing the home page also `pages.publish`, deleting `pages.delete` (chapter 3). UI and
-// API refuse alike (chapter 12).
+// and choosing the home page also `pages.publish`, deleting `pages.delete` (chapter 4). UI and
+// API refuse alike (chapter 28).
 import { error, fail, type RequestEvent } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { requirePermission } from './guard.ts';

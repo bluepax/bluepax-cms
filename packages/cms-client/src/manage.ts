@@ -1,4 +1,4 @@
-// `@bluepax/cms-client/manage`: the Management API v1 (docs/spec/README.md chapter 6,
+// `@bluepax/cms-client/manage`: the Management API v1 (docs/spec/README.md chapter 19,
 // "Management API" and "健康检查"; docs/adr/0025). Its contract, the Zod schemas of the responses
 // from which the CMS generates the Management OpenAPI document and against which its tests parse
 // real responses, and a small client for operations and internal systems. Apart from the root
@@ -15,11 +15,11 @@ import { CmsError, errorFromResponse } from './errors.ts';
 
 /** Path prefix of the Management API on the CMS. */
 export const MANAGEMENT_API_PREFIX = '/api/manage/v1';
-/** Requests per Management Token and minute (chapter 13). */
+/** Requests per Management Token and minute (chapter 25). */
 export const MANAGEMENT_RATE_LIMIT = 120;
 /**
  * The admin search (`GET /search`) reads every language version, so it has limits of its own
- * (chapter 13; docs/adr/0049): searches per token and minute, on top of the requests above…
+ * (chapter 25; docs/adr/0049): searches per token and minute, on top of the requests above…
  */
 export const MANAGEMENT_SEARCH_RATE_LIMIT = 30;
 /** …and searches running at once in one CMS process; more answer 429 with Retry-After. */

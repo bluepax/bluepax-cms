@@ -9,8 +9,8 @@ import {
 import { getDatabase } from '#lib/server/runtime.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// The categories of the catalog (chapter 4, "品类"; docs/adr/0037): all of them or those of one
-// catalog type, with a form for a new one. Everything needs `catalog.categories` (chapter 3).
+// The categories of the catalog (chapter 8, "品类"; docs/adr/0037): all of them or those of one
+// catalog type, with a form for a new one. Everything needs `catalog.categories` (chapter 4).
 export const load: PageServerLoad = async ({ locals, url }) => {
   requirePermission(locals, CATALOG_CATEGORIES);
   const db = getDatabase();

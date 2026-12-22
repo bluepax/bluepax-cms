@@ -1,4 +1,4 @@
-// Webhooks (docs/spec/README.md chapter 6; docs/adr/0022): events are written in the change's
+// Webhooks (docs/spec/README.md chapter 18; docs/adr/0022): events are written in the change's
 // transaction with the paths from the route templates, handed to the queue by delivery ID, sent
 // signed to a real HTTP receiver that checks them with @bluepax/cms-client's verifyWebhook, and
 // retried, failed, resent and cleaned up as decided. Needs PostgreSQL (TEST_DATABASE_URL).

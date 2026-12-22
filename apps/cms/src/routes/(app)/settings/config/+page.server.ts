@@ -5,7 +5,7 @@ import { getDatabase } from '#lib/server/runtime.ts';
 import { SITE_PERMISSION } from '#lib/server/site-actions.ts';
 import type { PageServerLoad } from './$types';
 
-// "设置 → 实例配置" (chapter 2): the current configuration in the config-file format.
+// "设置 → 实例配置" (chapter 3): the current configuration in the config-file format.
 export const load: PageServerLoad = async ({ locals }) => {
   requirePermission(locals, SITE_PERMISSION);
   return { yaml: stringifyConfig(await exportInstanceConfig(getDatabase())) };

@@ -1,4 +1,4 @@
-// End-to-end tests of the M1 flows (chapter 12, docs/adr/0016), against the built CMS on an
+// End-to-end tests of the M1 flows (chapter 28, docs/adr/0016), against the built CMS on an
 // empty database (e2e/serve.ts) and the built example frontend. The tests build on each other
 // (setup → accounts → content → token → frontend) and run in order.
 import { spawn } from 'node:child_process';
@@ -42,7 +42,7 @@ test('the setup wizard applies the blog preset and creates the first admin', asy
   await page.getByRole('button', { name: 'Finish setup' }).click();
   await expect(page.getByText(`Welcome, ${E2E.admin.name}.`)).toBeVisible();
 
-  // Chapter 2: the blog's optional modules, blocks 1–6, 9 and 11–13, one default category.
+  // Chapter 3: the blog's optional modules, blocks 1–6, 9 and 11–13, one default category.
   const config = await (await page.request.get('/settings/config/download')).text();
   expect(config).toContain('  type: blog\n');
   expect(config).toContain('modules:\n  enabled:\n    - ai\n    - insights\n    - tracking\n');
@@ -213,7 +213,7 @@ test('the admin issues a Delivery Token and the API serves what was published', 
   expect(await resolve('/')).toMatchObject({ status: 301, location: '/en' });
   expect(await resolve('/en')).toMatchObject({ status: 200, type: 'page' });
   expect(await resolve('/en/blog/hello-world')).toMatchObject({ status: 200, type: 'post' });
-  // Chapter 6: an unpublished language is a 404, never another language.
+  // Chapter 16: an unpublished language is a 404, never another language.
   expect(await resolve('/zh-cn/blog/hello-world')).toMatchObject({ status: 404 });
   const post = await (await api('/posts/hello-world?locale=en')).json();
   expect(post.seo.hreflang.map((h: { hreflang: string }) => h.hreflang)).toEqual([

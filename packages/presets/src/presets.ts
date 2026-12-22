@@ -1,4 +1,4 @@
-// Corporate and blog presets (docs/spec/README.md chapter 2). A preset only decides the
+// Corporate and blog presets (docs/spec/README.md chapter 3). A preset only decides the
 // initial state; afterwards every optional module can be switched on or off.
 import type { OptionalModuleId } from '@bluepax/core';
 import { BLOCK_KEYS, type BlockKey } from './blocks.ts';
@@ -12,13 +12,13 @@ import {
 
 export interface Preset {
   type: SiteType;
-  /** Seeds a default post category (chapter 2, "通用种子"). */
+  /** Seeds a default post category (chapter 3, "通用种子"). */
   defaultPostCategory: boolean;
   optionalModules: readonly OptionalModuleId[];
   blocks: readonly BlockKey[];
   publisher: 'organization' | 'person';
   /**
-   * Dashboard cards in order (chapter 3, "仪表盘"): only the order; whether a card shows depends
+   * Dashboard cards in order (chapter 5, "仪表盘"): only the order; whether a card shows depends
    * on the active modules and the account. The insights cards arrive with 1.1.
    */
   dashboard: readonly string[];

@@ -1,4 +1,4 @@
-// "关于" (chapter 3, docs/adr/0025): admins see the system status, the same as
+// "关于" (chapter 5, docs/adr/0025): admins see the system status, the same as
 // GET /api/manage/v1/system/status; for editors it is not even worked out.
 import { describe, expect, it, vi } from 'vitest';
 import { API_MANAGE } from '#lib/server/modules/api/manifest.ts';

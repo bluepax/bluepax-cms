@@ -1,4 +1,4 @@
-# BluePax CMS instance configuration, see docs/spec/README.md chapter 2.
+# BluePax CMS instance configuration, see docs/spec/README.md chapter 3.
 # Fictional example for a blog. Copy it to the site's deployment repository, adjust it and
 # point BLUEPAX_CONFIG_FILE at it to initialise an empty instance unattended.
 version: 1
@@ -19,7 +19,7 @@ languages:
   admin: en
 frontend:
   baseUrl: https://blog.example.com
-  # Route templates (spec chapter 6): the CMS builds every frontend address from them and the
+  # Route templates (spec chapter 16): the CMS builds every frontend address from them and the
   # frontend implements the same routes. Placeholders {locale} (always first) and {slug}; the
   # other segments are fixed and reserved as slugs. Templates left out keep these defaults.
   # The catalog's three templates also take {type} (the key of a catalog type, e.g. products)

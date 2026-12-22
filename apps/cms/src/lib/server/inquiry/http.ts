@@ -1,4 +1,4 @@
-// The Inquiry API's HTTP layer (docs/spec/README.md chapters 6 and 8; docs/adr/0044): the
+// The Inquiry API's HTTP layer (docs/spec/README.md chapters 11 and 15; docs/adr/0044): the
 // frontend's server submits with the form key. Order matters: the module switch first (404, as if
 // there were no such API), then the key, and only then are the visitor's address and browser
 // read from the headers. No CORS: a browser request from another origin is refused.

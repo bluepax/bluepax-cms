@@ -1,4 +1,4 @@
-// Where an inquiry came from (docs/spec/README.md chapter 8, "归因字段"; docs/adr/0045): what a
+// Where an inquiry came from (docs/spec/README.md chapter 11, "归因字段"; docs/adr/0045): what a
 // frontend remembers of a visit until the visitor sends the form. The first visit's campaign,
 // landing page and referrer stay; an ad click replaces the click IDs of an earlier one. These are
 // pure functions: the frontend decides where the state is kept (a first-party cookie, for

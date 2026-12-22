@@ -1,4 +1,4 @@
-// JSON Schemas of the blocks and of rich text (docs/spec/README.md chapters 4 and 6), generated
+// JSON Schemas of the blocks and of rich text (docs/spec/README.md chapters 7 and 17), generated
 // from the Zod schemas, which stay the single definition (docs/adr/0009, 0012). They describe the
 // data as the Delivery API returns it, defaults filled in; the rich text schema is the one with
 // catalog item cards, which the fields that cannot hold them never contain. `GET /schema/blocks`

@@ -1,6 +1,6 @@
-// Storage settings ("媒体库 → 存储设置", admin only, chapter 5): the mode, the distribution
+// Storage settings ("媒体库 → 存储设置", admin only, chapter 10): the mode, the distribution
 // origin, the media cache lifetime and the upload limits. They are the `storage` section of the
-// instance configuration (chapter 2), so the export writes them back to the config file.
+// instance configuration (chapter 3), so the export writes them back to the config file.
 import { schema, type Database, type Executor } from '@bluepax/db';
 import { storageConfigSchema, type MediaOrigin, type StorageConfig } from '@bluepax/presets';
 import { eq } from 'drizzle-orm';
@@ -21,7 +21,7 @@ export async function readStorageConfig(db: Executor): Promise<StorageConfig> {
   return storageConfigSchema.parse(row?.value ?? { mode: 'local' });
 }
 
-/** `Cache-Control` of media responses (chapter 5, "缓存与收录"). */
+/** `Cache-Control` of media responses (chapter 10, "缓存与收录"). */
 export function mediaCacheControl(cacheDays: number): string {
   return `public, max-age=${cacheDays * DAY}, immutable`;
 }
@@ -68,7 +68,7 @@ export async function saveStorageSettings(
 
 /**
  * Writes the distribution origin inside the caller's transaction, with its audit entry and the
- * `media.origin_changed` webhook (chapter 5, "分发源"; docs/adr/0030). The caller checks that the
+ * `media.origin_changed` webhook (chapter 10, "分发源"; docs/adr/0030). The caller checks that the
  * change is allowed (origin.ts) or brings it about (switching the mirror off). False when the
  * origin already is `to`: nothing is written then.
  */

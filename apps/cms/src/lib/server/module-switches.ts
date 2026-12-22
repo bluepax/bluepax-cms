@@ -1,4 +1,4 @@
-// Switching optional modules on and off from the admin (docs/spec/README.md chapter 3, "模块
+// Switching optional modules on and off from the admin (docs/spec/README.md chapter 4, "模块
 // 开关"; docs/adr/0035). A switch only changes `instance_modules`: no table is dropped and no
 // setting removed, so a module that comes back finds its data. What "off" means is decided
 // where the registry is read — the menu, the permission checks, the API routers, the block
@@ -241,7 +241,7 @@ export async function inactiveModules(
 
 /**
  * Wraps the handler of a background job that belongs to an optional module: while the module
- * is off the job is taken and does nothing ("任务停用", chapter 3), so nothing piles up and
+ * is off the job is taken and does nothing ("任务停用", chapter 4), so nothing piles up and
  * nothing of the module runs. Asked for each job, so a switch needs no restart.
  */
 export function whileModuleActive<A extends unknown[]>(

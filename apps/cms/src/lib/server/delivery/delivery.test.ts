@@ -123,7 +123,7 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
   }
 
   /**
-   * The contract test (chapter 12): the body must match the contract schema that the OpenAPI
+   * The contract test (chapter 28): the body must match the contract schema that the OpenAPI
    * document is generated from, and must not carry fields the contract does not describe. Zod
    * objects drop unknown keys while parsing, so the parsed value has to equal the raw body.
    */
@@ -545,7 +545,7 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
       expect(site.modules).not.toContain('catalog');
     });
 
-    it('resolves the publisher per chapter 2', async () => {
+    it('resolves the publisher per chapter 3', async () => {
       // Person without a main author: configured name or the site name, the stored avatar.
       let publisher = (await get('/site', siteSchema)).publisher;
       expect(publisher).toMatchObject({
@@ -642,7 +642,7 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
         ],
       });
 
-      // Off (chapter 12): the field is null and the module is not listed; the settings stay.
+      // Off (chapter 28): the field is null and the module is not listed; the settings stay.
       const before = (await call('/site')).response.headers.get('etag');
       await switchModule(db, registry, { id: 'tracking', enabled: false }, actor);
       const off = await get('/site', siteSchema);
@@ -905,7 +905,7 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
     });
   });
 
-  // Chapter 12: an unpublished language is a 404; scheduled publications change nothing online
+  // Chapter 28: an unpublished language is a 404; scheduled publications change nothing online
   // before their time (docs/adr/0021).
   describe('scheduled publishing', () => {
     it('serves nothing that is scheduled before its time', async () => {

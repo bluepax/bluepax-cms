@@ -1,4 +1,4 @@
-// Block pages (docs/spec/README.md chapters 3, 4 and 6; docs/adr/0009, 0020). Pages are flat.
+// Block pages (docs/spec/README.md chapters 6, 7 and 17; docs/adr/0009, 0020). Pages are flat.
 // Each content language is a translation row with its own slug, title, SEO fields, status and
 // blocks; the status is managed per language. Live data only changes when a language is
 // published: edits of a published language go into its working copy (`drafts`), publishing
@@ -695,8 +695,8 @@ function contentMediaUses(content: Pick<PageContent, 'seo' | 'blocks'>): MediaUs
 }
 
 /**
- * Without an OG image in the SEO panel the page's first image stands in (chapter 3); its usage
- * gets the purpose `og`, so the 1200×630 JPG that the Delivery API returns exists (chapter 5).
+ * Without an OG image in the SEO panel the page's first image stands in (chapter 6); its usage
+ * gets the purpose `og`, so the 1200×630 JPG that the Delivery API returns exists (chapter 10).
  */
 async function withOgFallback<T extends MediaUse>(
   db: Executor,
@@ -1536,7 +1536,7 @@ export async function getPageRevision(
 }
 
 /**
- * Loads a snapshot into the working copy (chapter 3: rollback never changes the live version);
+ * Loads a snapshot into the working copy (chapter 6: rollback never changes the live version);
  * it is reviewed and published like any edit. The same checks as a save apply; block types no
  * longer offered come back as they were.
  */

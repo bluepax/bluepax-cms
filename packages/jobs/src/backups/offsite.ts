@@ -1,4 +1,4 @@
-// The off-site sync (chapter 9, "备份与可观测"; docs/adr/0032): the daily backups the retention
+// The off-site sync (chapter 23, "备份与可观测"; docs/adr/0032): the daily backups the retention
 // rules keep locally are encrypted and copied to the off-site bucket, and copies the same rules
 // no longer keep are removed there. Recorded in `backup_runs` as kind `offsite`. A failed upload
 // throws, so pg-boss retries the job; a failed removal is only recorded and tried again next time.

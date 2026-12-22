@@ -1,4 +1,4 @@
-// Behaviour every StorageDriver shares (chapter 5: "新增驱动只实现接口并登记"). The local driver
+// Behaviour every StorageDriver shares (chapter 10: "新增驱动只实现接口并登记"). The local driver
 // runs it against a temporary folder, the r2 driver against the S3 emulator (docs/adr/0027).
 import { Readable } from 'node:stream';
 import { expect, it } from 'vitest';

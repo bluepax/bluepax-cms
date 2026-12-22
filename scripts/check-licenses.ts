@@ -1,4 +1,4 @@
-// License gate, see docs/spec/README.md chapter 10.
+// License gate, see docs/spec/README.md chapter 26.
 // - Production dependencies (shipped in the image) must use a permissive license.
 // - No dependency at all may use a GPL-family license (GPL / AGPL / LGPL).
 // - The only exception is the libvips prebuilt binaries used by sharp (LGPL-3.0,

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The admin home (chapter 3, "仪表盘"; docs/adr/0050): cards in the order of the site type,
+  // The admin home (chapter 5, "仪表盘"; docs/adr/0050): cards in the order of the site type,
   // only those the account may see, and reminders for whoever can fix them. Read only.
   import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';

@@ -1,4 +1,4 @@
-// Chapter 12: editors cannot open site settings, in the UI or through the API. Every settings
+// Chapter 28: editors cannot open site settings, in the UI or through the API. Every settings
 // page load, form action and download is called as an editor and must answer 403 before it
 // touches the database; without a session they redirect to the login page.
 import { isHttpError, isRedirect } from '@sveltejs/kit';

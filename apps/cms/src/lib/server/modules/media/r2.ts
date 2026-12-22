@@ -1,4 +1,4 @@
-// Cloudflare R2 connection ("媒体库 → 存储设置", admin only; docs/spec/README.md chapter 5
+// Cloudflare R2 connection ("媒体库 → 存储设置", admin only; docs/spec/README.md chapter 10
 // "接入 R2"; docs/adr/0027). The credentials live in the settings row `storage.r2`, never in the
 // instance configuration or its export: the Access Key ID and the Secret are encrypted with
 // ENCRYPTION_KEY, the Secret is never shown again. Saving and testing are separate steps; every
@@ -368,7 +368,7 @@ function publicStep(result: OutboundResult, expected: Uint8Array): R2TestStep {
 }
 
 /**
- * "测试连接" (chapter 5): writes a small test object, reads it back, fetches it through the public
+ * "测试连接" (chapter 10): writes a small test object, reads it back, fetches it through the public
  * domain and deletes it. Each step stops after 10 s and is not retried. The result is stored for
  * the revision it tested (unless the settings changed meanwhile) and audited.
  */

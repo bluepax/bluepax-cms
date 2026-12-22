@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 One instance per site: the `cms` container (admin UI, every API and the background roles in one
 Node.js process) and PostgreSQL, run with docker compose. HTTPS ends at a gateway in front of it.
-Background and decisions: chapter 9 of the [specification](../docs/spec/README.md) and
+Background and decisions: chapters 2 and 21–23 of the [specification](../docs/spec/README.md) and
 [ADR 0015](../docs/adr/0015-image-compose-and-startup.md).
 
 | File                 | Purpose                                                    |
@@ -243,7 +243,7 @@ Restore on a new server, from a file downloaded in Settings → Backups:
    instance's worker (its registration is in the backup too) until three missed heartbeats
    mark it offline. Neither affects the new instance.
 
-Try this once before you rely on it (chapter 9: a restore drill before each release).
+Try this once before you rely on it (chapter 23: a restore drill before each release).
 
 ### Off-site backup
 
@@ -351,6 +351,11 @@ has no "Forgot your password?", and an admin resets passwords under "Users".
    STARTTLS, port 465 with TLS. "None" is only for a relay in the same private network.
 2. The sender address usually has to be the mailbox you log in with, or belong to a domain verified
    with the provider. Set up SPF and DKIM for that domain, or mails are likely to end up as spam.
+   Publish a DMARC record for it as well (a TXT record at `_dmarc.<domain>`): large mailbox
+   providers refuse or junk mail from domains without one. Start with `v=DMARC1; p=none;
+rua=mailto:<a mailbox you read>` to receive reports without affecting delivery, and move to
+   `p=quarantine` or `p=reject` once the reports show that your mails pass SPF or DKIM with the
+   sender's domain (alignment). Your mail provider's documentation has the exact records.
 3. Save, then click "Send test mail": the page shows the result and the reason of a failure.
 
 - The worker sends the mails. The server must be able to reach the SMTP port: many cloud providers

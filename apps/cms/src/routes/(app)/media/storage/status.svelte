@@ -15,7 +15,7 @@
   import { r2ErrorText } from './r2-errors.ts';
   import { verifyErrorText } from './verify-texts.ts';
 
-  // "存储状态" of chapter 5 (docs/adr/0029, 0030): the mode, files and space per location, what is
+  // "存储状态" of chapter 10 (docs/adr/0029, 0030): the mode, files and space per location, what is
   // still to sync or failed, the backfill, the failed items with a retry and the full verification.
   let {
     mirror,

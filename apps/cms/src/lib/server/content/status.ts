@@ -1,4 +1,4 @@
-// Status of routable content per language (docs/spec/README.md chapter 3, "状态"), shared by
+// Status of routable content per language (docs/spec/README.md chapter 6, "状态"), shared by
 // pages and posts: draft → in review → published; in review → draft; published → offline; a
 // draft, a version in review and an offline version can be published directly. A language with
 // a working copy (docs/adr/0020) is reviewed and published through the copy: submitting and

@@ -15,7 +15,7 @@ import type { Actions, PageServerLoad } from './$types';
 
 /**
  * The permission points that can be ticked: those declared by the manifests of the active
- * modules. The ones of a module that is switched off are not offered (chapter 3, "模块开关").
+ * modules. The ones of a module that is switched off are not offered (chapter 4, "模块开关").
  */
 function declaredPermissions(inactive: ReadonlySet<string> = new Set()) {
   return registry

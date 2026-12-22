@@ -1,4 +1,4 @@
-// Chapter 12 and chapter 8, "处理与通知" (docs/adr/0044): editors handle inquiries — see, change,
+// Chapter 28 and chapter 11, "处理与通知" (docs/adr/0044): editors handle inquiries — see, change,
 // note, export, delete — but cannot reach the form's definition, the limit, Turnstile or the push
 // addresses (docs/adr/0048). Every
 // page load, action and the export is called as an editor, as an account without the

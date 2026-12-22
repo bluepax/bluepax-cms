@@ -1,4 +1,4 @@
-// Legal entities and their locations (docs/spec/README.md chapter 4, may be empty).
+// Legal entities and their locations (docs/spec/README.md chapter 7, may be empty).
 // Company data is entered in the admin only; it is not part of the config file or a seed.
 import { schema, type AddressLines, type Database } from '@bluepax/db';
 import { and, asc, eq, sql } from 'drizzle-orm';

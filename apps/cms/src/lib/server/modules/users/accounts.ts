@@ -1,4 +1,4 @@
-// Account and role management (chapter 3): accounts are created by admins only, a role is a
+// Account and role management (chapter 4 and 12): accounts are created by admins only, a role is a
 // set of permission points, and the instance always keeps at least one active admin.
 import { schema, type Database, type Executor } from '@bluepax/db';
 import { and, asc, count, eq, isNull } from 'drizzle-orm';

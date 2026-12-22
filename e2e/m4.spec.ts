@@ -1,4 +1,4 @@
-// End-to-end tests of the M4 items (chapter 12, docs/adr/0034 and later), against the same
+// End-to-end tests of the M4 items (chapter 28, docs/adr/0034 and later), against the same
 // instance as the earlier spec files: the blog preset, so `tracking` is on and `catalog`,
 // `inquiries` and `regions` are off; the regions and catalog tests switch theirs on.
 import { spawn } from 'node:child_process';
@@ -85,7 +85,7 @@ async function saveTracking(page: Page) {
   await page.getByRole('button', { name: 'Save' }).click();
 }
 
-// Chapter 8, "追踪" (docs/adr/0035): what the admin enters reaches the frontend through `/site`
+// Chapter 13, "追踪" (docs/adr/0035): what the admin enters reaches the frontend through `/site`
 // and nowhere else; the frontend outputs it and opens its policy for it, and only for it.
 test('the admin sets up tracking and the example frontend outputs it under its policy', async ({
   page,
@@ -259,7 +259,7 @@ test('the admin sets up tracking and the example frontend outputs it under its p
   }
 });
 
-// Chapter 12, 5b: editors cannot reach tracking, in the UI or through the API; nor the module
+// Chapter 28, 5b: editors cannot reach tracking, in the UI or through the API; nor the module
 // switches (site-level settings).
 test('editors cannot see or change tracking or the module switches', async ({ page }) => {
   await logIn(page, E2E.editor);
@@ -286,7 +286,7 @@ test('editors cannot see or change tracking or the module switches', async ({ pa
   expect(site.tracking?.cspDomains).not.toContain('https://elsewhere.example.com');
 });
 
-// Chapter 12, 3 (chapter 3, "模块开关"): off — no menu, no page, no permission point, no `/site`
+// Chapter 28, 3 (chapter 4, "模块开关"): off — no menu, no page, no permission point, no `/site`
 // field, nothing on the frontend; on again — everything is back as it was.
 test('switching tracking off removes it everywhere, and switching it on brings it back', async ({
   page,
@@ -364,7 +364,7 @@ test('switching tracking off removes it everywhere, and switching it on brings i
 
     // Leave no tracking code behind for later tests of the frontend.
     await page.goto('/tracking');
-    // The note for places that cannot reach Google (chapter 8).
+    // The note for places that cannot reach Google (chapter 13).
     await expect(page.getByTestId('gtm-region-note')).toContainText(
       'where Google cannot be reached, do not set up anything for GTM',
     );
@@ -384,7 +384,7 @@ test('switching tracking off removes it everywhere, and switching it on brings i
 });
 
 // ---------------------------------------------------------------------------------------------
-// Regions and offices (chapter 4, "区域与分部" and block 10; docs/adr/0036)
+// Regions and offices (chapter 9, "区域与分部" and block 10; docs/adr/0036)
 
 const fromApi = (page: Page, path: string) =>
   page.request.get(`/api/delivery/v1${path}`, { headers: { authorization: `Bearer ${token}` } });
@@ -578,7 +578,7 @@ test('the admin enters regions and offices, and the example frontend shows the s
   }
 });
 
-// Chapter 12, 5b: regions and offices are site-level data; editors cannot see or change them.
+// Chapter 28, 5b: regions and offices are site-level data; editors cannot see or change them.
 test('editors cannot see or change regions and offices', async ({ page }) => {
   await logIn(page, E2E.editor);
   await expect(page.locator('nav a[href="/pages"]').first()).toBeVisible();
@@ -604,7 +604,7 @@ test('editors cannot see or change regions and offices', async ({ page }) => {
   expect(list.relationTypes.map((type) => type.key)).toEqual(['branch', 'distributor']);
 });
 
-// Chapter 12, 3 (chapter 3, "模块开关"): switching off a module whose block is in use asks first;
+// Chapter 28, 3 (chapter 4, "模块开关"): switching off a module whose block is in use asks first;
 // off — no menu, page, endpoint or block output, the block stays in the content; on again —
 // everything is back.
 test('switching regions off asks about the content in use, hides it, and keeps the data', async ({
@@ -667,7 +667,7 @@ test('switching regions off asks about the content in use, hides it, and keeps t
 });
 
 // ---------------------------------------------------------------------------------------------
-// Available blocks (chapter 2, "区块"; docs/adr/0037)
+// Available blocks (chapter 3, "区块"; docs/adr/0037)
 
 // Unticking a block that pages use asks first; unticked, the API no longer gives it out and the
 // content keeps it; ticking it again brings it back.
@@ -733,7 +733,7 @@ test('the admin unticks an available block in use and ticks it again', async ({ 
 });
 
 // ---------------------------------------------------------------------------------------------
-// Catalog: data and admin (chapter 4, "目录"; docs/adr/0037). Its delivery (routes, endpoints,
+// Catalog: data and admin (chapter 8, "目录"; docs/adr/0037). Its delivery (routes, endpoints,
 // blocks 7 and 8) follows in an item of its own, so these tests stay in the admin.
 
 /** The catalog item the tests below work on, its brand and its category. */
@@ -846,7 +846,7 @@ test('the admin switches the catalog on and defines types, categories, specs and
   }
 });
 
-// Chapter 3, "工作副本与版本", for catalog items: the same mechanism as pages and posts.
+// Chapter 6, "工作副本与版本", for catalog items: the same mechanism as pages and posts.
 test('an editor writes, publishes, revises, copies and deletes a catalog item', async ({
   page,
 }) => {
@@ -1115,7 +1115,7 @@ test('definitions in use stay, the brand switch hides the field, and switching t
 });
 
 // ---------------------------------------------------------------------------------------------
-// The catalog for the outside (chapter 6, "路由模板" and "目录接口"; docs/adr/0039)
+// The catalog for the outside (chapter 16, "路由模板"; chapter 17, "目录接口"; docs/adr/0039)
 
 /** What the CMS says a frontend path is: 200, or 301 with its target, or 404 / 410. */
 async function resolved(page: Page, path: string): Promise<string> {
@@ -1698,7 +1698,7 @@ test('the example frontend shows the catalog: type page, filtered category, item
 });
 
 // ---------------------------------------------------------------------------------------------
-// The catalog in pages, posts and menus (chapter 4, "目录"; chapter 12, "区块 7、8";
+// The catalog in pages, posts and menus (chapter 8, "目录"; chapter 28, "区块 7、8";
 // docs/adr/0040)
 
 /** Opens a picker's search, finds an item by what is typed and takes it. */

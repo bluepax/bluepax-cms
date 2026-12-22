@@ -1,4 +1,4 @@
-// The Delivery API only reads live data (chapter 3: "线上数据只由发布写入"; chapter 12: "编辑已
+// The Delivery API only reads live data (chapter 6: "线上数据只由发布写入"; chapter 28: "编辑已
 // 发布内容并保存后线上不变，发布后才生效"; docs/adr/0020): a saved working copy changes nothing
 // the frontend gets, the preview shows it, and publishing puts it live. Needs a PostgreSQL
 // server (TEST_DATABASE_URL).

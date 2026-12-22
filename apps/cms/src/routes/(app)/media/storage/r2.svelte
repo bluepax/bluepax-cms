@@ -18,7 +18,7 @@
   import { cn } from '#lib/utils.js';
   import { r2ErrorText } from './r2-errors.ts';
 
-  // R2 connection of chapter 5 ("接入 R2", docs/adr/0027): save, test, remove; and switching the
+  // R2 connection of chapter 10 ("接入 R2", docs/adr/0027): save, test, remove; and switching the
   // mirror on and off (docs/adr/0029). While it is on, the bucket is fixed and the settings stay;
   // while R2 is the media origin, so is the public domain (docs/adr/0030).
   let {

@@ -1,4 +1,4 @@
-# git-cliff configuration, see docs/spec/README.md chapter 11.
+# git-cliff configuration, see docs/spec/README.md chapter 27.
 # CHANGELOG.md is generated in the `chore(release)` commit on dev.
 
 [changelog]
@@ -37,7 +37,7 @@ commit_parsers = [
   { message = "^Merge ", skip = true },
   { message = "^init", skip = true },
   { message = "^chore\\(release\\)", skip = true },
-  # The release commit on main, `<codename>(vX.Y.Z[-beta.N]): …` (chapter 11).
+  # The release commit on main, `<codename>(vX.Y.Z[-beta.N]): …` (chapter 27).
   { message = "^[a-z]+\\(v[0-9]+\\.[0-9]+\\.[0-9]+(-beta\\.[0-9]+)?\\):", skip = true },
   { body = ".*BREAKING CHANGE.*", group = "<!-- 0 -->Breaking changes" },
   { message = "^[a-z]+(\\(.+\\))?!:", group = "<!-- 0 -->Breaking changes" },

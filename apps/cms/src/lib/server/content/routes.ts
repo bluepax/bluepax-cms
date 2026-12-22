@@ -1,4 +1,4 @@
-// Addresses of routable content (docs/spec/README.md chapter 6, "路由模板"; docs/adr/0011).
+// Addresses of routable content (docs/spec/README.md chapter 16, "路由模板"; docs/adr/0011).
 // Every frontend address comes from the route templates of the instance configuration: the
 // addresses of a content item per language, all published addresses (sitemap, 301s when a
 // template changes) and the resolution of a path, which `GET /routes/resolve` of the Delivery
@@ -24,9 +24,9 @@ import { locationOf, normalizeSource } from '../modules/seo/paths.ts';
 /**
  * Content types with an address; the home page is a page with its own template. Pages and
  * posts have an address in a language once published there; categories and tags have no
- * status, so a translation is enough; authors need a public author page too (chapter 4).
+ * status, so a translation is enough; authors need a public author page too (chapter 7).
  *
- * The catalog (chapter 6, "路由模板"; docs/adr/0039), while its module is active and the catalog
+ * The catalog (chapter 16, "路由模板"; docs/adr/0039), while its module is active and the catalog
  * type is enabled: a category has an address in the languages it has a version in; an item
  * where it is published and its category has a version; a type where it has a category.
  */
@@ -422,7 +422,7 @@ export interface AddressChange extends ContentRef {
 }
 
 /**
- * Published addresses that a change of the templates moves (chapter 6: they get a 301, and the
+ * Published addresses that a change of the templates moves (chapter 16: they get a 301, and the
  * admin confirms their number first). The 301s themselves are written by `seo` (docs/adr/0023).
  * Catalog addresses count while their type or the module is switched off too (`hidden`).
  */
@@ -504,7 +504,7 @@ function rootTarget(setup: RoutingSetup): Resolution {
   return { status: 301, location: routePath(setup.templates.home, { locale: setup.primary }) };
 }
 
-/** Lowercase and without trailing slashes (chapter 6), `/` for the root. */
+/** Lowercase and without trailing slashes (chapter 16), `/` for the root. */
 function canonicalPath(path: string): string {
   let end = path.length;
   while (end > 1 && path.charCodeAt(end - 1) === 0x2f) end--;
@@ -512,7 +512,7 @@ function canonicalPath(path: string): string {
 }
 
 /**
- * What the frontend answers for a path (chapter 6, `GET /routes/resolve`): the content with its
+ * What the frontend answers for a path (chapter 16, `GET /routes/resolve`): the content with its
  * addresses in every language, a 301, a 410 or a 404. `/` leads to the primary language's home
  * page, the home page's own slug to the home address, and a path with capitals or a trailing
  * slash to the lowercase address without it, if that is content. A path that is no content is

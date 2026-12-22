@@ -1,7 +1,7 @@
 import { defineModule } from '@bluepax/core';
 import { SITE_DATA_DEFAULTS } from './settings.ts';
 
-// site module (chapter 3): site type, name, languages, publisher, legal entities and locations,
+// site module (chapter 4): site type, name, languages, publisher, legal entities and locations,
 // contact details, instant messaging, social links, navigation, footer, branding, time zone,
 // SMTP, the export of the instance configuration, and the database backups ("设置 → 备份",
 // docs/adr/0019). Admin only: editors get nothing here.
@@ -25,7 +25,7 @@ export const siteModule = defineModule({
   // the main author (docs/adr/0022).
   webhookEvents: ['site.updated'],
   // Clicks on what the site settings give the frontend: the instant messaging channel, the
-  // phone number and the e-mail address (chapter 8; docs/adr/0035).
+  // phone number and the e-mail address (chapter 13; docs/adr/0035).
   conversionEvents: [
     { key: 'im_click', label: 'tracking_event_im_click' },
     { key: 'phone_click', label: 'tracking_event_phone_click' },

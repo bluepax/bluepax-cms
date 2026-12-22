@@ -1,4 +1,4 @@
-// Creates a signed preview link for the page, post or catalog item editor (chapter 3 and 6,
+// Creates a signed preview link for the page, post or catalog item editor (chapter 6 and 15,
 // docs/adr/0012, 0039). Whoever may edit the content may preview it: `pages.edit`, `posts.edit`
 // or `catalog.edit`.
 import { error, json } from '@sveltejs/kit';

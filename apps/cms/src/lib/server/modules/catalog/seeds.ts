@@ -1,4 +1,4 @@
-// The `catalog` section of the instance configuration (chapter 2, "目录"; docs/adr/0037). An
+// The `catalog` section of the instance configuration (chapter 3, "目录"; docs/adr/0037). An
 // instance starts with the catalog types, categories, spec dictionary and brand dictionary of
 // its config file; the export writes the current ones back in the same format, so a fresh
 // instance gets the same definitions. Catalog items, covers, logos and the categories'

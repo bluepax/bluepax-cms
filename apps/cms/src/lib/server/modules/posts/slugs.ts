@@ -1,5 +1,5 @@
 // Post slugs that collide with reserved slugs, e.g. before slugs become reserved in the
-// frontend settings (chapter 2: page and post slugs may not use reserved slugs).
+// frontend settings (chapter 3: page and post slugs may not use reserved slugs).
 import { schema, type Executor } from '@bluepax/db';
 import { asc, inArray } from 'drizzle-orm';
 import { copiesUsingSlugs } from '../../content/working-copies.ts';

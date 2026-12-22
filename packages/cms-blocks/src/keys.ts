@@ -1,4 +1,4 @@
-// Keys of the 13 standard blocks (docs/spec/README.md chapter 4, "标准区块"), without Zod, so
+// Keys of the 13 standard blocks (docs/spec/README.md chapter 7, "标准区块"), without Zod, so
 // frontends and `@bluepax/cms-client` can tell known blocks from unknown ones cheaply
 // (`@bluepax/cms-blocks/keys`).
 

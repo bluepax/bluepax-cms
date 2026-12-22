@@ -1,4 +1,4 @@
-// Categories of the catalog (docs/spec/README.md chapters 3 and 4; docs/adr/0037). A category
+// Categories of the catalog (docs/spec/README.md chapters 6 and 8; docs/adr/0037). A category
 // belongs to one catalog type for good and has a cover, an order and the filter switch, shared
 // by all languages; name, slug, description and SEO fields per content language. Like post
 // categories (docs/adr/0010) it has no status: it exists in a language when it has a translation
@@ -523,7 +523,7 @@ export async function saveCategory(
  * Deletes one language version of a category; the last one is refused (delete the category).
  * So is one that published items need: an item's address has its category's slug in it, so a
  * language of the category stays while items of the category are live in it (`has_live_items`
- * with their number; chapter 4, docs/adr/0038). The row lock holds back a publication that is
+ * with their number; chapter 8, docs/adr/0038). The row lock holds back a publication that is
  * checking the category (items.ts requireCategoryLanguages).
  */
 export async function deleteCategoryTranslation(

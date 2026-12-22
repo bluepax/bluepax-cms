@@ -1,7 +1,7 @@
 <script lang="ts">
   import { jsonLdScript, type Seo } from '@bluepax/cms-client';
 
-  // The `seo` object of a page, post, category, tag or author (chapter 6, checklist step 4):
+  // The `seo` object of a page, post, category, tag or author (chapter 20, checklist step 4):
   // the CMS has already applied every fallback, so the frontend writes it out as it is.
   let { seo }: { seo: Seo } = $props();
 </script>

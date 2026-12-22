@@ -1,4 +1,4 @@
-// Routing rules (docs/spec/README.md chapter 8, "归属"; docs/adr/0045): which legal entity an
+// Routing rules (docs/spec/README.md chapter 11, "归属"; docs/adr/0045): which legal entity an
 // inquiry belongs to and who gets the mail. The rules are tried in their order and the first one
 // that matches decides, else the default rule. They are not part of the form: changing them is
 // audited but announces nothing.

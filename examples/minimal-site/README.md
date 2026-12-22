@@ -8,6 +8,9 @@ posts, categories, tags, authors, search results, 404 pages and previews from th
 minimum on purpose: copy it as a starting point, not as a theme. It also serves the sitemap,
 robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
 
+The [frontend integration guide](../../docs/frontend-integration.md) explains each step this example
+takes, in a framework-neutral way; this page says where the step is done here.
+
 - **Server-side only.** Pages render on the server (`csr = false`); the Delivery Token is read from
   `$app/env/private` in `src/lib/server/` and never reaches a browser. Server-side calls need no CORS.
 - **One catch-all route.** Every path goes to `GET /routes/resolve`: a 301 redirects, a 410 or a 404

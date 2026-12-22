@@ -30,7 +30,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { textareaClass } from '#lib/ui.ts';
 
-  // The SEO panel of one language (docs/spec/README.md chapter 3, "SEO 面板") of pages, posts,
+  // The SEO panel of one language (docs/spec/README.md chapter 6, "SEO 面板") of pages, posts,
   // post categories, tags and authors: slug, meta, canonical, robots, OG, target keywords and
   // the one-sentence answer, with a search result preview and a simplified schema.org preview
   // (docs/adr/0009). Fields are named `seo.<field>`; the slug field is named `slug`.

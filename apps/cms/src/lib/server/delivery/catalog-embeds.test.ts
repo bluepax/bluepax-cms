@@ -1,4 +1,4 @@
-// The catalog outside its own addresses (docs/spec/README.md chapters 4 and 6; chapter 12:
+// The catalog outside its own addresses (docs/spec/README.md chapters 7, 8 and 15; chapter 28:
 // "区块 7、8"; docs/adr/0040): the category entry, the catalog list and the Hero's selector bar
 // in `GET /pages/{slug}`, catalog item cards in rich text, the related items of posts, menu
 // items that point at the catalog, the protection of what is in use, the blocks that follow a

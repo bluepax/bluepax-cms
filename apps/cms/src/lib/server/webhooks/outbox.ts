@@ -1,4 +1,4 @@
-// The webhook outbox (docs/spec/README.md chapter 6, "Webhook 事件"; docs/adr/0022). An event is a
+// The webhook outbox (docs/spec/README.md chapter 18, "Webhook 事件"; docs/adr/0022). An event is a
 // row of `webhook_deliveries`, written in the transaction of the change it reports, next to its
 // audit entry: it commits or rolls back with the change, so nothing is announced that did not
 // happen, and nothing that happened is lost when the process stops after the commit. The worker

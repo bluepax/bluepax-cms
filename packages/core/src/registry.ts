@@ -3,7 +3,7 @@ import { isCoreModule, isModuleId, MODULE_TABLE, type ModuleId } from './modules
 
 const NAME = '[a-z][a-z0-9_]*';
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
-// Webhook events are `<object>.<event>`, as in the event table of chapter 6 (e.g. `content.published`).
+// Webhook events are `<object>.<event>`, as in the event table of chapter 18 (e.g. `content.published`).
 const WEBHOOK_EVENT = new RegExp(`^${NAME}\\.${NAME}$`);
 
 /** Conversion event keys, e.g. `im_click`; also checked by the instance configuration. */
@@ -122,7 +122,7 @@ export class ModuleRegistry {
   }
 
   /**
-   * Permissions of the default editor role (chapter 3, "角色"): the content actions of the
+   * Permissions of the default editor role (chapter 4, "角色"): the content actions of the
    * given modules whose "编辑" column is ✓; never settings or user management.
    */
   editorPermissions(ids: Iterable<ModuleId>): string[] {

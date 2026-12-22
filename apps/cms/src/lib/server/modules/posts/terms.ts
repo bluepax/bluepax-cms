@@ -1,4 +1,4 @@
-// Post categories and tags (docs/spec/README.md chapters 3, 4 and 6; docs/adr/0010). Both are
+// Post categories and tags (docs/spec/README.md chapters 7, 16 and 17; docs/adr/0010). Both are
 // flat lists of routable terms with a name, slug, description and SEO fields per content
 // language; a term exists in a language when it has a translation there. Categories have an
 // order and cannot be deleted while posts, menu items or page blocks use them; deleting a tag

@@ -1,6 +1,6 @@
-// Form actions of the SEO pages (docs/spec/README.md chapter 3, docs/adr/0023). Defaults, the
+// Form actions of the SEO pages (docs/spec/README.md chapter 4, docs/adr/0023). Defaults, the
 // redirect table and the 404 log need `seo.edit` (editors have it); robots and the site
-// verification tags need `seo.manage` (admins only). UI and API refuse alike (chapter 12).
+// verification tags need `seo.manage` (admins only). UI and API refuse alike (chapter 28).
 import { error, fail, type RequestEvent } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { deliveryContext, type DeliveryContext } from './delivery/context.ts';

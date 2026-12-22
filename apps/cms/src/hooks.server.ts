@@ -26,8 +26,8 @@ export const init: ServerInit = async () => {
 };
 
 /**
- * Security headers on every response (chapter 9); CSP comes from vite.config.ts. A route may
- * set its own `X-Robots-Tag`: media files answer `noindex` exactly (chapter 5).
+ * Security headers on every response (chapter 22); CSP comes from vite.config.ts. A route may
+ * set its own `X-Robots-Tag`: media files answer `noindex` exactly (chapter 10).
  */
 const securityHeaders: Handle = async ({ event, resolve }) => {
   let response = await resolve(event);
@@ -77,8 +77,8 @@ const csrf: Handle = ({ event, resolve }) => {
 };
 
 /**
- * Until the setup wizard is done every request goes to it (chapter 9); afterwards the
- * wizard is closed for good (chapter 2).
+ * Until the setup wizard is done every request goes to it (chapter 21); afterwards the
+ * wizard is closed for good (chapter 3).
  */
 const setup: Handle = async ({ event, resolve }) => {
   const { pathname } = event.url;

@@ -1,4 +1,4 @@
-// The redirect table in the admin (docs/spec/README.md chapters 3 and 6, docs/adr/0023): list,
+// The redirect table in the admin (docs/spec/README.md chapter 16, docs/adr/0023): list,
 // add, edit and delete entries, import a CSV file and export the table as one. Every change
 // follows the rules of RedirectPlan in one transaction under the table's lock.
 import {
@@ -233,7 +233,7 @@ export async function deleteRedirect(
 }
 
 // ---------------------------------------------------------------------------------------------
-// CSV (chapter 3): UTF-8, a byte order mark allowed, the header `from,to,status`.
+// CSV (chapter 16): UTF-8, a byte order mark allowed, the header `from,to,status`.
 
 /** Larger files are refused before they are read. */
 export const CSV_MAX_BYTES = 2 * 1024 * 1024;

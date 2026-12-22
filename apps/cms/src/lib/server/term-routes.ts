@@ -1,6 +1,6 @@
 // Loads and form actions of the category and tag pages, which work the same way: a list with a
 // form for a new term, and an editor per term with a tab per content language. Everything needs
-// `posts.taxonomy` (chapter 3). UI and API refuse alike (chapter 12).
+// `posts.taxonomy` (chapter 4). UI and API refuse alike (chapter 28).
 import { redirect, type RequestEvent } from '@sveltejs/kit';
 import { field, requirePermission } from './guard.ts';
 import { mediaContext } from './media-actions.ts';

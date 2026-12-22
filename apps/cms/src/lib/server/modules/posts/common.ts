@@ -112,7 +112,7 @@ export type TranslatedKind = keyof typeof TRANSLATIONS;
 /**
  * Checks a slug for one language: lowercase Latin (`isSlug`), not used by another record of
  * the same kind in that language (`slug_taken`, 409). Post slugs may not be reserved either
- * (chapter 2: "页面与文章 slug 不得重名"). Categories, tags and authors are not checked against
+ * (chapter 3: "页面与文章 slug 不得重名"). Categories, tags and authors are not checked against
  * reserved slugs; the route template check never lets their `{slug}` meet a fixed segment
  * (routeTemplateIssues, docs/adr/0011). A post slug may not be claimed by another post's working
  * copy either, unless `copies` is false, as when publishing (docs/adr/0020).

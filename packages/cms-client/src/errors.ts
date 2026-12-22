@@ -1,5 +1,5 @@
 // One error type for everything a Delivery API call can fail with (docs/adr/0013). API errors
-// carry the body `{ error: { code, message, details } }` (docs/spec/README.md chapter 6);
+// carry the body `{ error: { code, message, details } }` (docs/spec/README.md chapter 15);
 // failures without a usable response get a code of their own.
 
 export type CmsErrorKind =

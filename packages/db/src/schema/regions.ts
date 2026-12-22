@@ -1,4 +1,4 @@
-// Tables of the regions module, see docs/spec/README.md chapter 4 ("区域与分部") and
+// Tables of the regions module, see docs/spec/README.md chapter 9 ("区域与分部") and
 // docs/adr/0036. Regions and offices are site data without addresses of their own: saved by
 // admins, live at once, no status and no working copies. Texts per content language are JSONB
 // maps keyed by BCP 47 code like the site module's (docs/adr/0007); languages without a text are
@@ -14,7 +14,7 @@ const timestamps = {
   updatedAt: timestamptz('updated_at').notNull().defaultNow(),
 };
 
-/** How the frontend links an office (chapter 4, "链接方式"). */
+/** How the frontend links an office (chapter 9, "链接方式"). */
 export const OFFICE_LINK_TYPES = ['none', 'external', 'contact'] as const;
 export type OfficeLinkType = (typeof OFFICE_LINK_TYPES)[number];
 

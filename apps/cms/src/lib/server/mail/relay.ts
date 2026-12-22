@@ -7,7 +7,7 @@ import { cleanupOutbox, relayOutbox, type OutboxCleanup } from '../outbox.ts';
 
 /** How often the worker looks for new mails. */
 export const MAIL_RELAY_INTERVAL_MS = 2_000;
-/** Days a finished mail stays in the log (chapter 13). */
+/** Days a finished mail stays in the log (chapter 25). */
 export const MAIL_RETENTION_DAYS = 90;
 /** Hours after the hand-over a mail may stay pending (its retries take about 2–4 hours). */
 const ABANDON_AFTER_HOURS = 24;

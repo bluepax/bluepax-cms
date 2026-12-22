@@ -13,7 +13,7 @@ import { SEO_MANAGE, seoAction, seoPreviewContext } from '#lib/server/seo-action
 import type { Actions, PageServerLoad } from './$types';
 
 // robots.txt (docs/adr/0023): whether search engines may index the site, AI crawlers to turn
-// away and further rules. Admin only (chapter 12).
+// away and further rules. Admin only (chapter 28).
 export const load: PageServerLoad = async (event) => {
   requirePermission(event.locals, SEO_MANAGE);
   const ctx = await seoPreviewContext(event);

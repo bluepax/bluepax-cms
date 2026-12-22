@@ -1,4 +1,4 @@
-// The inquiry form on both ends (chapter 8, "表单字段"; docs/adr/0044): the JSON Schema that
+// The inquiry form on both ends (chapter 11, "表单字段"; docs/adr/0044): the JSON Schema that
 // `GET /site` gives out, the SDK's own validator, and ajv as a second opinion — another
 // frontend may check the form with any JSON Schema validator and has to get the same verdict.
 import {

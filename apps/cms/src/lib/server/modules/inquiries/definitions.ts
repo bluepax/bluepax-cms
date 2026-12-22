@@ -1,4 +1,4 @@
-// The form definition as admins edit it (docs/spec/README.md chapter 8; docs/adr/0044): business
+// The form definition as admins edit it (docs/spec/README.md chapter 11; docs/adr/0044): business
 // types, custom fields, the built-in fields, the limit and Turnstile. All but the Turnstile
 // secret is the `inquiries` section of the instance configuration; every change is audited and
 // announced as `site.updated`, since `GET /site` gives the form out.

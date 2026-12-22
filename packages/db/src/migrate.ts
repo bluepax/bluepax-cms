@@ -1,4 +1,4 @@
-// Startup migrations, see docs/spec/README.md chapter 9 ("启动顺序").
+// Startup migrations, see docs/spec/README.md chapter 21 ("启动顺序").
 // Each module keeps its own migrations folder and its own migrations table; the
 // infrastructure tables live in the `core` set, which always runs first.
 import { existsSync } from 'node:fs';

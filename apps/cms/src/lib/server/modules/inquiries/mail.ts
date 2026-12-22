@@ -1,4 +1,4 @@
-// The mails about an inquiry (docs/spec/README.md chapter 8, "处理与通知"; docs/adr/0045): to the
+// The mails about an inquiry (docs/spec/README.md chapter 11, "处理与通知"; docs/adr/0045): to the
 // recipients of its routing rule when it comes in, and to whoever it is assigned to. The mail has
 // everything the visitor wrote, so it can be answered without the admin; an answer goes to the
 // visitor. The visitor's address and browser are not in it: those are for admins.

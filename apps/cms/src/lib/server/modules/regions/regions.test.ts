@@ -50,7 +50,7 @@ import {
   type OfficeInput,
 } from './regions.ts';
 
-// Chapter 4, "区域与分部" and block 10; chapter 6, `GET /regions` (docs/adr/0036): what admins
+// Chapter 9, "区域与分部" and block 10; chapter 17, `GET /regions` (docs/adr/0036): what admins
 // can store, what is refused, what a language of the frontend gets, and what happens while the
 // module is switched off. Integration test: needs a PostgreSQL server (TEST_DATABASE_URL).
 const baseUrl = process.env.TEST_DATABASE_URL;

@@ -1,4 +1,4 @@
-// Writes THIRD_PARTY_NOTICES.md for a production install, see docs/spec/README.md chapter 10
+// Writes THIRD_PARTY_NOTICES.md for a production install, see docs/spec/README.md chapter 26
 // and docs/adr/0015. The image build runs it in the folder `pnpm deploy --prod` wrote:
 //   node scripts/third-party-notices.ts <install dir> <out.md>
 // Every third-party package is listed with its license and the license files it ships. The

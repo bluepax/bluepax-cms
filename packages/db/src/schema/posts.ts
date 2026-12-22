@@ -1,4 +1,4 @@
-// Tables of the posts module, see docs/spec/README.md chapters 3, 4 and 6 and docs/adr/0010.
+// Tables of the posts module, see docs/spec/README.md chapters 6, 7, 16 and 24 and docs/adr/0010.
 // Posts, post categories, tags and authors are routable content: a main table with the fields
 // shared by all languages, and a `_translations` table with one row per content language
 // (slug, title or name, texts, SEO fields). Only posts have a status per language; a category,
@@ -29,7 +29,7 @@ const timestamps = {
   updatedAt: timestamptz('updated_at').notNull().defaultNow(),
 };
 
-/** Where the text of a post language comes from (chapter 7): written by hand or an AI draft. */
+/** Where the text of a post language comes from (chapter 14): written by hand or an AI draft. */
 export const POST_SOURCES = ['manual', 'ai'] as const;
 export type PostSource = (typeof POST_SOURCES)[number];
 

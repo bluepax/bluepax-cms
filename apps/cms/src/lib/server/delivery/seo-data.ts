@@ -1,4 +1,4 @@
-// The SEO data of the Delivery API (docs/spec/README.md chapter 6, "SEO 数据与事件";
+// The SEO data of the Delivery API (docs/spec/README.md chapter 17, "SEO 数据与事件";
 // docs/adr/0023): `GET /seo/sitemap` and its segments, `/seo/robots`, `/seo/llms`,
 // `/seo/redirects` and `/feed`. Every address comes from the route templates; the frontend turns
 // the data into files (the SDK writes the XML, robots.txt and llms.txt come finished).

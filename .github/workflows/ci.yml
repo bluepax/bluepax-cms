@@ -116,7 +116,7 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm check:licenses
 
-  # End-to-end tests (chapter 10 and 12, docs/adr/0016): Playwright drives the built CMS on an
+  # End-to-end tests (chapter 26 and 28, docs/adr/0016): Playwright drives the built CMS on an
   # empty database and the built example frontend through the M1–M3 flows.
   e2e:
     runs-on: ubuntu-latest
@@ -169,7 +169,7 @@ jobs:
           path: test-results/
           retention-days: 7
 
-  # dev's newest build as the `edge` image (chapter 11, docs/adr/0015), once every check above
+  # dev's newest build as the `edge` image (chapter 27, docs/adr/0015), once every check above
   # passed. Pushes to dev run one after another (concurrency above), so `edge` follows dev in order.
   edge:
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.repository == 'bluepax/bluepax-cms'

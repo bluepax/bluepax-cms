@@ -1,4 +1,4 @@
-// Chapter 3 and 12: page actions need `pages.edit`; publishing, taking offline and choosing the
+// Chapter 4 and 28: page actions need `pages.edit`; publishing, taking offline and choosing the
 // home page also `pages.publish`, deleting `pages.delete`. Every page load and form action is
 // called as a user who lacks the permission and must answer 403 before it touches the
 // database; without a session they redirect to the login page.

@@ -1,4 +1,4 @@
-// Chapter 3 and 12: post actions need `posts.edit`; publishing, taking offline and the
+// Chapter 4 and 28: post actions need `posts.edit`; publishing, taking offline and the
 // publication date also `posts.publish`, deleting `posts.delete`; categories and tags need
 // `posts.taxonomy`, authors `posts.authors`. Every load, form action and endpoint is called as
 // a user who lacks the permission and must answer 403 before it touches the database; without

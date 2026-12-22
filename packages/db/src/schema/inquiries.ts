@@ -1,4 +1,4 @@
-// Tables of the inquiries module, see docs/spec/README.md chapters 4 and 8 and docs/adr/0044.
+// Tables of the inquiries module, see docs/spec/README.md chapters 11 and 24 and docs/adr/0044.
 // Business types and form fields are not tables: they are the `inquiries` section of the
 // instance configuration, and inquiries name them by key. The catalog item and the office of an
 // inquiry are kept as an ID and a copy of their names without a foreign key: an inquiry is a
@@ -92,7 +92,7 @@ export const inquiries = pgTable(
     legalEntity: jsonb('legal_entity').$type<InquiryEntity>(),
     /** The page with the form. */
     sourceUrl: text('source_url').notNull().default(''),
-    /** First touch (chapter 8, "归因"). */
+    /** First touch (chapter 11, "归因"). */
     utmSource: text('utm_source').notNull().default(''),
     utmMedium: text('utm_medium').notNull().default(''),
     utmCampaign: text('utm_campaign').notNull().default(''),
@@ -141,7 +141,7 @@ export const ROUTING_CONDITIONS = ['business_type', 'catalog_type', 'field'] as 
 export type RoutingCondition = (typeof ROUTING_CONDITIONS)[number];
 
 /**
- * Routing rules (chapter 8, "归属"; docs/adr/0045): which legal entity an inquiry belongs to and
+ * Routing rules (chapter 11, "归属"; docs/adr/0045): which legal entity an inquiry belongs to and
  * who gets the mail. The first rule in the order that matches decides, else the default one.
  */
 export const inquiryRoutingRules = pgTable(
@@ -180,7 +180,7 @@ export const inquiryRoutingRules = pgTable(
   ],
 );
 
-/** The kinds of address an inquiry can be pushed to (chapter 8, "推送"; docs/adr/0048). */
+/** The kinds of address an inquiry can be pushed to (chapter 11, "推送"; docs/adr/0048). */
 export const INQUIRY_WEBHOOK_TEMPLATES = [
   'generic',
   'feishu',

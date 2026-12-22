@@ -1,4 +1,4 @@
-// The operations of the Delivery API v1 (docs/spec/README.md chapter 6, docs/adr/0012, 0023,
+// The operations of the Delivery API v1 (docs/spec/README.md chapter 17, docs/adr/0012, 0023,
 // 0024). One table drives the router, the OpenAPI document and the admin's API console.
 // An endpoint that is not listed answers 404, like the endpoints of a switched-off module.
 import { blockJsonSchemas } from '@bluepax/cms-blocks';
@@ -98,7 +98,7 @@ export interface Operation {
    */
   limit?: 'delivery' | 'events' | 'search';
   /**
-   * Previews must never be cached or indexed (chapter 6, frontend checklist step 5); events are
+   * Previews must never be cached or indexed (chapter 20, frontend checklist step 5); events are
    * not content.
    */
   cache: 'revalidate' | 'no-store';

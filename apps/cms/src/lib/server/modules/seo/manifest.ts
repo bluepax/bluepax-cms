@@ -1,7 +1,7 @@
 import { defineModule } from '@bluepax/core';
 import { SEO_DATA_DEFAULTS, SEO_EDIT, SEO_MANAGE } from './settings.ts';
 
-// seo module (chapter 3, docs/adr/0023): the redirect table (301 / 410, CSV import, automatic
+// seo module (chapter 4, docs/adr/0023): the redirect table (301 / 410, CSV import, automatic
 // entries for moved and deleted addresses), the 404 log the frontend reports through the Event
 // API, the global defaults of the `seo` object, robots and the site verification tags (admins
 // only), and the data of sitemap, robots, llms.txt, the redirect table and RSS for the frontend.

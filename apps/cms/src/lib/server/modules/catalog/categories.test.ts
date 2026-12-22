@@ -35,7 +35,7 @@ import {
 } from './categories.ts';
 import { CatalogError, type CatalogErrorCode, type CatalogErrorDetails } from './errors.ts';
 
-// Chapter 4, "品类" (docs/adr/0037): what editors can store, what is refused, and what keeps a
+// Chapter 8, "品类" (docs/adr/0037): what editors can store, what is refused, and what keeps a
 // category from being deleted. Integration test: needs a PostgreSQL server (TEST_DATABASE_URL).
 const baseUrl = process.env.TEST_DATABASE_URL;
 const migrations = fileURLToPath(

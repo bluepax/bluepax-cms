@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The online console of the OpenAPI documents (chapter 6, docs/adr/0012, 0025): calls the real
+  // The online console of the OpenAPI documents (chapter 15, docs/adr/0012, 0025): calls the real
   // Delivery or Management API from this page with a token the admin pastes in. The token stays in
   // this page's memory only; it is never stored or sent anywhere but to this CMS.
   import { Button } from '#lib/components/ui/button/index.js';

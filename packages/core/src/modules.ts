@@ -1,4 +1,4 @@
-// Module table, see docs/spec/README.md chapter 3.
+// Module table, see docs/spec/README.md chapter 4.
 // A new module is added to this table before it is implemented.
 
 export const CORE_MODULES = [

@@ -1,4 +1,4 @@
-// Full verification of local storage against R2 (docs/spec/README.md chapter 5, "存储状态";
+// Full verification of local storage against R2 (docs/spec/README.md chapter 10, "存储状态";
 // docs/adr/0030). An admin starts a run; the worker's `verify` queue lists R2's keys, compares
 // every local object with its copy there (size and SHA-256 on both sides) and repairs what it can:
 // a bad copy on R2 is handed back to the mirror, a bad local file is fetched back from R2. What is

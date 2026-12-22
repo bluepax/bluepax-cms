@@ -1,4 +1,4 @@
-// Password reset by mail (docs/spec/README.md chapter 3, "账号", and chapter 13; docs/adr/0043).
+// Password reset by mail (docs/spec/README.md chapter 12, "账号", and chapter 25; docs/adr/0043).
 // Asking for a link looks the same whether or not the address has an account. The link carries a
 // token of which the database keeps only the hash; the token is derived from the row's ID with a
 // key from APP_SECRET, so the worker can write the link when it sends the mail and nobody has to
@@ -12,7 +12,7 @@ import { sha256Hex } from '../../security/crypto.ts';
 import { checkPassword, hashPassword } from '../../security/password.ts';
 import { AccountError, applyPassword, invalidateResets, passwordError } from './accounts.ts';
 
-/** How long a link works (chapter 13). */
+/** How long a link works (chapter 25). */
 export const RESET_TTL_MS = 30 * 60 * 1000;
 /** Links per account and hour; further requests send nothing. */
 export const RESET_LIMIT = 3;

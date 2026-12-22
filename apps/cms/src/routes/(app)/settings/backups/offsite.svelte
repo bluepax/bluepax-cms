@@ -15,7 +15,7 @@
   import { failedFields, formatDateIn, selectClass } from '#lib/ui.ts';
   import { r2ErrorText } from '../../media/storage/r2-errors.ts';
 
-  // The off-site backup of chapter 9 (docs/adr/0032): the private bucket's credentials, the
+  // The off-site backup of chapter 23 (docs/adr/0032): the private bucket's credentials, the
   // connection test, switching it on and off, and syncing now. Unlike the media bucket nothing is
   // fixed while it is on: a changed bucket is filled by the next sync.
   let {

@@ -1,4 +1,4 @@
-// The worker role (chapter 9, "接口与后台任务"; docs/adr/0019, 0021, 0022, 0028, 0029, 0030, 0031,
+// The worker role (chapter 2, "接口与后台任务"; docs/adr/0019, 0021, 0022, 0028, 0029, 0030, 0031,
 // 0032, 0043): registers the job handlers — those of @bluepax/jobs with the services they need
 // (backups and their off-site sync), scheduled publishing, which calls the modules' publish
 // functions, webhook deliveries, mails, the derived files of media, the R2 mirror, full
@@ -208,7 +208,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
 
   // Daily: webhook deliveries and inquiry pushes (30 days), mails (90 days), old reset links,
   // inquiries the honeypot stopped (30 days), the 404 log and the
-  // audit log (the `logs` section of the configuration, chapter 13: 90 and 365 days;
+  // audit log (the `logs` section of the configuration, chapter 25: 90 and 365 days;
   // docs/adr/0023); failed mirror objects are tried once more (docs/adr/0029).
   await jobs.work('cleanup', async () => {
     const webhookDeliveries = await cleanupWebhookDeliveries(db);

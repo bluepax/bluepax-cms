@@ -37,7 +37,7 @@ export interface CatalogSetup {
   primary: string;
   /** The site's time zone, which scheduled publications are entered and shown in. */
   timeZone: string;
-  /** Whether items have a brand (chapter 4: "品牌字典可关闭"). */
+  /** Whether items have a brand (chapter 8: "品牌字典可关闭"). */
   brandsEnabled: boolean;
   frontendBaseUrl: string;
   routes: RouteTemplates;

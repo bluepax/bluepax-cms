@@ -1,4 +1,4 @@
-// The origin check of the frontend (docs/spec/README.md chapter 5, "前台源站检查"; docs/adr/0031).
+// The origin check of the frontend (docs/spec/README.md chapter 10, "前台源站检查"; docs/adr/0031).
 // An admin on the storage page or a Management Token starts one; the worker's `origin-check` queue
 // reads the frontend's pages, takes the media addresses from them and sends each a `HEAD`. Every
 // address on the CMS or on R2 is judged file by file against the end the APIs give for that file

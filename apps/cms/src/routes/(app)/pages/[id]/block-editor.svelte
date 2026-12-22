@@ -38,7 +38,7 @@
   import { labelIn } from '#lib/posts.ts';
   import { selectClass, textareaClass } from '#lib/ui.ts';
 
-  // Adds, removes, orders and edits the blocks of one language (docs/spec/README.md chapter 4).
+  // Adds, removes, orders and edits the blocks of one language (docs/spec/README.md chapter 7).
   // Only the blocks this instance offers can be added; features of switched-off modules are
   // hidden. Blocks that are no longer offered can be kept or removed, not edited.
   let {

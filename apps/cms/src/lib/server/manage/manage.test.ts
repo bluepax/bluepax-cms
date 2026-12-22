@@ -1,4 +1,4 @@
-// The Management API (docs/spec/README.md chapter 6, "Management API"; docs/adr/0025): its
+// The Management API (docs/spec/README.md chapter 19, "Management API"; docs/adr/0025): its
 // tokens, authentication, scopes, rate limit, the refusal of other origins, its endpoints and its
 // OpenAPI document, against a real database.
 import { randomUUID } from 'node:crypto';

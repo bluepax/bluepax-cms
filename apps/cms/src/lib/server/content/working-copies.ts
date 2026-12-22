@@ -1,4 +1,4 @@
-// Working copies and version snapshots of publishable content (docs/spec/README.md chapter 3,
+// Working copies and version snapshots of publishable content (docs/spec/README.md chapter 6,
 // "工作副本与版本"; docs/adr/0020). Live data only changes when something is published: edits
 // of a published language go into its working copy (`drafts`, one row per language and one for
 // the shared fields), every publication stores a snapshot in `revisions` (the latest 50 per item
@@ -17,7 +17,7 @@ export type CopyType = 'page' | 'post' | 'catalog_item';
 /** `locale` of the part that holds the fields shared by all languages. */
 export const SHARED = '';
 
-/** Snapshots kept per item and language (chapter 13, "版本历史"). */
+/** Snapshots kept per item and language (chapter 25, "版本历史"). */
 export const REVISIONS_KEPT = 50;
 
 export interface CopyRow {

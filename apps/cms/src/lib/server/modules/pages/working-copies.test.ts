@@ -1,5 +1,5 @@
-// Working copies, version snapshots and rollback of pages (chapter 3, "工作副本与版本";
-// chapter 12: "编辑已发布内容并保存后线上不变，发布后才生效；回滚只写入工作副本";
+// Working copies, version snapshots and rollback of pages (chapter 6, "工作副本与版本";
+// chapter 28: "编辑已发布内容并保存后线上不变，发布后才生效；回滚只写入工作副本";
 // docs/adr/0020). Needs a PostgreSQL server (TEST_DATABASE_URL).
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -59,7 +59,7 @@ async function failure(run: Promise<unknown>): Promise<{ code: PageErrorCode; fi
 
 describe('working copy rules (unit)', () => {
   it('reviews and publishes through the working copy when there is one', () => {
-    // Without a working copy the rules of chapter 3 stay as they were.
+    // Without a working copy the rules of chapter 6 stay as they were.
     expect(canAct('draft', null, 'submit')).toBe(true);
     expect(canAct('published', null, 'publish')).toBe(false);
     expect(canAct('published', null, 'submit')).toBe(false);
@@ -348,7 +348,7 @@ describe.skipIf(!baseUrl)('page working copies', { timeout: 30_000 }, () => {
       version: (await getTranslation(db, id, 'en')).updatedAt.toISOString(),
     });
     expect(result.workingCopy).toBe(true);
-    // Chapter 12: a rollback only writes the working copy.
+    // Chapter 28: a rollback only writes the working copy.
     const liveAfter = await live(id);
     expect(liveAfter.title).toBe('Third version');
     expect(liveAfter.updatedAt).toEqual(liveBefore.updatedAt);

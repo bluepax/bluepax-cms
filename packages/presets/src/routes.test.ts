@@ -19,7 +19,7 @@ const issues = (patch: Partial<RouteTemplates>) =>
   routeTemplateIssues(templates(patch)).map((i) => `${i.kind}:${i.code}`);
 
 describe('route templates', () => {
-  it('has the defaults of chapter 6, which are valid', () => {
+  it('has the defaults of chapter 16, which are valid', () => {
     expect(DEFAULT_ROUTE_TEMPLATES).toEqual({
       home: '/{locale}',
       page: '/{locale}/{slug}',

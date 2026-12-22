@@ -1,4 +1,4 @@
-// The client of the Inquiry API (docs/spec/README.md chapter 6; docs/adr/0044): the frontend's
+// The client of the Inquiry API (docs/spec/README.md chapter 15; docs/adr/0044): the frontend's
 // server passes a visitor's form on to the CMS with the form key. Server-side only, like the
 // Delivery client: the key must never reach a browser.
 import { apiRoot, isBrowser } from './api-root.ts';

@@ -162,7 +162,7 @@ describe('instance config', () => {
     ).toThrow(/site.publisher.sameAs.0/);
   });
 
-  it('fills in the storage defaults of chapter 13', () => {
+  it('fills in the storage defaults of chapter 25', () => {
     const config = configFromPreset({ ...answers, type: 'blog' });
     expect(config.storage).toEqual({
       mode: 'local',
