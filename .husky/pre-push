@@ -1,4 +1,4 @@
-# BluePax Flow (spec chapter 11): lint, typecheck, unit tests and the production build
+# BluePax Flow (spec chapter 27): lint, typecheck, unit tests and the production build
 # run before every push.
 pnpm lint
 pnpm typecheck
