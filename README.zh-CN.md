@@ -25,6 +25,19 @@
 - 每日数据库备份，可选加密后复制到私有的 R2 桶。
 - SvelteKit + Node.js + PostgreSQL，一个容器镜像，用 docker compose 部署，不使用 Redis。
 
+## 界面截图
+
+企业预设下的管理界面，以及示例前台。图中内容都是虚构的演示数据。
+
+|                                                                                                     |                                                                                                     |
+| --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| ![后台首页：待审草稿、新询盘、定时发布与近期发布](docs/images/zh-CN/dashboard.png)                  | ![页面编辑器：左边是页面的区块，右边是 SEO 面板](docs/images/zh-CN/page-editor.png)                 |
+| **仪表盘**：待审草稿、新询盘、定时发布与近期发布。                                                  | **区块页**：页面由一组区块组成，按语言编辑，旁边是 SEO 面板。                                       |
+| ![目录：目录项的型号、状态、品类与语言](docs/images/zh-CN/catalog.png)                              | ![询盘列表：业务类型、状态与负责人](docs/images/zh-CN/inquiries.png)                                |
+| **目录**（可选模块）：目录项、品类、规格与筛选。                                                    | **询盘**（可选模块）：表单提交、归属规则、统计与 CSV 导出。                                         |
+| ![系统状态：数据库、后台任务、队列、备份、Webhook、邮件与存储](docs/images/zh-CN/system-status.png) | ![示例前台的首页，用上面的内容渲染](docs/images/zh-CN/frontend.png)                                 |
+| **系统状态**：与 Management API 返回的检查项相同。                                                  | **你的前台**：这里是[最小示例前台](examples/minimal-site/README.zh-CN.md)，渲染的就是上面这些内容。 |
+
 ## 系统构成
 
 ```mermaid
@@ -126,8 +139,9 @@ docker compose up -d
 - [设计规范](docs/spec/README.md)：唯一实现依据。
 - [架构决策记录](docs/adr/README.md)：实现中对规范的解释、偏离与原因。
 - [更新日志](CHANGELOG.md)（英文）
-- [贡献指南](CONTRIBUTING.md)（英文）：开发环境、分支与提交规范。
-- [安全策略](SECURITY.md)（英文）
+- [贡献指南](CONTRIBUTING.zh-CN.md)：开发环境、分支与提交规范。
+- [安全策略](SECURITY.zh-CN.md)
+- [行为准则](CODE_OF_CONDUCT.zh-CN.md)
 
 ## 许可
 
