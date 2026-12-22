@@ -23,6 +23,7 @@ import {
   postSchema,
   previewSchema,
   redirectListSchema,
+  networkSchema,
   regionListSchema,
   resolutionSchema,
   robotsSchema,
@@ -50,6 +51,7 @@ import { DeliveryError, notFound, type DeliveryContext } from './context.ts';
 import { getPage, pageForPreview } from './pages.ts';
 import { getAuthor, getPost, listAuthors, listPosts, listTerms, postForPreview } from './posts.ts';
 import { getRegions } from './regions.ts';
+import { networkBody } from '../client-address.ts';
 import { search } from './search.ts';
 import { feed, llms, redirectList, robots, sitemapIndex, sitemapSegment } from './seo-data.ts';
 import { getSite } from './site.ts';
@@ -435,6 +437,17 @@ export const OPERATIONS: readonly Operation[] = [
     response: catalogItemSchema,
     cache: 'revalidate',
     handler: (ctx, { path, query }) => getCatalogItem(ctx, path.type!, path.slug!, query),
+  },
+  {
+    operationId: 'getNetwork',
+    method: 'GET',
+    path: '/network',
+    module: 'api',
+    summary: "Cloudflare's address ranges, by which a frontend tells the visitor's address",
+    params: [],
+    response: networkSchema,
+    cache: 'revalidate',
+    handler: async () => ({ body: networkBody() }),
   },
   {
     operationId: 'getBlockSchemas',

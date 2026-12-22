@@ -168,6 +168,7 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       'storageSync',
       'originCheck',
       'modules',
+      'clientAddress',
     ]);
     const { storageSync, originCheck, offsite, ...others } = status.checks;
     for (const check of Object.values(others)) {

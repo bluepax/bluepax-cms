@@ -74,6 +74,17 @@ export const variables = defineEnvVars({
       .optional()
       .or(z.literal('').transform(() => undefined)),
   },
+  BLUEPAX_CLOUDFLARE_IPS_ENDPOINT: {
+    description:
+      'Development and tests only: address asked instead of ' +
+      'https://api.cloudflare.com/client/v4/ips?networks=jdcloud for the address ranges of ' +
+      'Cloudflare (docs/adr/0052)',
+    schema: z
+      .string()
+      .regex(/^https?:\/\/[^\s]+$/, 'must be an http(s) URL')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+  },
   BLUEPAX_TURNSTILE_ENDPOINT: {
     description:
       'Development and tests only: address asked instead of ' +
