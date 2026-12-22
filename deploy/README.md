@@ -51,7 +51,7 @@ All settings are environment variables in `.env`; secrets live nowhere else.
 | `BLUEPAX_INSTALL_TOKEN`        | Required. Asked for by the setup wizard.                                                                                                                                                      |
 | `BLUEPAX_IMAGE`                | Image and tag. Pin a version in production and change it to upgrade.                                                                                                                          |
 | `BLUEPAX_BIND`, `BLUEPAX_PORT` | Where the CMS listens on the host, `127.0.0.1:3001` by default.                                                                                                                               |
-| `ADDRESS_HEADER`, `XFF_DEPTH`  | Header with the visitor's IP, set by the gateway (see below).                                                                                                                                 |
+| `ADDRESS_HEADER`, `XFF_DEPTH`  | Header with the visitor's IP, set by the gateway (see "Gateway"). Cloudflare is recognised by the CMS itself.                                                                                 |
 | `BODY_SIZE_LIMIT`              | Largest request body, `256M`. Must exceed the largest upload limit (video 200 MB by default); other requests are held to 10 MB.                                                               |
 | `BLUEPAX_ROLES`                | `web`, `worker` or both (default); see "Roles and a separate worker".                                                                                                                         |
 | `BLUEPAX_IMAGE_CONCURRENCY`    | Image jobs a worker runs side by side, 1–16 (default 2); see "Roles and a separate worker".                                                                                                   |
@@ -76,8 +76,44 @@ it. Examples:
   Free and Pro).
 
 Both proxy examples overwrite `X-Forwarded-For` with the one address the gateway sees, so the CMS
-trusts exactly one proxy. Behind Cloudflare's proxy, the gateway takes the visitor from
-`CF-Connecting-IP` for Cloudflare's address ranges only (commented in the examples).
+trusts exactly one proxy.
+
+### The visitor's address and Cloudflare
+
+The CMS works out by itself whether a request came through Cloudflare. There is no switch, and no
+list of Cloudflare's addresses to copy into the gateway:
+
+- when the address the gateway reports (without a gateway: the address of the connection) is in
+  Cloudflare's official ranges, the visitor is the one in `CF-Connecting-IP`;
+- otherwise the visitor is that address, and a `CF-Connecting-IP` header in the request is ignored.
+
+So one configuration works before and after you put Cloudflare in front:
+
+| Deployment                                                               | `.env`                                          |
+| ------------------------------------------------------------------------ | ----------------------------------------------- |
+| Gateway on the same host (Caddy / OpenResty), with or without Cloudflare | `ADDRESS_HEADER=X-Forwarded-For`, `XFF_DEPTH=1` |
+| No gateway, the CMS faces the network itself (not advised: no HTTPS)     | leave `ADDRESS_HEADER` empty                    |
+| Cloudflare Tunnel                                                        | `ADDRESS_HEADER=CF-Connecting-IP`               |
+
+- The worker reads the ranges (those of Cloudflare's China Network included) from Cloudflare's
+  official API at `api.cloudflare.com` once a day. When that fails, the last ranges it read stay in
+  use, or the ones shipped with the version if it never read any. Nothing warns about it: a server
+  that neither uses Cloudflare nor can reach it (a bare server in mainland China, say) is not
+  affected.
+- The system status on the admin's "About" page has an entry "Visitor address": whether the
+  request that opened the page came through Cloudflare, your address as the CMS sees it, and where
+  the ranges come from and when they were updated. Look at it once after deploying: the address
+  should be your own public one. `127.0.0.1` or a private address means the gateway does not pass
+  the visitor on; check `ADDRESS_HEADER`.
+- Without a tunnel, do not set `ADDRESS_HEADER=CF-Connecting-IP`: anyone who can reach the origin
+  directly could then name their own address. An existing deployment set up that way keeps working
+  as before, but is better changed to the table above.
+- Once Cloudflare is in front, let your firewall admit only Cloudflare's ranges to ports 80 / 443
+  of the origin (or turn on Authenticated Origin Pulls). The ranges only tell that a request came
+  from Cloudflare's network: someone whose traffic leaves from those ranges (Cloudflare WARP, for
+  example) can still send their own `CF-Connecting-IP` when connecting to the origin directly.
+- A gateway already set up with `trusted_proxies` / `set_real_ip_from` as the earlier examples
+  showed needs no change; the result is the same.
 
 The CMS answers `X-Robots-Tag: noindex` on every response and serves a `robots.txt` that disallows
 everything; do not block AI crawlers at the gateway. The admin UI may sit behind Cloudflare Access
@@ -341,10 +377,11 @@ With the inquiries module on (corporate preset, or "Settings → Modules"):
    after.
 2. Business types, custom fields, built-in fields and the limit per visitor are under "Inquiries"
    (admins only).
-3. The frontend has to pass on the visitor's address. Behind Cloudflare that is `CF-Connecting-IP`;
-   otherwise the address your gateway reports. Without it the CMS refuses the inquiry; with the
-   frontend server's own address all visitors share one limit. `examples/minimal-site` takes it from
-   the header named in `ADDRESS_HEADER`.
+3. The frontend has to pass on the visitor's address, found the same way as the CMS finds it (see
+   "The visitor's address and Cloudflare"). Without it the CMS refuses the inquiry; with the
+   frontend server's own address all visitors share one limit. `createClientAddressResolver` of
+   `@bluepax/cms-client` does this, and `examples/minimal-site` uses it: the ranges come from the
+   CMS, and whether the frontend is behind Cloudflare is worked out the same way.
 4. Set up "Settings → Email" and decide under "Inquiries → Routing and mail" who is told about which
    inquiry. Without SMTP inquiries are still stored, but nobody gets a mail.
 

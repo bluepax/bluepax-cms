@@ -2,7 +2,7 @@
   import { COUNTRY_CODES, type InquiryFieldError, type Site } from '@bluepax/cms-client';
   import { page } from '$app/state';
   import { countryName, messages } from '#lib/i18n.ts';
-  import { businessTypeRules, TRAP, TURNSTILE_ORIGIN } from '#lib/inquiry.ts';
+  import { businessTypeRules, TRAP, TURNSTILE_ORIGIN, turnstileLanguage } from '#lib/inquiry.ts';
 
   // The inquiry form as the CMS describes it (`inquiryForm` of `/site`), posted to /inquiry
   // without JavaScript. Used by that page and by the contact block. Fields for some business
@@ -228,7 +228,11 @@
       {/each}
 
       {#if form.turnstileSiteKey && !preview}
-        <div class="cf-turnstile" data-sitekey={form.turnstileSiteKey}></div>
+        <div
+          class="cf-turnstile"
+          data-sitekey={form.turnstileSiteKey}
+          data-language={turnstileLanguage(site.locale)}
+        ></div>
         <noscript><p class="notice">{t.inquiryNeedsScript}</p></noscript>
       {/if}
       <p><button class="button primary" type="submit">{t.inquirySend}</button></p>

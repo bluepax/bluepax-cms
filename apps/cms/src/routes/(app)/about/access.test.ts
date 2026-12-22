@@ -20,6 +20,11 @@ vi.mock('#lib/server/runtime.ts', () => ({
 const run = (user: AuthUser) =>
   (load as (event: never) => Promise<Record<string, unknown>>)({
     locals: { user, sessionId: null },
+    // As a gateway behind Cloudflare hands the request over (docs/adr/0052).
+    request: new Request('https://cms.example.com/about', {
+      headers: { 'cf-connecting-ip': '203.0.113.7' },
+    }),
+    getClientAddress: () => '172.71.10.20',
   } as never);
 
 describe('about page', () => {
@@ -35,7 +40,11 @@ describe('about page', () => {
     expect((await run(testUser('ops', [API_MANAGE]))).status).toBe(status);
     expect(systemStatus).toHaveBeenCalledTimes(2);
     expect(systemStatus).toHaveBeenLastCalledWith(
-      expect.objectContaining({ uploadsDir: '/data/uploads', backupsDir: '/data/backups' }),
+      expect.objectContaining({
+        uploadsDir: '/data/uploads',
+        backupsDir: '/data/backups',
+        visitor: { address: '203.0.113.7', viaCloudflare: true, peer: '172.71.10.20' },
+      }),
     );
   });
 });

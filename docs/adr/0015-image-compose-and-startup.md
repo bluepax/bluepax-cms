@@ -103,7 +103,8 @@ M1 的最后一项是镜像与部署：规范第 9 章给出了容器、卷、�
 - 真实 IP 用 adapter-node 的 `ADDRESS_HEADER` / `XFF_DEPTH`：CMS 只监听 `127.0.0.1`，能连上它的只有同机网关，所以
   只信任网关写入的头。Caddy 与 OpenResty 示例都**覆盖**（而不是追加）`X-Forwarded-For` 为网关看到的访客地址，
   配合 `ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1`；Cloudflare Tunnel 用 `ADDRESS_HEADER=CF-Connecting-IP`。
-  网关前面还有 Cloudflare 代理时，由网关只对 Cloudflare 的地址段信任 `CF-Connecting-IP`。
+  网关前面还有 Cloudflare 代理时，由网关只对 Cloudflare 的地址段信任 `CF-Connecting-IP`。（1.0.1 起改由 CMS 自己按
+  Cloudflare 官方地址段判断，网关不必再配置，见 [0052](0052-client-address-and-cloudflare.md)。）
 - `noindex`：应用已对每个响应发 `X-Robots-Tag`（媒体为 `noindex`），并提供禁止全部抓取的 `robots.txt`，网关不再
   重复设置，也不拦截 AI 爬虫。管理界面可加 Cloudflare Access 或 IP 白名单，但 `/api/*` 与 `/uploads/*` 必须在外。
 - 网关自身的请求体上限要与 `BODY_SIZE_LIMIT` 一致（nginx 默认 1 MB）；Cloudflare 按套餐限制请求体（Free / Pro

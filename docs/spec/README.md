@@ -200,7 +200,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 
 **约定**
 
-- 只允许服务端调用，Token 与表单 Key 不下发到浏览器。提交询盘时，前台把访客 IP 放入 `X-BluePax-Client-IP`（取自 Cloudflare 的 `CF-Connecting-IP`；前台不在 Cloudflare 后面时取网关给出的真实 IP），把访客 User-Agent 放入 `X-BluePax-Client-UA`；CMS 只在表单 Key 有效时信任这两个头，询盘限速、Turnstile 校验与询盘记录都以它们为准；没有给出有效访客 IP 的提交返回 400。表单 Key 只有一个，轮换后旧 Key 立即失效。
+- 只允许服务端调用，Token 与表单 Key 不下发到浏览器。提交询盘时，前台把访客 IP 放入 `X-BluePax-Client-IP`（按第 9 章“网关要求”的规则取得，与 CMS 自己的判断相同，SDK 提供取访客地址的函数），把访客 User-Agent 放入 `X-BluePax-Client-UA`；CMS 只在表单 Key 有效时信任这两个头，询盘限速、Turnstile 校验与询盘记录都以它们为准；没有给出有效访客 IP 的提交返回 400。表单 Key 只有一个，轮换后旧 Key 立即失效。
 - JSON、camelCase、ISO 8601（UTC）；按 `locale` 返回单语版本，未发布返回 404；未填字段返回空值。
 - 列表分页 `page` / `pageSize`（默认 20，上限 100）；错误为 `{ error: { code, message, details } }`；响应带 `ETag` / `Last-Modified`。409 表示唯一性冲突（slug、key）或编辑冲突（工作副本已被他人更新）或同类操作正在进行（如前台源站检查还在进行时再发起一次），410 表示内容已永久删除。
 - 富文本同时返回 JSON 与安全 HTML；媒体返回绝对 URL（按当前分发源）、宽高、各语言 alt 与衍生图。页面接口在区块中直接给出目录数据：品类入口带目录类型及其品类（名称、简介、封面、已上线目录项数、地址）；目录项列表带目录项卡片；Hero 选型条带目录类型、它的品类，以及标为“可筛选”且已被已发布目录项用到的枚举型规格及选项，前台据此跳到该类型的列表并带上 `category` 与 `spec.<key>` 参数。富文本中的目录项卡片在 HTML 中输出名称、编号 / 型号、首图、地址与“上卡片”的规格，卡片数据另在 `catalogItems` 中按目录项 ID 给出；文章接口另以卡片输出关联目录项 `relatedItems`。这些地方只输出该语言已发布的目录项，`catalog` 关闭时都不输出。
@@ -239,6 +239,7 @@ CMS 用路由模板生成 canonical、hreflang、sitemap、RSS、llms.txt、富�
 | `GET /posts`、`/posts/{slug}`、`/post-categories`、`/tags`、`/authors`、`/authors/{slug}` | 文章、分类、标签、作者 |
 | `GET /catalog/{type}/categories`、`/items`、`/items/{slug}` | 目录；列表可按规格与品牌筛选并返回可用筛选项 |
 | `GET /regions` | 一种语言下按区域分组的分部与关系类型选项；不分页 |
+| `GET /network` | Cloudflare 地址段及其来源与更新时间，供前台判断访客地址（第 9 章“网关要求”） |
 | `GET /search?q=` | 站内搜索，见下文“站内搜索” |
 | `GET /seo/sitemap`、`/seo/robots`、`/seo/llms`、`/seo/redirects`、`/feed` | sitemap（`/seo/sitemap` 为索引，`/seo/sitemap/{type}` 为按内容类型的分片）、robots、llms.txt、301 表、RSS 的数据，见下文“SEO 数据与事件” |
 | `GET /schema/blocks` | 区块 JSON Schema |
@@ -289,7 +290,7 @@ CMS 用路由模板生成 canonical、hreflang、sitemap、RSS、llms.txt、富�
 
 **Management API**（前缀 `/api/manage/v1`）：只供运维与内部系统在服务端调用，不开放跨域，带其他网站 `Origin` 的请求返回 403。Management Token 只由管理员在“接入与 API”签发与吊销，不绑定账号，按范围授权；与 Delivery Token 一样只存哈希、只在签发时显示一次、可设过期，同时最多 10 个有效。系统状态的范围是 `system:read`，前台源站检查的范围是 `storage:check`（触发与读取结果），读内容与询盘的范围是 `content:read`：页面、文章与目录项的各种状态（草稿、待审核、已发布、已下线）、工作副本与定时计划，管理端搜索（按标题与 slug 匹配，目录项另按型号，含未上线的语言版本；另有更低的限速，见第 13 章），以及询盘的列表与详情（含备注、指派与访客 IP、浏览器信息）；它要在签发时单独勾选，不会自动加到已签发的 Token 上。内容与询盘都只读：不提供写内容、改动或删除询盘的端点，推送地址、投递记录、归属规则与归属主体也不开放；可选模块关闭时它的端点返回 404。Management API 不提供修改站点设置、robots 或站点验证标签的端点。错误体与 `ETag` 的约定同上，接口文档为 `GET /api/manage/v1/openapi.json`。
 
-**健康检查**：`GET /api/health`（无鉴权）返回总体状态、版本与 build 号；`GET /api/manage/v1/system/status`（范围 `system:read`）返回各检查项 `ok` / `warn` / `fail`：数据库、worker 心跳、队列积压与失败任务、备份与异地同步、磁盘、存储同步与最近一次源站检查、邮件与 Webhook 成败数、数据源同步、AI 用量、已启用模块；每项附说明与数值，总体状态取各项中最差的一项，所依赖的功能尚未提供的检查项不列出。管理员在后台“关于”页可看到同样的检查结果。`POST /api/manage/v1/storage/check`（范围 `storage:check`，可带要检查的前台页面 URL）触发前台源站检查，立即返回 202 与检查 ID，结果经 `GET /api/manage/v1/storage/checks/{id}` 读取（`latest` 为最近一次）。系统不主动推送告警。
+**健康检查**：`GET /api/health`（无鉴权）返回总体状态、版本与 build 号；`GET /api/manage/v1/system/status`（范围 `system:read`）返回各检查项 `ok` / `warn` / `fail`：数据库、worker 心跳、队列积压与失败任务、备份与异地同步、磁盘、存储同步与最近一次源站检查、邮件与 Webhook 成败数、数据源同步、AI 用量、已启用模块、访客地址（本次请求是否经 Cloudflare 到达、系统看到的访客地址、Cloudflare 地址段的来源与更新时间；只作说明，不产生警告，看到的是内网地址时另给提示）；每项附说明与数值，总体状态取各项中最差的一项，所依赖的功能尚未提供的检查项不列出。管理员在后台“关于”页可看到同样的检查结果。`POST /api/manage/v1/storage/check`（范围 `storage:check`，可带要检查的前台页面 URL）触发前台源站检查，立即返回 202 与检查 ID，结果经 `GET /api/manage/v1/storage/checks/{id}` 读取（`latest` 为最近一次）。系统不主动推送告警。
 
 **前台接入清单**（技术栈不限）
 
@@ -363,7 +364,7 @@ CMS 提供前台输出 SEO 与 GEO 所需的全部数据（`seo` 对象与 `/seo
 
 **追踪**（`tracking`，仅管理员，与询盘相互独立）
 
-- 配置前台 GTM 容器 ID（`GTM-` 加 4–12 位大写字母或数字）、自定义 head / body 代码、转化事件开关、前台 CSP 放行域名；经 `/site` 的 `tracking` 下发、只由前台输出，管理界面不加载任何追踪代码。关闭 `tracking` 模块时 `tracking` 为 `null`，设置保留。
+- 配置前台 GTM 容器 ID（`GTM-` 加 4–12 位大写字母或数字）、自定义 head / body 代码、转化事件开关、前台 CSP 放行域名；经 `/site` 的 `tracking` 下发、只由前台输出，管理界面不加载任何追踪代码。关闭 `tracking` 模块时 `tracking` 为 `null`，设置保留。后台在容器 ID 处提示：处在无法访问 Google 的国家或地区时不要填写容器 ID 与依赖 Google 的代码，以免追踪等功能无法正常使用。
 - 自定义代码各不超过 20 KB，原样保存，不净化也不改写；与已填容器 ID 重复时照常保存并提示；站点验证标签在 SEO 模块。
 - 转化事件由各模块在清单中声明，事件列表随已启用模块，默认全部开启；现有即时通讯点击、电话点击、邮箱点击（`site`）与站内搜索（`api`），其余随对应模块提供。`/site` 只下发开启的事件。
 - CSP 放行域名每行一个 https 主机名，可带 `*.` 通配子域名与端口，最多 50 个；不接受单独的 `*`、`http://`、路径与 `'unsafe-inline'` 一类关键字。填了容器 ID 时自动包含 `https://www.googletagmanager.com`。
@@ -399,7 +400,7 @@ CMS 提供前台输出 SEO 与 GEO 所需的全部数据（`seo` 对象与 `/seo
 
 **网关要求**（仓库提供 OpenResty / Caddy / Cloudflare 示例）
 
-- HTTPS 终止在网关；真实 IP 取 `CF-Connecting-IP` 或 `X-Forwarded-For`（只信任配置的代理）。
+- HTTPS 终止在网关。访客地址自动判断，没有开关：网关给出的地址（没有网关时是连接的对端地址）属于 Cloudflare 官方地址段时取 `CF-Connecting-IP`，否则就用这个地址，所以不经 Cloudflare 的请求自带的 `CF-Connecting-IP` 不被采信；网关的 `X-Forwarded-For` 仍只信任配置的代理，已填的 `ADDRESS_HEADER` 照旧生效。地址段（含 Cloudflare 中国网络的）由 worker 每天从 Cloudflare 官方接口取一次并存库，取不到时沿用上次取到的，从未取到过则用随版本内置的一份，都不产生警告。后台的限速、审计与各 API 用的都是这样得到的地址；前台经 Delivery API 的 `GET /network` 取同一份地址段，SDK 提供取访客地址的函数并内置一份兜底。
 - 管理界面可加 Cloudflare Access 或 IP 白名单，但 `/api/*` 与媒体路径不在其内。
 - CMS 域名整体 `noindex`，包括媒体文件（见第 5 章“缓存与收录”）；不要在网关拦截 AI 爬虫（由前台站点自行决定）。
 

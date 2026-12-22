@@ -49,6 +49,7 @@ import {
   authorListSchema,
   authorSchema,
   blockSchemasSchema,
+  networkSchema,
   errorSchema,
   pageSchema,
   postListSchema,
@@ -791,6 +792,13 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
         status: 404,
       });
       expect(await errorOf('/routes/resolve')).toEqual({ status: 400, code: 'invalid_query' });
+    });
+
+    it('serves the address ranges of Cloudflare', async () => {
+      // No worker has read the official list here: the ranges shipped with the version.
+      const network = await get('/network', networkSchema);
+      expect(network.cloudflare).toMatchObject({ source: 'builtin', updatedAt: null });
+      expect(network.cloudflare.ranges).toEqual(expect.arrayContaining(['173.245.48.0/20']));
     });
 
     it('serves the JSON Schemas of the offered blocks', async () => {

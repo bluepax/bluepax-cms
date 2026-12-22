@@ -198,7 +198,7 @@ const result = await inquiries.submit(
 - **隐藏字段的名字不能像个人资料。** 不要叫 `website`、`url`、`company` 等浏览器或密码管理器会自动填写的名字，否则真人的询盘会
   变成垃圾。示例前台用 `leave-empty`，并加上 `autocomplete="off"`、`tabindex="-1"`、`data-1p-ignore`、`data-lpignore="true"`、
   `data-bwignore` 与 `data-form-type="other"`。`honeypot` 只是接口里的字段名。
-- **`ip` 必须是访客的地址**：Cloudflare 后面用 `CF-Connecting-IP`，否则用网关给出的地址。传成前台服务器自己的地址，所有访客
+- **`ip` 必须是访客的地址**：用下面“访客地址”一节的 `createClientAddressResolver` 取。传成前台服务器自己的地址，所有访客
   就会共用一份次数限制。
 - `inquiryFieldsFor(form, businessType)` 给出所选业务类型该显示的字段；`COUNTRY_CODES` 是国家字段的可选值。有
   `inquiryForm.turnstileSiteKey` 时显示 Turnstile 组件。
@@ -213,6 +213,32 @@ const result = await inquiries.submit(
   字段，或不提供这一项时为 `null`。
 - 换用别的 JSON Schema 校验器，加上 `INQUIRY_FORMATS` 里的格式后结论相同。OpenAPI 文档在
   `GET /api/inquiry/v1/openapi.json`。
+
+### 访客地址
+
+前台在不在 Cloudflare 后面，都用同一个函数取访客地址，规则与 CMS 自己用的相同：请求来自 Cloudflare 官方地址段时取
+`CF-Connecting-IP`，否则就是请求的来源地址，它自带的 `CF-Connecting-IP` 不被采信。
+
+```ts
+import { createClientAddressResolver } from '@bluepax/cms-client';
+
+// 每个进程建一次。地址段经 cms.getNetwork() 向 CMS 取（CMS 每天从 Cloudflare 官方接口更新），保留 1 小时。
+const visitor = createClientAddressResolver(cms);
+
+// 每个请求（SvelteKit 的写法；其他框架传“连接的对端地址”和请求头）：
+const { address, viaCloudflare } = await visitor({
+  address: getClientAddress(),
+  headers: request.headers,
+});
+await inquiries.submit(body, { ip: address ?? '', userAgent: request.headers.get('user-agent') });
+```
+
+- `address` 传服务器知道的“请求从哪里来”：没有网关时是连接的对端地址；前面有同机网关时是网关给出的那一个地址
+  （SvelteKit 用 `ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1`）。不要直接传请求头里的 `CF-Connecting-IP`。
+- CMS 连不上，或是没有 `GET /network` 的旧版本时，用上次取到的地址段，最初是随 SDK 内置的一份（`CLOUDFLARE_RANGES`）；
+  这个函数不会抛错。
+- 不想发请求时用同步的 `resolveClientAddress({ address, headers, ranges? })`，不传 `ranges` 就用内置的一份。
+- 返回的地址写法统一：`::ffff:192.0.2.1` 写成 `192.0.2.1`。`normalizeAddress`、`parseRanges`、`addressInRanges` 可单独使用。
 
 ## Management API
 

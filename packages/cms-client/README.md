@@ -322,8 +322,9 @@ const result = await inquiries.submit(
   frontend uses `leave-empty` with `autocomplete="off"`, `tabindex="-1"`, `data-1p-ignore`,
   `data-lpignore="true"`, `data-bwignore` and `data-form-type="other"`. `honeypot` is the name in the
   API only.
-- **`ip` must be the visitor's address**: `CF-Connecting-IP` behind Cloudflare, otherwise what your
-  gateway reports. Passing the frontend server's own address makes all visitors share one limit.
+- **`ip` must be the visitor's address**: get it with `createClientAddressResolver`, see "The
+  visitor's address" below. Passing the frontend server's own address makes all visitors share one
+  limit.
 - `inquiryFieldsFor(form, businessType)` gives the fields for the chosen business type;
   `COUNTRY_CODES` the values of country fields. Show the Turnstile widget when
   `inquiryForm.turnstileSiteKey` is set.
@@ -340,6 +341,39 @@ const result = await inquiries.submit(
   and offers this one.
 - Another JSON Schema validator gives the same verdicts once it knows the formats in
   `INQUIRY_FORMATS`. The OpenAPI document is `GET /api/inquiry/v1/openapi.json`.
+
+### The visitor's address
+
+Behind Cloudflare or not, a frontend finds the visitor's address with one function, by the rule the
+CMS itself uses: when the request came from one of Cloudflare's official address ranges, the
+visitor is the one in `CF-Connecting-IP`; otherwise it is the address the request came from, and a
+`CF-Connecting-IP` header in it is ignored.
+
+```ts
+import { createClientAddressResolver } from '@bluepax/cms-client';
+
+// Once per process. The ranges come from the CMS through cms.getNetwork() (the CMS reads
+// Cloudflare's official list daily) and are kept for an hour.
+const visitor = createClientAddressResolver(cms);
+
+// Per request (SvelteKit here; elsewhere pass the connection's remote address and the headers):
+const { address, viaCloudflare } = await visitor({
+  address: getClientAddress(),
+  headers: request.headers,
+});
+await inquiries.submit(body, { ip: address ?? '', userAgent: request.headers.get('user-agent') });
+```
+
+- `address` is where the request came from as the server knows it: the connection's remote address,
+  or behind a gateway on the same host the one address the gateway reports (in SvelteKit:
+  `ADDRESS_HEADER=X-Forwarded-For`, `XFF_DEPTH=1`). Never pass the `CF-Connecting-IP` header itself.
+- When the CMS cannot be reached, or is an older version without `GET /network`, the last ranges
+  read stay in use, at first the ones shipped with the SDK (`CLOUDFLARE_RANGES`). The function never
+  throws.
+- `resolveClientAddress({ address, headers, ranges? })` is the same rule without a request to the
+  CMS; without `ranges` it uses the shipped ones.
+- Addresses come back in one spelling: `::ffff:192.0.2.1` is `192.0.2.1`. `normalizeAddress`,
+  `parseRanges` and `addressInRanges` can be used on their own.
 
 ## Management API
 

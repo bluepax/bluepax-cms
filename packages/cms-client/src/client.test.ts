@@ -114,7 +114,7 @@ describe('requests', () => {
   });
 
   it('builds paths and query strings for every endpoint', async () => {
-    const answers = Array.from({ length: 12 }, () => json({}));
+    const answers = Array.from({ length: 13 }, () => json({}));
     const { fn, calls } = mockFetch(...answers);
     const cms = client(fn);
     await cms.getSite();
@@ -135,6 +135,7 @@ describe('requests', () => {
     await cms.getAuthor('ada', { locale: 'en' });
     await cms.listRegions({ locale: 'zh-CN' });
     await cms.getBlockSchemas();
+    await cms.getNetwork();
     await cms.getPreview('abc.def');
     expect(calls.map((c) => c.url.slice(API.length))).toEqual([
       '/site',
@@ -148,6 +149,7 @@ describe('requests', () => {
       '/authors/ada?locale=en',
       '/regions?locale=zh-CN',
       '/schema/blocks',
+      '/network',
       '/preview/abc.def',
     ]);
   });

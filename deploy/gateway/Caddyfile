@@ -4,14 +4,10 @@
 #   ADDRESS_HEADER=X-Forwarded-For
 #   XFF_DEPTH=1
 #
-# Behind Cloudflare's proxy (orange cloud), let Caddy take the visitor from CF-Connecting-IP,
-# but only for requests from Cloudflare's addresses (https://www.cloudflare.com/ips/):
-# {
-# 	servers {
-# 		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 ...
-# 		client_ip_headers CF-Connecting-IP
-# 	}
-# }
+# Behind Cloudflare's proxy (orange cloud) nothing changes here: Caddy reports the address it
+# sees, Cloudflare's, and the CMS takes the visitor from CF-Connecting-IP for Cloudflare's
+# address ranges only (deploy/README.md, "The visitor's address and Cloudflare"). Let the
+# firewall admit only Cloudflare to ports 80 and 443 then.
 
 cms.example.com {
 	# Uploads up to the CMS's BODY_SIZE_LIMIT.

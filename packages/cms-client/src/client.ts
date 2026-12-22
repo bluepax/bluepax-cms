@@ -20,6 +20,7 @@ import type {
   PostList,
   Preview,
   RedirectList,
+  Network,
   RegionList,
   Resolution,
   SearchResults,
@@ -380,6 +381,14 @@ export class CmsClient {
   /** `GET /schema/blocks`: JSON Schemas of the blocks this instance offers and of rich text. */
   getBlockSchemas(options?: RequestOptions): Promise<BlockSchemas> {
     return this.#call('getBlockSchemas', {}, {}, options);
+  }
+
+  /**
+   * `GET /network`: Cloudflare's address ranges as the CMS knows them (it reads the official
+   * list daily). `createClientAddressResolver` calls this; see the README, "The visitor's address".
+   */
+  getNetwork(options?: RequestOptions): Promise<Network> {
+    return this.#call('getNetwork', {}, {}, options);
   }
 
   /**

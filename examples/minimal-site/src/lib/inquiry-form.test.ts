@@ -3,7 +3,7 @@
 import type { InquiryFieldError, InquiryForm as Form, Site } from '@bluepax/cms-client';
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
-import { TRAP } from './inquiry.ts';
+import { TRAP, TURNSTILE_MARK, turnstileLanguage } from './inquiry.ts';
 
 vi.mock('$app/state', () => ({
   page: { url: new URL('https://www.example.test/en/contact'), route: { id: '/[...path]' } },
@@ -45,8 +45,13 @@ const fields = [
   }),
 ];
 
-function html(locale = 'en', errors: InquiryFieldError[] = [], submissionId?: string): string {
-  const site = { locale, inquiryForm: { version: 'v', turnstileSiteKey: null, fields } };
+function html(
+  locale = 'en',
+  errors: InquiryFieldError[] = [],
+  submissionId?: string,
+  siteKey: string | null = null,
+): string {
+  const site = { locale, inquiryForm: { version: 'v', turnstileSiteKey: siteKey, fields } };
   const { body } = render(InquiryForm, {
     props: { site: site as unknown as Site, errors, submissionId },
   });
@@ -62,6 +67,48 @@ const attribute = (markup: string, name: string) =>
   new RegExp(` ${name}="([^"]*)"`).exec(markup)?.[1];
 
 describe('inquiry form', () => {
+  it('has the Turnstile widget speak the page’s language', () => {
+    expect(html()).not.toContain('cf-turnstile');
+    const widget = (locale: string) =>
+      html(locale, [], undefined, '1x00000000000000000000AA').split(TURNSTILE_MARK)[1]!;
+    expect(attribute(widget('zh-CN'), 'data-language')).toBe('zh-cn');
+    expect(attribute(widget('en'), 'data-language')).toBe('en');
+    expect(attribute(widget('en'), 'data-sitekey')).toBe('1x00000000000000000000AA');
+  });
+
+  it('names a language Turnstile has, or leaves the choice to the browser', () => {
+    const cases: Record<string, string> = {
+      en: 'en',
+      'en-US': 'en-us',
+      'en-GB': 'en',
+      'zh-CN': 'zh-cn',
+      zh: 'zh-cn',
+      'zh-Hans': 'zh-cn',
+      'zh-SG': 'zh-cn',
+      'zh-TW': 'zh-tw',
+      'zh-HK': 'zh-tw',
+      'zh-Hant': 'zh-tw',
+      'zh-Hant-MO': 'zh-tw',
+      'pt-BR': 'pt-br',
+      'pt-PT': 'pt',
+      'de-AT': 'de',
+      ar: 'ar',
+      'ar-SA': 'ar',
+      ja: 'ja',
+      no: 'nb',
+      'nb-NO': 'nb-no',
+      nn: 'nb',
+      tlh: 'tlh',
+      // Languages the widget does not speak.
+      ca: 'auto',
+      'bn-BD': 'auto',
+      '': 'auto',
+    };
+    for (const [locale, language] of Object.entries(cases)) {
+      expect(turnstileLanguage(locale), locale).toBe(language);
+    }
+  });
+
   it('says which fields are required, also where the browser does not check it', () => {
     const body = html();
     expect(part(body, 'fields.plain')).toMatch(/<input[^>]* required/);

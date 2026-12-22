@@ -364,6 +364,10 @@ test('switching tracking off removes it everywhere, and switching it on brings i
 
     // Leave no tracking code behind for later tests of the frontend.
     await page.goto('/tracking');
+    // The note for places that cannot reach Google (chapter 8).
+    await expect(page.getByTestId('gtm-region-note')).toContainText(
+      'where Google cannot be reached, do not set up anything for GTM',
+    );
     await page.locator('#gtmContainerId').fill('');
     await page.locator('#headCode').fill('');
     await page.locator('#bodyCode').fill('');

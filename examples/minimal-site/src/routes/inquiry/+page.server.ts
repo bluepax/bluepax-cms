@@ -8,7 +8,7 @@ import {
 import { error, fail, redirect } from '@sveltejs/kit';
 import { TRAP } from '#lib/inquiry.ts';
 import { isLocalPath } from '#lib/links.ts';
-import { cms } from '#lib/server/cms.ts';
+import { cms, visitorAddress } from '#lib/server/cms.ts';
 import { directionOf, fromCms, siteFor } from '#lib/server/content.ts';
 import {
   enteredValues,
@@ -135,8 +135,13 @@ export const actions: Actions = {
           honeypot,
           turnstileToken: text('cf-turnstile-response') || null,
         },
-        // Behind a proxy, ADDRESS_HEADER tells adapter-node where the visitor's address is.
-        { ip: getClientAddress(), userAgent: request.headers.get('user-agent') },
+        // Behind Cloudflare the visitor is the one it reports; otherwise the address of the
+        // connection, or the one a gateway on this machine gives (ADDRESS_HEADER). Without an
+        // address the CMS refuses the inquiry.
+        {
+          ip: (await visitorAddress(getClientAddress, request)) ?? '',
+          userAgent: request.headers.get('user-agent'),
+        },
       );
     } catch (cause) {
       const { status, problem } = submitProblem(cause);

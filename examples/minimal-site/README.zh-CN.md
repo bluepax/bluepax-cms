@@ -36,9 +36,10 @@ robots.txt、llms.txt 与 RSS，并把 404 上报给 CMS。
 - **询盘表单**（`InquiryForm.svelte`、`src/routes/inquiry/`、`src/lib/server/inquiry.ts`）：CMS 的询盘模块开启并且设置了
   `BLUEPAX_FORM_KEY` 时才有。它在 `/inquiry?locale=…`（可带 `&office=<ID>` 或 `&item=<类型>/<slug>`）、区块 12 里，以及每个
   目录项的按钮后面。表单按 `/site` 的 `inquiryForm` 画出，不需要 JavaScript，只属于某些业务类型的字段由 CSS 显示与隐藏。
-  浏览器把它交给本服务器，服务器检查后加上访客的地址，用表单 Key 转交 CMS；填错时逐个字段提示（422）。在代理后面要设置
-  `ADDRESS_HEADER`（例如 `cf-connecting-ip`），否则所有访客共用一份次数限制。CMS 里配置了 Turnstile 时显示验证组件（它需要
-  JavaScript），安全策略只在带表单的页面放行 `challenges.cloudflare.com`。每张表单有自己的编号，访客没收到确认时可以
+  浏览器把它交给本服务器，服务器检查后加上访客的地址，用表单 Key 转交 CMS；填错时逐个字段提示（422）。访客地址由
+  `createClientAddressResolver` 取（`src/lib/server/cms.ts`）：是否经过 Cloudflare 自动判断，地址段向 CMS 取并保留 1 小时；
+  只有前面是同机网关时才要设置 `ADDRESS_HEADER=X-Forwarded-For`，否则所有访客共用一份次数限制。CMS 里配置了 Turnstile 时显示验证组件（它需要
+  JavaScript，语言跟页面语言走，见 `turnstileLanguage`），安全策略只在带表单的页面放行 `challenges.cloudflare.com`。每张表单有自己的编号，访客没收到确认时可以
   再提交一次，CMS 只收一条。
 - **访客从哪里来**：有表单时，首次的 UTM、访问页面、来路网站和最近一次的广告点击 ID 存在本站的 HttpOnly cookie
   `bluepax_attribution` 里，保留 90 天，随询盘一起提交。设置它的响应带 `private, no-store`。CDN 如果直接给出缓存的 HTML，访客

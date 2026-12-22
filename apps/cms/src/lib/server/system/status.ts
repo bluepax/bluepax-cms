@@ -24,11 +24,13 @@ import {
   type WebhooksCheck,
   type WorkerCheck,
 } from '@bluepax/cms-client/manage';
+import type { ClientAddress } from '@bluepax/cms-client';
 import type { ModuleRegistry } from '@bluepax/core';
 import { schema, type Database } from '@bluepax/db';
 import type { Jobs } from '@bluepax/jobs';
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
 import { readBackupSettings } from '../backups.ts';
+import { clientAddressCheck } from '../client-address.ts';
 import { activeModules } from '../instance.ts';
 import { mailCounts } from '../mail/log.ts';
 import { mailEnabled } from '../mail/outbox.ts';
@@ -91,6 +93,8 @@ export interface StatusDeps {
   /** The backups folder; undefined when this process has none. */
   backupsDir: string | undefined;
   build: { version: string; build: number; commit: string };
+  /** How the request that asks arrived (docs/adr/0052); left out when nobody's request asks. */
+  visitor?: ClientAddress | null;
   now?: Date;
   /** Space of the volume holding a path; tests pass their own. */
   diskSpace?: (path: string) => Promise<DiskSpace>;
@@ -543,6 +547,7 @@ export async function systemStatus(deps: StatusDeps): Promise<SystemStatus> {
     storageSync,
     originCheck,
     modules,
+    clientAddress: clientAddressCheck(deps.visitor ?? null),
   };
   const status = Object.values(checks).reduce<CheckStatus>(
     (worst, check) => worseStatus(worst, check.status),
