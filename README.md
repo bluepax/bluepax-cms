@@ -2,29 +2,78 @@
 
 English | [简体中文](README.zh-CN.md)
 
-An open-source, general-purpose headless CMS for corporate websites and blogs.
-It provides an admin UI and APIs only and never renders public pages: every site
-builds its own frontend and talks to the CMS through the versioned Delivery API,
-webhooks, preview tokens and the block JSON Schema.
+An open-source (MIT), general-purpose headless CMS for corporate websites and blogs. It provides
+an admin interface and APIs only and never renders public pages: every site builds its own
+frontend and talks to the CMS through the versioned Delivery API, webhooks, preview links and a
+typed SDK.
 
 - **Docker image:** `ghcr.io/bluepax/bluepax-cms` on the GitHub Container Registry.
-- **npm packages, published on npmjs:**
-  [`@bluepax/cms-client`](https://www.npmjs.com/package/@bluepax/cms-client), the typed Delivery
-  API client, and [`@bluepax/cms-blocks`](https://www.npmjs.com/package/@bluepax/cms-blocks), the
-  block and rich text schemas. Both are public and install without a token.
-
-> **Status:** beta, under active development. The first beta was `1.0.0-beta.34` (codename
-> swift); until 1.0.0 the image and the npm packages are published with the tag `beta`.
+- **npm packages, on npmjs:**
+  [`@bluepax/cms-client`](https://www.npmjs.com/package/@bluepax/cms-client), the typed SDK for
+  frontends, and [`@bluepax/cms-blocks`](https://www.npmjs.com/package/@bluepax/cms-blocks), the
+  schemas of the standard blocks and of rich text. Both are public: installing them needs no
+  token.
+- **Current release:** 1.x (codename swift). The image and both packages share one version
+  number; see the [changelog](CHANGELOG.md).
 
 ## Highlights
 
 - One instance per site: its own database, domain, storage and accounts; no multi-tenancy.
 - Two presets, corporate and blog, on a single codebase; optional modules can be switched on or off.
-- Structured content plus pages assembled from 13 standard blocks.
-- Multilingual content (BCP 47 locales, RTL support); admin UI in English and Chinese.
+- Block pages (13 standard blocks), posts, an optional product catalog with specs and filters,
+  regions and offices, and an inquiry form with mail notices and pushes to team chats.
+- Working copies, reviews, scheduled publishing, revisions and rollback, signed preview links.
+- Multilingual content (BCP 47 locales, RTL support); admin interface in English and Chinese.
+- SEO data for the frontend: `seo` objects with JSON-LD, sitemaps, robots.txt, llms.txt, RSS,
+  automatic 301s and 410s, a 404 log; site search built on PostgreSQL.
+- Webhooks that name the affected frontend paths, so a frontend refreshes exactly those.
 - Local storage by default, with optional Cloudflare R2 mirroring and delivery.
 - Daily database backups, optionally encrypted and copied to a private R2 bucket.
-- SvelteKit + Node.js + PostgreSQL, shipped as a container with docker compose. No Redis.
+- SvelteKit + Node.js + PostgreSQL, shipped as one container image with docker compose. No Redis.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  visitor([Visitors]) --> frontend[Your frontend<br/>server-rendered]
+  editor([Editors and admins]) --> web
+  subgraph cms[cms container, one image]
+    web[Admin interface and APIs] --- worker[Worker<br/>pg-boss queues]
+  end
+  frontend -- "Delivery Token / form key" --> web
+  worker -- "Webhooks, HMAC-signed" --> frontend
+  cms --- pg[(PostgreSQL)]
+  cms --- uploads[(uploads volume)]
+  worker -.-> r2[(optional: Cloudflare R2)]
+```
+
+- The **CMS** is one SvelteKit application with two roles in one process: `web` (admin interface
+  and APIs) and `worker` (background jobs from queues that live in PostgreSQL).
+- The **frontend** is yours. It calls the CMS from its server only, asks it what each requested
+  path is, and renders the content. The CMS tells it by webhook what changed.
+- **APIs:** Delivery (published content), Preview (working copies), Event (404 reports), Inquiry
+  (form submissions) and Management (system status and read-only content for internal systems),
+  all described in OpenAPI 3.1.
+
+The [architecture overview](docs/architecture.md) explains each part.
+
+## Repository layout
+
+| Path                    | What it holds                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------ |
+| `apps/cms`              | The CMS: admin interface, all APIs and the worker (SvelteKit, adapter-node)    |
+| `packages/cms-client`   | Published: the typed SDK for frontends and for the Management API              |
+| `packages/cms-blocks`   | Published: Zod schemas, types and JSON Schema of the blocks and of rich text   |
+| `packages/core`         | Module table, manifests and registry                                           |
+| `packages/db`           | Database schema, migrations per module, backups, search queries                |
+| `packages/jobs`         | Job queues (pg-boss)                                                           |
+| `packages/storage`      | Storage drivers: local and Cloudflare R2                                       |
+| `packages/presets`      | Corporate and blog presets, instance config format, defaults                   |
+| `examples/minimal-site` | A minimal SvelteKit frontend that uses the SDK only: the reference integration |
+| `examples/config`       | Example instance config files                                                  |
+| `deploy`                | Dockerfile, docker compose file, settings, gateway examples, deployment guide  |
+| `docs`                  | Architecture, frontend guide, specification, decision records, acceptance      |
+| `e2e`                   | Playwright end-to-end tests                                                    |
 
 ## Quick start
 
@@ -45,24 +94,49 @@ docker compose up -d
 Open `ORIGIN` and finish the setup wizard with `BLUEPAX_INSTALL_TOKEN`. Gateways (HTTPS), upgrades,
 backups and every setting are described in the [deployment guide](deploy/README.md).
 
-## Frontend integration
+## Connect a frontend
 
-Frontends install the typed SDK `@bluepax/cms-client` from npmjs (it brings the block schema
-package `@bluepax/cms-blocks` along), or generate a client from the OpenAPI document. No token or
-`.npmrc` is needed. Install the version of the CMS you run; until 1.0.0, `@beta` is the newest beta:
+1. In the admin under "Integration & API", enter the frontend's base URL and issue a Delivery
+   Token.
+2. Install the SDK in the frontend, at the version of the CMS you run:
 
-```bash
-pnpm add @bluepax/cms-client@beta
-```
+   ```bash
+   pnpm add @bluepax/cms-client
+   ```
 
-See the [SDK's README](packages/cms-client/README.md), the
-[minimal SvelteKit frontend](examples/minimal-site/README.md) that only uses it, and chapter 15–20 of
-the [specification](docs/spec/README.md).
+3. On the server, create the client, read the site settings and let the CMS resolve each path:
+
+   ```ts
+   import { createCmsClient } from '@bluepax/cms-client';
+
+   const cms = createCmsClient({
+     baseUrl: 'https://cms.example.com',
+     token: process.env.BLUEPAX_DELIVERY_TOKEN!,
+   });
+
+   const site = await cms.getSite({ locale: 'en' });
+   const route = await cms.resolveRoute('/en/blog/hello');
+   if (route.status === 200 && route.type === 'post') {
+     const post = await cms.getPost(route.slug, { locale: route.locale });
+   }
+   ```
+
+The [frontend integration guide](docs/frontend-integration.md) covers every step: rendering
+blocks, `<head>` and JSON-LD, sitemap and robots.txt, caching and webhooks, previews, search, the
+inquiry form, tracking and the visitor's real address. The
+[minimal SvelteKit frontend](examples/minimal-site/README.md) does all of it with the SDK alone.
+Other stacks generate a client from the OpenAPI document (`GET /api/delivery/v1/openapi.json`).
 
 ## Documentation
 
+- [Architecture overview](docs/architecture.md): the parts of the system and how they work together.
+- [Frontend integration guide](docs/frontend-integration.md): connecting a site, step by step.
+- [Deployment guide](deploy/README.md): gateway, upgrades, backups, R2, mail, inquiries.
+- SDK: [`@bluepax/cms-client`](packages/cms-client/README.md) and
+  [`@bluepax/cms-blocks`](packages/cms-blocks/README.md).
 - [Specification](docs/spec/README.md) (Chinese): the single source of truth for the implementation.
-- [Architecture decisions](docs/adr/README.md) (Chinese): how the implementation interprets the specification.
+- [Architecture decisions](docs/adr/README.md) (Chinese): how the implementation interprets the specification, and why.
+- [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md): development setup, branches and commit rules.
 - [Security policy](SECURITY.md)
 
