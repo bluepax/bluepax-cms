@@ -31,6 +31,20 @@ typed SDK.
 - Daily database backups, optionally encrypted and copied to a private R2 bucket.
 - SvelteKit + Node.js + PostgreSQL, shipped as one container image with docker compose. No Redis.
 
+## Screenshots
+
+The admin interface with the corporate preset, and the example frontend. Everything shown is
+fictional demo content.
+
+|                                                                                                                       |                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| ![The admin home: content in review, new inquiries, scheduled and recent publications](docs/images/en/dashboard.png)  | ![The page editor: the blocks of a page on the left, its SEO panel on the right](docs/images/en/page-editor.png) |
+| **Dashboard**: what is in review, new inquiries, scheduled and recent publications.                                   | **Block pages**: a page is a list of blocks, edited per language, with an SEO panel.                             |
+| ![The catalog: items with model numbers, status, category and languages](docs/images/en/catalog.png)                  | ![The list of inquiries with business type, status and assignee](docs/images/en/inquiries.png)                   |
+| **Catalog** (optional module): items, categories, specs and filters.                                                  | **Inquiries** (optional module): form submissions, routing, statistics and CSV export.                           |
+| ![The system status: database, worker, queues, backups, webhooks, mail and storage](docs/images/en/system-status.png) | ![The home page of the example frontend, rendered from the content above](docs/images/en/frontend.png)           |
+| **System status**: the same checks the Management API returns.                                                        | **Your frontend**: here the [minimal example](examples/minimal-site/README.md), rendering that content.          |
+
 ## How it fits together
 
 ```mermaid
@@ -139,6 +153,7 @@ Other stacks generate a client from the OpenAPI document (`GET /api/delivery/v1/
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md): development setup, branches and commit rules.
 - [Security policy](SECURITY.md)
+- [Code of conduct](CODE_OF_CONDUCT.md)
 
 ## License
 
