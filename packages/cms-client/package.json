@@ -9,7 +9,7 @@
     "url": "git+https://github.com/bluepax/bluepax-cms.git",
     "directory": "packages/cms-client"
   },
-  "homepage": "https://github.com/bluepax/bluepax-cms/tree/dev/packages/cms-client#readme",
+  "homepage": "https://github.com/bluepax/bluepax-cms/tree/main/packages/cms-client#readme",
   "bugs": "https://github.com/bluepax/bluepax-cms/issues",
   "keywords": [
     "bluepax",

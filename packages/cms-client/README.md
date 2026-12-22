@@ -1,57 +1,67 @@
 # @bluepax/cms-client
 
-[简体中文说明（含安装步骤）](https://github.com/bluepax/bluepax-cms/blob/dev/packages/cms-client/README.zh-CN.md)
+[简体中文说明](https://github.com/bluepax/bluepax-cms/blob/main/packages/cms-client/README.zh-CN.md)
 
-Typed client of the [BluePax CMS](https://github.com/bluepax/bluepax-cms) Delivery API v1, and of
-the Management API v1 under `@bluepax/cms-client/manage`. Its types come from the same Zod schemas
-the CMS generates its OpenAPI documents from.
+The typed SDK of [BluePax CMS](https://github.com/bluepax/bluepax-cms), an open-source (MIT) headless CMS for corporate websites and
+blogs. The CMS has an admin interface and APIs only and renders no public page: every site builds
+its own frontend, and this package is what that frontend talks to the CMS with.
+
+- `@bluepax/cms-client`: the Delivery API v1 (published content, site settings, addresses, SEO
+  data, search), previews, webhook verification, the inquiry form and the visitor's address.
+- `@bluepax/cms-client/manage`: the Management API v1, for operations and internal systems.
+- The types come from the same Zod schemas the CMS generates its OpenAPI documents from. Other
+  stacks generate a client from `GET /api/delivery/v1/openapi.json` instead.
 
 **Server-side only.** The Delivery Token must never reach a browser: create the client in server
 code (SvelteKit `+page.server.ts` / `hooks.server.ts`, a Node.js server, an edge function).
 
+## Connect a frontend
+
+1. Run the CMS ([deployment guide](https://github.com/bluepax/bluepax-cms/blob/main/deploy/README.md)) and finish its setup wizard.
+2. In the admin under "Integration & API" (接入与 API), enter the frontend's base URL and issue a
+   Delivery Token. The form key, the webhook secret and the preview secret come from the same page.
+3. Install this package in the frontend, at the version of the CMS: `pnpm add @bluepax/cms-client`.
+4. On the server, create the client, read `getSite()` for the languages, navigation and route
+   templates, send every address to `resolveRoute()` and render what it names.
+5. Add the rest as you need it: SEO files, the webhook endpoint that refreshes your cache, the
+   preview route, search, the inquiry form, tracking.
+
+The [frontend integration guide](https://github.com/bluepax/bluepax-cms/blob/main/docs/frontend-integration.md) walks through every
+step with code; [`examples/minimal-site`](https://github.com/bluepax/bluepax-cms/tree/main/examples/minimal-site) is a complete
+SvelteKit frontend that uses nothing but this package. How the CMS itself is built is described
+in the [architecture overview](https://github.com/bluepax/bluepax-cms/blob/main/docs/architecture.md).
+
 ## Install
 
 Published on npmjs: [`@bluepax/cms-client`](https://www.npmjs.com/package/@bluepax/cms-client). The
-package is public, so no token, `.npmrc` entry or registry setting is needed.
+package is public, so no token, `.npmrc` entry or registry setting is needed. It needs Node.js 22
+or later.
 
 ```bash
-pnpm add @bluepax/cms-client@beta
+pnpm add @bluepax/cms-client
 ```
 
-Until 1.0.0 there are only betas (dist-tag `beta`); from 1.0.0 on, drop `@beta` (dist-tag `latest`).
 The packages share their version numbers with the CMS: install the version of the CMS you run
-(`GET /api/health` shows it), e.g. `pnpm add @bluepax/cms-client@<CMS version>`. npm and Yarn work the
-same way (`npm install @bluepax/cms-client@beta`). It brings `@bluepax/cms-blocks` of the same
-version along; add that package yourself only if you import it directly, at the same version.
+(`GET /api/health` shows it), e.g. `pnpm add @bluepax/cms-client@1.0.0`. npm and Yarn work the
+same way (`npm install @bluepax/cms-client`). It brings `@bluepax/cms-blocks` of the same version
+along; add that package yourself only if you import it directly, at the same version. Releases
+have the dist-tag `latest`; prereleases, when there are any, `beta`.
 
 Versions published by the release workflow carry npm provenance: the package page shows the commit
 and the GitHub Actions run that built them, and `npm audit signatures` verifies it.
 
-**Installed it from GitHub Packages before?** `1.0.0-beta.34` was published to GitHub Packages
-(`npm.pkg.github.com`) only, which is no longer used. Remove the `@bluepax:registry=…` and
-`//npm.pkg.github.com/:_authToken=…` lines from your `.npmrc`, drop the token, and install the npmjs
-version that matches your CMS (upgrade a CMS that still runs `1.0.0-beta.34` first).
+## 简体中文
 
-## 安装（简体中文）
-
-本包发布在 npmjs：[`@bluepax/cms-client`](https://www.npmjs.com/package/@bluepax/cms-client)。包是公开的，
-安装不需要令牌、`.npmrc` 或任何仓库设置。
+[BluePax CMS](https://github.com/bluepax/bluepax-cms) 是开源（MIT）的 Headless CMS，面向企业官网与博客：只提供管理界面与接口，不渲染公开页面，
+前台由每个站点自己实现。本包是前台对接 CMS 用的类型化 SDK（只在服务端使用）。
 
 ```bash
-pnpm add @bluepax/cms-client@beta
+pnpm add @bluepax/cms-client
 ```
 
-1.0.0 之前只有 beta 版本（dist-tag `beta`）；1.0.0 起去掉 `@beta`（dist-tag `latest`）。包的版本号与 CMS 一致：
-安装与你运行的 CMS 相同的版本（`GET /api/health` 会返回版本号），如 `pnpm add @bluepax/cms-client@<CMS 版本>`。npm
-与 Yarn 用法相同（`npm install @bluepax/cms-client@beta`）。它会带上同一版本的 `@bluepax/cms-blocks`；
-只有直接引用那个包时才需要自己安装，版本保持一致。
-
-由发布工作流发布的版本带 npm 来源证明（provenance）：包页面会显示构建它的提交与 GitHub Actions 运行，
-`npm audit signatures` 可以校验。
-
-**以前从 GitHub Packages 安装过？** `1.0.0-beta.34` 只发布在 GitHub Packages（`npm.pkg.github.com`），
-那里已不再使用。请从 `.npmrc` 删除 `@bluepax:registry=…` 与 `//npm.pkg.github.com/:_authToken=…` 两行，
-去掉不再需要的令牌，再从 npmjs 安装与你的 CMS 相同的版本（CMS 还在运行 `1.0.0-beta.34` 的话先升级 CMS）。
+请安装与你运行的 CMS 相同的版本（`GET /api/health` 会返回版本号）。完整的中文说明见
+[本包的中文说明](https://github.com/bluepax/bluepax-cms/blob/main/packages/cms-client/README.zh-CN.md)与
+[前台接入指南](https://github.com/bluepax/bluepax-cms/blob/main/docs/frontend-integration.zh-CN.md)。
 
 ## Use
 
@@ -71,32 +81,33 @@ if (route.status === 200 && route.type === 'post') {
 }
 ```
 
-| Method                                                                                | Endpoint                                                                |
-| ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `getSite({ locale })`                                                                 | `GET /site`                                                             |
-| `resolveRoute(path)`                                                                  | `GET /routes/resolve` (always resolves; `status` 200 / 301 / 410 / 404) |
-| `getPage(slug, { locale })`                                                           | `GET /pages/{slug}`                                                     |
-| `listPosts({ locale, page, pageSize, category, tag, author })`                        | `GET /posts`                                                            |
-| `getPost(slug, { locale })`                                                           | `GET /posts/{slug}`                                                     |
-| `listPostCategories({ locale, page, pageSize, slug })`                                | `GET /post-categories`                                                  |
-| `listTags({ locale, page, pageSize, slug })`                                          | `GET /tags`                                                             |
-| `listAuthors({ locale, page, pageSize })`                                             | `GET /authors`                                                          |
-| `getAuthor(slug, { locale })`                                                         | `GET /authors/{slug}`                                                   |
-| `listRegions({ locale })`                                                             | `GET /regions` (regions module; 404 while it is off)                    |
-| `listCatalogCategories(type, { locale, slug })`                                       | `GET /catalog/{type}/categories` (catalog module; 404 while it is off)  |
-| `listCatalogItems(type, { locale, page, pageSize, category, brand, specs, q, sort })` | `GET /catalog/{type}/items` (not kept in the cache with `q`)            |
-| `getCatalogItem(type, slug, { locale })`                                              | `GET /catalog/{type}/items/{slug}`                                      |
-| `getBlockSchemas()`                                                                   | `GET /schema/blocks`                                                    |
-| `getPreview(token)`                                                                   | `GET /preview/{token}` (never cached)                                   |
-| `getSitemapIndex()`                                                                   | `GET /seo/sitemap`                                                      |
-| `getSitemapSegment(type, { page })`                                                   | `GET /seo/sitemap/{type}`                                               |
-| `getRobots()`                                                                         | `GET /seo/robots`                                                       |
-| `getLlms()`                                                                           | `GET /seo/llms`                                                         |
-| `listRedirects({ page, pageSize })`                                                   | `GET /seo/redirects`                                                    |
-| `getFeed({ locale })`                                                                 | `GET /feed`                                                             |
-| `search({ q, locale, type, page, pageSize })`                                         | `GET /search` (600 a minute per token; not kept in the cache)           |
-| `reportEvents(events)`, `reportNotFound({ path, … })`                                 | `POST /events` (Event API, `events:write`; never cached or retried)     |
-| `getOpenApi()`                                                                        | `GET /openapi.json` (no token)                                          |
+| Method                                                                                | Endpoint                                                                  |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `getSite({ locale })`                                                                 | `GET /site`                                                               |
+| `resolveRoute(path)`                                                                  | `GET /routes/resolve` (always resolves; `status` 200 / 301 / 410 / 404)   |
+| `getPage(slug, { locale })`                                                           | `GET /pages/{slug}`                                                       |
+| `listPosts({ locale, page, pageSize, category, tag, author })`                        | `GET /posts`                                                              |
+| `getPost(slug, { locale })`                                                           | `GET /posts/{slug}`                                                       |
+| `listPostCategories({ locale, page, pageSize, slug })`                                | `GET /post-categories`                                                    |
+| `listTags({ locale, page, pageSize, slug })`                                          | `GET /tags`                                                               |
+| `listAuthors({ locale, page, pageSize })`                                             | `GET /authors`                                                            |
+| `getAuthor(slug, { locale })`                                                         | `GET /authors/{slug}`                                                     |
+| `listRegions({ locale })`                                                             | `GET /regions` (regions module; 404 while it is off)                      |
+| `listCatalogCategories(type, { locale, slug })`                                       | `GET /catalog/{type}/categories` (catalog module; 404 while it is off)    |
+| `listCatalogItems(type, { locale, page, pageSize, category, brand, specs, q, sort })` | `GET /catalog/{type}/items` (not kept in the cache with `q`)              |
+| `getCatalogItem(type, slug, { locale })`                                              | `GET /catalog/{type}/items/{slug}`                                        |
+| `getBlockSchemas()`                                                                   | `GET /schema/blocks`                                                      |
+| `getNetwork()`                                                                        | `GET /network` (Cloudflare's address ranges, see "The visitor's address") |
+| `getPreview(token)`                                                                   | `GET /preview/{token}` (never cached)                                     |
+| `getSitemapIndex()`                                                                   | `GET /seo/sitemap`                                                        |
+| `getSitemapSegment(type, { page })`                                                   | `GET /seo/sitemap/{type}`                                                 |
+| `getRobots()`                                                                         | `GET /seo/robots`                                                         |
+| `getLlms()`                                                                           | `GET /seo/llms`                                                           |
+| `listRedirects({ page, pageSize })`                                                   | `GET /seo/redirects`                                                      |
+| `getFeed({ locale })`                                                                 | `GET /feed`                                                               |
+| `search({ q, locale, type, page, pageSize })`                                         | `GET /search` (600 a minute per token; not kept in the cache)             |
+| `reportEvents(events)`, `reportNotFound({ path, … })`                                 | `POST /events` (Event API, `events:write`; never cached or retried)       |
+| `getOpenApi()`                                                                        | `GET /openapi.json` (no token)                                            |
 
 Every method takes `{ signal }` as its last argument. `cms.withFetch(fetch)` returns a client that
 uses another `fetch` (SvelteKit's `event.fetch`, a test double) with the same settings and cache.
@@ -401,7 +412,7 @@ if (status.status !== 'ok') {
 
 `getSystemStatus()` (`GET /system/status`, scope `system:read`) returns every check (`database`,
 `worker`, `queues`, `backups`, `offsite`, `disk`, `webhooks`, `mail`, `storageSync`, `originCheck`,
-`modules`) with
+`modules`, `clientAddress`) with
 its `status` (`ok`, `warn`, `fail`), the `reasons` codes and its values; `status` at the top is the
 worst of them. A failing check is still a 200; only an unreachable database makes the call fail
 (`CmsError` with `kind: 'server'`, status 503). It is never cached. The entry also exports the Zod schemas
