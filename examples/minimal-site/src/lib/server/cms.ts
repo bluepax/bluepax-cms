@@ -1,6 +1,11 @@
 // The Delivery API client of this frontend. Server-only: the token comes from `$app/env/private`
 // and `$lib/server` cannot be imported by browser code (SvelteKit refuses to build that).
-import { createCmsClient, memoryCache, type CmsClient } from '@bluepax/cms-client';
+import {
+  createClientAddressResolver,
+  createCmsClient,
+  memoryCache,
+  type CmsClient,
+} from '@bluepax/cms-client';
 import { BLUEPAX_CMS_URL, BLUEPAX_DELIVERY_TOKEN } from '$app/env/private';
 import { notFoundReporter } from './not-found-reports.ts';
 import { pathTracker } from './webhook-cache.ts';
@@ -49,6 +54,30 @@ export function reportNotFound(request: Request, url: URL): void {
     referrer: request.headers.get('referer'),
     userAgent: request.headers.get('user-agent'),
   });
+}
+
+let resolveVisitor: ReturnType<typeof createClientAddressResolver> | undefined;
+
+/**
+ * The visitor's address, for the inquiry the server passes on. `getClientAddress` gives the
+ * connection's address, or the one in the header ADDRESS_HEADER names (a gateway on the same
+ * machine); when that address is one of Cloudflare's, the visitor is the one Cloudflare reports
+ * in `CF-Connecting-IP`. The ranges come from the CMS and are kept for an hour.
+ */
+export async function visitorAddress(
+  getClientAddress: () => string,
+  request: Request,
+): Promise<string | null> {
+  client ??= create();
+  resolveVisitor ??= createClientAddressResolver(client);
+  let address: string | null;
+  try {
+    address = getClientAddress();
+  } catch {
+    // ADDRESS_HEADER names a header this request does not carry.
+    address = null;
+  }
+  return (await resolveVisitor({ address, headers: request.headers })).address;
 }
 
 /** Drops the cached responses of the paths a webhook names (all of them for `allPaths`). */
