@@ -3,7 +3,7 @@
 [English](README.md) | 简体中文
 
 一个站点一个实例：`cms` 容器（管理界面、全部接口与后台角色在同一个 Node.js 进程中）加 PostgreSQL，用 docker compose
-运行，HTTPS 在前面的网关终止。背景与决策见[设计规范](../docs/spec/README.md)第 9 章与
+运行，HTTPS 在前面的网关终止。背景与决策见[设计规范](../docs/spec/README.md)第 2、21–23 章与
 [ADR 0015](../docs/adr/0015-image-compose-and-startup.md)。
 
 | 文件                 | 用途                                                  |
@@ -48,7 +48,7 @@ docker compose up -d
 | `BLUEPAX_INSTALL_TOKEN`        | 必填。初始化向导会要求输入。                                                                                                    |
 | `BLUEPAX_IMAGE`                | 镜像与标签。生产环境固定版本号，升级时修改它。                                                                                  |
 | `BLUEPAX_BIND`、`BLUEPAX_PORT` | CMS 在宿主机上监听的地址，默认 `127.0.0.1:3001`。                                                                               |
-| `ADDRESS_HEADER`、`XFF_DEPTH`  | 由网关写入的访客 IP 头（见下文）。                                                                                              |
+| `ADDRESS_HEADER`、`XFF_DEPTH`  | 由网关写入的访客 IP 头（见“网关”）。是否经 Cloudflare 由 CMS 自己判断。                                                         |
 | `BODY_SIZE_LIMIT`              | 请求体上限，默认 `256M`。必须大于最大上传上限（视频默认 200 MB）；上传以外的请求限制在 10 MB。                                  |
 | `BLUEPAX_ROLES`                | `web`、`worker` 或两者（默认），见“角色与单独的 worker”。                                                                       |
 | `BLUEPAX_IMAGE_CONCURRENCY`    | 每个 worker 同时处理的图片任务数，1–16（默认 2），见“角色与单独的 worker”。                                                     |
@@ -68,8 +68,35 @@ CMS 只监听 `127.0.0.1`，由同机网关终止 HTTPS 并转发。示例：
 - [`gateway/cloudflared.yml`](gateway/cloudflared.yml)：Cloudflare Tunnel，服务器无需开放端口。`.env`：
   `ADDRESS_HEADER=CF-Connecting-IP`。Cloudflare 按套餐限制请求体大小（Free 与 Pro 为 100 MB）。
 
-两个反向代理示例都把 `X-Forwarded-For` 覆盖为网关看到的那一个地址，CMS 只信任这一层代理。网关前面还有 Cloudflare
-代理时，网关只对 Cloudflare 的地址段从 `CF-Connecting-IP` 取访客地址（示例中有注释）。
+两个反向代理示例都把 `X-Forwarded-For` 覆盖为网关看到的那一个地址，CMS 只信任这一层代理。
+
+### 访客地址与 Cloudflare
+
+CMS 自己判断请求是否经过 Cloudflare，没有开关，也不用在网关里抄 Cloudflare 的地址段：
+
+- 网关给出的地址（没有网关时是连接的对端地址）属于 Cloudflare 官方地址段时，访客地址取 `CF-Connecting-IP`；
+- 否则就用这个地址，请求自带的 `CF-Connecting-IP` 不被采信。
+
+所以同一份配置在接入 Cloudflare 前后都能用：
+
+| 部署                                                    | `.env`                                          |
+| ------------------------------------------------------- | ----------------------------------------------- |
+| 同机网关（Caddy / OpenResty），有没有 Cloudflare 都一样 | `ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1` |
+| 没有网关，CMS 直接对外（不建议，没有 HTTPS）            | `ADDRESS_HEADER` 留空                           |
+| Cloudflare Tunnel                                       | `ADDRESS_HEADER=CF-Connecting-IP`               |
+
+- 地址段（含 Cloudflare 中国网络的）由 worker 每天从 Cloudflare 官方接口 `api.cloudflare.com` 取一次。取不到时沿用上次
+  取到的，从未取到过就用随版本内置的一份，不产生警告——没有接入 Cloudflare、又连不上它的服务器（例如中国大陆的裸机）
+  不受影响。
+- 后台“关于”页的系统状态里有“访客地址”一项：你这次打开页面是否经过 Cloudflare、系统看到的你的地址、地址段的来源与
+  更新时间。部署好后看一眼，地址应当是你自己的公网 IP；如果是 `127.0.0.1` 或内网地址，说明网关没有把访客地址传过来，
+  检查 `ADDRESS_HEADER`。
+- 不用隧道时不要填 `ADDRESS_HEADER=CF-Connecting-IP`：那样任何能直连源站的人都可以自报地址。旧部署这样填的照旧生效，
+  但建议改成上表的写法。
+- 接入 Cloudflare 后，让防火墙只放行 Cloudflare 的地址段访问源站的 80 / 443（或启用 Authenticated Origin Pulls）。
+  地址段只能说明请求来自 Cloudflare 的网络：出口落在这些地址段里的人（例如用 Cloudflare WARP）直连源站时仍可以
+  自带 `CF-Connecting-IP`。
+- 以前按示例在网关里配置过 `trusted_proxies` / `set_real_ip_from` 的不用改，结果相同。
 
 CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓取的 `robots.txt`；不要在网关拦截 AI 爬虫。管理界面
 可以放在 Cloudflare Access 或 IP 白名单之后，但 `/api/*` 与 `/uploads/*` 必须让前台能够访问。
@@ -174,7 +201,7 @@ docker compose up -d
    那一次显示为“进行中”，直到任务超时（4 小时）后标为“中断”；worker 一栏在最初约 90 秒内还会列出原实例的
    worker（它的登记也在备份里），连续三个心跳周期没有心跳后自动视为离线。这两处都不影响新实例运行。
 
-正式依赖之前先演练一次（规范第 9 章：发版前做恢复演练）。
+正式依赖之前先演练一次（规范第 23 章：发版前做恢复演练）。
 
 ### 异地备份
 
@@ -259,6 +286,9 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 1. 从邮件服务商取得服务器地址、端口、加密方式、用户名与密码。很多邮箱要用单独的“授权码”或“应用专用密码”，不是登录
    邮箱的密码。端口 587 一般选 STARTTLS，465 选 TLS。“不加密”只用于同一内网里的中继。
 2. 发件地址通常要与登录的邮箱一致，或属于服务商已验证的域名。为这个域名设好 SPF 与 DKIM，否则容易进垃圾邮件。
+   另外给它发布一条 DMARC 记录（`_dmarc.<域名>` 上的 TXT 记录）：大的邮箱服务商会拒收没有 DMARC 的域名发来的信，
+   或把它放进垃圾邮件。先用 `v=DMARC1; p=none; rua=mailto:<你会看的邮箱>`，只收报告、不影响投递；等报告显示你的信
+   能以发件域名通过 SPF 或 DKIM（对齐）之后，再改成 `p=quarantine` 或 `p=reject`。具体的记录以邮件服务商的文档为准。
 3. 保存后点“发送测试邮件”，页面会直接显示结果与原因。
 
 - 邮件由 worker 发送。服务器要能连到 SMTP 端口：不少云服务商默认封 25 端口，请用 587 或 465。只开 `web` 角色的进程
@@ -277,9 +307,9 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 
 1. 在“接入与 API”生成表单 Key，放进前台服务器的环境变量。它只显示一次，而且只有一把：更换后旧的立即失效，要马上改前台。
 2. 业务类型、自定义字段、固定字段与同一访客的次数限制在“询盘”里设置（仅管理员）。
-3. 前台必须转交访客的 IP。Cloudflare 后面是 `CF-Connecting-IP`，否则用网关给出的地址。没有它，CMS 会拒绝这条询盘；传成前台
-   服务器自己的地址，所有访客就会共用一份次数限制。`examples/minimal-site` 从 `ADDRESS_HEADER` 指定的
-   请求头里取。
+3. 前台必须转交访客的 IP，取法与 CMS 相同（见“访客地址与 Cloudflare”）。没有它，CMS 会拒绝这条询盘；传成前台
+   服务器自己的地址，所有访客就会共用一份次数限制。`@bluepax/cms-client` 的 `createClientAddressResolver` 就是做这件事的，
+   `examples/minimal-site` 用的是它：地址段向 CMS 取，前台是否经过 Cloudflare 同样自动判断。
 4. 配好“设置 → 邮件”，再到“询盘 → 归属与通知”决定哪种询盘通知谁。没有配置 SMTP 时询盘照收，但没有人收到邮件。
 
 - 从上到下第一条匹配的规则生效，其余的用默认规则。收件人只填邮箱，与后台账号无关。新实例一开始没有人：在默认规则里填好

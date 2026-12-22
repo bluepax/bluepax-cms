@@ -1,4 +1,4 @@
-// 404s go to the CMS's 404 log through the Event API (chapter 6, checklist step 6; docs/adr/0023).
+// 404s go to the CMS's 404 log through the Event API (chapter 20, checklist step 6; docs/adr/0023).
 // They are sent in batches, at most one request every `interval` with up to 100 events, well
 // under the 120 requests a minute a token may make. Reports are best effort: when the CMS cannot
 // take them they are dropped with a warning, and a token without the `events:write` scope stops

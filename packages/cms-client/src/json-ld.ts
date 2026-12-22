@@ -1,4 +1,4 @@
-// JSON-LD for `<head>` (docs/spec/README.md chapter 6, "按 `seo` 对象输出 `<head>` 与 JSON-LD").
+// JSON-LD for `<head>` (docs/spec/README.md chapter 20, "按 `seo` 对象输出 `<head>` 与 JSON-LD").
 // JSON.stringify alone is not safe inside `<script>`: a string containing `</script>` would end
 // the element and let the rest be parsed as HTML. Escaping `<`, `>` and `&` as JSON unicode
 // escapes keeps the data identical for JSON-LD parsers while no markup can appear; U+2028 and

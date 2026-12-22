@@ -1,6 +1,6 @@
 // Form actions of the posts module. Posts need `posts.edit`; publishing, taking offline and the
 // publication date also `posts.publish`, deleting `posts.delete`. Categories and tags need
-// `posts.taxonomy`, authors `posts.authors` (chapter 3). UI and API refuse alike (chapter 12).
+// `posts.taxonomy`, authors `posts.authors` (chapter 4). UI and API refuse alike (chapter 28).
 import { error, fail, type RequestEvent } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { requirePermission } from './guard.ts';

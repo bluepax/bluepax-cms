@@ -15,7 +15,7 @@ import {
 import { getDatabase } from '#lib/server/runtime.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// Tracking settings (chapter 8, "追踪"; docs/adr/0035): admins only, and only while the module
+// Tracking settings (chapter 13, "追踪"; docs/adr/0035): admins only, and only while the module
 // is on (404 otherwise). Nothing entered here is ever output by the admin itself.
 export const load: PageServerLoad = async ({ locals }) => {
   requirePermission(locals, TRACKING_PERMISSION);

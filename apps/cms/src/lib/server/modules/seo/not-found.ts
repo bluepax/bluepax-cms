@@ -1,4 +1,4 @@
-// The 404 log (docs/spec/README.md chapter 6, "SEO 数据与事件"; docs/adr/0023): the frontend
+// The 404 log (docs/spec/README.md chapter 17, "SEO 数据与事件"; docs/adr/0023): the frontend
 // reports paths it answered 404 for through the Event API. One row per path and UTC day with
 // the number of reports, the first and latest time and the latest referrer and user agent; no
 // visitor IP. A day keeps at most MAX_PATHS_PER_DAY paths; reports of further paths only add to
@@ -237,7 +237,7 @@ export interface LogCleanup {
 
 /**
  * Deletes 404 log rows older than `notFoundDays` (by UTC day) and audit entries older than
- * `auditDays` (chapter 13: 90 and 365 days by default; the `logs` configuration section).
+ * `auditDays` (chapter 25: 90 and 365 days by default; the `logs` configuration section).
  */
 export async function cleanupLogs(
   db: Executor,

@@ -1,4 +1,4 @@
-// Pushes of inquiries (docs/spec/README.md chapter 8, "推送"; docs/adr/0048): written with the
+// Pushes of inquiries (docs/spec/README.md chapter 11, "推送"; docs/adr/0048): written with the
 // mails of an inquiry in `announceInquiry`, handed to the `inquiry-webhook` queue by the worker,
 // and sent one attempt per job. Every attempt writes the message anew from the inquiry and signs it
 // with the time it is sent; rows keep IDs and the outcome only.
@@ -35,7 +35,7 @@ import {
 const d = schema.inquiryWebhookDeliveries;
 const w = schema.inquiryWebhooks;
 
-/** Days a finished push is kept, as webhook deliveries (chapter 13). */
+/** Days a finished push is kept, as webhook deliveries (chapter 25). */
 export const PUSH_RETENTION_DAYS = 30;
 /** How often the worker looks for new pushes. */
 export const PUSH_RELAY_INTERVAL_MS = 2_000;
@@ -160,7 +160,7 @@ export async function inquiryContent(
     },
     separator: separatorOf(context.locale),
     truncated: m.inquiries_push_truncated({}, say),
-    // The webhook payload of chapter 6, so `verifyWebhook()` takes it, and the inquiry: what the
+    // The webhook payload of chapter 18, so `verifyWebhook()` takes it, and the inquiry: what the
     // visitor sent, named, without their address or browser.
     payload: {
       event: INQUIRY_EVENT,

@@ -1,4 +1,4 @@
-// The redirect table's rules without a database (docs/spec/README.md chapters 3 and 6,
+// The redirect table's rules without a database (docs/spec/README.md chapter 16,
 // docs/adr/0023): the normal form of paths and targets, chains collapsed to one hop, loops and
 // 410 targets refused, followers, content first, and the CSV reader of the import.
 import { describe, expect, it } from 'vitest';

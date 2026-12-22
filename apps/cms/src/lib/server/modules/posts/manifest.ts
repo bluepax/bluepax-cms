@@ -11,7 +11,7 @@ export const POSTS_TAXONOMY = 'posts.taxonomy';
 /** Create, edit and delete authors. */
 export const POSTS_AUTHORS = 'posts.authors';
 
-// posts module (chapter 3): posts per content language with status and SEO fields, post
+// posts module (chapter 4): posts per content language with status and SEO fields, post
 // categories, tags and authors (docs/adr/0010). Editors have every content action. Scheduled
 // publishing, working copies and revisions follow in M2, `/feed` with `seo` (docs/adr/0012).
 export const postsModule = defineModule({

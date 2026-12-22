@@ -4,7 +4,7 @@
 
   // `alternates` is the shown content's address per published language (`/routes/resolve`).
   // Languages without a published version are left out: their addresses answer 404 and nothing
-  // falls back to another language (chapter 6). Pages without content (errors) show no switcher.
+  // falls back to another language (chapter 16). Pages without content (errors) show no switcher.
   let { site, alternates }: { site: Site; alternates: Record<string, string> | null } = $props();
 
   const t = $derived(messages(site.locale));

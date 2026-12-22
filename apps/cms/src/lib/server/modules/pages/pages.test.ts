@@ -114,7 +114,7 @@ describe('pages module (unit)', () => {
     expect(withoutCatalog.blocks).not.toContain('catalog-list');
   });
 
-  it('allows the status changes of chapter 3', () => {
+  it('allows the status changes of chapter 6', () => {
     expect(canTransition('draft', 'submit')).toBe(true);
     expect(canTransition('in_review', 'withdraw')).toBe(true);
     expect(canTransition('in_review', 'publish')).toBe(true);
@@ -442,8 +442,8 @@ describe.skipIf(!baseUrl)('pages module', { timeout: 30_000 }, () => {
       ).code,
     ).toBe('edit_conflict');
 
-    // Without an OG image the first image stands in (chapter 3), so its usage gets the purpose
-    // `og` and the 1200×630 JPG the Delivery API returns exists (chapter 5).
+    // Without an OG image the first image stands in (chapter 6), so its usage gets the purpose
+    // `og` and the 1200×630 JPG the Delivery API returns exists (chapter 10).
     await saveTranslation(
       ctx,
       id,

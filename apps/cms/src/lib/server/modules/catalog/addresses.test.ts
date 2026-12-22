@@ -1,5 +1,5 @@
-// The addresses of the catalog (docs/spec/README.md chapter 6, "路由模板" and "Webhook 事件";
-// chapter 12: "路由解析、改 slug 后的 301"; docs/adr/0039): which keys a catalog type may have,
+// The addresses of the catalog (docs/spec/README.md chapter 16, "路由模板"; chapter 18, "Webhook 事件";
+// chapter 28: "路由解析、改 slug 后的 301"; docs/adr/0039): which keys a catalog type may have,
 // what renaming a type, a category or an item does to the old addresses (301), what deleting
 // does (410), and which webhook events tell the frontend. Needs a PostgreSQL server
 // (TEST_DATABASE_URL).

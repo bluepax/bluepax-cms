@@ -1,6 +1,6 @@
-// Tables of the api module, see docs/spec/README.md chapters 3, 4 and 6 and docs/adr/0012.
+// Tables of the api module, see docs/spec/README.md chapters 4, 15, 18 and 24 and docs/adr/0012.
 // One instance serves one frontend: its base URL is configuration (`frontend.baseUrl`), its
-// secrets live here. Tokens are stored as hashes only and shown once (chapter 9).
+// secrets live here. Tokens are stored as hashes only and shown once (chapter 22).
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -18,12 +18,12 @@ import { users } from './core.ts';
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
-/** Scopes of a Delivery Token (chapter 6). */
+/** Scopes of a Delivery Token (chapter 15). */
 export const DELIVERY_SCOPES = ['delivery:read', 'events:write'] as const;
 export type DeliveryScope = (typeof DELIVERY_SCOPES)[number];
 
 /**
- * Scopes of a Management Token (chapter 6, docs/adr/0025): the system status, the origin check
+ * Scopes of a Management Token (chapter 19, docs/adr/0025): the system status, the origin check
  * (docs/adr/0031), and reading content and inquiries (docs/adr/0049).
  */
 export const MANAGEMENT_SCOPES = ['system:read', 'storage:check', 'content:read'] as const;
@@ -116,7 +116,7 @@ export interface WebhookAttempt {
 }
 
 /**
- * Webhook deliveries (chapter 4; docs/adr/0022): the outbox and the delivery log in one table.
+ * Webhook deliveries (chapter 24; docs/adr/0022): the outbox and the delivery log in one table.
  * A row is written in the transaction of the change it reports, the worker hands it to the
  * `webhook` queue (the job ID is the row ID, which is also the delivery ID the frontend sees) and
  * records every attempt here. Kept 30 days.

@@ -1,4 +1,4 @@
-// Object keys, see docs/spec/README.md chapter 5 ("对象 key"): originals are
+// Object keys, see docs/spec/README.md chapter 10 ("对象 key"): originals are
 // `{yyyy}/{mm}/{hash}.{ext}` and derived files `{yyyy}/{mm}/{hash}/{variant}.{ext}`.
 // Local paths and R2 keys are the same string. The hash is the file's SHA-256 (hex), so a new
 // file always gets a new key and cached copies never go stale (`immutable`).

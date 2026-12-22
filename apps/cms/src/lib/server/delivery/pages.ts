@@ -1,4 +1,4 @@
-// `GET /pages/{slug}` (docs/spec/README.md chapter 6; docs/adr/0009, 0012): a published block page
+// `GET /pages/{slug}` (docs/spec/README.md chapter 17; docs/adr/0009, 0012): a published block page
 // in one language. Block `data` stays exactly as the block JSON Schema describes it; what the CMS
 // derives sits next to it: the safe HTML of rich text fields, the posts of post blocks and the
 // legal entities and regions of the service network block (office logos come inside them), the
@@ -6,7 +6,7 @@
 // (docs/adr/0040). Media referenced by blocks and rich text come once, in `media`, by ID, and
 // so do the cards of catalog items that rich text shows, in `catalogItems`. Blocks this
 // instance no longer offers are left out, features of switched-off modules get their "off"
-// value (chapter 3).
+// value (chapter 4).
 import {
   BLOCK_FEATURES,
   blockCatalogRefs,

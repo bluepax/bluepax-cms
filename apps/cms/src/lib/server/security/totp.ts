@@ -1,4 +1,4 @@
-// TOTP (RFC 6238, SHA-1, 6 digits, 30 s), the optional second factor of chapter 3.
+// TOTP (RFC 6238, SHA-1, 6 digits, 30 s), the optional second factor of chapter 12.
 import { createHmac, randomBytes } from 'node:crypto';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';

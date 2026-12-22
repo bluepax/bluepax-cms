@@ -1,5 +1,5 @@
 // Working copies, version snapshots and rollback of posts, with the fields shared by all
-// languages (chapter 3, "工作副本与版本": "发布某一语言时，共享字段一并生效，影响其他已发布语言时
+// languages (chapter 6, "工作副本与版本": "发布某一语言时，共享字段一并生效，影响其他已发布语言时
 // 先提示"; docs/adr/0020). Needs a PostgreSQL server (TEST_DATABASE_URL).
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -349,7 +349,7 @@ describe.skipIf(!baseUrl)('post working copies', { timeout: 30_000 }, () => {
     expect(first).toMatchObject({ title: 'Live' });
     const opened = (await getPostTranslation(db, id, 'en')).updatedAt.toISOString();
     await rollbackPost(ctx, id, 'en', first!.id, actor, { version: opened });
-    // Chapter 12: only the working copy changed.
+    // Chapter 28: only the working copy changed.
     expect(await live(id)).toMatchObject({ title: 'Second', categoryIds: [news] });
     expect(await getPostTranslation(db, id, 'en')).toMatchObject({ title: 'Live' });
     expect(await getPost(db, id)).toMatchObject({ categoryIds: [guides] });

@@ -1,4 +1,4 @@
-// Typed client of the BluePax CMS Delivery API v1 (docs/spec/README.md chapter 6, docs/adr/0013).
+// Typed client of the BluePax CMS Delivery API v1 (docs/spec/README.md chapter 15 and 17, docs/adr/0013).
 // Server-side only: the Delivery Token must never reach a browser. Uses the standard `fetch`, or
 // one passed in (SvelteKit's `event.fetch`, a test double, …).
 import { apiRoot, isBrowser } from './api-root.ts';
@@ -20,6 +20,7 @@ import type {
   PostList,
   Preview,
   RedirectList,
+  Network,
   RegionList,
   Resolution,
   SearchResults,
@@ -54,7 +55,7 @@ export interface CmsClientOptions {
   cache?: ResponseCache | undefined;
   /**
    * With a `cache`: when the CMS cannot be reached, times out or answers 5xx, return the cached
-   * body of the same request instead of throwing (chapter 6, frontend checklist step 7).
+   * body of the same request instead of throwing (chapter 20, frontend checklist step 7).
    */
   staleIfError?: boolean | undefined;
   /** Called whenever a stale body is returned instead of an error. */
@@ -380,6 +381,14 @@ export class CmsClient {
   /** `GET /schema/blocks`: JSON Schemas of the blocks this instance offers and of rich text. */
   getBlockSchemas(options?: RequestOptions): Promise<BlockSchemas> {
     return this.#call('getBlockSchemas', {}, {}, options);
+  }
+
+  /**
+   * `GET /network`: Cloudflare's address ranges as the CMS knows them (it reads the official
+   * list daily). `createClientAddressResolver` calls this; see the README, "The visitor's address".
+   */
+  getNetwork(options?: RequestOptions): Promise<Network> {
+    return this.#call('getNetwork', {}, {}, options);
   }
 
   /**

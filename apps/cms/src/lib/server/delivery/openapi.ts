@@ -1,4 +1,4 @@
-// The OpenAPI 3.1 document of the Delivery API (docs/spec/README.md chapter 6, docs/adr/0012, 0023),
+// The OpenAPI 3.1 document of the Delivery API (docs/spec/README.md chapter 15, docs/adr/0012, 0023),
 // generated from the operations table and the Zod contract: `GET /api/delivery/v1/openapi.json`.
 // Its `webhooks` describe the requests the CMS sends to the frontend (docs/adr/0022). Its title
 // is "BluePax CMS" (chapter 1).

@@ -14,7 +14,7 @@ export const INQUIRIES_DELETE = 'inquiries.delete';
  */
 export const INQUIRIES_MANAGE = 'inquiries.manage';
 
-// inquiries module (chapter 3; chapter 8; docs/adr/0044), optional: the form definition in the
+// inquiries module (chapter 4; chapter 11; docs/adr/0044), optional: the form definition in the
 // instance configuration, the Inquiry API that takes submissions with the form key, and the
 // list in the admin. Mails are the core's (docs/adr/0043) and the instant messaging channel is
 // the site module's; both work without this module. While it is off the API answers 404 and

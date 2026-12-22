@@ -1,6 +1,6 @@
-// Safe HTML of rich text (docs/spec/README.md chapter 6: "富文本同时返回 JSON 与安全 HTML";
+// Safe HTML of rich text (docs/spec/README.md chapter 15: "富文本同时返回 JSON 与安全 HTML";
 // docs/adr/0012). Written out node by node from the JSON, never parsed from HTML: only the
-// semantic elements of chapter 3 exist, every text and attribute is escaped, links keep only
+// semantic elements of chapter 6 exist, every text and attribute is escaped, links keep only
 // the targets the editor accepts and images come from the media library. No dependency, so
 // there is nothing to sanitise afterwards. A catalog item card (docs/adr/0040) is written from
 // the item as it is now; a card of an item that is not published in the language is left out.

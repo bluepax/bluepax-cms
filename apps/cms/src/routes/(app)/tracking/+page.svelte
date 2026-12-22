@@ -66,6 +66,9 @@
       {#if bad('gtmContainerId')}
         <p class="text-destructive text-sm" role="alert">{m.tracking_gtm_invalid()}</p>
       {/if}
+      <p class="text-muted-foreground text-sm" data-testid="gtm-region-note">
+        {m.tracking_gtm_region_note()}
+      </p>
     </Card.Content>
   </Card.Root>
 

@@ -1,4 +1,4 @@
-// Core tables shared by all modules, see docs/spec/README.md chapter 4.
+// Core tables shared by all modules, see docs/spec/README.md chapter 24.
 // Times are always stored as timestamptz (UTC).
 import { sql } from 'drizzle-orm';
 import {
@@ -48,7 +48,7 @@ export const instanceModules = pgTable('instance_modules', {
 });
 
 /**
- * A role is a set of permission points (chapter 3, "角色"). The system role `admin` holds
+ * A role is a set of permission points (chapter 4, "角色"). The system role `admin` holds
  * every permission implicitly, including those of modules added later.
  */
 export const roles = pgTable('roles', {
@@ -120,7 +120,7 @@ export const sessions = pgTable(
   (t) => [index('sessions_user_idx').on(t.userId), index('sessions_expires_idx').on(t.expiresAt)],
 );
 
-/** Audit log (chapter 9): logins, permissions, settings, publishing, deletions, tokens, storage. */
+/** Audit log (chapter 22): logins, permissions, settings, publishing, deletions, tokens, storage. */
 export const auditLog = pgTable(
   'audit_log',
   {
@@ -138,7 +138,7 @@ export const auditLog = pgTable(
 );
 
 /**
- * One attempt at a full database backup (chapter 9, "备份与可观测"): the daily backup, one an
+ * One attempt at a full database backup (chapter 23, "备份与可观测"): the daily backup, one an
  * admin started, or the backup taken before migrations. The files themselves live in the
  * backups folder; this table keeps the results, failures included, for the admin and the
  * system status (docs/adr/0019).
@@ -176,7 +176,7 @@ export const DRAFT_STATUSES = ['draft', 'in_review'] as const;
 export type DraftStatus = (typeof DRAFT_STATUSES)[number];
 
 /**
- * Working copies (chapter 3, "工作副本与版本"; docs/adr/0020): unpublished changes of content
+ * Working copies (chapter 6, "工作副本与版本"; docs/adr/0020): unpublished changes of content
  * whose live version must not change before it is published. One row per part of an item: a
  * language (`locale`), or the fields shared by all languages (`locale` empty). Shared by every
  * module with publishable content, so there is no foreign key; modules delete their rows when
@@ -209,9 +209,9 @@ export const drafts = pgTable(
 );
 
 /**
- * Version snapshots (chapter 3; docs/adr/0020): what went live at each publication of a
+ * Version snapshots (chapter 6; docs/adr/0020): what went live at each publication of a
  * language — its own fields and the shared ones. The latest 50 per item and language are kept
- * (chapter 13, "版本历史").
+ * (chapter 25, "版本历史").
  */
 export const revisions = pgTable(
   'revisions',
@@ -233,7 +233,7 @@ export const revisions = pgTable(
 );
 
 /**
- * The address a language of publishable content had when it was taken offline (chapter 6;
+ * The address a language of publishable content had when it was taken offline (chapter 16;
  * docs/adr/0041). Its parts may change until the language is published again or deleted — the
  * slug, the route template, for catalog items the category and the type key too — so the whole
  * path is kept: that is where the 301 or the 410 starts. Written by unpublishing, removed by
@@ -259,7 +259,7 @@ export const SCHEDULE_STATUSES = ['scheduled', 'failed'] as const;
 export type ScheduleStatus = (typeof SCHEDULE_STATUSES)[number];
 
 /**
- * Scheduled publications (chapter 3, "定时发布"; docs/adr/0021): at most one per item and
+ * Scheduled publications (chapter 6, "定时发布"; docs/adr/0021): at most one per item and
  * language. A pg-boss job on the `publish` queue wakes up at `publish_at`; the row says which
  * job is current, so a job left over from a reschedule or a cancellation does nothing. The row
  * goes away once the publication ran; a refused one stays `failed` with the reason until it is
@@ -296,7 +296,7 @@ export const publishSchedules = pgTable(
 );
 
 /**
- * Password resets by mail (chapter 3, "账号"; docs/adr/0043): one row per link that was asked
+ * Password resets by mail (chapter 12, "账号"; docs/adr/0043): one row per link that was asked
  * for. A link works while it is neither used, replaced nor expired; the table keeps only the
  * hash of its token. Rows of the last hour also count towards the limit per account.
  */
@@ -322,7 +322,7 @@ export const MAIL_STATUSES = ['pending', 'sent', 'failed'] as const;
 export type MailStatus = (typeof MAIL_STATUSES)[number];
 
 /**
- * Mail notifications (chapter 8, "邮件发送"; docs/adr/0043): the outbox and the log in one table,
+ * Mail notifications (chapter 12, "邮件发送"; docs/adr/0043): the outbox and the log in one table,
  * one row per recipient. A row is written in the transaction of the change it tells of; the
  * worker hands it to the `mail` queue (the job ID is the row ID) and writes the mail when it
  * sends it. The row holds what is needed to write it — never its text, a reset link or any

@@ -1,4 +1,4 @@
-// What a frontend remembers of a visit for the inquiry form (chapter 8, "归因字段"; docs/adr/0045).
+// What a frontend remembers of a visit for the inquiry form (chapter 11, "归因字段"; docs/adr/0045).
 import { describe, expect, it } from 'vitest';
 import { readAttribution, updateAttribution, writeAttribution } from './attribution.ts';
 import { inquiryAttributionSchema } from './inquiry-contract.ts';

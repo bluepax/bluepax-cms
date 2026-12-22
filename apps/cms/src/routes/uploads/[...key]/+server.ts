@@ -1,4 +1,4 @@
-// The local media source (chapter 5): serves stored objects without login, with the cache
+// The local media source (chapter 10): serves stored objects without login, with the cache
 // lifetime from the storage settings, `X-Robots-Tag: noindex` and `X-BluePax-Origin: local`.
 // Keys are content hashes, so responses are immutable; byte ranges are supported for video.
 import { schema } from '@bluepax/db';
@@ -10,7 +10,7 @@ import { getDatabase, getStorage } from '#lib/server/runtime.ts';
 import type { RequestHandler } from './$types';
 
 const COMMON = { 'X-Robots-Tag': 'noindex', 'X-BluePax-Origin': 'local' };
-/** SVG may be opened directly: it runs nothing and loads nothing (defence in depth, chapter 9). */
+/** SVG may be opened directly: it runs nothing and loads nothing (defence in depth, chapter 22). */
 const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
 
 function notFound(): Response {

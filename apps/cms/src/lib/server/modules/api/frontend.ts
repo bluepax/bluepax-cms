@@ -1,4 +1,4 @@
-// The one frontend of the instance (docs/spec/README.md chapter 6, "一个实例只对接一个前台";
+// The one frontend of the instance (docs/spec/README.md chapter 15, "一个实例只对接一个前台";
 // docs/adr/0012): its base URL is the `frontend.baseUrl` configuration item, edited on the
 // "接入与 API" page; its preview secret is stored encrypted, shown once and rotated there,
 // and so is the form key of the Inquiry API, as a hash (docs/adr/0044).
@@ -183,7 +183,7 @@ export class PreviewUnavailableError extends Error {
 }
 
 /**
- * A signed preview link of a page, post or catalog item language version (chapter 3, "带签名的预览链接"), to
+ * A signed preview link of a page, post or catalog item language version (chapter 6, "带签名的预览链接"), to
  * the frontend's preview route. Null when that language version does not exist.
  */
 export async function createPreviewLink(

@@ -1,5 +1,5 @@
 # Builds the image from deploy/Dockerfile for linux/amd64 and linux/arm64 and pushes it to GHCR,
-# see docs/spec/README.md chapter 11 ("镜像标签") and docs/adr/0015. Called by ci.yml (`edge`,
+# see docs/spec/README.md chapter 27 ("镜像标签") and docs/adr/0015. Called by ci.yml (`edge`,
 # after every push to dev that passed CI) and release.yml (version tags). Only the workflow's
 # own GITHUB_TOKEN is used. The org.opencontainers.image.source label links the package to
 # this repository.
@@ -83,6 +83,10 @@ jobs:
             org.opencontainers.image.version=${{ inputs.version }}
             org.opencontainers.image.revision=${{ steps.info.outputs.commit }}
             org.opencontainers.image.created=${{ steps.info.outputs.built-at }}
+          # The package page on GitHub shows the description of the image index, not the label
+          # in the Dockerfile: keep the two texts the same.
+          annotations: |
+            index:org.opencontainers.image.description=Open-source (MIT) headless CMS for corporate websites and blogs: admin interface, Delivery, Preview, Inquiry and Management APIs and the background worker in one image. Needs PostgreSQL 16 or later; frontends connect with the npm package @bluepax/cms-client. Start with deploy/docker-compose.yml and deploy/README.md in the repository.
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: summary

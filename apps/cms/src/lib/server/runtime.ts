@@ -1,4 +1,4 @@
-// Process startup, see docs/spec/README.md chapter 9 ("启动顺序") and docs/adr/0015, 0019:
+// Process startup, see docs/spec/README.md chapter 21 ("启动顺序") and docs/adr/0015, 0019:
 // take the advisory lock, back up the database when migrations are pending, apply them,
 // install or upgrade the job queue's schema, release the lock, then start the configured
 // roles. Any failure throws, so the process exits before adapter-node listens and never
@@ -20,6 +20,7 @@ import { createLocalDriver, DEFAULT_LOCAL_ROOT, type StorageDriver } from '@blue
 import {
   APP_SECRET,
   BLUEPAX_BACKUPS_DIR,
+  BLUEPAX_CLOUDFLARE_IPS_ENDPOINT,
   BLUEPAX_CONFIG_FILE,
   BLUEPAX_IMAGE_CONCURRENCY,
   BLUEPAX_MIGRATIONS_DIR,
@@ -38,6 +39,7 @@ import {
   finishPendingUpgrade,
   type PreMigrateBackup,
 } from './backups.ts';
+import { followCloudflareRanges, refreshCloudflareRanges } from './client-address.ts';
 import { parseBodySizeLimit } from './http.ts';
 import { initializeInstance, instanceState } from './instance.ts';
 import { log } from './log.ts';
@@ -78,7 +80,7 @@ export function uploadsDir(): string {
   return BLUEPAX_UPLOADS_DIR ?? DEFAULT_LOCAL_ROOT;
 }
 
-/** Local media storage (chapter 5); the primary copy of every media file. */
+/** Local media storage (chapter 10); the primary copy of every media file. */
 export function getStorage(): StorageDriver {
   storage ??= createLocalDriver({ root: uploadsDir(), publicBaseUrl: UPLOADS_PATH });
   return storage;
@@ -175,7 +177,7 @@ async function initializeFromConfigFile(): Promise<void> {
   });
 }
 
-/** Smallest BODY_SIZE_LIMIT that fits the default video upload limit (chapter 13). */
+/** Smallest BODY_SIZE_LIMIT that fits the default video upload limit (chapter 25). */
 const MIN_BODY_SIZE_LIMIT = 200 * 1024 * 1024;
 
 /** Settings adapter-node reads itself and a production instance cannot do without. */
@@ -305,6 +307,9 @@ export async function startup(): Promise<void> {
     // Bodies saved before search existed get their plain text, once (docs/adr/0024).
     const filled = await fillBodyText(getDatabase());
     if (filled > 0) log('info', 'search text filled', { rows: filled });
+    // The visitor's address is judged by Cloudflare's ranges (docs/adr/0052): the stored ones,
+    // re-read every ten minutes; those shipped with the version until a worker has read any.
+    await followCloudflareRanges(getDatabase());
     const dir = backupsDir();
     if (dir) await finishPendingUpgrade(dir);
     // Migrations are done and the lock is released: now the worker may take jobs.
@@ -320,6 +325,8 @@ export async function startup(): Promise<void> {
         r2Endpoint: r2EndpointOverride(),
         userAgent: WEBHOOK_USER_AGENT,
         mail: { origin: ORIGIN, resetKey: signingKey(RESET_KEY_PURPOSE) },
+        refreshRanges: () =>
+          refreshCloudflareRanges(getDatabase(), { url: BLUEPAX_CLOUDFLARE_IPS_ENDPOINT }),
       });
     }
     stopOnShutdown();

@@ -1,4 +1,4 @@
-// Off-site copies of the daily backups (chapter 9, "备份与可观测"; docs/adr/0032): the file format
+// Off-site copies of the daily backups (chapter 23, "备份与可观测"; docs/adr/0032): the file format
 // and the object names in the off-site bucket. Every copy is encrypted with AES-256-GCM under a
 // key derived from ENCRYPTION_KEY, so a restored instance, which needs that key anyway, can always
 // read it. This module loads no queue code: the restore command (`apps/cms/cli/offsite.ts`) uses

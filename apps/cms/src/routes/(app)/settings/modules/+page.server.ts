@@ -9,7 +9,7 @@ import { getDatabase } from '#lib/server/runtime.ts';
 import { SITE_PERMISSION } from '#lib/server/site-actions.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// Switches of the optional modules and the available blocks (chapter 3, "模块开关";
+// Switches of the optional modules and the available blocks (chapter 4, "模块开关";
 // docs/adr/0035, docs/adr/0037). Admin only.
 export const load: PageServerLoad = async ({ locals }) => {
   requirePermission(locals, SITE_PERMISSION);

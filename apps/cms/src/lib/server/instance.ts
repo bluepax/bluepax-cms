@@ -1,4 +1,4 @@
-// Instance initialisation and configuration, see docs/spec/README.md chapter 2.
+// Instance initialisation and configuration, see docs/spec/README.md chapter 3.
 // An instance is initialised once, either by the setup wizard or unattended from a config
 // file; the configuration can be exported back in the same format at any time.
 import {
@@ -122,7 +122,7 @@ export async function initializeInstance(
       throw new AlreadyInitializedError('the instance is already initialised');
 
     // A new instance stores and serves its media locally; R2 is added and mirrored in the admin
-    // later (chapter 2, step 5), so an exported `mirror` mode or `r2` origin does not carry over
+    // later (chapter 3, step 5), so an exported `mirror` mode or `r2` origin does not carry over
     // (docs/adr/0029, 0030).
     const initial = {
       ...config,
@@ -158,7 +158,7 @@ export interface EditorGrant {
 
 /**
  * Gives the built-in editor role the content permissions of every optional module that is
- * active and never had its grant (chapter 3, "模块开关"; docs/adr/0035): once per module, the
+ * active and never had its grant (chapter 4, "模块开关"; docs/adr/0035): once per module, the
  * first time it is on with its code in place — at initialisation, when an admin switches it on,
  * or at the first start of a version that brings the module's code to an instance whose preset
  * had it on. Later switches change no role, so what an admin took away stays away. Returns
@@ -308,7 +308,7 @@ export type InstanceSettings = Omit<InstanceConfig, 'posts' | 'catalog' | 'inqui
 /**
  * The stored configuration sections and the module switches: what requests need all the time
  * (languages, the frontend, the route templates, storage…). Two queries, whatever the instance
- * holds. The sections that live in tables are read by `exportInstanceConfig` only, for the configuration export (chapter 2).
+ * holds. The sections that live in tables are read by `exportInstanceConfig` only, for the configuration export (chapter 3).
  */
 export async function instanceSettings(db: Executor): Promise<InstanceSettings> {
   const rows = await db
@@ -357,7 +357,7 @@ export async function holdInstanceConfig(tx: Executor): Promise<void> {
 export type ConfigSection = (typeof SECTIONS)[number];
 
 /**
- * Changes configuration sections from the admin (chapter 2: the config file and the settings
+ * Changes configuration sections from the admin (chapter 3: the config file and the settings
  * are the same data). The whole configuration is validated again, so a change can never
  * produce a configuration that a config file could not express. Returns the configuration
  * before and after; only the sections that changed are written. The `posts` section is
@@ -406,7 +406,7 @@ export async function updateInstanceConfig(
   return { before, after, changed };
 }
 
-/** The site's time zone (`site.timezone`, chapter 2) for times shown in the admin; UTC before setup. */
+/** The site's time zone (`site.timezone`, chapter 3) for times shown in the admin; UTC before setup. */
 export async function siteTimeZone(db: Executor): Promise<string> {
   const [row] = await db
     .select({ value: schema.settings.value })

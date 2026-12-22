@@ -9,7 +9,7 @@
     "url": "git+https://github.com/bluepax/bluepax-cms.git",
     "directory": "packages/cms-blocks"
   },
-  "homepage": "https://github.com/bluepax/bluepax-cms/tree/dev/packages/cms-blocks#readme",
+  "homepage": "https://github.com/bluepax/bluepax-cms/tree/main/packages/cms-blocks#readme",
   "bugs": "https://github.com/bluepax/bluepax-cms/issues",
   "keywords": [
     "bluepax",

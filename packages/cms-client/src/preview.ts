@@ -1,4 +1,4 @@
-// Checks a preview link's token before calling the CMS (docs/spec/README.md chapter 6, docs/adr/0012,
+// Checks a preview link's token before calling the CMS (docs/spec/README.md chapter 15, docs/adr/0012,
 // 0013). The token is `<payload>.<signature>`: base64url JSON `{ v: 1, type, id, locale, exp }`
 // and its HMAC-SHA256 with the preview secret (base64url). The CMS checks it again in
 // `GET /preview/{token}`, so this check is optional: it lets a frontend that holds the preview

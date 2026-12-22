@@ -14,7 +14,7 @@ import { getDatabase } from '#lib/server/runtime.ts';
 import { settingsAction } from '#lib/server/site-actions.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// Who an inquiry belongs to and who gets the mail (chapter 8, "归属"; docs/adr/0045): the rules in
+// Who an inquiry belongs to and who gets the mail (chapter 11, "归属"; docs/adr/0045): the rules in
 // the order they are tried and the default rule.
 export const load: PageServerLoad = async ({ locals, url }) => {
   requirePermission(locals, INQUIRIES_MANAGE);

@@ -8,6 +8,9 @@ posts, categories, tags, authors, search results, 404 pages and previews from th
 minimum on purpose: copy it as a starting point, not as a theme. It also serves the sitemap,
 robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
 
+The [frontend integration guide](../../docs/frontend-integration.md) explains each step this example
+takes, in a framework-neutral way; this page says where the step is done here.
+
 - **Server-side only.** Pages render on the server (`csr = false`); the Delivery Token is read from
   `$app/env/private` in `src/lib/server/` and never reaches a browser. Server-side calls need no CORS.
 - **One catch-all route.** Every path goes to `GET /routes/resolve`: a 301 redirects, a 410 or a 404
@@ -57,9 +60,12 @@ robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
   `&office=<id>` or `&item=<type>/<slug>`), in block 12 and behind a button on every catalog item. It
   is drawn from `inquiryForm` of `/site` and works without JavaScript; fields for some business types
   only come and go by CSS. The browser posts it to this server, which checks it, adds the visitor's
-  address and passes it on with the form key; mistakes come back field by field with 422. Behind a
-  proxy set `ADDRESS_HEADER` (e.g. `cf-connecting-ip`), or all visitors share one limit. With
-  Turnstile set up in the CMS the widget is shown, which does need JavaScript, and the policy allows
+  address and passes it on with the form key; mistakes come back field by field with 422. The
+  visitor's address comes from `createClientAddressResolver` (`src/lib/server/cms.ts`): Cloudflare
+  is recognised automatically, with the ranges read from the CMS and kept for an hour. Only behind
+  a gateway on the same host set `ADDRESS_HEADER=X-Forwarded-For`, or all visitors share one limit. With
+  Turnstile set up in the CMS the widget is shown in the page's language (`turnstileLanguage`); it
+  does need JavaScript, and the policy allows
   `challenges.cloudflare.com` on pages with a form only. Every form has a number of its own, so a
   visitor who got no confirmation can send it again and the CMS keeps one inquiry.
 - **Where visitors come from**: while there is a form, the first campaign (UTM), landing page and

@@ -1,4 +1,4 @@
-// `GET /search` (docs/spec/README.md chapter 6, "站内搜索"; chapter 12: "搜索对大小写、重音符号、
+// `GET /search` (docs/spec/README.md chapter 17, "站内搜索"; chapter 28: "搜索对大小写、重音符号、
 // 阿拉伯文变体做归一化；草稿不可搜"; docs/adr/0024). Needs a PostgreSQL server (TEST_DATABASE_URL).
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

@@ -1,4 +1,4 @@
-// Delivery endpoints of the catalog module (docs/spec/README.md chapter 6, "目录接口";
+// Delivery endpoints of the catalog module (docs/spec/README.md chapter 17, "目录接口";
 // docs/adr/0039): `/catalog/{type}/categories`, `/catalog/{type}/items` with the spec and brand
 // filters, and `/catalog/{type}/items/{slug}`. `{type}` is the key of an enabled catalog type.
 //
@@ -101,7 +101,7 @@ async function enabledType(ctx: DeliveryContext, key: string): Promise<TypeRow> 
 const typePath = (ctx: DeliveryContext, key: string, locale: string) =>
   routePath(ctx.routing.templates.catalogType, { locale, type: key });
 
-/** A type's page exists in a language once the type has a category there (chapter 6). */
+/** A type's page exists in a language once the type has a category there (chapter 16). */
 async function typeHasPage(ctx: DeliveryContext, typeId: string, locale: string) {
   const [row] = await ctx.db
     .select({ id: c.id })
@@ -340,7 +340,7 @@ function specDictionary(ctx: DeliveryContext): Promise<Spec[]> {
   return value;
 }
 
-/** Whether a spec applies to an item (chapter 4, "适用的目录与品类"). */
+/** Whether a spec applies to an item (chapter 8, "适用的目录与品类"). */
 const applies = (spec: Spec, item: { catalogTypeId: string; categoryId: string }) =>
   spec.typeIds.has(item.catalogTypeId) || spec.categoryIds.has(item.categoryId);
 
@@ -663,7 +663,7 @@ function numberParam(params: URLSearchParams, name: string): number | null {
 }
 
 /**
- * The spec filters of a request (chapter 6): `spec.<key>=a,b` for a filterable enum spec (any
+ * The spec filters of a request (chapter 17): `spec.<key>=a,b` for a filterable enum spec (any
  * of the options), `spec.<key>.min` / `.max` for a filterable number spec. A parameter that
  * names anything else is refused with 400; an empty value is as if it was left out, so a form
  * can send every field. Hidden values do not count: the spec must apply to the item.
@@ -735,7 +735,7 @@ const ORDERS: Record<Sort, SQL[]> = {
 const MODEL_SIMILARITY = 0.3;
 
 /**
- * `q` of the list (chapter 4, "全文检索"): the name's search vector matches every word, or the
+ * `q` of the list (chapter 24, "全文检索"): the name's search vector matches every word, or the
  * model matches — compared without case, spaces and punctuation (`bluepax_model_key`), it
  * contains the query, or is similar enough to it (pg_trgm). `rank` puts a model that contains
  * the query first, then by similarity and by the rank of the name.
@@ -1197,7 +1197,7 @@ async function itemBody(
     seo: row.seo,
     image: firstImage([ctx.media.get(row.seo.ogImage), ...gallery]),
     noindex: options.preview,
-    // The page of a product: the product itself (no offer, chapter 6) and where it sits.
+    // The page of a product: the product itself (no offer, chapter 17) and where it sits.
     jsonLd: ({ canonical, image }) => ({
       '@type': 'ItemPage',
       name: row.name,

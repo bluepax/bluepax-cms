@@ -1,4 +1,4 @@
-// Rich text (docs/spec/README.md chapter 3): only semantic elements — headings H2–H4,
+// Rich text (docs/spec/README.md chapter 6): only semantic elements — headings H2–H4,
 // paragraphs, lists, tables, quotes, images and links — stored as JSON; no inline styles and no
 // custom HTML. The format is the ProseMirror document that the Tiptap editor produces, limited
 // to these nodes. Inline text may be strong or emphasised (docs/adr/0009). Where the catalog's

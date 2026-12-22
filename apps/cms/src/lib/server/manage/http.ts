@@ -1,4 +1,4 @@
-// The Management API's HTTP layer (docs/spec/README.md chapter 6, "Management API"; docs/adr/
+// The Management API's HTTP layer (docs/spec/README.md chapter 19, "Management API"; docs/adr/
 // 0025): server-side calls with a Management Token and the scope the endpoint needs, 120 requests
 // a minute per token, no CORS (a browser request from another origin is refused), JSON errors
 // `{ error: { code, message, details } }`. Unknown endpoints answer 404, wrong methods 405; when

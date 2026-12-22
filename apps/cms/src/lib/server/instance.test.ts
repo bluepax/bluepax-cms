@@ -123,7 +123,7 @@ describe.skipIf(!baseUrl)('instance initialisation', { timeout: 30_000 }, () => 
     });
     const config = validateConfig({
       ...preset,
-      // Chapter 12: the same route templates too, not only the defaults.
+      // Chapter 28: the same route templates too, not only the defaults.
       frontend: {
         ...preset.frontend,
         routes: { post: '/{locale}/news/{slug}', author: '/{locale}/team/{slug}' },

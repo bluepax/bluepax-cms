@@ -10,7 +10,7 @@
   import { formatDateIn } from '#lib/ui.ts';
   import { verifySummary } from './verify-texts.ts';
 
-  // "分发源" of chapter 5 (docs/adr/0030): where media URLs point, switching between this server
+  // "分发源" of chapter 10 (docs/adr/0030): where media URLs point, switching between this server
   // and R2 (R2 once the mirror's backfill is complete), and the last full verification.
   let {
     origin,

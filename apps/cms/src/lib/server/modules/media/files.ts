@@ -1,4 +1,4 @@
-// Upload checks, see docs/spec/README.md chapter 5 ("媒体处理") and chapter 9 ("安全"): the type
+// Upload checks, see docs/spec/README.md chapter 10 ("媒体处理") and chapter 22 ("安全"): the type
 // is sniffed from the content (the browser's type and the file name are not trusted), only the
 // listed types are accepted, executables are refused, sizes are limited per kind and SVG files
 // are sanitised before they are stored.
@@ -20,7 +20,7 @@ export interface FileType {
   kind: MediaKind;
 }
 
-/** The accepted types. PDF and office documents share the document limit (chapter 13). */
+/** The accepted types. PDF and office documents share the document limit (chapter 25). */
 const ACCEPTED: Readonly<Record<string, Omit<FileType, 'mimeType'>>> = {
   'image/jpeg': { ext: 'jpg', kind: 'image' },
   'image/png': { ext: 'png', kind: 'image' },

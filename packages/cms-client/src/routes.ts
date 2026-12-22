@@ -1,4 +1,4 @@
-// Route templates (docs/spec/README.md chapter 6, "路由模板"; docs/adr/0011): `GET /site` sends
+// Route templates (docs/spec/README.md chapter 16, "路由模板"; docs/adr/0011): `GET /site` sends
 // them in `frontend.routes`, and a frontend builds its own addresses from them rather than by
 // hand, e.g. each language's home page for a language switcher. Content responses already carry
 // their `path`. Published as `@bluepax/cms-client/routes`, without other imports.
@@ -12,7 +12,7 @@ export interface RouteValues {
 }
 
 /**
- * The address a template gives (chapter 6: always lowercase):
+ * The address a template gives (chapter 16: always lowercase):
  * `routePath('/{locale}/blog/{slug}', { locale: 'zh-CN', slug: 'hello' })` → `/zh-cn/blog/hello`.
  */
 export function routePath(template: string, values: RouteValues): string {

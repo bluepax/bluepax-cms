@@ -1,4 +1,4 @@
-// Full database dumps with pg_dump, see docs/spec/README.md chapter 9 ("启动顺序",
+// Full database dumps with pg_dump, see docs/spec/README.md chapter 21 ("启动顺序",
 // "备份与可观测") and docs/adr/0015. The image ships the PostgreSQL 18 client, which can dump
 // servers from 16 on (pg_dump must not be older than the server).
 import { spawn } from 'node:child_process';

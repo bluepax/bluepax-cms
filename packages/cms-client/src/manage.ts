@@ -1,4 +1,4 @@
-// `@bluepax/cms-client/manage`: the Management API v1 (docs/spec/README.md chapter 6,
+// `@bluepax/cms-client/manage`: the Management API v1 (docs/spec/README.md chapter 19,
 // "Management API" and "健康检查"; docs/adr/0025). Its contract, the Zod schemas of the responses
 // from which the CMS generates the Management OpenAPI document and against which its tests parse
 // real responses, and a small client for operations and internal systems. Apart from the root
@@ -15,11 +15,11 @@ import { CmsError, errorFromResponse } from './errors.ts';
 
 /** Path prefix of the Management API on the CMS. */
 export const MANAGEMENT_API_PREFIX = '/api/manage/v1';
-/** Requests per Management Token and minute (chapter 13). */
+/** Requests per Management Token and minute (chapter 25). */
 export const MANAGEMENT_RATE_LIMIT = 120;
 /**
  * The admin search (`GET /search`) reads every language version, so it has limits of its own
- * (chapter 13; docs/adr/0049): searches per token and minute, on top of the requests above…
+ * (chapter 25; docs/adr/0049): searches per token and minute, on top of the requests above…
  */
 export const MANAGEMENT_SEARCH_RATE_LIMIT = 30;
 /** …and searches running at once in one CMS process; more answer 429 with Retry-After. */
@@ -474,6 +474,31 @@ export const modulesCheckSchema = z
   })
   .register(managementRegistry, { id: 'ModulesCheck' });
 
+export const clientAddressCheckSchema = z
+  .object({
+    status: checkStatus.describe('Always `ok`: the check only informs'),
+    reasons: z
+      .array(z.enum(['private_address']))
+      .describe(
+        'private_address: the address seen for this request is a private one, so a gateway in front is probably not reporting the visitor',
+      ),
+    viaCloudflare: z
+      .boolean()
+      .nullable()
+      .describe('Whether the request that asked came through Cloudflare'),
+    address: z.string().nullable().describe('The address seen for the request that asked'),
+    ranges: z
+      .object({
+        source: z
+          .enum(['official', 'builtin'])
+          .describe('Read from Cloudflare, or the list shipped with this version'),
+        updatedAt: isoDate.nullable().describe('When they were read from Cloudflare'),
+        count: z.int(),
+      })
+      .describe("Cloudflare's address ranges in use"),
+  })
+  .register(managementRegistry, { id: 'ClientAddressCheck' });
+
 export const systemStatusSchema = z
   .object({
     status: checkStatus.describe('The worst status of the checks'),
@@ -493,6 +518,7 @@ export const systemStatusSchema = z
       storageSync: storageSyncCheckSchema,
       originCheck: originCheckCheckSchema,
       modules: modulesCheckSchema,
+      clientAddress: clientAddressCheckSchema,
     }),
   })
   .register(managementRegistry, { id: 'SystemStatus' });
@@ -910,6 +936,7 @@ export type StorageCheckAddress = z.infer<typeof storageCheckAddressSchema>;
 export type StorageCheck = z.infer<typeof storageCheckSchema>;
 export type OriginCheckCheck = z.infer<typeof originCheckCheckSchema>;
 export type ModulesCheck = z.infer<typeof modulesCheckSchema>;
+export type ClientAddressCheck = z.infer<typeof clientAddressCheckSchema>;
 export type SystemStatus = z.infer<typeof systemStatusSchema>;
 export type SystemCheckName = keyof SystemStatus['checks'];
 export type ScheduleMark = z.infer<typeof scheduleMarkSchema>;

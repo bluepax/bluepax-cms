@@ -1,4 +1,4 @@
-// The `inquiryRouting` section of the instance configuration (chapter 2, "询盘"; docs/adr/0045).
+// The `inquiryRouting` section of the instance configuration (chapter 3, "询盘"; docs/adr/0045).
 // The rules live in tables because they point at legal entities, which do not exist on a fresh
 // instance: the export leaves the entity out. The recipients are plain addresses (docs/adr/0047).
 // This file only uses the tables, so instance.ts can import it without a cycle.

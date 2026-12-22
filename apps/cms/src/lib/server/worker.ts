@@ -1,4 +1,4 @@
-// The worker role (chapter 9, "接口与后台任务"; docs/adr/0019, 0021, 0022, 0028, 0029, 0030, 0031,
+// The worker role (chapter 2, "接口与后台任务"; docs/adr/0019, 0021, 0022, 0028, 0029, 0030, 0031,
 // 0032, 0043): registers the job handlers — those of @bluepax/jobs with the services they need
 // (backups and their off-site sync), scheduled publishing, which calls the modules' publish
 // functions, webhook deliveries, mails, the derived files of media, the R2 mirror, full
@@ -11,6 +11,7 @@ import type { Database } from '@bluepax/db';
 import { offsiteKey, runBackup, runOffsiteSync, type Jobs } from '@bluepax/jobs';
 import type { StorageDriver } from '@bluepax/storage';
 import { readBackupSettings, retentionPolicy, syncBackupSchedule } from './backups.ts';
+import { RANGES_CHECK_MS } from './client-address.ts';
 import { instanceSettings } from './instance.ts';
 import { log } from './log.ts';
 import { runMailJob } from './mail/deliver.ts';
@@ -81,6 +82,11 @@ export interface WorkerOptions {
   userAgent: string;
   /** Mails (docs/adr/0043): ORIGIN, with which their links start, and the key of reset tokens. */
   mail: { origin: string | undefined; resetKey: Buffer };
+  /**
+   * Reads Cloudflare's address ranges when that is due (docs/adr/0052); it never throws. Left
+   * out, the worker reads none.
+   */
+  refreshRanges?: () => Promise<unknown>;
 }
 
 export interface Worker {
@@ -202,7 +208,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
 
   // Daily: webhook deliveries and inquiry pushes (30 days), mails (90 days), old reset links,
   // inquiries the honeypot stopped (30 days), the 404 log and the
-  // audit log (the `logs` section of the configuration, chapter 13: 90 and 365 days;
+  // audit log (the `logs` section of the configuration, chapter 25: 90 and 365 days;
   // docs/adr/0023); failed mirror objects are tried once more (docs/adr/0029).
   await jobs.work('cleanup', async () => {
     const webhookDeliveries = await cleanupWebhookDeliveries(db);
@@ -308,6 +314,16 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     queues.push('backup', 'offsite');
   } else {
     log('warn', 'backups are off in this process: BLUEPAX_BACKUPS_DIR is not set');
+  }
+
+  // Cloudflare's address ranges (docs/adr/0052): once a day, looked at every hour. Not awaited:
+  // a server that cannot reach Cloudflare starts as fast as any other.
+  if (options.refreshRanges) {
+    const refresh = options.refreshRanges;
+    void refresh();
+    const timer = setInterval(() => void refresh(), RANGES_CHECK_MS);
+    timer.unref();
+    timers.push(timer);
   }
 
   log('info', 'worker started', { queues, imageConcurrency: options.imageConcurrency });

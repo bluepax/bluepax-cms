@@ -1,5 +1,5 @@
 // Requests the CMS sends to addresses an admin entered, other than webhooks: the R2 public domain
-// in "测试连接" (docs/adr/0027), later the frontend pages of the origin check (chapter 5). The same
+// in "测试连接" (docs/adr/0027), later the frontend pages of the origin check (chapter 10). The same
 // rules as for webhooks apply (webhooks/target.ts): http(s) only, every address the host resolves
 // to is checked, the connection uses only the checked addresses (no DNS rebinding), no redirects
 // are followed, the answer is read only up to a limit and everything ends after a timeout.

@@ -1,4 +1,4 @@
-// Chapter 8, "归属" and "邮件" (docs/adr/0045): which rule an inquiry goes by, who gets the mail and
+// Chapter 11, "归属" and "邮件" (docs/adr/0045): which rule an inquiry goes by, who gets the mail and
 // what is in it, what the rules keep from being removed, and the default business type of catalog
 // types and items. A local mail server stands in; nothing leaves the machine. Integration test:
 // needs a PostgreSQL server (TEST_DATABASE_URL) and openssl.

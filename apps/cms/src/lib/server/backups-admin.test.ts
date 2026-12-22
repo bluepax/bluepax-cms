@@ -61,7 +61,7 @@ describe.skipIf(!baseUrl)('backups in the admin', { timeout: 30_000 }, () => {
     expect(await jobs.getSchedule('backup', 'daily')).toBeNull();
   });
 
-  it('uses the chapter 13 defaults and the site time zone once initialised', async () => {
+  it('uses the chapter 25 defaults and the site time zone once initialised', async () => {
     const config = configFromPreset({
       type: 'blog',
       name: 'Example Blog',

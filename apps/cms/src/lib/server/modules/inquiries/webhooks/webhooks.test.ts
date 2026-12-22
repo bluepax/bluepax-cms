@@ -1,4 +1,4 @@
-// Chapter 8, "推送" (docs/adr/0048): which inquiries are pushed where and how often, what the
+// Chapter 11, "推送" (docs/adr/0048): which inquiries are pushed where and how often, what the
 // addresses keep secret, what a push carries and what is left of it once the inquiry is deleted,
 // resends, a slow address next to others, and the module switched off. The bots' official hosts
 // are never reached: their requests go to a stand-in, the generic template to a local server.

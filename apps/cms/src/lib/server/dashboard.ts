@@ -1,4 +1,4 @@
-// The admin home (chapter 3, "仪表盘"; docs/adr/0050): read only, worked out when the page is
+// The admin home (chapter 5, "仪表盘"; docs/adr/0050): read only, worked out when the page is
 // opened. Cards: language versions in review, scheduled publications, recent publications and
 // the inquiries of the last seven days; and reminders of what keeps inquiries from reaching
 // anyone or the system from running well, each for those who can fix it.

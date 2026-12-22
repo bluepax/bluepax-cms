@@ -1,6 +1,6 @@
 // Starts the built CMS (apps/cms/build, run `pnpm build` first) for the end-to-end tests: an
 // empty database `<TEST_DATABASE_URL's database>_e2e`, emptied upload and backup folders and
-// throw-away secrets, so every run begins at the setup wizard (chapter 12, docs/adr/0016).
+// throw-away secrets, so every run begins at the setup wizard (chapter 28, docs/adr/0016).
 //   TEST_DATABASE_URL=postgres://… node e2e/serve.ts
 import { randomBytes } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
@@ -35,6 +35,9 @@ Object.assign(process.env, {
   PORT: String(E2E.cmsPort),
   ORIGIN: E2E.cms,
   BLUEPAX_TURNSTILE_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/siteverify`,
+  // No request leaves the machine: the read of Cloudflare's address ranges fails, as on a
+  // server that cannot reach Cloudflare, and the shipped ranges stay (docs/adr/0052).
+  BLUEPAX_CLOUDFLARE_IPS_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/cloudflare-ips`,
   // R2 goes to the S3 emulator when there is one (deploy/dev/compose.yaml, CI; docs/adr/0027).
   ...(process.env.TEST_S3_ENDPOINT ? { BLUEPAX_R2_ENDPOINT: process.env.TEST_S3_ENDPOINT } : {}),
 });

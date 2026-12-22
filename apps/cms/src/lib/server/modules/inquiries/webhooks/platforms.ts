@@ -1,4 +1,4 @@
-// The five templates of inquiry pushes (docs/spec/README.md chapter 8, "推送"; docs/adr/0048, with
+// The five templates of inquiry pushes (docs/spec/README.md chapter 11, "推送"; docs/adr/0048, with
 // the platform documentation it lists): which addresses each accepts, how a request is signed and
 // written, and what an answer means. Bots often answer HTTP 200 to a request they refused, so the
 // platform's own code in the body decides first, the HTTP status only when there is none.

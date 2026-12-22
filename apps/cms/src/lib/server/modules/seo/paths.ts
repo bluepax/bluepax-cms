@@ -1,4 +1,4 @@
-// Paths and targets of the redirect table (docs/spec/README.md chapters 3 and 6, docs/adr/0023).
+// Paths and targets of the redirect table (docs/spec/README.md chapter 16, docs/adr/0023).
 // A source (`from`) is a frontend path in one normal form, so `/Old/`, `/old` and `/%6Fld` are
 // the same entry: percent-decoded, lowercase, without trailing slashes, query or fragment. A
 // target (`to`) is a frontend path in the same form, optionally with a query and fragment kept as

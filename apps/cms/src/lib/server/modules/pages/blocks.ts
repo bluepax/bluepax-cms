@@ -1,4 +1,4 @@
-// Blocks of a page language (docs/spec/README.md chapter 4, "标准区块"): validation against the
+// Blocks of a page language (docs/spec/README.md chapter 7, "标准区块"): validation against the
 // block schemas of @bluepax/cms-blocks and against what this instance offers. A block is only
 // offered when the instance configuration lists it and an active module provides it; a feature
 // that needs an optional module (Hero's selector bar, the contact form) only when that module is
@@ -31,7 +31,7 @@ export interface BlockOffer {
   businessTypes: ReadonlySet<string>;
 }
 
-/** The blocks and features this instance offers (chapter 2, "可用区块"; chapter 3). */
+/** The blocks and features this instance offers (chapter 3, "可用区块"; chapter 4). */
 export function blockOffer(
   config: Pick<InstanceConfig, 'blocks' | 'inquiries'>,
   registry: ModuleRegistry,

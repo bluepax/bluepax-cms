@@ -1,4 +1,4 @@
-// What the token APIs (Delivery and Management, docs/spec/README.md chapter 6, "约定"; docs/adr/
+// What the token APIs (Delivery and Management, docs/spec/README.md chapter 15, "约定"; docs/adr/
 // 0012, 0025) answer alike: JSON errors `{ error: { code, message, details } }`, the bearer token
 // of a request, 429 with `Retry-After`, and JSON bodies with an `ETag` and 304 on `If-None-Match`.
 import { createHash } from 'node:crypto';

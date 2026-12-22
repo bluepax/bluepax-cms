@@ -1,4 +1,4 @@
-// Retention of the daily backups (chapter 9, "备份与可观测"; chapter 13 defaults): keep the
+// Retention of the daily backups (chapter 23, "备份与可观测"; chapter 25 defaults): keep the
 // latest 7 daily backups and, besides them, the Sunday backups of the 4 weeks before, at most
 // 11 in all. Days and weekdays are those of the site's time zone, the zone the 03:00 schedule
 // runs in. Only daily backups are removed; manual and pre-migration backups stay until an admin

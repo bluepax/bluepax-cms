@@ -1,11 +1,13 @@
 // Request helpers shared by hooks and routes.
+import type { ClientAddress } from '@bluepax/cms-client';
 import type { RequestEvent } from '@sveltejs/kit';
+import { visitorOf } from './client-address.ts';
 
-/** Paths authenticated by tokens or keys instead of the admin session (chapter 6). */
+/** Paths authenticated by tokens or keys instead of the admin session (chapter 15). */
 const TOKEN_PATHS = ['/api/delivery/', '/api/inquiry/', '/api/manage/'];
 /** Paths reachable without logging in. */
 const PUBLIC_PATHS = ['/login', '/forgot-password', '/reset-password', '/setup', '/api/health'];
-/** The local media source (chapter 5); frontends and visitors load media from here. */
+/** The local media source (chapter 10); frontends and visitors load media from here. */
 const MEDIA_PREFIX = '/uploads/';
 
 export function isTokenPath(pathname: string): boolean {
@@ -21,7 +23,7 @@ export function isPublicPath(pathname: string): boolean {
 }
 
 /**
- * CSRF check for admin writes (chapter 9): a state-changing request must come from this
+ * CSRF check for admin writes (chapter 22): a state-changing request must come from this
  * origin. Browsers send `Origin` (or `Sec-Fetch-Site`) on every POST/PUT/PATCH/DELETE.
  */
 export function isCrossSiteWrite(request: Request, url: URL): boolean {
@@ -65,10 +67,25 @@ export function parseBodySizeLimit(value: string | undefined): number {
   return Number(unit ? raw.slice(0, -1) : raw) * (unit ?? 1);
 }
 
-export function clientIp(event: RequestEvent): string | null {
+/**
+ * The visitor of a request (docs/adr/0052). adapter-node gives the connection's address, or the
+ * one in the header ADDRESS_HEADER names; when that address is one of Cloudflare's, the visitor
+ * is the one Cloudflare reports in `CF-Connecting-IP`. Nobody else's `CF-Connecting-IP` counts.
+ */
+export function clientAddress(
+  event: Pick<RequestEvent, 'getClientAddress' | 'request'>,
+): ClientAddress {
+  let peer: string | null;
   try {
-    return event.getClientAddress();
+    peer = event.getClientAddress();
   } catch {
-    return null;
+    // ADDRESS_HEADER names a header this request does not carry.
+    peer = null;
   }
+  return visitorOf(peer, event.request.headers);
+}
+
+/** The visitor's address: what the limits count by and the audit log records. */
+export function clientIp(event: Pick<RequestEvent, 'getClientAddress' | 'request'>): string | null {
+  return clientAddress(event).address;
 }

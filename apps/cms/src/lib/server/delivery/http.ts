@@ -1,4 +1,4 @@
-// The Delivery API's HTTP layer (docs/spec/README.md chapter 6, "约定"; docs/adr/0012, 0023,
+// The Delivery API's HTTP layer (docs/spec/README.md chapter 15, "约定"; docs/adr/0012, 0023,
 // 0024): server-side calls with a Delivery Token and the scope the endpoint needs, a rate limit
 // per token (1200 requests a minute; the Event API 120, the site search 600), a CORS allow-list, JSON errors
 // `{ error: { code, message, details } }`, `ETag` / `Last-Modified` with 304 on `If-None-Match`.
@@ -21,7 +21,7 @@ import { openApiDocument } from './openapi.ts';
 import { matchOperation } from './operations.ts';
 
 export const DELIVERY_PREFIX = '/api/delivery/v1';
-/** Chapter 6 and 13: 1200 requests a minute per Delivery Token. */
+/** Chapter 15 and 25: 1200 requests a minute per Delivery Token. */
 export const TOKEN_RATE_LIMIT = 1200;
 /** Requests with an unknown token per client address and minute, against guessing. */
 export const INVALID_TOKEN_LIMIT = 60;
@@ -51,7 +51,7 @@ export interface DeliveryDeps {
 
 const ALLOWED_HEADERS = 'Authorization, Content-Type, If-None-Match';
 
-/** Origins a browser may call from: the frontend's and the CMS's own (chapter 6, "CORS 白名单"). */
+/** Origins a browser may call from: the frontend's and the CMS's own (chapter 15, "CORS 白名单"). */
 async function allowedOrigins(db: Database, own: string): Promise<Set<string>> {
   const { frontend } = await instanceSettings(db);
   return new Set([new URL(frontend.baseUrl).origin, own]);

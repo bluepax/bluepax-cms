@@ -1,4 +1,4 @@
-// The 13 standard blocks (docs/spec/README.md chapter 4, "标准区块"): one schema per block for
+// The 13 standard blocks (docs/spec/README.md chapter 7, "标准区块"): one schema per block for
 // the data the CMS stores and the Delivery API returns. The frontend renders them; there is no
 // custom HTML block. These Zod schemas are the single definition, and the JSON Schemas of the
 // published package are generated from them (docs/adr/0009).
@@ -151,7 +151,7 @@ export type BlockContent = { [K in BlockKey]: { type: K; data: BlockData<K> } }[
 /** A stored block; `id` stays the same while the block exists. */
 export type Block = BlockContent & { id: string };
 
-/** Optional modules a block feature needs (chapter 2 and 4). */
+/** Optional modules a block feature needs (chapter 3 and 7). */
 export type BlockModule = 'catalog' | 'inquiries' | 'regions';
 
 /**

@@ -1,4 +1,4 @@
-// The off-site backup (chapter 9, "备份与可观测"; docs/adr/0032): the daily backups, encrypted with
+// The off-site backup (chapter 23, "备份与可观测"; docs/adr/0032): the daily backups, encrypted with
 // a key derived from ENCRYPTION_KEY, are copied to a private R2 bucket of their own. Its settings
 // live in the settings row `backups.offsite`, never in the instance configuration or its export:
 // the Access Key ID and the Secret are encrypted with ENCRYPTION_KEY, the Secret is never shown

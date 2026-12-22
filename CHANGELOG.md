@@ -2,6 +2,36 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.0.1 - 2026-12-22
+
+### Features
+
+- **tracking:** Warn against GTM where Google cannot be reached
+- **cms-client:** Recognise requests that came through Cloudflare
+- **cms:** Take the visitor's address from Cloudflare when the request came through it
+- **minimal-site:** Show Turnstile in the language of the page
+- **minimal-site:** Send the visitor's real address behind Cloudflare
+
+### Documentation
+
+- **cms:** Record the release of 1.0.0
+- **cms:** Describe the visitor's address behind Cloudflare
+- **deploy:** Explain the visitor's address with and without Cloudflare
+- **cms:** Record the acceptance of the visitor address work
+- **cms:** Regroup the specification into four parts and 29 chapters
+- **cms:** Point chapter references at the regrouped specification
+- **deploy:** Default to the latest image and advise a DMARC record
+- **cms-client:** Open the README with the project and the integration steps
+- **cms-blocks:** Say where the package fits and drop the beta notes
+- **cms:** Add the architecture overview and the frontend integration guide
+- **cms:** Rewrite the READMEs for 1.0 with the system and the repository layout
+- **cms:** Record the regrouped specification and the documentation work
+
+### Other
+
+- **cms:** Cover the visitor address check, GET /network and the GTM note
+- **deploy:** Describe the image on its package page
+
 ## 1.0.0 - 2026-12-22
 
 ### Bug fixes

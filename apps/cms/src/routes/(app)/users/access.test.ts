@@ -1,4 +1,4 @@
-// Chapter 12: editors cannot open user management (accounts, roles, the audit log), in the UI or
+// Chapter 28: editors cannot open user management (accounts, roles, the audit log), in the UI or
 // through the API. Every users page load and form action is called with the default editor role
 // and must answer 403 before it touches the database; without a session they redirect to the
 // login page.

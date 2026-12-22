@@ -3,10 +3,10 @@ import { DEFAULT_CACHE_DAYS, DEFAULT_UPLOAD_LIMITS_MB } from '@bluepax/presets';
 
 /** Content actions: upload, folders, alt texts, replace and delete (editors have it). */
 export const MEDIA_PERMISSION = 'media.edit';
-/** Storage settings (chapter 3: "存储设置仅管理员"). */
+/** Storage settings (chapter 4: "存储设置仅管理员"). */
 export const STORAGE_PERMISSION = 'media.storage';
 
-// media module (chapter 3 and 5): upload, folders, localized alt texts, derived files (made by
+// media module (chapter 4 and 10): upload, folders, localized alt texts, derived files (made by
 // the worker, docs/adr/0028), usages; the storage settings are admin only.
 export const mediaModule = defineModule({
   id: 'media',
@@ -21,7 +21,7 @@ export const mediaModule = defineModule({
   // made new derived files of a used item (docs/adr/0028); `media.origin_changed` is declared
   // for the switch of the distribution origin and sent from M3 (R2) on.
   webhookEvents: ['media.replaced', 'media.processed', 'media.origin_changed'],
-  // Stored in the `storage` section of the instance configuration (chapter 2).
+  // Stored in the `storage` section of the instance configuration (chapter 3).
   settings: {
     'storage.cacheDays': DEFAULT_CACHE_DAYS,
     'storage.uploadLimitsMb': DEFAULT_UPLOAD_LIMITS_MB,

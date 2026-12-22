@@ -1,4 +1,4 @@
-// Reading content and inquiries through the Management API (docs/spec/README.md chapter 6,
+// Reading content and inquiries through the Management API (docs/spec/README.md chapter 19,
 // "Management API"; docs/adr/0049), scope `content:read`. Read only: pages, posts and catalog
 // items in every state with their working copies and scheduled publications, the admin search
 // (titles and slugs, like the admin lists), and inquiries with their notes and the visitor's

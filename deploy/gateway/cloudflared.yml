@@ -1,10 +1,12 @@
 # Cloudflare Tunnel in front of BluePax CMS, see deploy/README.md ("Gateway") and
-# docs/spec/README.md chapter 9. HTTPS ends at Cloudflare; cloudflared on the same host connects
+# docs/spec/README.md chapter 21. HTTPS ends at Cloudflare; cloudflared on the same host connects
 # out to Cloudflare, so the server needs no open ports. In deploy/.env set:
 #   ORIGIN=https://cms.example.com
 #   ADDRESS_HEADER=CF-Connecting-IP
 # The CMS listens on 127.0.0.1 only, so every request comes through cloudflared and
-# CF-Connecting-IP can be trusted.
+# CF-Connecting-IP can be trusted. A tunnel is the one deployment that needs this setting: its
+# requests arrive from this machine, not from Cloudflare's addresses, so the CMS cannot tell
+# them apart by itself (docs/adr/0052).
 #
 # Create the tunnel and its DNS record, then run `cloudflared tunnel --config <this file> run`:
 #   cloudflared tunnel create bluepax-cms

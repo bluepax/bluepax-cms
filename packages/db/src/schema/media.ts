@@ -1,4 +1,4 @@
-// Tables of the media module, see docs/spec/README.md chapters 4 and 5 and docs/adr/0008.
+// Tables of the media module, see docs/spec/README.md chapters 10 and 24 and docs/adr/0008.
 // A media item is one file in the library; every stored file (the original and each derived
 // file) is a media object with one row per storage driver. Alt texts are a JSONB map keyed
 // by BCP 47 code, like the site data (docs/adr/0007).
@@ -59,7 +59,7 @@ export const media = pgTable(
     size: bigint('size', { mode: 'number' }).notNull(),
     /** SHA-256 of the current file (hex); one media item per file content. */
     sha256: text('sha256').notNull(),
-    /** Key of the original, `{yyyy}/{mm}/{hash}.{ext}` (chapter 5). */
+    /** Key of the original, `{yyyy}/{mm}/{hash}.{ext}` (chapter 10). */
     key: text('key').notNull(),
     /** Pixel size of images (after EXIF rotation); null for other kinds. */
     width: integer('width'),
@@ -100,7 +100,7 @@ export const media = pgTable(
 );
 
 /**
- * Every stored file of a media item on every driver (chapter 5): the original and the derived
+ * Every stored file of a media item on every driver (chapter 10): the original and the derived
  * files, with their sync state. The local copy is the primary one and is `synced` once written.
  */
 export const mediaObjects = pgTable(
@@ -177,7 +177,7 @@ export const mediaDeletions = pgTable(
 
 /**
  * Where a media item is used. Modules write the usages of a record together with the record;
- * a used media item cannot be deleted, and the list shows where it is used (chapter 5). The
+ * a used media item cannot be deleted, and the list shows where it is used (chapter 10). The
  * paths affected by `media.replaced` are computed from these rows.
  */
 export const mediaUsages = pgTable(
@@ -356,7 +356,7 @@ export interface StorageCheckResult {
 }
 
 /**
- * Origin checks of the frontend (chapter 5, docs/adr/0031): an admin or a Management Token starts
+ * Origin checks of the frontend (chapter 10, docs/adr/0031): an admin or a Management Token starts
  * one, the worker's `origin-check` queue runs it. Only the latest few are kept.
  */
 export const storageChecks = pgTable(

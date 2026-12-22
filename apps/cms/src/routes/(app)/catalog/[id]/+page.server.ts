@@ -40,7 +40,7 @@ import { getDatabase, getJobs } from '#lib/server/runtime.ts';
 import { parseZonedInput } from '#lib/time.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
-// The editor of one catalog item (chapter 4, "目录项"; docs/adr/0037): a language at a time,
+// The editor of one catalog item (chapter 8, "目录项"; docs/adr/0037): a language at a time,
 // with the fields shared by all languages and the SEO panel.
 export const load: PageServerLoad = async ({ locals, params, url }) => {
   const user = requirePermission(locals, CATALOG_EDIT);
@@ -210,7 +210,7 @@ export const actions: Actions = {
       );
       redirect(303, editor(event.params.id, locale));
     }),
-  // A new item in the chosen category, which may belong to another catalog type (chapter 4).
+  // A new item in the chosen category, which may belong to another catalog type (chapter 8).
   copy: (event) =>
     catalogAction(event, [CATALOG_EDIT], 'copy', async (form, actor) => {
       const id = await copyItem(

@@ -1,4 +1,4 @@
-// Delivery API v1 (docs/spec/README.md chapter 6, docs/adr/0012): every request goes through
+// Delivery API v1 (docs/spec/README.md chapter 15, docs/adr/0012): every request goes through
 // handleDeliveryRequest, which authenticates, limits and routes it.
 import { handleDeliveryRequest } from '#lib/server/delivery/http.ts';
 import { clientIp } from '#lib/server/http.ts';

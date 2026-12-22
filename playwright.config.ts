@@ -1,4 +1,4 @@
-// End-to-end tests (chapter 9, 10 and 12, docs/adr/0016): Playwright drives the built CMS and the
+// End-to-end tests (chapter 2, 26 and 28, docs/adr/0016): Playwright drives the built CMS and the
 // built example frontend. Run `pnpm build` first, then
 //   TEST_DATABASE_URL=postgres://bluepax:bluepax@127.0.0.1:5432/bluepax_test pnpm e2e
 // The tests share one instance and build on each other, so they run in order in one worker.

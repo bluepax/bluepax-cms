@@ -1,4 +1,4 @@
-// Chapters 3 and 12 (docs/adr/0037): catalog items need `catalog.edit`; publishing, taking
+// Chapters 4 and 28 (docs/adr/0037): catalog items need `catalog.edit`; publishing, taking
 // offline and scheduling also `catalog.publish`, deleting `catalog.delete`; categories need
 // `catalog.categories`; catalog types and the spec and brand dictionaries need `catalog.manage`,
 // which the default editor role does not have. Every load, form action and endpoint is called

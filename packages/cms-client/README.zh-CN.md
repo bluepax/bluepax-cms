@@ -2,32 +2,45 @@
 
 [English](README.md)
 
-[BluePax CMS](https://github.com/bluepax/bluepax-cms) Delivery API v1 的类型化客户端；Management API v1 的客户端在
-`@bluepax/cms-client/manage`。类型来自 CMS 生成 OpenAPI 文档所用的同一组 Zod schema。
+[BluePax CMS](https://github.com/bluepax/bluepax-cms) 的类型化 SDK。BluePax CMS 是开源（MIT）的 Headless CMS，面向企业官网与博客：只提供管理界面与
+接口，不渲染任何公开页面，前台由每个站点自己实现，本包就是前台与 CMS 对接用的。
+
+- `@bluepax/cms-client`：Delivery API v1（已发布内容、站点设置、地址、SEO 数据、搜索）、预览、Webhook 验签、询盘表单
+  与访客地址。
+- `@bluepax/cms-client/manage`：Management API v1，供运维与内部系统使用。
+- 类型来自 CMS 生成 OpenAPI 文档所用的同一组 Zod schema。其他技术栈可按 `GET /api/delivery/v1/openapi.json` 生成客户端。
 
 **只在服务端使用。** Delivery Token 绝不能进入浏览器：请在服务端代码中创建客户端（SvelteKit 的
 `+page.server.ts` / `hooks.server.ts`、Node.js 服务、边缘函数）。
 
+## 接入步骤
+
+1. 把 CMS 跑起来（[部署说明](https://github.com/bluepax/bluepax-cms/blob/main/deploy/README.zh-CN.md)），完成初始化向导。
+2. 在后台“接入与 API”填写前台基础 URL，签发 Delivery Token。表单 Key、Webhook 密钥与预览密钥也在这一页。
+3. 在前台安装本包，版本与 CMS 相同：`pnpm add @bluepax/cms-client`。
+4. 在服务端创建客户端：用 `getSite()` 读语言、导航与路由模板，把每个地址交给 `resolveRoute()`，按它说的内容渲染。
+5. 其余按需要加：SEO 文件、刷新缓存的 Webhook 端点、预览路由、搜索、询盘表单、追踪代码。
+
+[前台接入指南](https://github.com/bluepax/bluepax-cms/blob/main/docs/frontend-integration.zh-CN.md)逐步讲解并附代码；
+[`examples/minimal-site`](https://github.com/bluepax/bluepax-cms/tree/main/examples/minimal-site) 是只依赖本包的完整 SvelteKit 前台。CMS 本身怎么构成见
+[架构说明](https://github.com/bluepax/bluepax-cms/blob/main/docs/architecture.zh-CN.md)。
+
 ## 安装
 
 本包发布在 npmjs：[`@bluepax/cms-client`](https://www.npmjs.com/package/@bluepax/cms-client)。包是公开的，
-安装不需要令牌、`.npmrc` 或任何仓库设置。
+安装不需要令牌、`.npmrc` 或任何仓库设置。需要 Node.js 22 或更高版本。
 
 ```bash
-pnpm add @bluepax/cms-client@beta
+pnpm add @bluepax/cms-client
 ```
 
-1.0.0 之前只有 beta 版本（dist-tag `beta`）；1.0.0 起去掉 `@beta`（dist-tag `latest`）。包的版本号与 CMS 一致：
-安装与你运行的 CMS 相同的版本（`GET /api/health` 会返回版本号），如 `pnpm add @bluepax/cms-client@<CMS 版本>`。npm
-与 Yarn 用法相同（`npm install @bluepax/cms-client@beta`）。它会带上同一版本的 `@bluepax/cms-blocks`；
-只有直接引用那个包时才需要自己安装，版本保持一致。
+包的版本号与 CMS 一致：安装与你运行的 CMS 相同的版本（`GET /api/health` 会返回版本号），如
+`pnpm add @bluepax/cms-client@1.0.0`。npm 与 Yarn 用法相同（`npm install @bluepax/cms-client`）。它会带上同一版本的
+`@bluepax/cms-blocks`；只有直接引用那个包时才需要自己安装，版本保持一致。正式版的 dist-tag 是 `latest`；
+有预发布版本时用 `beta`。
 
 由发布工作流发布的版本带 npm 来源证明（provenance）：包页面会显示构建它的提交与 GitHub Actions 运行，
 `npm audit signatures` 可以校验。
-
-**以前从 GitHub Packages 安装过？** `1.0.0-beta.34` 只发布在 GitHub Packages（`npm.pkg.github.com`），
-那里已不再使用。请从 `.npmrc` 删除 `@bluepax:registry=…` 与 `//npm.pkg.github.com/:_authToken=…` 两行，
-去掉不再需要的令牌，再从 npmjs 安装与你的 CMS 相同的版本（CMS 还在运行 `1.0.0-beta.34` 的话先升级 CMS）。
 
 ## 用法
 
@@ -50,7 +63,7 @@ if (route.status === 200 && route.type === 'post') {
 方法与端点一一对应（见英文说明中的表格）：`getSite`、`resolveRoute`（总是返回结果，看 `status` 200 / 301 / 410 / 404）、
 `getPage`、`listPosts`（可按 `category` / `tag` / `author` 过滤）、`getPost`、`listPostCategories`、`listTags`、
 `listAuthors`、`getAuthor`、`listRegions`（regions 模块，关闭时 404）、`listCatalogCategories` / `listCatalogItems` /
-`getCatalogItem`（catalog 模块，关闭时 404）、`getBlockSchemas`、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
+`getCatalogItem`（catalog 模块，关闭时 404）、`getBlockSchemas`、`getNetwork`（Cloudflare 地址段，见“访客地址”）、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
 `getRobots`、`getLlms`、`listRedirects`、`getFeed`、`search`（站内搜索，不进响应缓存）、`reportEvents` / `reportNotFound`
 （Event API，需要 `events:write`，从不缓存或重试）、`getOpenApi`（不需要 Token）。
 
@@ -198,7 +211,7 @@ const result = await inquiries.submit(
 - **隐藏字段的名字不能像个人资料。** 不要叫 `website`、`url`、`company` 等浏览器或密码管理器会自动填写的名字，否则真人的询盘会
   变成垃圾。示例前台用 `leave-empty`，并加上 `autocomplete="off"`、`tabindex="-1"`、`data-1p-ignore`、`data-lpignore="true"`、
   `data-bwignore` 与 `data-form-type="other"`。`honeypot` 只是接口里的字段名。
-- **`ip` 必须是访客的地址**：Cloudflare 后面用 `CF-Connecting-IP`，否则用网关给出的地址。传成前台服务器自己的地址，所有访客
+- **`ip` 必须是访客的地址**：用下面“访客地址”一节的 `createClientAddressResolver` 取。传成前台服务器自己的地址，所有访客
   就会共用一份次数限制。
 - `inquiryFieldsFor(form, businessType)` 给出所选业务类型该显示的字段；`COUNTRY_CODES` 是国家字段的可选值。有
   `inquiryForm.turnstileSiteKey` 时显示 Turnstile 组件。
@@ -213,6 +226,32 @@ const result = await inquiries.submit(
   字段，或不提供这一项时为 `null`。
 - 换用别的 JSON Schema 校验器，加上 `INQUIRY_FORMATS` 里的格式后结论相同。OpenAPI 文档在
   `GET /api/inquiry/v1/openapi.json`。
+
+### 访客地址
+
+前台在不在 Cloudflare 后面，都用同一个函数取访客地址，规则与 CMS 自己用的相同：请求来自 Cloudflare 官方地址段时取
+`CF-Connecting-IP`，否则就是请求的来源地址，它自带的 `CF-Connecting-IP` 不被采信。
+
+```ts
+import { createClientAddressResolver } from '@bluepax/cms-client';
+
+// 每个进程建一次。地址段经 cms.getNetwork() 向 CMS 取（CMS 每天从 Cloudflare 官方接口更新），保留 1 小时。
+const visitor = createClientAddressResolver(cms);
+
+// 每个请求（SvelteKit 的写法；其他框架传“连接的对端地址”和请求头）：
+const { address, viaCloudflare } = await visitor({
+  address: getClientAddress(),
+  headers: request.headers,
+});
+await inquiries.submit(body, { ip: address ?? '', userAgent: request.headers.get('user-agent') });
+```
+
+- `address` 传服务器知道的“请求从哪里来”：没有网关时是连接的对端地址；前面有同机网关时是网关给出的那一个地址
+  （SvelteKit 用 `ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1`）。不要直接传请求头里的 `CF-Connecting-IP`。
+- CMS 连不上，或是没有 `GET /network` 的旧版本时，用上次取到的地址段，最初是随 SDK 内置的一份（`CLOUDFLARE_RANGES`）；
+  这个函数不会抛错。
+- 不想发请求时用同步的 `resolveClientAddress({ address, headers, ranges? })`，不传 `ranges` 就用内置的一份。
+- 返回的地址写法统一：`::ffff:192.0.2.1` 写成 `192.0.2.1`。`normalizeAddress`、`parseRanges`、`addressInRanges` 可单独使用。
 
 ## Management API
 
@@ -237,7 +276,7 @@ if (status.status !== 'ok') {
 ```
 
 `getSystemStatus()`（`GET /system/status`，范围 `system:read`）返回每一项检查（`database`、`worker`、`queues`、
-`backups`、`offsite`、`disk`、`webhooks`、`mail`、`storageSync`、`originCheck`、`modules`）的 `status`（`ok`、`warn`、`fail`）、
+`backups`、`offsite`、`disk`、`webhooks`、`mail`、`storageSync`、`originCheck`、`modules`、`clientAddress`）的 `status`（`ok`、`warn`、`fail`）、
 说明码 `reasons` 与数值；最外层的 `status` 取各项中最差的一项。某项 `fail` 时仍是 200；只有数据库连不上时调用才
 失败（`CmsError`，`kind: 'server'`，状态 503）。结果不缓存。该入口也导出 Zod schema（`systemStatusSchema` 等）与 `MANAGEMENT_ENDPOINTS`；接口文档是
 `GET /api/manage/v1/openapi.json`。

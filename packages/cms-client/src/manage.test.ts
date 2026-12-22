@@ -116,6 +116,13 @@ const status: SystemStatus = {
       },
     },
     modules: { status: 'ok', reasons: [], enabled: ['api', 'media', 'site'] },
+    clientAddress: {
+      status: 'ok',
+      reasons: [],
+      viaCloudflare: true,
+      address: '203.0.113.7',
+      ranges: { source: 'official', updatedAt: '2026-12-09T03:00:00.000Z', count: 115 },
+    },
   },
 };
 

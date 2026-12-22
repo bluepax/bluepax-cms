@@ -1,6 +1,6 @@
 import type { UserConfig } from '@commitlint/types';
 
-// BluePax Flow commit rules, see docs/spec/README.md chapter 11.
+// BluePax Flow commit rules, see docs/spec/README.md chapter 27.
 // Dependabot writes "Bump x from 1 to 2" (sentence case) and cannot be configured otherwise.
 // Its commits carry both its sign-off and its metadata block, which ordinary commits do not.
 export function isDependabotCommit(message: string): boolean {
@@ -24,7 +24,7 @@ const TYPES = [
   'init',
 ];
 
-// The release commit on main is `<codename>(vX.Y.Z[-beta.N]): <summary>` (chapter 11, e.g.
+// The release commit on main is `<codename>(vX.Y.Z[-beta.N]): <summary>` (chapter 27, e.g.
 // `swift(v1.0.0-beta.34): …`): the codename stands where a type would, so the type and scope
 // rules cannot apply to it. Only the subject is matched, and a real type never counts as a codename.
 const RELEASE_SUBJECT =

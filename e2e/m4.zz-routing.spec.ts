@@ -1,4 +1,4 @@
-// End-to-end tests of the second part of the inquiries module (chapter 8, docs/adr/0045): the
+// End-to-end tests of the second part of the inquiries module (chapter 11, docs/adr/0045): the
 // routing rules, the mails, and the inquiry form of the example frontend. Runs last of M4: it uses
 // the regions, the catalog and the pages the files before it made. The mail server and the stand-in
 // for Cloudflare run in the test process; people and addresses are fictional.

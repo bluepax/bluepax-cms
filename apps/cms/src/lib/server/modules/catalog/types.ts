@@ -1,4 +1,4 @@
-// Catalog types (docs/spec/README.md chapter 4; docs/adr/0037, 0039): as many as the instance
+// Catalog types (docs/spec/README.md chapter 8; docs/adr/0037, 0039): as many as the instance
 // needs, each with a key, a name per content language, an order and a switch. They are live
 // once saved. The key is the first segment of the type's frontend addresses and part of its API
 // paths: it is a reserved slug, and changing it moves every address of the type (301s, after a

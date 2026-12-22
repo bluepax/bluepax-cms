@@ -1,7 +1,7 @@
 // Optional response cache (docs/adr/0013): the Delivery API sends a strong `ETag` with every
 // content response and answers `If-None-Match` with 304, so a cached body can be reused without
 // transferring it again. The same entries let a frontend render cached pages while the CMS is
-// unreachable (chapter 6, frontend checklist step 7) when the client has `staleIfError`.
+// unreachable (chapter 20, frontend checklist step 7) when the client has `staleIfError`.
 
 export interface CachedResponse {
   etag: string;

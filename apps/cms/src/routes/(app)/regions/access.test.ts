@@ -1,7 +1,7 @@
-// Chapter 12: editors cannot reach regions and offices, in the UI or through the API (the form
+// Chapter 28: editors cannot reach regions and offices, in the UI or through the API (the form
 // actions are the only way to change them; the Delivery API only reads, the Management API has
 // nothing about them). Every page load and action is called as an editor, as an account
-// without the permission and without a session, and — chapter 3, "模块开关" — as an admin while
+// without the permission and without a session, and — chapter 4, "模块开关" — as an admin while
 // the module is switched off: all are turned away before anything touches the database.
 import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { describe, expect, it } from 'vitest';

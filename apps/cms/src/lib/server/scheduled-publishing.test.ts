@@ -1,4 +1,4 @@
-// Scheduled publishing (chapter 3, "定时发布"; chapter 9, pg-boss tasks; docs/adr/0021): a job
+// Scheduled publishing (chapter 6, "定时发布"; chapter 2, pg-boss tasks; docs/adr/0021): a job
 // on the `publish` queue publishes through publishPage / publishPost at its time, in the name of
 // whoever scheduled it, from the working copy as it is then. Stale jobs do nothing, refusals are
 // recorded, and nothing goes live before the time. Needs a PostgreSQL server (TEST_DATABASE_URL).

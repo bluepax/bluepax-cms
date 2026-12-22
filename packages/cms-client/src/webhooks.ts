@@ -1,4 +1,4 @@
-// Checks a webhook delivery from the CMS (docs/spec/README.md chapter 6, "接收端校验"; docs/adr/0022).
+// Checks a webhook delivery from the CMS (docs/spec/README.md chapter 18, "接收端校验"; docs/adr/0022).
 // The CMS posts JSON with four headers: `X-BluePax-Event`, `X-BluePax-Delivery-Id` (one per
 // delivery, the same on every retry), `X-BluePax-Timestamp` (Unix seconds) and
 // `X-BluePax-Signature: sha256=<hex>`, the HMAC-SHA256 of `{timestamp}.{raw body}` keyed with the
@@ -18,9 +18,9 @@ export {
   type WebhookEvent,
 } from './webhook-events.ts';
 
-/** Largest accepted clock difference, in seconds (chapter 13: 5 minutes). */
+/** Largest accepted clock difference, in seconds (chapter 25: 5 minutes). */
 export const WEBHOOK_TOLERANCE_SECONDS = 5 * 60;
-/** How long a delivery ID is remembered, in seconds (chapter 13: 24 hours). */
+/** How long a delivery ID is remembered, in seconds (chapter 25: 24 hours). */
 export const WEBHOOK_DEDUPE_SECONDS = 24 * 60 * 60;
 /** Larger bodies are refused unread; the CMS's are a few kilobytes. */
 export const WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;

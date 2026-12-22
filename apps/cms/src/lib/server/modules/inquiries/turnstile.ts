@@ -1,4 +1,4 @@
-// Cloudflare Turnstile for the inquiry form (docs/spec/README.md chapter 8, "防护"; docs/adr/0044).
+// Cloudflare Turnstile for the inquiry form (docs/spec/README.md chapter 11, "防护"; docs/adr/0044).
 // The site key is public and part of the configuration; the secret is encrypted with
 // ENCRYPTION_KEY, never shown and never exported. Both have to be there for it to be used.
 import { schema, type Executor, type TurnstileState } from '@bluepax/db';

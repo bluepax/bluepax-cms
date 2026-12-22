@@ -1,4 +1,4 @@
-// Wall-clock times in a given time zone (the site's, chapter 2 "前台显示时区"), for inputs such
+// Wall-clock times in a given time zone (the site's, chapter 3 "前台显示时区"), for inputs such
 // as the time of a scheduled publication (docs/adr/0021). Used on the server and in the browser;
 // only Intl, no time zone data of our own.
 

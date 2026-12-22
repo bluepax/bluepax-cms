@@ -2,26 +2,70 @@
 
 [English](README.md) | 简体中文
 
-开源的通用 Headless CMS，面向企业官网与博客。只提供管理界面与接口，不渲染任何公开页面：
-每个站点自行实现前台，通过带版本号的 Delivery API、Webhook、预览 Token 与区块 JSON Schema
-与 CMS 对接。
+开源（MIT）的通用 Headless CMS，面向企业官网与博客。只提供管理界面与接口，不渲染任何公开页面：
+每个站点自行实现前台，通过带版本号的 Delivery API、Webhook、预览链接与类型化 SDK 与 CMS 对接。
 
 - **Docker 镜像：** `ghcr.io/bluepax/bluepax-cms`，发布在 GitHub Container Registry。
-- **npm 包，发布在 npmjs：** 类型化 Delivery API 客户端
-  [`@bluepax/cms-client`](https://www.npmjs.com/package/@bluepax/cms-client) 与区块、富文本 Schema 包
+- **npm 包，发布在 npmjs：** 前台用的类型化 SDK
+  [`@bluepax/cms-client`](https://www.npmjs.com/package/@bluepax/cms-client) 与标准区块、富文本的 Schema 包
   [`@bluepax/cms-blocks`](https://www.npmjs.com/package/@bluepax/cms-blocks)。两个包都是公开的，安装不需要令牌。
-
-> **状态：** beta，持续开发中。首个 beta 为 `1.0.0-beta.34`（代号 swift）；1.0.0 之前镜像与 npm 包都以 `beta` 标签发布。
+- **当前版本：** 1.x（代号 swift）。镜像与两个包用同一个版本号，变更见[更新日志](CHANGELOG.md)（英文）。
 
 ## 特性
 
 - 一个站点一个实例：独立的数据库、域名、存储与账号；不做多租户。
 - 企业与博客两种预设，同一套代码；可选模块可逐项开关。
-- 结构化内容 + 由 13 种标准区块拼装的页面。
+- 区块页（13 种标准区块）、文章、可选的产品目录（规格与筛选）、区域与分部，以及带邮件通知和群机器人推送的询盘表单。
+- 工作副本、审核、定时发布、版本与回滚、带签名的预览链接。
 - 多语言内容（BCP 47 语言代码，支持 RTL）；管理界面支持中文与英文。
+- 给前台的 SEO 数据：带 JSON-LD 的 `seo` 对象、sitemap、robots.txt、llms.txt、RSS、自动 301 与 410、404 日志；
+  站内搜索直接用 PostgreSQL。
+- Webhook 会写明受影响的前台路径，前台只刷新这些页面。
 - 默认本地存储，可选接入 Cloudflare R2 作镜像与分发。
 - 每日数据库备份，可选加密后复制到私有的 R2 桶。
-- SvelteKit + Node.js + PostgreSQL，以容器形式通过 docker compose 部署，不使用 Redis。
+- SvelteKit + Node.js + PostgreSQL，一个容器镜像，用 docker compose 部署，不使用 Redis。
+
+## 系统构成
+
+```mermaid
+flowchart LR
+  visitor([访客]) --> frontend[你的前台<br/>服务端渲染]
+  editor([编辑 / 管理员]) --> web
+  subgraph cms[cms 容器（一个镜像）]
+    web[管理界面与接口] --- worker[worker<br/>pg-boss 队列]
+  end
+  frontend -- "Delivery Token / 表单 Key" --> web
+  worker -- "Webhook（HMAC 签名）" --> frontend
+  cms --- pg[(PostgreSQL)]
+  cms --- uploads[(uploads 卷)]
+  worker -.-> r2[(可选：Cloudflare R2)]
+```
+
+- **CMS** 是一个 SvelteKit 应用，一个进程里有两种角色：`web`（管理界面与接口）和 `worker`（后台任务，队列就放在
+  PostgreSQL 里）。
+- **前台**由你实现。它只在服务端调用 CMS：把访客请求的路径交给 CMS 解析，再渲染内容；内容有变化时 CMS 用 Webhook 通知它。
+- **接口**：Delivery（已发布内容）、Preview（工作副本）、Event（上报 404）、Inquiry（提交询盘）与 Management（系统状态，
+  以及给内部系统只读的内容），全部用 OpenAPI 3.1 描述。
+
+各部分的说明见[架构说明](docs/architecture.zh-CN.md)。
+
+## 项目结构
+
+| 路径                    | 内容                                                             |
+| ----------------------- | ---------------------------------------------------------------- |
+| `apps/cms`              | CMS 本体：管理界面、全部接口与 worker（SvelteKit，adapter-node） |
+| `packages/cms-client`   | 对外发布：前台与 Management API 用的类型化 SDK                   |
+| `packages/cms-blocks`   | 对外发布：区块与富文本的 Zod schema、类型与 JSON Schema          |
+| `packages/core`         | 模块表、模块清单与注册表                                         |
+| `packages/db`           | 数据库表结构、按模块分开的迁移、备份、检索查询                   |
+| `packages/jobs`         | 任务队列（pg-boss）                                              |
+| `packages/storage`      | 存储驱动：本地与 Cloudflare R2                                   |
+| `packages/presets`      | 企业 / 博客预设、实例配置文件的格式、各项默认值                  |
+| `examples/minimal-site` | 只依赖 SDK 的最小 SvelteKit 前台，接入的参考实现                 |
+| `examples/config`       | 实例配置文件示例                                                 |
+| `deploy`                | Dockerfile、docker compose 文件、设置项、网关示例、部署说明      |
+| `docs`                  | 架构说明、前台接入指南、设计规范、决策记录、验收记录             |
+| `e2e`                   | Playwright 端到端测试                                            |
 
 ## 快速开始
 
@@ -44,21 +88,44 @@ docker compose up -d
 
 ## 前台接入
 
-前台从 npmjs 安装类型化 SDK `@bluepax/cms-client`（它会带上区块 Schema 包 `@bluepax/cms-blocks`），
-或按 OpenAPI 文档生成客户端。安装不需要令牌或 `.npmrc`。请安装与你运行的 CMS 相同的版本；1.0.0 之前，
-`@beta` 即最新的 beta：
+1. 在后台“接入与 API”填写前台基础 URL，签发 Delivery Token。
+2. 在前台安装 SDK，版本与你运行的 CMS 相同：
 
-```bash
-pnpm add @bluepax/cms-client@beta
-```
+   ```bash
+   pnpm add @bluepax/cms-client
+   ```
 
-详见 [SDK 说明](packages/cms-client/README.zh-CN.md)、只依赖它的[最小 SvelteKit 示例前台](examples/minimal-site/README.zh-CN.md)
-与[设计规范](docs/spec/README.md)第 6 章。
+3. 在服务端创建客户端，读站点设置，把每个路径交给 CMS 解析：
+
+   ```ts
+   import { createCmsClient } from '@bluepax/cms-client';
+
+   const cms = createCmsClient({
+     baseUrl: 'https://cms.example.com',
+     token: process.env.BLUEPAX_DELIVERY_TOKEN!,
+   });
+
+   const site = await cms.getSite({ locale: 'en' });
+   const route = await cms.resolveRoute('/en/blog/hello');
+   if (route.status === 200 && route.type === 'post') {
+     const post = await cms.getPost(route.slug, { locale: route.locale });
+   }
+   ```
+
+[前台接入指南](docs/frontend-integration.zh-CN.md)讲了每一步：渲染区块、`<head>` 与 JSON-LD、sitemap 与 robots.txt、
+缓存与 Webhook、预览、搜索、询盘表单、追踪代码和访客真实地址。[最小 SvelteKit 示例前台](examples/minimal-site/README.zh-CN.md)
+只用 SDK 把这些都做了一遍。其他技术栈按 OpenAPI 文档生成客户端（`GET /api/delivery/v1/openapi.json`）。
 
 ## 文档
 
+- [架构说明](docs/architecture.zh-CN.md)：系统由哪些部分组成、怎么配合。
+- [前台接入指南](docs/frontend-integration.zh-CN.md)：一步步把站点接上来。
+- [部署说明](deploy/README.zh-CN.md)：网关、升级、备份、R2、邮件、询盘。
+- SDK：[`@bluepax/cms-client`](packages/cms-client/README.zh-CN.md) 与
+  [`@bluepax/cms-blocks`](packages/cms-blocks/README.zh-CN.md)。
 - [设计规范](docs/spec/README.md)：唯一实现依据。
-- [架构决策记录](docs/adr/README.md)：实现中对规范的解释与偏离。
+- [架构决策记录](docs/adr/README.md)：实现中对规范的解释、偏离与原因。
+- [更新日志](CHANGELOG.md)（英文）
 - [贡献指南](CONTRIBUTING.md)（英文）：开发环境、分支与提交规范。
 - [安全策略](SECURITY.md)（英文）
 

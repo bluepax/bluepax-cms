@@ -19,7 +19,7 @@
   import { labelIn } from '#lib/posts.ts';
   import { selectClass } from '#lib/ui.ts';
 
-  // The spec values of a catalog item (chapter 4, "规格定义"): one input per spec that applies
+  // The spec values of a catalog item (chapter 8, "规格定义"): one input per spec that applies
   // to the item's category — a number with the spec's unit, a text in the language being
   // edited, or the options of the spec. The inputs have no names: the editor submits the values
   // with the other shared fields.

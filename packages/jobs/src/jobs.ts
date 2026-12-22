@@ -1,4 +1,4 @@
-// The job queue of one process, see docs/spec/README.md chapter 9 ("接口与后台任务", "队列：
+// The job queue of one process, see docs/spec/README.md chapter 2 ("接口与后台任务", "队列：
 // pg-boss") and docs/adr/0019. Every role sends jobs and writes schedules; only a process with
 // the worker role runs the queue's maintenance and schedules and takes jobs.
 import {
@@ -14,7 +14,7 @@ import { QUEUES, type JobData, type QueueName } from './queues.ts';
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 export type Logger = (level: LogLevel, message: string, fields?: Record<string, unknown>) => void;
 
-/** The schema pg-boss installs its tables in (chapter 4, "任务队列表"). */
+/** The schema pg-boss installs its tables in (chapter 24, "任务队列表"). */
 export const JOBS_SCHEMA = 'pgboss';
 
 /** How long a stopping process waits for running jobs; the rest are failed and retried later. */

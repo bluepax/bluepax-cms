@@ -1,4 +1,4 @@
-// The inquiries in the admin (docs/spec/README.md chapter 8, "处理与通知"; docs/adr/0044): the list
+// The inquiries in the admin (docs/spec/README.md chapter 11, "处理与通知"; docs/adr/0044): the list
 // with its filters, the statistics, one inquiry with its notes, and what editors do with it —
 // status, notes, assignment, deletion. Audit entries name the inquiry by its ID only and never
 // repeat what the visitor wrote, so deleting an inquiry deletes the visitor's data.
@@ -40,7 +40,7 @@ const i = schema.inquiries;
 
 export const INQUIRY_PAGE_SIZE = 30;
 export const NOTE_MAX = 5000;
-/** Days an inquiry stopped by the honeypot is kept (chapter 13). */
+/** Days an inquiry stopped by the honeypot is kept (chapter 25). */
 export const HONEYPOT_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
 

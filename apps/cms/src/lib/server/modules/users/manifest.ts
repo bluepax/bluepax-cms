@@ -1,6 +1,6 @@
 import { defineModule } from '@bluepax/core';
 
-// users module (chapter 3): accounts, roles, permission points, two-step verification, audit log.
+// users module (chapter 4): accounts, roles, permission points, two-step verification, audit log.
 export const usersModule = defineModule({
   id: 'users',
   version: '1.0.0',

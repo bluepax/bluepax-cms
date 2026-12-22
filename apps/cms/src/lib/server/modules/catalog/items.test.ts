@@ -56,7 +56,7 @@ import {
   type ItemShared,
 } from './items.ts';
 
-// Chapter 4, "目录项", and chapter 3, "工作副本与版本" (docs/adr/0037, 0020, 0021): what an editor
+// Chapter 8, "目录项", and chapter 6, "工作副本与版本" (docs/adr/0037, 0020, 0021): what an editor
 // can store on a catalog item, where an edit goes while a language is live, what a publication
 // writes, and what copying, rolling back and deleting do. Integration test: needs a PostgreSQL
 // server (TEST_DATABASE_URL).
@@ -535,7 +535,7 @@ describe.skipIf(!baseUrl)('catalog items', { timeout: 60_000 }, () => {
         code: 'media',
         details: { fields: ['gallery'] },
       });
-      // The other limits of chapter 4: downloads, related items, applications per language.
+      // The other limits of chapter 8: downloads, related items, applications per language.
       const download = { mediaId: pdfId, title: {} };
       expect(
         (await save({}, { downloads: Array.from({ length: MAX_DOWNLOADS + 1 }, () => download) }))
@@ -897,7 +897,7 @@ describe.skipIf(!baseUrl)('catalog items', { timeout: 60_000 }, () => {
     });
 
     it('publishes a language only while the category exists in it', async () => {
-      // An item's address has the category's slug of the language in it (chapter 6).
+      // An item's address has the category's slug of the language in it (chapter 16).
       const gaskets = await createCategory(
         db,
         { typeId: ids.products!, locale: 'en', name: 'Gaskets', slug: 'gaskets' },

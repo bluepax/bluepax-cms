@@ -10,7 +10,7 @@ export const PAGES_DELETE = 'pages.delete';
 
 const moduleBlocks = new Set<string>(Object.values(MODULE_BLOCKS).flat());
 
-// pages module (chapter 3): block pages per content language, with status, SEO fields and the
+// pages module (chapter 4): block pages per content language, with status, SEO fields and the
 // home page. Editors have every content action. Working copies, revisions and scheduled
 // publishing follow in M2.
 export const pagesModule = defineModule({

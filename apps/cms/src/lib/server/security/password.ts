@@ -1,4 +1,4 @@
-// Passwords, see docs/spec/README.md chapter 3 ("账号"): Argon2id, at least 12 characters.
+// Passwords, see docs/spec/README.md chapter 12 ("账号"): Argon2id, at least 12 characters.
 import { hash, verify } from '@node-rs/argon2';
 
 export const PASSWORD_MIN_LENGTH = 12;

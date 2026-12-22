@@ -1,4 +1,4 @@
-// GET /api/health, no authentication, see docs/spec/README.md chapters 6 and 11.
+// GET /api/health, no authentication, see docs/spec/README.md chapters 19 and 27.
 import { ping } from '@bluepax/db';
 import { json } from '@sveltejs/kit';
 import { getPool } from '#lib/server/runtime.ts';

@@ -1,4 +1,4 @@
-// Small crypto helpers on top of node:crypto, see docs/spec/README.md chapter 9:
+// Small crypto helpers on top of node:crypto, see docs/spec/README.md chapter 22:
 // APP_SECRET signs (sessions, short-lived tokens), ENCRYPTION_KEY encrypts stored secrets.
 import {
   createCipheriv,

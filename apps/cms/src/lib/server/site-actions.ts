@@ -1,5 +1,5 @@
 // Form actions of the settings pages (site module). Admin only: the default editor role has no
-// `site.*` permission, so pages, actions and downloads all answer 403 (chapter 12).
+// `site.*` permission, so pages, actions and downloads all answer 403 (chapter 28).
 import { error, fail, type RequestEvent } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { requirePermission } from './guard.ts';

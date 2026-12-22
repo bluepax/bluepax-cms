@@ -1,4 +1,4 @@
-// The Inquiry API's OpenAPI document (chapter 6; docs/adr/0044) and the visitor's address.
+// The Inquiry API's OpenAPI document (chapter 15; docs/adr/0044) and the visitor's address.
 import { describe, expect, it } from 'vitest';
 import { canonicalIp, limitKey } from './client-ip.ts';
 import { inquiryOpenApiDocument } from './openapi.ts';

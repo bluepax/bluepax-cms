@@ -1,8 +1,8 @@
-// The operations of the Management API v1 (docs/spec/README.md chapter 6, "Management API";
+// The operations of the Management API v1 (docs/spec/README.md chapter 19, "Management API";
 // docs/adr/0025). One table drives routing and the OpenAPI document. M2 serves the system status,
 // M3 the origin check of the frontend (docs/adr/0031), M4 reading content and inquiries (docs/adr/
 // 0049; read only). There is no endpoint that changes content, inquiries, site settings, robots or
-// the verification tags (chapter 6; chapter 12, item 5).
+// the verification tags (chapter 19; chapter 28, item 5).
 import {
   CONTENT_STATUS_FILTERS,
   INQUIRY_STATUSES,

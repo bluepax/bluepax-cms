@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The system status on "关于" for admins (chapter 3, docs/adr/0025): the same checks as
+  // The system status on "关于" for admins (chapter 5, docs/adr/0025): the same checks as
   // GET /api/manage/v1/system/status, worked out when the page loads.
   import { invalidateAll } from '$app/navigation';
   import type { CheckStatus, SystemCheckName, SystemStatus } from '@bluepax/cms-client/manage';
@@ -44,10 +44,12 @@
     storageSync: m.status_check_storage_sync,
     originCheck: m.status_check_origin_check,
     modules: m.status_check_modules,
+    clientAddress: m.status_check_client_address,
   };
 
   const reasons: Record<string, () => string> = {
     no_worker: m.status_reason_no_worker,
+    private_address: m.status_reason_private_address,
     heartbeat_late: m.status_reason_heartbeat_late,
     jobs_waiting: m.status_reason_jobs_waiting,
     failed_jobs: m.status_reason_failed_jobs,
@@ -280,6 +282,23 @@
       }
       case 'modules':
         return [checks.modules.enabled.join(', ')];
+      case 'clientAddress': {
+        const { address, viaCloudflare, ranges } = checks.clientAddress;
+        const count = String(ranges.count);
+        return [
+          address === null
+            ? m.status_client_address_unknown()
+            : viaCloudflare
+              ? m.status_client_address_cloudflare({ address })
+              : m.status_client_address_direct({ address }),
+          ranges.updatedAt
+            ? m.status_client_address_ranges_official({
+                count,
+                date: formatDate(ranges.updatedAt),
+              })
+            : m.status_client_address_ranges_builtin({ count }),
+        ];
+      }
     }
   }
 

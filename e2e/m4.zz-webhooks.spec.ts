@@ -1,4 +1,4 @@
-// End-to-end tests of inquiry pushes (chapter 8, "推送"; docs/adr/0048): the admin adds an address,
+// End-to-end tests of inquiry pushes (chapter 11, "推送"; docs/adr/0048): the admin adds an address,
 // sends a test message, new inquiries arrive signed, a refused push is flagged on the inquiry list
 // and sent again. The receiver runs in the test process; bots' official hosts are never reached.
 // Runs after the routing tests, with the inquiries module on.

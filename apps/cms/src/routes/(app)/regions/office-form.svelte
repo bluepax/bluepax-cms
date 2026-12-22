@@ -8,7 +8,7 @@
   import { selectClass } from '#lib/ui.ts';
   import LocalizedField from '../settings/localized-field.svelte';
 
-  // Fields of an office, shared by the new and edit pages (chapter 4, "区域与分部").
+  // Fields of an office, shared by the new and edit pages (chapter 9, "区域与分部").
   type Values = {
     regionId: string;
     name: Record<string, string>;

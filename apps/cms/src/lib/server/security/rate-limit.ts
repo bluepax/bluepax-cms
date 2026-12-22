@@ -1,4 +1,4 @@
-// In-memory sliding-window rate limiter. The web role runs in one process (chapter 9), so
+// In-memory sliding-window rate limiter. The web role runs in one process (chapter 2), so
 // per-process counters are enough; account lockout lives in the database instead.
 
 export interface RateLimitResult {

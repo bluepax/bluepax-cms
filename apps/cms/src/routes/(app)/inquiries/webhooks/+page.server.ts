@@ -12,7 +12,7 @@ import { getDatabase } from '#lib/server/runtime.ts';
 import { resultAction } from '#lib/server/site-actions.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// "询盘 → 推送" (chapter 8, "推送"; docs/adr/0048): the push addresses and the record of pushes
+// "询盘 → 推送" (chapter 11, "推送"; docs/adr/0048): the push addresses and the record of pushes
 // with resends. Admins only (`inquiries.manage`): editors get 403, also for every form.
 export const load: PageServerLoad = async ({ locals, url }) => {
   requirePermission(locals, INQUIRIES_MANAGE);

@@ -1,4 +1,4 @@
-// Release rules from docs/spec/README.md chapter 11 (BluePax Flow), kept free of I/O
+// Release rules from docs/spec/README.md chapter 27 (BluePax Flow), kept free of I/O
 // so they can be unit tested. The CLI scripts next to this file do the git and npm calls.
 
 export const NPM_REGISTRY = 'https://registry.npmjs.org';
@@ -120,7 +120,7 @@ export function releaseInfo(input: {
 }
 
 /**
- * Image tags of a release (chapter 11): `X.Y.Z`, `X.Y`, `X` and `latest`; a beta gets
+ * Image tags of a release (chapter 27): `X.Y.Z`, `X.Y`, `X` and `latest`; a beta gets
  * `X.0.0-beta.N` and `beta`. The first tag is the release's own.
  */
 export function imageTags(info: Pick<ReleaseInfo, 'version' | 'prerelease'>): string[] {

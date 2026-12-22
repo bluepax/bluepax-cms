@@ -1,4 +1,4 @@
-// The backup job (chapter 9, "备份与可观测"; docs/adr/0019): a full pg_dump into the backups
+// The backup job (chapter 23, "备份与可观测"; docs/adr/0019): a full pg_dump into the backups
 // folder, recorded in `backup_runs`; after a successful daily backup the retention rules
 // remove the daily backups they no longer keep. A failed dump throws, so pg-boss retries it,
 // and never removes anything.

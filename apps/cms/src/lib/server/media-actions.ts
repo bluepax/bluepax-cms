@@ -1,5 +1,5 @@
 // Form actions of the media library. The media pages need `media.edit` (editors have it); the
-// storage settings need `media.storage` (admins only). UI and API refuse alike (chapter 12).
+// storage settings need `media.storage` (admins only). UI and API refuse alike (chapter 28).
 import { error, fail, type RequestEvent } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { requirePermission } from './guard.ts';

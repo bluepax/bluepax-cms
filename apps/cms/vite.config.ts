@@ -27,7 +27,7 @@ export default defineConfig({
       // One .env at the repository root (see .env.example).
       env: { dir: '../..' },
       version: { name: `${info.version}.${info.build}` },
-      // Security headers (chapter 9): CSP with nonces/hashes for SvelteKit's own scripts.
+      // Security headers (chapter 22): CSP with nonces/hashes for SvelteKit's own scripts.
       csp: {
         mode: 'auto',
         directives: {

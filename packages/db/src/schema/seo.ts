@@ -1,4 +1,4 @@
-// Tables of the seo module, see docs/spec/README.md chapters 3, 4 and 6 and docs/adr/0023:
+// Tables of the seo module, see docs/spec/README.md chapters 16, 17 and 24 and docs/adr/0023:
 // the redirect table (301 and 410 entries) and the 404 log the frontend reports through the
 // Event API. Neither references content rows: an entry outlives the content it came from.
 import { sql } from 'drizzle-orm';
@@ -18,7 +18,7 @@ import { users } from './core.ts';
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
-/** Status of a redirect entry: a 301 to `to_path`, or 410 Gone (chapter 6). */
+/** Status of a redirect entry: a 301 to `to_path`, or 410 Gone (chapter 16). */
 export const REDIRECT_STATUSES = [301, 410] as const;
 export type RedirectStatus = (typeof REDIRECT_STATUSES)[number];
 
@@ -31,7 +31,7 @@ export const REDIRECT_SOURCES = ['auto', 'manual', 'import'] as const;
 export type RedirectSource = (typeof REDIRECT_SOURCES)[number];
 
 /**
- * The redirect table (chapter 4, `redirects`; chapter 6). `from_path` is a frontend path in its
+ * The redirect table (chapter 24, `redirects`; chapter 16). `from_path` is a frontend path in its
  * normal form (lowercase, decoded, no trailing slash); `to_path` a frontend path in the same form
  * or an absolute http(s) URL, null for 410. No entry's target is another entry's `from_path`:
  * chains are collapsed when written (docs/adr/0023).
@@ -67,7 +67,7 @@ export const redirects = pgTable(
 );
 
 /**
- * The 404 log (chapter 4, `not_found_log`; chapter 6, "SEO 数据与事件"): one row per path and
+ * The 404 log (chapter 24, `not_found_log`; chapter 17, "SEO 数据与事件"): one row per path and
  * UTC day with the number of reports, the first and latest time and the latest referrer and user
  * agent; no visitor IP. The path `*` counts the reports of a day past its limit of distinct
  * paths. Kept `logs.notFoundDays` days.

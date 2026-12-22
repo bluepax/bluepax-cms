@@ -1,4 +1,4 @@
-// r2 driver (docs/spec/README.md chapter 5; docs/adr/0027): Cloudflare R2 through its S3
+// r2 driver (docs/spec/README.md chapter 10; docs/adr/0027): Cloudflare R2 through its S3
 // compatible API. Requests are signed with AWS Signature V4 by `aws4fetch` (MIT, no
 // dependencies) and sent with `fetch`; the few XML answers are read by xml.ts. Keys are used
 // path-style (`<endpoint>/<bucket>/<key>`), exactly as the local driver lays out its files.
@@ -21,7 +21,7 @@ import {
 import { withoutTrailingSlashes } from './local.ts';
 import { xmlElements, xmlText } from './xml.ts';
 
-/** Jurisdictions of R2 buckets that have their own S3 endpoint (chapter 5). */
+/** Jurisdictions of R2 buckets that have their own S3 endpoint (chapter 10). */
 export const R2_JURISDICTIONS = ['default', 'eu', 'fedramp'] as const;
 export type R2Jurisdiction = (typeof R2_JURISDICTIONS)[number];
 
@@ -410,7 +410,7 @@ export function createR2Driver(options: R2DriverOptions): StorageDriver {
   };
 }
 
-/** A key no media object can have, for connection tests (chapter 5, "测试连接"). */
+/** A key no media object can have, for connection tests (chapter 10, "测试连接"). */
 export function connectionTestKey(): string {
   return `_bluepax/connection-test/${randomUUID()}.txt`;
 }

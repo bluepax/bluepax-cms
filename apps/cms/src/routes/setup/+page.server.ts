@@ -1,4 +1,4 @@
-// Setup wizard (docs/spec/README.md chapter 2): shown on first visit while there is no admin,
+// Setup wizard (docs/spec/README.md chapter 3): shown on first visit while there is no admin,
 // closed for good afterwards. After an unattended start from a config file it only creates
 // the first admin.
 import { timingSafeEqual } from 'node:crypto';

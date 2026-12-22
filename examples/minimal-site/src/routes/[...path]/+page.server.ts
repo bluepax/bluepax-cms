@@ -5,7 +5,7 @@ import { cms } from '#lib/server/cms.ts';
 import { fromCms, viewOf } from '#lib/server/content.ts';
 import type { PageServerLoad } from './$types';
 
-// Every address goes to `/routes/resolve` (chapter 6, checklist step 2): the frontend follows the
+// Every address goes to `/routes/resolve` (chapter 20, checklist step 2): the frontend follows the
 // route templates the CMS sends instead of keeping its own list of addresses. The CMS's redirect
 // table answers there too: a 301 (to a path or another site) or a 410 for deleted content. A 404
 // is reported to the CMS's 404 log by hooks.server.ts.

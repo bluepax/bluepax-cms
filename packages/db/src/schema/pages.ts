@@ -1,4 +1,4 @@
-// Tables of the pages module, see docs/spec/README.md chapters 3, 4 and 6 and docs/adr/0009.
+// Tables of the pages module, see docs/spec/README.md chapters 6, 7, 16 and 24 and docs/adr/0009.
 // A page is flat (no parent); each content language has its own translation row with slug,
 // title, SEO fields, status and publishing times, and its own ordered list of blocks.
 import { sql } from 'drizzle-orm';
@@ -24,12 +24,12 @@ const timestamps = {
   updatedAt: timestamptz('updated_at').notNull().defaultNow(),
 };
 
-/** Status of one language of a routable content item (chapter 3, "状态"). */
+/** Status of one language of a routable content item (chapter 6, "状态"). */
 export const CONTENT_STATUSES = ['draft', 'in_review', 'published', 'unpublished'] as const;
 export type ContentStatus = (typeof CONTENT_STATUSES)[number];
 
 /**
- * SEO fields of one language (chapter 3, "SEO 面板"). Empty texts fall back when delivered:
+ * SEO fields of one language (chapter 6, "SEO 面板"). Empty texts fall back when delivered:
  * OG text → meta → global default; OG image → first image → global default share image.
  */
 export interface SeoFields {
@@ -53,7 +53,7 @@ export const pages = pgTable(
   'pages',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    /** The home page lives at `/{locale}` (chapter 6); at most one page is the home page. */
+    /** The home page lives at `/{locale}` (chapter 16); at most one page is the home page. */
     isHome: boolean('is_home').notNull().default(false),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     ...timestamps,

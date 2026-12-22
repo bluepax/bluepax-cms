@@ -1,4 +1,4 @@
-// Slugs of pages (docs/spec/README.md chapters 2 and 6): lowercase Latin, unique per language,
+// Slugs of pages (docs/spec/README.md chapters 3 and 16): lowercase Latin, unique per language,
 // and never one of the reserved slugs — those of the instance configuration's frontend section,
 // the fixed segments of the route templates (`blog`, `authors`, ...) and the keys of the catalog
 // types, which are the first segment of every catalog address (docs/adr/0039).

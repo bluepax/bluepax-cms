@@ -1,4 +1,4 @@
-// Backups, see docs/spec/README.md chapter 9 ("启动顺序", "备份与可观测") and docs/adr/0015,
+// Backups, see docs/spec/README.md chapter 21 ("启动顺序", "备份与可观测") and docs/adr/0015,
 // 0019: the full backup before migrations (startup), the daily backup and backups an admin
 // starts (jobs on the `backup` queue, handled in @bluepax/jobs), retention, and what
 // "设置 → 备份" shows and does. Backup files can only be downloaded with `site.backups`.

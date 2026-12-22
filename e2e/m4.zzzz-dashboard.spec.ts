@@ -1,4 +1,4 @@
-// End-to-end test of the admin home (chapter 3, "仪表盘"; docs/adr/0050): the admin and the
+// End-to-end test of the admin home (chapter 5, "仪表盘"; docs/adr/0050): the admin and the
 // editor see different home pages — reminders go to whoever can fix them — and a number on a
 // card equals the list it links to. Runs last, on the blog-preset instance the earlier specs
 // filled (published home page and post, inquiries on).

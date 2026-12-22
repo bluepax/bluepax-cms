@@ -1,4 +1,4 @@
-// Media library, see docs/spec/README.md chapter 5 and docs/adr/0008: upload, folders,
+// Media library, see docs/spec/README.md chapter 10 and docs/adr/0008: upload, folders,
 // localized alt texts, derived files, usages, replacement and deletion. Files are written
 // through the storage driver first and recorded in the database afterwards; objects that a
 // change leaves behind are deleted after the transaction commits. Derived files are made by
@@ -324,7 +324,7 @@ function checkPurpose(
 }
 
 /**
- * Replaces the file of a media item and keeps its ID (chapter 5): the new file gets a new key
+ * Replaces the file of a media item and keeps its ID (chapter 10): the new file gets a new key
  * from its hash, and the worker makes its derived files; the old objects are deleted right
  * away. The new file must be of the same kind and suit every purpose the item is used for.
  */
@@ -412,7 +412,7 @@ export async function replaceMedia(
     await deleteStored(ctx.storage, stored.written);
     throw error;
   }
-  // Old objects go right away (chapter 5); their keys are never reused since keys are hashes.
+  // Old objects go right away (chapter 10); their keys are never reused since keys are hashes.
   await deleteStored(
     ctx.storage,
     oldKeys.filter((key) => !stored.written.includes(key)),
@@ -692,7 +692,7 @@ export interface MediaProcessing {
 
 /**
  * A media item as other modules and the Delivery API see it: URL, size, alt texts per language
- * and the derived files that exist (chapter 6, "媒体返回绝对 URL、宽高、各语言 alt 与衍生图").
+ * and the derived files that exist (chapter 15, "媒体返回绝对 URL、宽高、各语言 alt 与衍生图").
  */
 export interface MediaView {
   id: string;

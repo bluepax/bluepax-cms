@@ -169,7 +169,7 @@
   const asked = $derived(
     (form as { details?: { locales?: string[] } } | null)?.details?.locales ?? [],
   );
-  /** Languages to confirm when the shared changes would go live there too (chapter 3). */
+  /** Languages to confirm when the shared changes would go live there too (chapter 6). */
   const sharedReach = $derived.by(() => {
     const pending = post.sharedCopy !== null || sharedDirty || asked.length > 0;
     return pending ? [...new Set([...otherPublished, ...asked])] : [];

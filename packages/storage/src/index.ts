@@ -15,6 +15,6 @@ export {
   type R2Jurisdiction,
 } from './r2.ts';
 
-/** Built-in drivers by name (chapter 5). */
+/** Built-in drivers by name (chapter 10). */
 export const DRIVERS = { local: createLocalDriver, r2: createR2Driver } as const;
 export type DriverName = keyof typeof DRIVERS;

@@ -1,8 +1,8 @@
-// The Delivery API contract (docs/spec/README.md chapter 6, docs/adr/0012, 0013): Zod schemas of
+// The Delivery API contract (docs/spec/README.md chapter 17, docs/adr/0012, 0013): Zod schemas of
 // every response, published as `@bluepax/cms-client/contract`. The CMS generates its OpenAPI 3.1
 // document from them and parses real responses with them in its contract tests, and the client's
 // types are inferred from them, so documentation, behaviour and SDK types share one source
-// (chapter 12). Pure Zod, no server imports. Importing this module registers the schemas, with
+// (chapter 28). Pure Zod, no server imports. Importing this module registers the schemas, with
 // their `.meta({ id })`, in Zod's global registry.
 import { z } from 'zod';
 import {
@@ -189,6 +189,20 @@ export const regionListSchema = z
   })
   .meta({ id: 'RegionList' });
 
+export const networkSchema = z
+  .object({
+    cloudflare: z.object({
+      ranges: z
+        .array(z.string())
+        .describe("Cloudflare's address ranges (CIDR), the China Network's included"),
+      source: z
+        .enum(['official', 'builtin'])
+        .describe('Read from Cloudflare by the CMS, or the list shipped with its version'),
+      updatedAt: nullableDate.describe('When the CMS read them from Cloudflare'),
+    }),
+  })
+  .meta({ id: 'Network' });
+
 export const blockSchema = z
   .object({
     id: z.uuid(),
@@ -331,7 +345,7 @@ export const termListSchema = listOf(termSchema, 'TermList');
 export const authorListSchema = listOf(authorSchema, 'AuthorList');
 
 // ---------------------------------------------------------------------------------------------
-// Catalog (chapter 6, "目录接口"; docs/adr/0039). Names of catalog types, specs, options and
+// Catalog (chapter 17, "目录接口"; docs/adr/0039). Names of catalog types, specs, options and
 // brands are in the requested language, else in the primary one.
 
 export const catalogTypeRefSchema = z
@@ -524,7 +538,7 @@ export const catalogItemListSchema = z
   })
   .meta({ id: 'CatalogItemList' });
 
-// Site search (chapter 6, "站内搜索"; docs/adr/0024).
+// Site search (chapter 17, "站内搜索"; docs/adr/0024).
 
 export const searchHighlightSchema = z
   .object({ start: z.int(), end: z.int() })
@@ -848,7 +862,7 @@ export const previewSchema = z
   .meta({ id: 'Preview' });
 
 // ---------------------------------------------------------------------------------------------
-// SEO data and events (chapter 6, "SEO 数据与事件"; docs/adr/0023)
+// SEO data and events (chapter 17, "SEO 数据与事件"; docs/adr/0023)
 
 const sitemapType = z.enum(SITEMAP_TYPES);
 
@@ -986,7 +1000,7 @@ export const eventsResultSchema = z
   .meta({ id: 'EventsResult' });
 
 // ---------------------------------------------------------------------------------------------
-// Webhooks (chapter 6, "Webhook 事件"; docs/adr/0022): the JSON body the CMS posts to the
+// Webhooks (chapter 18, "Webhook 事件"; docs/adr/0022): the JSON body the CMS posts to the
 // frontend. The OpenAPI document lists it under `webhooks`.
 
 export const webhookEventSchema = z
@@ -1040,6 +1054,7 @@ export type RelationTypeOption = z.infer<typeof relationTypeSchema>;
 export type RegionalOffice = z.infer<typeof regionalOfficeSchema>;
 export type Region = z.infer<typeof regionSchema>;
 export type RegionList = z.infer<typeof regionListSchema>;
+export type Network = z.infer<typeof networkSchema>;
 export type CatalogTypeRef = z.infer<typeof catalogTypeRefSchema>;
 export type CatalogCategoryRef = z.infer<typeof catalogCategoryRefSchema>;
 export type CatalogBrand = z.infer<typeof catalogBrandSchema>;
