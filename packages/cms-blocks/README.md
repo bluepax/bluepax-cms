@@ -1,54 +1,58 @@
 # @bluepax/cms-blocks
 
-[简体中文说明（含安装步骤）](https://github.com/bluepax/bluepax-cms/blob/dev/packages/cms-blocks/README.zh-CN.md)
+[简体中文说明](https://github.com/bluepax/bluepax-cms/blob/main/packages/cms-blocks/README.zh-CN.md)
 
-Data structures of the [BluePax CMS](https://github.com/bluepax/bluepax-cms) standard blocks and
-rich text: the Zod schemas the CMS validates with, their TypeScript types, and the same schemas
-as JSON Schema files (draft 2020-12) for frontends in other languages.
+Data structures of the standard blocks and rich text of [BluePax CMS](https://github.com/bluepax/bluepax-cms), an open-source (MIT)
+headless CMS for corporate websites and blogs: the Zod schemas the CMS validates with, their
+TypeScript types, and the same schemas as JSON Schema files (draft 2020-12) for frontends in
+other languages.
+
+Pages in BluePax CMS are put together from 13 standard blocks (hero, rich text, catalog list,
+service network, contact call to action and so on). The Delivery API sends each block as
+`{ type, data }`; this package says what `data` looks like for every type, so a frontend can
+write one typed component per block.
+
+## Where it fits
+
+- A JavaScript or TypeScript frontend installs
+  [`@bluepax/cms-client`](https://www.npmjs.com/package/@bluepax/cms-client), which depends on this
+  package and gives the blocks of a page their types (`knownBlock`). Install this package on its
+  own only for the schemas or the JSON Schema files.
+- A frontend in another language reads the JSON Schema files, or `GET /api/delivery/v1/schema/blocks`
+  of its CMS, which lists the blocks that instance offers.
+- The [frontend integration guide](https://github.com/bluepax/bluepax-cms/blob/main/docs/frontend-integration.md) shows how blocks
+  are rendered; [`examples/minimal-site`](https://github.com/bluepax/bluepax-cms/tree/main/examples/minimal-site) has a component for
+  each of them.
 
 ## Install
 
 Published on npmjs: [`@bluepax/cms-blocks`](https://www.npmjs.com/package/@bluepax/cms-blocks). The
-package is public, so no token, `.npmrc` entry or registry setting is needed.
+package is public, so no token, `.npmrc` entry or registry setting is needed. It needs Node.js 22
+or later.
 
 ```bash
-pnpm add @bluepax/cms-blocks@beta
+pnpm add @bluepax/cms-blocks
 ```
 
-Until 1.0.0 there are only betas (dist-tag `beta`); from 1.0.0 on, drop `@beta` (dist-tag `latest`).
 The packages share their version numbers with the CMS: install the version of the CMS you run
-(`GET /api/health` shows it), e.g. `pnpm add @bluepax/cms-blocks@<CMS version>`. npm and Yarn work the
-same way (`npm install @bluepax/cms-blocks@beta`). `@bluepax/cms-client` already depends on this
-package (same version); install it on its own for the schemas or the JSON Schema files.
+(`GET /api/health` shows it), e.g. `pnpm add @bluepax/cms-blocks@1.0.0`. npm and Yarn work the
+same way (`npm install @bluepax/cms-blocks`). Releases have the dist-tag `latest`; prereleases,
+when there are any, `beta`.
 
 Versions published by the release workflow carry npm provenance: the package page shows the commit
 and the GitHub Actions run that built them, and `npm audit signatures` verifies it.
 
-**Installed it from GitHub Packages before?** `1.0.0-beta.34` was published to GitHub Packages
-(`npm.pkg.github.com`) only, which is no longer used. Remove the `@bluepax:registry=…` and
-`//npm.pkg.github.com/:_authToken=…` lines from your `.npmrc`, drop the token, and install the npmjs
-version that matches your CMS (upgrade a CMS that still runs `1.0.0-beta.34` first).
+## 简体中文
 
-## 安装（简体中文）
-
-本包发布在 npmjs：[`@bluepax/cms-blocks`](https://www.npmjs.com/package/@bluepax/cms-blocks)。包是公开的，
-安装不需要令牌、`.npmrc` 或任何仓库设置。
+[BluePax CMS](https://github.com/bluepax/bluepax-cms)（开源、MIT 的 Headless CMS）标准区块与富文本的数据结构：Zod schema、TypeScript 类型与 JSON Schema
+文件。JavaScript / TypeScript 前台一般只装 `@bluepax/cms-client`（它已依赖本包）；只需要 schema 时单独安装：
 
 ```bash
-pnpm add @bluepax/cms-blocks@beta
+pnpm add @bluepax/cms-blocks
 ```
 
-1.0.0 之前只有 beta 版本（dist-tag `beta`）；1.0.0 起去掉 `@beta`（dist-tag `latest`）。包的版本号与 CMS 一致：
-安装与你运行的 CMS 相同的版本（`GET /api/health` 会返回版本号），如 `pnpm add @bluepax/cms-blocks@<CMS 版本>`。npm
-与 Yarn 用法相同（`npm install @bluepax/cms-blocks@beta`）。`@bluepax/cms-client` 已依赖本包（同一版本）；只需要
-schema 或 JSON Schema 文件时单独安装本包。
-
-由发布工作流发布的版本带 npm 来源证明（provenance）：包页面会显示构建它的提交与 GitHub Actions 运行，
-`npm audit signatures` 可以校验。
-
-**以前从 GitHub Packages 安装过？** `1.0.0-beta.34` 只发布在 GitHub Packages（`npm.pkg.github.com`），
-那里已不再使用。请从 `.npmrc` 删除 `@bluepax:registry=…` 与 `//npm.pkg.github.com/:_authToken=…` 两行，
-去掉不再需要的令牌，再从 npmjs 安装与你的 CMS 相同的版本（CMS 还在运行 `1.0.0-beta.34` 的话先升级 CMS）。
+完整的中文说明见[本包的中文说明](https://github.com/bluepax/bluepax-cms/blob/main/packages/cms-blocks/README.zh-CN.md)与
+[前台接入指南](https://github.com/bluepax/bluepax-cms/blob/main/docs/frontend-integration.zh-CN.md)。
 
 ## Use
 
