@@ -58,3 +58,4 @@
 | [0049](0049-management-content.md)                   | Management API：读内容、管理端搜索与读询盘                                 | 已采纳            |
 | [0050](0050-dashboard.md)                            | 仪表盘：后台首页的卡片与提醒                                               | 已采纳            |
 | [0051](0051-m4-acceptance.md)                        | M4 总验收：发现、修正与留到 1.0 之后的事                                   | 已采纳            |
+| [0052](0052-client-address-and-cloudflare.md)        | 访客地址：自动识别 Cloudflare、官方地址段、GTM 提示与 Turnstile 语言       | 已采纳            |
