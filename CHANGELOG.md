@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.0.0 - 2026-12-22
+
+### Bug fixes
+
+- **cms:** Call the WeCom group robot by its new name, message push
+- **cms:** Stop the push warning of the system status after a resend
+
+### Documentation
+
+- **cms:** Record the online stage of the M4 acceptance
+- **cms:** End the push warning once a failed push was sent again
+- **cms:** Record the password reset mail and the push warning change
+
 ## 1.0.0-beta.90 - 2026-12-21
 
 ### Features
