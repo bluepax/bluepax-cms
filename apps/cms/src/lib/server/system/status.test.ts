@@ -585,11 +585,42 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       reasons: [],
       inquiries: { addresses: 1, last24h: { delivered: 1, failed: 0, pending: 1 } },
     });
+    // A failure nobody can send again (its inquiry is gone) is counted and does not warn.
     await db.insert(schema.inquiryWebhookDeliveries).values(push('failed', 2 * HOUR));
+    expect(await check('webhooks')).toMatchObject({
+      status: 'ok',
+      reasons: [],
+      inquiries: { addresses: 1, last24h: { delivered: 1, failed: 1, pending: 1 } },
+    });
+    const [inquiry] = await db
+      .insert(schema.inquiries)
+      .values({
+        locale: 'en',
+        name: 'Ada',
+        message: 'Hello',
+        email: 'visitor@example.com',
+        clientIp: '203.0.113.50',
+        userAgent: 'Mozilla/5.0 (Test)',
+        turnstile: 'off',
+      })
+      .returning();
+    const [failed] = await db
+      .insert(schema.inquiryWebhookDeliveries)
+      .values({ ...push('failed', 90 * MIN), inquiryId: inquiry!.id })
+      .returning();
     expect(await check('webhooks')).toMatchObject({
       status: 'warn',
       reasons: ['failed_inquiry_deliveries'],
-      inquiries: { addresses: 1, last24h: { delivered: 1, failed: 1, pending: 1 } },
+      inquiries: { addresses: 1, last24h: { delivered: 1, failed: 2, pending: 1 } },
+    });
+    // Sent again and delivered: the failure stays in the counts, the warning goes at once.
+    await db
+      .insert(schema.inquiryWebhookDeliveries)
+      .values({ ...push('delivered', 5 * MIN), inquiryId: inquiry!.id, resendOf: failed!.id });
+    expect(await check('webhooks')).toMatchObject({
+      status: 'ok',
+      reasons: [],
+      inquiries: { addresses: 1, last24h: { delivered: 2, failed: 2, pending: 1 } },
     });
     const actor = { id: adminId, ip: null };
     await switchModule(db, registry, { id: 'inquiries', enabled: false }, actor);
