@@ -107,6 +107,11 @@ tracking:
   bodyCode: ''
   disabledEvents: []
   cspDomains: []
+insights:
+  # What the dashboards of the insights module start with. The default country or region is an
+  # ISO 3166-1 alpha-2 code such as US ('' for all countries). The brand terms are the site's
+  # (site.brandTerms). Credentials of data sources are entered in the admin, never here.
+  defaultCountry: ''
 regions:
   # Relation types the offices of the regions module choose from: a key (lowercase letters,
   # digits and hyphens) and a name per content language. Regions and offices themselves are site

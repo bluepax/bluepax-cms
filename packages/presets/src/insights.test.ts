@@ -1,0 +1,75 @@
+// Chapter 3, "运营：看板" (docs/adr/0055): the dashboards' section of the instance configuration.
+import { describe, expect, it } from 'vitest';
+import {
+  BRAND_TERMS_MAX,
+  configFromPreset,
+  instanceConfigSchema,
+  parseConfigYaml,
+  stringifyConfig,
+} from './index.ts';
+import {
+  COUNTRY_CODES,
+  countryCode,
+  DEFAULT_INSIGHTS_RANGE,
+  INSIGHTS_RANGES,
+  insightsConfigSchema,
+} from './insights.ts';
+
+const answers = {
+  type: 'corporate' as const,
+  name: 'Example Corp',
+  contentLanguages: ['en'],
+  primaryLanguage: 'en',
+  adminLocale: 'en' as const,
+  frontendBaseUrl: 'https://www.example.com',
+};
+
+describe('insights configuration', () => {
+  it('knows the ISO 3166-1 alpha-2 codes, sorted and without doubles', () => {
+    expect(COUNTRY_CODES).toHaveLength(249);
+    expect([...COUNTRY_CODES]).toEqual([...new Set(COUNTRY_CODES)].sort());
+    const names = new Intl.DisplayNames('en', { type: 'region' });
+    for (const code of COUNTRY_CODES) expect(names.of(code), code).not.toBe(code);
+    expect(countryCode('de')).toBe('DE');
+    expect(countryCode(' sg ')).toBe('SG');
+    expect(countryCode('UK')).toBeNull();
+    expect(countryCode('ZZ')).toBeNull();
+    expect(countryCode('')).toBeNull();
+  });
+
+  it('offers 7, 28 and 90 days and starts with 28', () => {
+    expect(INSIGHTS_RANGES).toEqual([7, 28, 90]);
+    expect(DEFAULT_INSIGHTS_RANGE).toBe(28);
+  });
+
+  it('defaults to all countries, accepts a code in any case, refuses anything else', () => {
+    expect(insightsConfigSchema.parse(undefined)).toEqual({ defaultCountry: '' });
+    expect(insightsConfigSchema.parse({ defaultCountry: 'de' })).toEqual({ defaultCountry: 'DE' });
+    expect(insightsConfigSchema.safeParse({ defaultCountry: 'Germany' }).success).toBe(false);
+    expect(insightsConfigSchema.safeParse({ defaultCountry: 'XX' }).success).toBe(false);
+    expect(insightsConfigSchema.safeParse({ defaultCountry: 'DE', extra: 1 }).success).toBe(false);
+  });
+
+  it('is part of every preset and survives export and import', () => {
+    const config = configFromPreset(answers);
+    expect(config.insights).toEqual({ defaultCountry: '' });
+    const changed = { ...config, insights: { defaultCountry: 'SG' } };
+    expect(parseConfigYaml(stringifyConfig(changed)).insights).toEqual({ defaultCountry: 'SG' });
+    // A file from 1.0 has no such section.
+    const old: Record<string, unknown> = { ...config };
+    delete old.insights;
+    expect(instanceConfigSchema.parse(old).insights).toEqual({ defaultCountry: '' });
+  });
+
+  it('caps the brand terms the dashboards read at 20', () => {
+    const config = configFromPreset(answers);
+    const terms = (count: number) => Array.from({ length: count }, (_, n) => `Brand ${n}`);
+    const withTerms = (brandTerms: string[]) =>
+      instanceConfigSchema.safeParse({ ...config, site: { ...config.site, brandTerms } });
+    expect(BRAND_TERMS_MAX).toBe(20);
+    expect(withTerms(terms(20)).success).toBe(true);
+    expect(withTerms(terms(21)).success).toBe(false);
+    expect(withTerms(['x'.repeat(100)]).success).toBe(true);
+    expect(withTerms(['x'.repeat(101)]).success).toBe(false);
+  });
+});
