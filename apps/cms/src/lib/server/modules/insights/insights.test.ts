@@ -499,14 +499,31 @@ describe.skipIf(!baseUrl)('insights', { timeout: 60_000 }, () => {
       expect((await stored()).brandTerms).toEqual(terms.slice(0, 20));
       expect((await stored()).name).toBe(before.name);
       expect((await instanceSettings(db)).site.brandTerms).toHaveLength(20);
+      // What went is in the audit log, so the admin can choose again (docs/adr/0056).
+      const cuts = async () =>
+        (await listAudit(db, { limit: 100 })).filter(
+          (entry) => entry.action === 'site.update' && entry.targetId === 'site',
+        );
+      expect(await cuts()).toHaveLength(1);
+      expect((await cuts())[0]).toMatchObject({
+        actorName: null,
+        targetType: 'settings',
+        details: {
+          reason: 'upgrade',
+          version: '1.1',
+          changed: ['brandTerms'],
+          removedBrandTerms: terms.slice(20),
+        },
+      });
 
-      // A list within the limit is not rewritten.
+      // A list within the limit is not rewritten, and nothing more is logged.
       await db
         .update(schema.settings)
         .set({ value: { ...before, brandTerms: ['One', 'Two'] } })
         .where(eq(schema.settings.key, 'site'));
       await upgrade(pool);
       expect((await stored()).brandTerms).toEqual(['One', 'Two']);
+      expect(await cuts()).toHaveLength(1);
     });
   });
 });

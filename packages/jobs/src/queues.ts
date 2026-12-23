@@ -47,6 +47,11 @@ export interface JobData {
    * the backups folder when it runs.
    */
   offsite: Record<string, never>;
+  /**
+   * A scan of the live content for the insights dashboards (docs/adr/0056): with `scanId` the
+   * scan someone asked for (its row in `content_scans`), without it the daily one.
+   */
+  'content-scan': { scanId?: string };
 }
 
 export type QueueName = keyof JobData;
@@ -101,6 +106,9 @@ export const ORIGIN_CHECK_TIMEOUT_SECONDS = 15 * 60;
 
 /** Retries of an off-site sync after the first attempt (docs/adr/0032), from 5 minutes to an hour. */
 export const OFFSITE_RETRY_LIMIT = 4;
+
+/** How long a content scan may run before pg-boss stops it; it reads local tables only. */
+export const CONTENT_SCAN_TIMEOUT_SECONDS = 15 * 60;
 
 /** Singleton key of the off-site sync: one waits and one runs at most. */
 export const OFFSITE_SYNC = 'sync';
@@ -242,6 +250,15 @@ export const QUEUES = {
     retryBackoff: true,
     retryDelayMax: 60 * 60,
     expireInSeconds: BACKUP_TIMEOUT_SECONDS,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  'content-scan': {
+    name: 'content-scan',
+    // One job per scan; the `content_scans` rows keep one scan at a time.
+    policy: 'standard',
+    // A failed scan is recorded; the next day's scan, or a click, starts another one.
+    retryLimit: 0,
+    expireInSeconds: CONTENT_SCAN_TIMEOUT_SECONDS,
     deleteAfterSeconds: 7 * 24 * 60 * 60,
   },
   cleanup: {

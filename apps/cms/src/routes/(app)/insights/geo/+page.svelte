@@ -1,7 +1,11 @@
 <script lang="ts">
   import { panelsOf } from '#lib/insights.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import ContentReport from '../content-report.svelte';
   import Panel from '../panel.svelte';
+  import type { PageProps } from './$types';
+
+  let { data, form }: PageProps = $props();
 </script>
 
 <svelte:head>
@@ -10,6 +14,14 @@
 
 <div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
   {#each panelsOf('geo') as panel (panel.key)}
-    <Panel {panel} />
+    {#if panel.key === 'content-readiness'}
+      <div class="xl:col-span-2">
+        <Panel {panel}>
+          <ContentReport report={data.content} panel="readiness" scan={form?.scan} />
+        </Panel>
+      </div>
+    {:else}
+      <Panel {panel} />
+    {/if}
   {/each}
 </div>

@@ -265,6 +265,12 @@ CMS 提供前台输出 SEO 与 GEO 所需的全部数据（`seo` 对象与 `/seo
 
 技术健康面板：404 排行取所选范围内上报次数最多的 10 个地址并给出每天的次数，链到 404 日志；近期发布列出范围内的发布（同一语言版本只取最近一次，只列仍在线的，最多 10 条）与每天的发布次数；301 命中由前台经 Event API 上报、按天聚合。
 
+内容体检与内容就绪度来自同一次内容扫描：worker 每天按站点的显示时区 3:00 扫描一次，能查看看板的账号也可以随时重新扫描（同一时间只运行一次，手动扫描写入审计）；页面只显示最近一次完成的扫描，并给出所选范围内每天的问题总数，扫描记录保留 90 天。只扫描页面、文章与目录项（需 `catalog`）已上线的语言版本，不看草稿与工作副本，也不看已不在内容语言中的语言。每条问题给出内容的标题、类型与语言，有该类型编辑权限的账号另有去编辑页的链接；每类问题在页面上最多列 50 条，并给出总数。
+
+内容体检的类别：缺语言版本（已在某种内容语言上线，另一种内容语言没有上线的版本）；缺 meta（没有填 meta 描述）；标题过长（搜索标题，即 meta 标题、留空时为标题，超过 60 个字符，中日韩文字每字计 2）；标题重复（同一语言里两条内容的搜索标题相同，不分大小写）；缺 alt（内容用到的图片在该语言没有替代文字）；正文过短（文章正文不足 300 词、目录项描述不足 50 词，中日韩文字分别按 500 字、100 字折算，页面不查）；无内链（页面或文章里没有任何指向站内其他内容的链接，列出文章或目录的区块与目录项卡片算有）；坏链（站内链接指向不存在或已删除的地址）；跳转链接（站内链接指向会被 301 的旧地址，应改为新地址）。链接只核对站内的（以 `/` 开头或以前台基础 URL 开头），对照线上内容的地址与 301 / 410 表，不访问任何外部链接；前台自己的固定栏目（保留 slug，以及某条线上内容地址的上级路径）不算坏链。
+
+内容就绪度的类别：没有一句话结论；结构化数据缺字段（文章没有作者或没有任何可用的图片，目录项没有图片或没有编号 / 型号）；超过 12 个月没有更新（页面按最后保存时间，文章与目录项按线上内容最后变动的时间）；目录项没有任何规格值。
+
 | 看板 | 面板 | 内容 | 数据源 |
 | --- | --- | --- | --- |
 | SEO | 搜索表现 | 点击、展示、CTR、排名，按查询词、页面、国家、设备、语言拆分 | GSC（每日） |
@@ -468,7 +474,7 @@ slug 修改自动写入 301；301 表保存与导入时拒绝循环、合并多�
 | media / seo / api | media、media\_objects、media\_usages、storage\_checks；redirects、not\_found\_log；frontends、api\_tokens、webhook\_deliveries |
 | catalog | catalog\_types、categories、catalog\_items、spec\_definitions、spec\_options、catalog\_item\_specs、brands |
 | inquiries | inquiries（业务类型与表单字段的定义在实例配置中；自定义字段值存 JSONB `fields`）、inquiry\_notes、inquiry\_routing\_rules |
-| regions / insights / ai | regions、regional\_offices；gsc\_daily、ga4\_daily、crawler\_hits\_daily、geo\_prompts、geo\_runs、geo\_results；ai\_providers、ai\_prompt\_templates、ai\_jobs、brand\_facts |
+| regions / insights / ai | regions、regional\_offices；gsc\_daily、ga4\_daily、crawler\_hits\_daily、content\_scans、content\_issues、geo\_prompts、geo\_runs、geo\_results；ai\_providers、ai\_prompt\_templates、ai\_jobs、brand\_facts |
 
 - 索引：外键 B-tree；列表 (locale, status, published\_at DESC)；目录 (catalog\_type\_id, category\_id, sort\_order)；`catalog_item_specs` 的 (spec\_id, num\_value) 与 (spec\_id, text\_value)；`inquiries.fields` GIN；`redirects.from_path` 唯一。
 - 全文检索：页面、文章、文章分类、标签、作者、品类与目录项的翻译表各有生成列 `search_vector` + GIN 索引。按语言主代码选 PostgreSQL 自带的检索配置（如 `en` → english、`fr` → french，做词干还原并忽略停用词），没有对应配置的语言用 simple；阿拉伯文在归一化之后按 light10 规则去掉常见的冠词、连词与词尾（与 Lucene / Elasticsearch 的阿拉伯文分析相同），不用自带的 arabic 配置；中文、日文、韩文不依赖分词扩展，连续的文字切成相邻两字的片段（“搜索引擎” → 搜索 / 索引 / 引擎），查询词同样切分并要求片段相邻出现。权重：标题与名称最高，其次是摘要、文章要点、SEO 描述与分类 / 标签 / 作者 / 品类的介绍与目录项的应用场景，最低是正文（区块文字与富文本，写入翻译行时提取为纯文本列）。生成检索列与处理查询词用同一套归一化：Unicode 兼容折叠（全角字符、阿拉伯文表现形式）、不分大小写、去重音；阿拉伯文另去音标与延长符，أ / إ / آ → ا，ى → ي，ة → ه。归一化只作用于检索列与查询词，存储和显示的原文不变。编号 / 型号不进全文检索：目录列表的 q 用 pg\_trgm 匹配，比较前去掉大小写、空格与连字符等分隔符（a100 可找到 A-100），包含即命中，另按相似度 0.3 容许少量错字；扩展与索引随目录模块的迁移建立，数据库须允许安装 pg\_trgm。

@@ -11,8 +11,8 @@ import type { AuthUser } from '#lib/server/modules/users/auth.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
 import { defaultEditor, testUser } from '#lib/server/testing.ts';
 import { load as layoutLoad } from './+layout.server.ts';
-import { load as seoLoad } from './+page.server.ts';
-import { load as geoLoad } from './geo/+page.server.ts';
+import { actions as seoActions, load as seoLoad } from './+page.server.ts';
+import { actions as geoActions, load as geoLoad } from './geo/+page.server.ts';
 import { actions as settingsActions, load as settingsLoad } from './settings/+page.server.ts';
 
 const admin = testUser('admin', []);
@@ -32,6 +32,7 @@ function event(user: AuthUser | null, method = 'GET') {
     locals: { user, sessionId: null },
     request: new Request(url, method === 'POST' ? { method, body } : { method }),
     getClientAddress: () => '127.0.0.1',
+    depends: () => {},
   } as never;
 }
 
@@ -48,6 +49,9 @@ const viewing = [
   { name: 'layout', method: 'GET', run: layoutLoad as Handler },
   { name: 'SEO tab', method: 'GET', run: seoLoad as Handler },
   { name: 'GEO tab', method: 'GET', run: geoLoad as Handler },
+  // "Scan again" of the content panels (docs/adr/0056): for whoever may view.
+  { name: 'SEO ?/scan', method: 'POST', run: seoActions.scan as Handler },
+  { name: 'GEO ?/scan', method: 'POST', run: geoActions.scan as Handler },
 ];
 const managing = [
   { name: 'settings tab', method: 'GET', run: settingsLoad as Handler },
@@ -60,11 +64,13 @@ const managing = [
 const all = [...viewing, ...managing];
 
 describe('insights access', () => {
-  it('covers every page and the only action', () => {
+  it('covers every page and every action', () => {
     expect(all.map((h) => h.name)).toEqual([
       'layout',
       'SEO tab',
       'GEO tab',
+      'SEO ?/scan',
+      'GEO ?/scan',
       'settings tab',
       'settings ?/save',
     ]);
@@ -98,10 +104,17 @@ describe('insights access', () => {
     expect(await layoutLoad(event(admin))).toMatchObject({ canManage: true });
   });
 
-  it('lets the editor past the permission check of the GEO tab', async () => {
-    // The SEO tab reads the database once it is let in; this one does not.
-    expect(await outcome(() => geoLoad(event(editor)))).toBe('allowed');
-  });
+  it.each(viewing.slice(1))(
+    'lets the editor past the permission check: $name',
+    async ({ run, method }) => {
+      // Let in, they read the database, which is not there in this test: any error but a
+      // refusal.
+      const result = await outcome(() => run(event(editor, method)));
+      expect(result).toBeInstanceOf(Error);
+      expect(isHttpError(result)).toBe(false);
+      expect(isRedirect(result)).toBe(false);
+    },
+  );
 
   it.each(managing)('refuses editors: $name', async ({ run, method }) => {
     const result = await outcome(() => run(event(editor, method)));

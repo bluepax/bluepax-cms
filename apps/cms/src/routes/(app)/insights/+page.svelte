@@ -4,10 +4,11 @@
   import { panelsOf } from '#lib/insights.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { formatDate } from '#lib/ui.ts';
+  import ContentReport from './content-report.svelte';
   import Panel from './panel.svelte';
   import type { PageProps } from './$types';
 
-  let { data }: PageProps = $props();
+  let { data, form }: PageProps = $props();
 
   const kinds: Record<string, () => string> = {
     page: m.dashboard_kind_page,
@@ -155,6 +156,12 @@
           <p class="text-muted-foreground text-sm" data-pending="redirect-hits">
             {m.insights_health_redirect_hits_pending()}
           </p>
+        </Panel>
+      </div>
+    {:else if panel.key === 'content-audit'}
+      <div class="xl:col-span-2">
+        <Panel {panel}>
+          <ContentReport report={data.content} panel="audit" scan={form?.scan} />
         </Panel>
       </div>
     {:else}

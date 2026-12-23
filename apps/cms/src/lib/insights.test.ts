@@ -4,7 +4,13 @@
 import { describe, expect, it } from 'vitest';
 import en from '../../messages/en.json' with { type: 'json' };
 import zh from '../../messages/zh.json' with { type: 'json' };
-import { INSIGHTS_PANELS, panelsOf } from './insights.ts';
+import {
+  CONTENT_AUDIT_CATEGORIES,
+  CONTENT_CATEGORIES,
+  CONTENT_READINESS_CATEGORIES,
+  INSIGHTS_PANELS,
+  panelsOf,
+} from './insights.ts';
 
 describe('insights panels', () => {
   it('are the ten of the specification, six for SEO and four for GEO', () => {
@@ -36,17 +42,28 @@ describe('insights panels', () => {
   });
 
   // Each later 1.1 feature takes its panels off this list when it builds them.
-  it('still wait for their feature, all but the technical health', () => {
+  it('still wait for their feature, all but the local ones', () => {
     expect(INSIGHTS_PANELS.filter((panel) => !panel.ready).map((panel) => panel.key)).toEqual([
       'search-performance',
       'opportunities',
       'indexing',
       'traffic',
-      'content-audit',
       'ai-crawlers',
       'ai-referrals',
       'citations',
-      'content-readiness',
     ]);
+  });
+
+  it('name every kind of content problem in both languages', () => {
+    expect(CONTENT_AUDIT_CATEGORIES).toHaveLength(9);
+    expect(CONTENT_READINESS_CATEGORIES).toHaveLength(4);
+    expect(new Set(CONTENT_CATEGORIES).size).toBe(13);
+    for (const category of CONTENT_CATEGORIES) {
+      for (const kind of ['title', 'about']) {
+        const key = `insights_issue_${category.replaceAll('-', '_')}_${kind}`;
+        expect((zh as Record<string, string>)[key], `zh ${key}`).toBeTruthy();
+        expect((en as Record<string, string>)[key], `en ${key}`).toBeTruthy();
+      }
+    }
   });
 });
