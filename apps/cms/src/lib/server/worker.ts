@@ -15,6 +15,8 @@ import { RANGES_CHECK_MS } from './client-address.ts';
 import { instanceSettings } from './instance.ts';
 import { log } from './log.ts';
 import { runMailJob } from './mail/deliver.ts';
+import { whileModuleActive } from './module-switches.ts';
+import { registry } from './modules.ts';
 import { cleanupMails, MAIL_RELAY_INTERVAL_MS, relayMails } from './mail/relay.ts';
 import { cleanupHoneypot } from './modules/inquiries/inquiries.ts';
 import {
@@ -32,6 +34,7 @@ import {
 import { runOriginCheck } from './modules/media/origin-check.ts';
 import { r2Driver } from './modules/media/r2.ts';
 import { runVerification } from './modules/media/verification.ts';
+import { runContentScan, syncScanSchedule } from './modules/insights/content-scans.ts';
 import { cleanupLogs } from './modules/seo/not-found.ts';
 import { cleanupResets } from './modules/users/password-reset.ts';
 import { offsiteDriver, offsiteSyncAllowed, requestOffsiteSync } from './offsite.ts';
@@ -105,6 +108,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     'mirror',
     'verify',
     'origin-check',
+    'content-scan',
     'cleanup',
   ];
 
@@ -231,6 +235,18 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       mirrorRetried: retried.objects + retried.deletions,
     });
   });
+  // The content scan of the insights dashboards (docs/adr/0056): daily at 03:00 of the site's
+  // time zone, and whenever someone asks. While the module is off a job is taken and does
+  // nothing (chapter 4, "任务停用").
+  await jobs.work(
+    'content-scan',
+    whileModuleActive(db, registry, 'insights', async (job: { data: { scanId?: string } }) => {
+      await runContentScan({ db, registry }, job.data);
+    }),
+  );
+  await every(SYNC_INTERVAL_MS, 'could not update the content scan schedule', () =>
+    syncScanSchedule(db, jobs),
+  );
   await jobs.schedule(
     'cleanup',
     CLEANUP_SCHEDULE.cron,
