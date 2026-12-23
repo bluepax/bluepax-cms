@@ -76,7 +76,7 @@ test('the dashboards show every panel, with the technical health from this insta
     '/seo/not-found?days=7',
   );
 
-  // The GEO tab keeps the range and shows its four panels, all still to come.
+  // The GEO tab keeps the range and shows its four panels; three are still to come.
   await page.getByRole('link', { name: 'GEO', exact: true }).click();
   await expect(page).toHaveURL(/\/insights\/geo\?days=7$/);
   expect(await panels(page)).toEqual([
@@ -85,7 +85,89 @@ test('the dashboards show every panel, with the technical health from this insta
     'citations',
     'content-readiness',
   ]);
-  await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(4);
+  await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(3);
+});
+
+// docs/acceptance/1.1.md, K4: what the scan lists is what the content is like, and a problem
+// is gone at the next scan after the fix is live (docs/adr/0056).
+test('the content panels list a problem and drop it at the next scan after the fix', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  page.on('dialog', (dialog) => void dialog.accept());
+  // An editor may view the dashboards, so an editor may scan.
+  await logIn(page, E2E.editor);
+  await page.goto('/pages/new');
+  await page.locator('input[name=title]').fill('Audit me');
+  await page.locator('input[name=slug]').fill('audit-me');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page).toHaveURL(/\/pages\/[0-9a-f-]{36}/);
+  const editor = new URL(page.url()).pathname;
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByText('Saved and published.')).toBeVisible();
+
+  await page.goto('/insights?days=7');
+  const audit = page.locator('[data-panel="content-audit"]');
+  const listed = (panel: typeof audit, category: string) =>
+    panel.locator(`[data-category="${category}"] a`, { hasText: 'Audit me' });
+  const scanAgain = async (panel: typeof audit) => {
+    const before = await panel.getByTestId('scan-summary').textContent();
+    await panel.getByRole('button', { name: /^Scan/ }).click();
+    // The page updates by itself when the worker is done.
+    await expect(panel.getByTestId('scan-summary')).not.toHaveText(before ?? '', {
+      timeout: 60_000,
+    });
+    await expect(panel.locator('[data-scan="running"]')).toHaveCount(0);
+    await expect(panel.getByTestId('scan-summary')).toContainText('Last scan:');
+  };
+  await scanAgain(audit);
+  await expect(page).toHaveURL(/\/insights\?days=7$/);
+  // The new page has no description, no Chinese version and links to nothing.
+  for (const category of ['missing-meta', 'missing-translation', 'no-internal-links']) {
+    await expect(listed(audit, category), category).toHaveCount(1);
+  }
+  await expect(listed(audit, 'broken-links')).toHaveCount(0);
+  await expect(
+    audit.getByRole('img', { name: 'Problems found by the content audit' }),
+  ).toBeVisible();
+  // Every category of the panel is there, with its number.
+  await expect(audit.locator('[data-category]')).toHaveCount(9);
+  const count = async (category: string) =>
+    Number(await audit.locator(`[data-category="${category}"]`).getAttribute('data-count'));
+  const metaBefore = await count('missing-meta');
+  expect(metaBefore).toBeGreaterThan(0);
+
+  // From the entry to the editor of that language version; the fix is published.
+  const meta = audit.locator('[data-category="missing-meta"]');
+  await meta.locator('summary').click();
+  await meta.getByRole('link', { name: 'Audit me' }).click();
+  await expect(page).toHaveURL(new RegExp(`${editor}\\?locale=en$`));
+  await page.locator('textarea[name="seo.metaDescription"]').fill('A page the audit looked at.');
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByText('Saved and published.')).toBeVisible();
+
+  // Still listed until the next scan; then gone, and only that.
+  await page.goto('/insights?days=7');
+  await expect(listed(audit, 'missing-meta')).toHaveCount(1);
+  await scanAgain(audit);
+  await expect(listed(audit, 'missing-meta')).toHaveCount(0);
+  expect(await count('missing-meta')).toBe(metaBefore - 1);
+  await expect(listed(audit, 'missing-translation')).toHaveCount(1);
+
+  // The readiness panel on the GEO tab reads the same scan.
+  await page.getByRole('link', { name: 'GEO', exact: true }).click();
+  const readiness = page.locator('[data-panel="content-readiness"]');
+  await expect(readiness.getByTestId('scan-summary')).toContainText('Last scan:');
+  // Four categories: the earlier specs switched the catalog on, so its specs are checked.
+  await expect(readiness.locator('[data-category]')).toHaveCount(4);
+  await expect(listed(readiness, 'no-summary')).toHaveCount(1);
+  await expect(listed(readiness, 'stale')).toHaveCount(0);
+
+  // Each scan someone asked for is in the audit log.
+  await page.context().clearCookies();
+  await logIn(page, E2E.admin);
+  await page.goto('/users/audit');
+  await expect(page.getByText('insights.content_scan').first()).toBeVisible();
 });
 
 test('the settings of the dashboards are for admins; editors see the panels only', async ({
@@ -153,6 +235,8 @@ test('switching insights off removes the dashboards for everyone, and on brings 
     expect((await post(page, '/insights/settings?/save', { defaultCountry: 'DE' })).status()).toBe(
       404,
     );
+    expect((await post(page, '/insights?/scan', {})).status()).toBe(404);
+    expect((await post(page, '/insights/geo?/scan', {})).status()).toBe(404);
     await page.goto('/users/roles');
     await expect(page.locator('input[name=permission][value="pages.edit"]').first()).toBeVisible();
     await expect(page.locator('input[name=permission][value="insights.view"]')).toHaveCount(0);
