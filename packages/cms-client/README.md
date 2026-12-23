@@ -412,7 +412,7 @@ if (status.status !== 'ok') {
 
 `getSystemStatus()` (`GET /system/status`, scope `system:read`) returns every check (`database`,
 `worker`, `queues`, `backups`, `offsite`, `disk`, `webhooks`, `mail`, `storageSync`, `originCheck`,
-`modules`, `clientAddress`) with
+`modules`, `clientAddress`, and `dataSources` while the insights module is on) with
 its `status` (`ok`, `warn`, `fail`), the `reasons` codes and its values; `status` at the top is the
 worst of them. A failing check is still a 200; only an unreachable database makes the call fail
 (`CmsError` with `kind: 'server'`, status 503). It is never cached. The entry also exports the Zod schemas

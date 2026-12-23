@@ -276,7 +276,7 @@ if (status.status !== 'ok') {
 ```
 
 `getSystemStatus()`（`GET /system/status`，范围 `system:read`）返回每一项检查（`database`、`worker`、`queues`、
-`backups`、`offsite`、`disk`、`webhooks`、`mail`、`storageSync`、`originCheck`、`modules`、`clientAddress`）的 `status`（`ok`、`warn`、`fail`）、
+`backups`、`offsite`、`disk`、`webhooks`、`mail`、`storageSync`、`originCheck`、`modules`、`clientAddress`，看板模块开启时另有 `dataSources`）的 `status`（`ok`、`warn`、`fail`）、
 说明码 `reasons` 与数值；最外层的 `status` 取各项中最差的一项。某项 `fail` 时仍是 200；只有数据库连不上时调用才
 失败（`CmsError`，`kind: 'server'`，状态 503）。结果不缓存。该入口也导出 Zod schema（`systemStatusSchema` 等）与 `MANAGEMENT_ENDPOINTS`；接口文档是
 `GET /api/manage/v1/openapi.json`。
