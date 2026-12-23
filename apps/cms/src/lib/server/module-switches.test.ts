@@ -170,24 +170,31 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
       'insights',
       'ai',
     ]);
-    // This version has no code of `insights` and `ai` yet; they keep what the preset stored.
+    // This version has no code of `ai` yet; it keeps what the preset stored.
     expect(list.filter((m) => m.available).map((m) => m.id)).toEqual([
       'catalog',
       'inquiries',
       'regions',
       'tracking',
+      'insights',
     ]);
     expect(list.find((m) => m.id === 'tracking')).toMatchObject({ enabled: true, active: true });
     expect(list.find((m) => m.id === 'catalog')).toMatchObject({ enabled: true, active: true });
     expect(list.find((m) => m.id === 'inquiries')).toMatchObject({ enabled: true, active: true });
+    // A new instance has `insights` on from its preset (chapter 29).
     expect(list.find((m) => m.id === 'insights')).toMatchObject({
+      available: true,
+      enabled: true,
+      active: true,
+    });
+    expect(list.find((m) => m.id === 'ai')).toMatchObject({
       available: false,
       enabled: true,
       active: false,
     });
 
     expect(
-      await refusal(switchModule(db, appRegistry, { id: 'insights', enabled: false }, actor)),
+      await refusal(switchModule(db, appRegistry, { id: 'ai', enabled: false }, actor)),
     ).toEqual({ code: 'module_unavailable', details: {} });
     expect(
       await refusal(switchModule(db, appRegistry, { id: 'pages', enabled: false }, actor)),

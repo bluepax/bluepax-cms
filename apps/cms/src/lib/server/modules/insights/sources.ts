@@ -1,0 +1,75 @@
+// The data sources of the dashboards and their place in the system status (docs/spec/README.md
+// chapter 19, "健康检查": 数据源同步; docs/adr/0055). A data source is something a worker reads
+// on a schedule and stores locally (Google Search Console, GA4, the monitoring engines); the
+// pages only ever read the local copy, so a source that is down costs freshness, never a page.
+// This file is the frame: each source registers one entry in `DATA_SOURCES` when its feature
+// is built, and the check below judges all of them by the same rules. 1.1's first step ships
+// with no source at all.
+import type { DataSourcesCheck, DataSourceStatus } from '@bluepax/cms-client/manage';
+import type { Database } from '@bluepax/db';
+
+/** How a configured data source is doing, as its own tables tell. */
+export interface DataSourceState {
+  /** When it was set up or last changed: a source that never synced is late counted from here. */
+  configuredAt: Date;
+  /** When the latest sync that worked finished. */
+  lastSuccessAt: Date | null;
+  /** When the latest attempt ended, whatever came of it. */
+  lastAttemptAt: Date | null;
+  /** The error code of the latest attempt when it failed; null when it worked or none ran. */
+  error: string | null;
+}
+
+export interface DataSource {
+  /** Stable key, also in the Management API: `gsc`, `ga4`, … */
+  key: string;
+  /**
+   * Without a success for this long the source is late. Give a daily source two days and a
+   * bit, so one missed run does not warn.
+   */
+  lateAfterMs: number;
+  /** Its state, or null while it is not configured (it is then left out of the check). */
+  state(db: Database): Promise<DataSourceState | null>;
+}
+
+/** Every data source this version knows, in the order the status lists them. */
+export const DATA_SOURCES: DataSource[] = [];
+
+function judge(source: DataSource, state: DataSourceState, now: Date): DataSourceStatus {
+  const reasons: DataSourceStatus['reasons'] = [];
+  if (state.error !== null) reasons.push('sync_failed');
+  const since = state.lastSuccessAt ?? state.configuredAt;
+  if (now.getTime() - since.getTime() > source.lateAfterMs) reasons.push('sync_late');
+  return {
+    key: source.key,
+    // Never `fail`: the dashboards keep showing what they have (chapter 14).
+    status: reasons.length > 0 ? 'warn' : 'ok',
+    reasons,
+    lastSuccessAt: state.lastSuccessAt?.toISOString() ?? null,
+    lastAttemptAt: state.lastAttemptAt?.toISOString() ?? null,
+    error: state.error,
+  };
+}
+
+/**
+ * The "数据源同步" check: `ok` with `not_configured` while no source is set up (not setting one
+ * up is a choice, not a fault), `warn` when a configured source failed its latest sync or has
+ * had no success for too long. Only asked while the insights module is active.
+ */
+export async function dataSourcesCheck(
+  db: Database,
+  now: Date,
+  sources: readonly DataSource[] = DATA_SOURCES,
+): Promise<DataSourcesCheck> {
+  const states = await Promise.all(
+    sources.map(async (source) => ({ source, state: await source.state(db) })),
+  );
+  const configured = states.flatMap(({ source, state }) =>
+    state === null ? [] : [judge(source, state, now)],
+  );
+  if (configured.length === 0) return { status: 'ok', reasons: ['not_configured'], sources: [] };
+  const reasons = (['sync_failed', 'sync_late'] as const).filter((reason) =>
+    configured.some((source) => source.reasons.includes(reason)),
+  );
+  return { status: reasons.length > 0 ? 'warn' : 'ok', reasons, sources: configured };
+}

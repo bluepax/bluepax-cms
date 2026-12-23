@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import ActivityIcon from '@lucide/svelte/icons/activity';
+  import ChartColumnIcon from '@lucide/svelte/icons/chart-column';
   import FileTextIcon from '@lucide/svelte/icons/file-text';
   import GlobeIcon from '@lucide/svelte/icons/globe';
   import HouseIcon from '@lucide/svelte/icons/house';
@@ -27,6 +28,7 @@
     '/pages': FileTextIcon,
     '/posts': NewspaperIcon,
     '/seo': GlobeIcon,
+    '/insights': ChartColumnIcon,
     '/inquiries': InboxIcon,
     '/inquiries/fields': InboxIcon,
     '/regions': MapPinIcon,
