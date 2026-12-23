@@ -62,3 +62,5 @@
 | [0051](0051-m4-acceptance.md)                        | M4 总验收：发现、修正与留到 1.0 之后的事                                   | 已采纳            |
 | [0052](0052-client-address-and-cloudflare.md)        | 访客地址：自动识别 Cloudflare、官方地址段、GTM 提示与 Turnstile 语言       | 已采纳            |
 | [0053](0053-spec-regrouped-and-docs.md)              | 设计规范重排为四部分 29 章，以及面向读者的文档                             | 已采纳            |
+| [0054](0054-v1-1-order.md)                           | 1.1 的实施顺序                                                             | 已采纳            |
+| [0055](0055-insights-base.md)                        | 看板的骨架：模块、升级后默认关闭、自绘图表与技术健康                       | 已采纳            |
