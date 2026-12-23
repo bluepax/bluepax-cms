@@ -167,10 +167,11 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       'mail',
       'storageSync',
       'originCheck',
+      'dataSources',
       'modules',
       'clientAddress',
     ]);
-    const { storageSync, originCheck, offsite, ...others } = status.checks;
+    const { storageSync, originCheck, offsite, dataSources, ...others } = status.checks;
     for (const check of Object.values(others)) {
       expect(check).toMatchObject({ status: 'ok', reasons: [] });
     }
@@ -205,7 +206,26 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       running: false,
       latest: null,
     });
-    expect(status.checks.modules.enabled).toEqual(expect.arrayContaining(['api', 'site']));
+    // Neither is a dashboard without data sources (docs/adr/0055).
+    expect(dataSources).toEqual({ status: 'ok', reasons: ['not_configured'], sources: [] });
+    expect(status.checks.modules.enabled).toEqual(
+      expect.arrayContaining(['api', 'insights', 'site']),
+    );
+  });
+
+  it('lists the data sources only while the insights module is on', async () => {
+    const actor = { id: adminId, ip: null };
+    await switchModule(db, registry, { id: 'insights', enabled: false }, actor);
+    try {
+      const status = await systemStatus(deps());
+      expect(systemStatusSchema.parse(status)).toEqual(status);
+      expect(Object.keys(status.checks)).not.toContain('dataSources');
+      expect(status.checks.modules.enabled).not.toContain('insights');
+      expect(status.status).toBe('ok');
+    } finally {
+      await switchModule(db, registry, { id: 'insights', enabled: true }, actor);
+    }
+    expect(Object.keys((await systemStatus(deps())).checks)).toContain('dataSources');
   });
 
   it('judges the worker by its latest heartbeat', async () => {

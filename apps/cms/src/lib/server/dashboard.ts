@@ -192,6 +192,11 @@ export function cardOrder(siteType: SiteType): DashboardCard[] {
   return [...named, ...DASHBOARD_CARDS.filter((key) => !named.includes(key))];
 }
 
+/** Kinds of content whose module is active, whoever asks. */
+export function activeKinds(active: ReadonlySet<ModuleId>): ContentKind[] {
+  return CONTENT_KINDS.filter((kind) => active.has(KINDS[kind].module));
+}
+
 /** Kinds of content the account may list, among the active modules. */
 export function visibleKinds(
   user: DashboardInput['user'],
@@ -370,6 +375,24 @@ async function scheduledCard(
  * enough are found or `RECENT_SCAN_LIMIT` revisions were read.
  */
 async function recentCard(ctx: Context, kinds: ContentKind[]): Promise<RecentCard> {
+  return {
+    latest: await latestPublications(ctx, kinds, { limit: DASHBOARD_LIST_SIZE }),
+    links: kinds.map((kind) => ({ kind, href: listHref(kind, ctx.locales[0]!, 'published') })),
+  };
+}
+
+/**
+ * The newest publications whose language is still live, one per language version, newest
+ * first: at most `limit`, and with `since` only those published from then on. Also what the
+ * insights dashboards list (docs/adr/0055).
+ */
+export async function latestPublications(
+  ctx: { db: Database; locales: string[]; dirs: Map<string, 'ltr' | 'rtl'> },
+  kinds: ContentKind[],
+  options: { limit: number; since?: Date },
+): Promise<DashboardEntry[]> {
+  if (kinds.length === 0 || ctx.locales.length === 0) return [];
+  const { limit, since } = options;
   const joins = kinds.map((kind, n) => {
     const def = KINDS[kind];
     const alias = sql.raw(`t${n}`);
@@ -384,7 +407,7 @@ async function recentCard(ctx: Context, kinds: ContentKind[]): Promise<RecentCar
   const found = new Map<string, DashboardEntry>();
   const seen = new Set<string>();
   let before: { cursor: string; id: string } | null = null;
-  for (let read = 0; read < RECENT_SCAN_LIMIT && found.size < DASHBOARD_LIST_SIZE;) {
+  for (let read = 0; read < RECENT_SCAN_LIMIT && found.size < limit;) {
     const rows: {
       id: string;
       entity_type: ContentKind;
@@ -413,6 +436,7 @@ async function recentCard(ctx: Context, kinds: ContentKind[]): Promise<RecentCar
             sql` `,
           )}
          where r.entity_type in (${list(kinds)}) and r.locale in (${list(ctx.locales)})
+           ${since ? sql`and r.published_at >= ${since.toISOString()}::timestamptz` : sql``}
            ${
              before
                ? sql`and (r.published_at, r.id) < (${before.cursor}::timestamptz, ${before.id}::uuid)`
@@ -427,7 +451,7 @@ async function recentCard(ctx: Context, kinds: ContentKind[]): Promise<RecentCar
       // Only the newest publication of a language version counts, live or not.
       if (seen.has(key)) continue;
       seen.add(key);
-      if (row.live && found.size < DASHBOARD_LIST_SIZE) {
+      if (row.live && found.size < limit) {
         found.set(key, entry(ctx, row.entity_type, { ...row, title: row.title ?? '' }));
       }
     }
@@ -436,10 +460,7 @@ async function recentCard(ctx: Context, kinds: ContentKind[]): Promise<RecentCar
     // The exact stored time (microseconds), not the rounded milliseconds.
     before = { cursor: last.cursor, id: last.id };
   }
-  return {
-    latest: [...found.values()],
-    links: kinds.map((kind) => ({ kind, href: listHref(kind, ctx.locales[0]!, 'published') })),
-  };
+  return [...found.values()];
 }
 
 /** Today in a time zone, `YYYY-MM-DD`. */
