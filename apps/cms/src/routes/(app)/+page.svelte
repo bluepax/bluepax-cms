@@ -333,7 +333,7 @@
               <Ga4Note standing={conversions.standing} empty settings={board.insights.settings} />
             {:else}
               <dl class="grid grid-cols-2 gap-3" data-totals>
-                {#each [{ key: 'keyEvents', label: m.insights_ga4_key_events(), value: number(conversions.keyEvents) }, { key: 'sessions', label: m.insights_ga4_sessions(), value: number(conversions.sessions) }] as total (total.key)}
+                {#each [{ key: 'key-events', label: m.insights_ga4_key_events(), value: number(conversions.keyEvents) }, { key: 'sessions', label: m.insights_ga4_sessions(), value: number(conversions.sessions) }] as total (total.key)}
                   <div class="rounded-md border px-3 py-2" data-total={total.key}>
                     <dt class="text-muted-foreground text-xs">{total.label}</dt>
                     <dd class="text-xl font-semibold tabular-nums">{total.value}</dd>
