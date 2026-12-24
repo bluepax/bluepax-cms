@@ -27,16 +27,16 @@ describe('charts', () => {
     expect(body).not.toContain('Nothing yet.');
   });
 
-  it('names every series in a legend when there are several, four at most', () => {
-    const series = ['A', 'B', 'C', 'D', 'E'].map((name, n) => ({
+  it('names every series in a legend when there are several, five at most', () => {
+    const series = ['A', 'B', 'C', 'D', 'E', 'F'].map((name, n) => ({
       name,
       values: [n, n + 1, n + 2],
     }));
     const { body } = render(LineChart, { props: { ...base, series } });
     expect(body).toContain('<ul');
-    expect(body.match(/stroke: var\(--series-\d\)"/g)).toHaveLength(4);
-    expect(body).toContain('>D</th>');
-    expect(body).not.toContain('>E</th>');
+    expect(body.match(/stroke: var\(--series-\d\)"/g)).toHaveLength(5);
+    expect(body).toContain('>E</th>');
+    expect(body).not.toContain('>F</th>');
   });
 
   it('says a gap is no data, and marks a value standing alone with a dot', () => {

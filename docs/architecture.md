@@ -303,11 +303,11 @@ warns under "data source sync" (ADR [0055](adr/0055-insights-base.md)).
 - **Credentials.** The Google service account key and the engines' API keys are stored encrypted
   with `ENCRYPTION_KEY`; the admin shows their last four characters only and the configuration
   export leaves them out (ADRs [0058](adr/0058-google-credentials-and-search-console.md),
-  [0060](adr/0060-citation-monitoring.md)).
+  [0060](adr/0060-citation-monitoring.md), [0063](adr/0063-deepseek-engine.md)).
 - **Outbound requests go to fixed addresses only**: Google (`oauth2.googleapis.com`,
   `www.googleapis.com`, `searchconsole.googleapis.com`, `analyticsdata.googleapis.com`), the
   monitoring engines that are set up (`api.openai.com`, `api.anthropic.com`, `api.perplexity.ai`,
-  `generativelanguage.googleapis.com`), and the files in which crawler operators publish their
+  `generativelanguage.googleapis.com`, `api.deepseek.com`), and the files in which crawler operators publish their
   address ranges. A server that cannot reach them gets no new data for those panels; everything
   else works.
 - **Charts** are drawn by the admin itself (SVG), without a chart library; every value can be read

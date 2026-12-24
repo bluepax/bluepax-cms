@@ -2764,6 +2764,7 @@
   "insights_geo_engine_key_keep": "Leave empty to keep the stored key",
   "insights_geo_engine_model": "Model",
   "insights_geo_engine_model_pplx": "For Perplexity this is an effort level (fast, low, medium, high) or a model written as provider/model.",
+  "insights_geo_engine_model_deepseek": "Only deepseek-flash can search the web at DeepSeek. Its searches are not billed, only tokens are; the built-in prices are the peak-hour ones, and other hours cost half.",
   "insights_geo_engine_ceiling": "Reserved per question",
   "insights_geo_engine_prices": "Prices in US dollars",
   "insights_geo_price_input": "Per million input tokens",

@@ -157,6 +157,7 @@ describe.skipIf(!baseUrl)('insights: what a viewer is handed', { timeout: 120_00
       anthropic: standIn('anthropic'),
       perplexity: standIn('perplexity'),
       gemini: standIn('gemini'),
+      deepseek: standIn('deepseek'),
     };
     await saveGeoEngine(
       db,

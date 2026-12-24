@@ -8,8 +8,8 @@ export interface ChartSeries {
   values: readonly (number | null)[];
 }
 
-/** Most series a chart draws: the palette has four validated slots for them. */
-export const CHART_SERIES_MAX = 4;
+/** Most series a chart draws: the palette has five validated slots for them. */
+export const CHART_SERIES_MAX = 5;
 
 /**
  * Round steps for an axis from 0 up to at least `max`: about `count` steps of 1, 2 or 5 times a

@@ -328,18 +328,21 @@
 </figure>
 
 <style>
-  /* Series colours: four slots of a palette checked for colour-blind separation on both
-     surfaces (docs/adr/0055); the dark steps are chosen, not flipped. */
+  /* Series colours: five slots of a palette checked for colour-blind separation on both
+     surfaces (docs/adr/0055; the fifth came with the fifth monitoring engine, docs/adr/0063);
+     the dark steps are chosen, not flipped. */
   .viz {
     --series-1: #257de0;
     --series-2: #f47230;
     --series-3: #00b894;
     --series-4: #f2a600;
+    --series-5: #ee7fac;
   }
   :global(.dark) .viz {
     --series-1: #338ced;
     --series-2: #e76624;
     --series-3: #00a888;
     --series-4: #d28e05;
+    --series-5: #e24d8b;
   }
 </style>

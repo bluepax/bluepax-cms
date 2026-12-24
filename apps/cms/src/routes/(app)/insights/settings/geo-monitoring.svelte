@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Citation monitoring on the dashboards' settings (chapter 14; docs/adr/0060): the four
+  // Citation monitoring on the dashboards' settings (chapter 14; docs/adr/0060): the
   // monitoring engines with their keys, models and prices, then how often the question library
   // is asked, what that may cost a month, the competitor terms and "monitor now".
   import { enhance, type SubmitFunction } from '$app/forms';
@@ -180,6 +180,10 @@
               />
               {#if engine.key === 'perplexity'}
                 <p class="text-muted-foreground text-xs">{m.insights_geo_engine_model_pplx()}</p>
+              {:else if engine.key === 'deepseek'}
+                <p class="text-muted-foreground text-xs">
+                  {m.insights_geo_engine_model_deepseek()}
+                </p>
               {/if}
             </div>
             <fieldset class="grid gap-1.5">

@@ -242,10 +242,10 @@ OpenAPI 文档、SDK 的类型和契约测试都从它来，三者不会各说�
   再用运营方公布的地址段或反向 DNS 核验来源 IP，伪造 UA 的请求计入“未核验”（ADR
   [0057](adr/0057-crawlers-and-redirect-hits.md)）。
 - **凭证**：Google 服务账号的密钥与各引擎的 API 密钥用 `ENCRYPTION_KEY` 加密存库，界面只显示末四位，不进配置导出
-  （ADR [0058](adr/0058-google-credentials-and-search-console.md)、[0060](adr/0060-citation-monitoring.md)）。
+  （ADR [0058](adr/0058-google-credentials-and-search-console.md)、[0060](adr/0060-citation-monitoring.md)、[0063](adr/0063-deepseek-engine.md)）。
 - **出站请求只发往固定地址**：Google（`oauth2.googleapis.com`、`www.googleapis.com`、`searchconsole.googleapis.com`、
   `analyticsdata.googleapis.com`）、所接入的监测引擎（`api.openai.com`、`api.anthropic.com`、`api.perplexity.ai`、
-  `generativelanguage.googleapis.com`），以及爬虫运营方公布地址段的文件。服务器连不到它们时，对应的面板没有新数据，
+  `generativelanguage.googleapis.com`、`api.deepseek.com`），以及爬虫运营方公布地址段的文件。服务器连不到它们时，对应的面板没有新数据，
   其余照常。
 - **图表**由后台自己画（SVG），没有引入图表库；每个数值都能经悬停、键盘或图下的数据表读到。
 - **关闭模块**时菜单、权限、定时任务、首页卡片与爬虫事件的记录全部停用，数据保留。

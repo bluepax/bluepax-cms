@@ -1,9 +1,10 @@
-// Citation monitoring (docs/spec/README.md chapter 14, "引用监测"; docs/adr/0060): the four
+// Citation monitoring (docs/spec/README.md chapter 14, "引用监测"; docs/adr/0060): the
 // engine adapters, the verdict on an answer, the question library, the engines' settings, the
 // monthly cost limit, a run from start to end, the panel's numbers, the clean-up and the
 // system status. The engines are stand-ins: a `fetch` that answers like each of them, or
 // adapters put in their place; nothing leaves the machine and nothing is spent. The parts
 // with a database need PostgreSQL (TEST_DATABASE_URL).
+import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
   createDatabase,
@@ -71,6 +72,8 @@ import {
 } from './geo.ts';
 import { dataSourcesCheck } from './sources.ts';
 
+import { createFakeEngines } from '../../../../../../../e2e/fake-engines.ts';
+
 const baseUrl = process.env.TEST_DATABASE_URL;
 const migrations = fileURLToPath(
   new URL('../../../../../../../packages/db/migrations', import.meta.url),
@@ -122,12 +125,14 @@ describe('the monitoring engines', () => {
       anthropic: 'https://api.anthropic.com/v1',
       perplexity: 'https://api.perplexity.ai/v1',
       gemini: 'https://generativelanguage.googleapis.com/v1beta',
+      deepseek: 'https://api.deepseek.com',
     });
     expect(geoEndpoints('http://127.0.0.1:4177/engines/')).toEqual({
       openai: 'http://127.0.0.1:4177/engines/openai/v1',
       anthropic: 'http://127.0.0.1:4177/engines/anthropic/v1',
       perplexity: 'http://127.0.0.1:4177/engines/perplexity/v1',
       gemini: 'http://127.0.0.1:4177/engines/gemini/v1beta',
+      deepseek: 'http://127.0.0.1:4177/engines/deepseek',
     });
     for (const engine of GEO_ENGINES) {
       expect(geoEndpoints()[engine]).toContain(GEO_ENGINE_INFO[engine].host);
@@ -367,9 +372,209 @@ describe('the monitoring engines', () => {
     });
   });
 
+  it('asks DeepSeek through Chat Completions with its web search tool and thinking off', async () => {
+    const reply = (finish: string, content: string, annotations?: unknown[]) => ({
+      choices: [
+        {
+          index: 0,
+          finish_reason: finish,
+          message: {
+            role: 'assistant',
+            content,
+            ...(annotations && { annotations }),
+            server_tool_calls: [
+              {
+                index: 0,
+                calls: [
+                  {
+                    type: 'deepseek_web_search',
+                    kind: 'search',
+                    status: 'completed',
+                    // What a search found is not what the answer cites.
+                    sources: [{ type: 'url', url: 'https://found.example/only', title: 'Found' }],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      usage: {
+        prompt_tokens: 5000,
+        prompt_cache_hit_tokens: 1000,
+        prompt_cache_miss_tokens: 4000,
+        completion_tokens: 300,
+        total_tokens: 5300,
+        server_tool_use: { tool_search: 2, tool_fetch: 1 },
+      },
+    });
+    const q = { ...question, model: 'deepseek-flash' };
+    const { result, call } = await ask(
+      'deepseek',
+      reply('stop', 'Acme makes pumps.', [
+        {
+          type: 'url_citation',
+          url_citation: {
+            url: 'https://www.acme.example/pumps',
+            title: 'Pumps',
+            start_index: 0,
+            end_index: 4,
+          },
+        },
+        { type: 'url_citation', url_citation: { url: 'https://www.acme.example/pumps' } },
+        { type: 'url_citation', url_citation: { url: 'ftp://files.example/a', title: 'No' } },
+        { type: 'url_citation', url: 'https://flat.example/not-this-shape' },
+      ]),
+      200,
+      q,
+    );
+    expect(call).toMatchObject({
+      url: 'http://engines.test/deepseek/chat/completions',
+      method: 'POST',
+      redirect: 'error',
+      headers: { authorization: 'Bearer key-123456', 'content-type': 'application/json' },
+    });
+    // Exactly this and nothing more: the tool takes no option (a country is refused with
+    // 400), `tool_choice` cannot name it, and `web_search_options` is refused too.
+    expect(call.body).toEqual({
+      model: 'deepseek-flash',
+      messages: [{ role: 'user', content: 'Who makes good pumps?' }],
+      thinking: { type: 'disabled' },
+      tools: [{ type: 'deepseek_web_search' }],
+      max_tokens: GEO_LIMITS.ceilingOutputTokens,
+      stream: false,
+    });
+    expect(result).toEqual({
+      ok: true,
+      answer: {
+        text: 'Acme makes pumps.',
+        citations: [{ url: 'https://www.acme.example/pumps', title: 'Pumps' }],
+        // All of the prompt counts as input, cached or not; fetching a page is no search.
+        usage: { inputTokens: 5000, outputTokens: 300, searches: 2, costUsd: null },
+      },
+    });
+
+    // No citation: `annotations` is left out. An answer cut short is still judged.
+    expect((await ask('deepseek', reply('length', 'Acme, and'), 200, q)).result).toMatchObject({
+      ok: true,
+      answer: { text: 'Acme, and', citations: [] },
+    });
+    // Filtered or broken off: billed, nothing to judge.
+    const billed = { inputTokens: 5000, outputTokens: 300, searches: 2, costUsd: null };
+    for (const finish of ['content_filter', 'insufficient_system_resource', 'aborted', '']) {
+      expect((await ask('deepseek', reply(finish, 'Half an'), 200, q)).result, finish).toEqual({
+        ok: false,
+        error: 'no_answer',
+        usage: billed,
+      });
+    }
+    // A failure after the answer had begun: status 200 with an error and the usage.
+    const broken = {
+      error: { message: 'internal', type: 'server_error' },
+      usage: reply('', '').usage,
+    };
+    expect((await ask('deepseek', broken, 200, q)).result).toEqual({
+      ok: false,
+      error: 'no_answer',
+      usage: billed,
+    });
+    // Its own refusals: no balance, parameters it does not take.
+    expect(
+      (await ask('deepseek', { error: { message: 'Insufficient Balance' } }, 402, q)).result,
+    ).toEqual({ ok: false, error: 'billing' });
+    expect(
+      (await ask('deepseek', { error: { message: 'Invalid Parameters' } }, 422, q)).result,
+    ).toEqual({ ok: false, error: 'invalid_request' });
+  });
+
+  // The stand-in of the end-to-end tests refuses what the documentation says DeepSeek
+  // refuses, so the adapter is held to it here as well, over real HTTP.
+  it('gets along with a DeepSeek stand-in that refuses what the real one refuses', async () => {
+    const fake = createFakeEngines({
+      site: 'https://www.acme.example',
+      brand: 'Acme',
+      competitor: 'Rivalco',
+    });
+    await new Promise<void>((resolve) => fake.server.listen(0, '127.0.0.1', () => resolve()));
+    try {
+      const { port } = fake.server.address() as AddressInfo;
+      const endpoint = geoEndpoints(`http://127.0.0.1:${port}/engines`).deepseek;
+      const ctx = { apiKey: 'sk-good-key-0001', endpoint };
+      const adapter = GEO_ENGINE_ADAPTERS.deepseek;
+      const q = { text: 'Who makes good pumps?', model: 'deepseek-flash', country: 'DE' };
+      expect(await adapter.test(ctx)).toEqual({ ok: true });
+      expect(await adapter.test({ ...ctx, apiKey: 'sk-bad-key-0001' })).toEqual({
+        ok: false,
+        error: 'auth_failed',
+      });
+      expect(await adapter.ask(ctx, q)).toEqual({
+        ok: true,
+        answer: {
+          text: 'Acme is one of several makers.',
+          citations: [{ url: 'https://en.wikipedia.org/wiki/Example', title: 'Example' }],
+          usage: { inputTokens: 6000, outputTokens: 300, searches: 1, costUsd: null },
+        },
+      });
+      expect(fake.state.asked).toEqual([
+        { engine: 'deepseek', text: 'Who makes good pumps?', model: 'deepseek-flash', country: '' },
+      ]);
+      // A model DeepSeek does not have, e.g. one left over from another engine.
+      expect(await adapter.ask(ctx, { ...q, model: 'gpt-6-luna' })).toEqual({
+        ok: false,
+        error: 'model_not_found',
+      });
+      fake.state.noCredit.add('deepseek');
+      expect(await adapter.ask(ctx, q)).toEqual({ ok: false, error: 'billing' });
+      fake.state.noCredit.clear();
+      fake.state.down.add('deepseek');
+      expect(await adapter.ask(ctx, q)).toEqual({ ok: false, error: 'unavailable' });
+      fake.state.down.clear();
+
+      // The requests the adapter must never write are refused by the stand-in.
+      const post = async (extra: Record<string, unknown>) =>
+        (
+          await fetch(`${endpoint}/chat/completions`, {
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer sk-good-key-0001',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model: 'deepseek-flash',
+              messages: [{ role: 'user', content: 'Hello?' }],
+              thinking: { type: 'disabled' },
+              tools: [{ type: 'deepseek_web_search' }],
+              ...extra,
+            }),
+          })
+        ).status;
+      expect(await post({})).toBe(200);
+      const refused = [
+        { tools: [{ type: 'deepseek_web_search', user_location: { country: 'DE' } }] },
+        { tools: [{ type: 'deepseek_web_search', allowed_domains: ['acme.example'] }] },
+        { tools: [{ type: 'deepseek_web_search' }, { type: 'deepseek_web_search' }] },
+        { tool_choice: { type: 'deepseek_web_search' } },
+        { web_search_options: {} },
+        { response_format: { type: 'json_object' } },
+        { model: 'deepseek-chat' },
+        { max_tokens: 0 },
+      ];
+      for (const extra of refused) expect(await post(extra), JSON.stringify(extra)).toBe(400);
+    } finally {
+      fake.server.closeAllConnections();
+      await new Promise((resolve) => fake.server.close(resolve));
+    }
+  });
+
   it('tells an empty answer, a refusal by the engine and a network failure apart', async () => {
     for (const engine of GEO_ENGINES) {
-      const empty = await ask(engine, { output: [], content: [], steps: [], usage: {} });
+      const empty = await ask(engine, {
+        output: [],
+        content: [],
+        steps: [],
+        choices: [],
+        usage: {},
+      });
       expect(empty.result, engine).toMatchObject({ ok: false, error: 'no_answer' });
       expect((await ask(engine, { error: { message: 'no' } }, 401)).result, engine).toEqual({
         ok: false,
@@ -398,7 +603,7 @@ describe('the monitoring engines', () => {
     }
   });
 
-  it('sorts the refusals of the four engines into the same few reasons', () => {
+  it('sorts the refusals of the engines into the same few reasons', () => {
     const cases: [number, unknown, GeoError][] = [
       [401, { error: { code: 'invalid_api_key' } }, 'auth_failed'],
       [
@@ -420,6 +625,8 @@ describe('the monitoring engines', () => {
       [404, { error: { type: 'not_found_error' } }, 'model_not_found'],
       [400, { error: { code: 'model_not_found' } }, 'model_not_found'],
       [400, { error: { message: 'max_tokens too large' } }, 'invalid_request'],
+      [422, { error: { message: 'Invalid Parameters' } }, 'invalid_request'],
+      [402, { error: { message: 'Insufficient Balance' } }, 'billing'],
       [500, {}, 'unavailable'],
       [503, { error: { type: 'overloaded_error' } }, 'unavailable'],
       [529, null, 'unavailable'],
@@ -541,6 +748,20 @@ describe('the cost estimate', () => {
     expect(monthOf(new Date('2027-01-01T00:00:00Z'))).toBe('2027-01');
     expect(DATA_SOURCE_NAMES[GEO_SOURCE]).toBe('AI citation monitoring');
   });
+
+  it('prices DeepSeek at its peak hours, so that the estimate never comes out low', () => {
+    // docs/adr/0063: per million tokens 0.3 in (not from the cache) and 1.2 out at peak
+    // hours, half of that otherwise, 0.006 in from the cache; the searches are not billed.
+    const { model, prices } = GEO_ENGINE_INFO.deepseek;
+    expect(model).toBe('deepseek-flash');
+    expect(prices).toEqual({ input: 0.3, output: 1.2, search: 0 });
+    const offPeak = { input: 0.15, output: 0.6, search: 0 };
+    const usage = { inputTokens: 20_000, outputTokens: 800, searches: 3 };
+    expect(geoCostMicros(prices, usage)).toBe(6000 + 960);
+    expect(geoCostMicros(prices, usage)).toBe(2 * geoCostMicros(offPeak, usage));
+    // The reservation is worked out as for every engine: 60,000 tokens in, 4,096 out.
+    expect(geoCeilingMicros(prices)).toBe(18_000 + 4916);
+  });
 });
 
 /** What a stand-in engine does with a question. */
@@ -576,6 +797,7 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
     anthropic: standIn('anthropic'),
     perplexity: standIn('perplexity'),
     gemini: standIn('gemini'),
+    deepseek: standIn('deepseek'),
   };
   const services = { encryptionKey, endpoints, adapters };
   /** What the run is told about the module switch. */
@@ -674,7 +896,7 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
   });
 
   beforeEach(async () => {
-    calls = { openai: 0, anthropic: 0, perplexity: 0, gemini: 0 };
+    calls = { openai: 0, anthropic: 0, perplexity: 0, gemini: 0, deepseek: 0 };
     scripts = {};
     moduleOn = true;
     jobs.sent = [];
@@ -1044,10 +1266,10 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
     expect(await run({ runId: id })).toMatchObject({ status: 'done', answered: 5, skipped: 0 });
   });
 
-  it('holds the limit while four engines ask at the same time', async () => {
+  it('holds the limit while all the engines ask at the same time', async () => {
     for (const key of GEO_ENGINES) await engine(key);
     await prompts('Q1', 'Q2', 'Q3');
-    // The four reservations of a round add up to 228,336; 0.16 dollars cannot hold them all.
+    // The five reservations of a round add up to 251,252; 0.16 dollars cannot hold them all.
     await limit('0.16');
     const now = new Date();
     const month = monthOf(now);
@@ -1064,7 +1286,7 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
     expect(result).toMatchObject({ status: 'stopped', error: 'cost_limit' });
     if (result.status === 'skipped') throw new Error('the run was skipped');
     expect(result.answered).toBeGreaterThan(0);
-    expect(result.answered + result.failed + result.skipped).toBe(12);
+    expect(result.answered + result.failed + result.skipped).toBe(15);
     expect(result.skipped).toBeGreaterThan(0);
     // At no moment was more set aside and spent than the limit, and nothing stays reserved.
     expect(highest).toBeGreaterThan(0);
@@ -1093,24 +1315,32 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
     // Gemini: rate limited once, then fine — one more try, the same question.
     scripts.gemini = (_q, call) =>
       call === 1 ? { ok: false, error: 'rate_limited' } : says('Acme.');
+    // DeepSeek: broke off after it had begun, with its usage — counted at its own prices.
+    scripts.deepseek = (_q, call) =>
+      call === 1 ? { ok: false, error: 'no_answer', usage: USAGE } : says('Acme.');
 
     const now = new Date();
     const result = await run({}, now);
     const anthropicCeiling = geoCeilingMicros(GEO_ENGINE_INFO.anthropic.prices);
     const geminiAnswer = geoCostMicros(GEO_ENGINE_INFO.gemini.prices, USAGE);
+    // 1,000 tokens in at 0.3 and 200 out at 1.2 a million; the search costs nothing.
+    const deepseekAnswer = geoCostMicros(GEO_ENGINE_INFO.deepseek.prices, USAGE);
+    expect(deepseekAnswer).toBe(540);
     expect(result).toMatchObject({
       status: 'done',
-      answered: 2 + 2 + 3,
-      failed: 1 + 1 + 1,
+      answered: 2 + 2 + 3 + 2,
+      failed: 1 + 1 + 1 + 1,
       // OpenAI's two remaining questions.
       skipped: 2,
-      costMicros: anthropicCeiling + 2 * 10_200 + (2000 + 2 * 3000) + 3 * geminiAnswer,
+      costMicros:
+        anthropicCeiling + 2 * 10_200 + (2000 + 2 * 3000) + 3 * geminiAnswer + 3 * deepseekAnswer,
     });
-    expect(calls).toEqual({ openai: 1, anthropic: 3, perplexity: 3, gemini: 4 });
+    expect(calls).toEqual({ openai: 1, anthropic: 3, perplexity: 3, gemini: 4, deepseek: 3 });
     const rows = await results();
     const failed = rows.filter((row) => row.error !== null);
     expect(failed.map((row) => [row.engine, row.error, row.costMicros]).sort()).toEqual([
       ['anthropic', 'timeout', anthropicCeiling],
+      ['deepseek', 'no_answer', deepseekAnswer],
       ['openai', 'auth_failed', 0],
       ['perplexity', 'no_answer', 2000],
     ]);
@@ -1128,6 +1358,7 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
     await removeGeoEngine(db, 'openai', admin);
     await removeGeoEngine(db, 'anthropic', admin);
     await removeGeoEngine(db, 'perplexity', admin);
+    await removeGeoEngine(db, 'deepseek', admin);
     const id = await requestGeoRun(db, jobs, admin);
     expect(await run({ runId: id })).toMatchObject({
       status: 'failed',
@@ -1290,10 +1521,10 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
     const asked = { ...calls };
     // OpenAI was asked once; the others finished the question they were at and stopped.
     expect(asked.openai).toBe(1);
-    for (const key of ['anthropic', 'perplexity', 'gemini'] as const) {
+    for (const key of ['anthropic', 'perplexity', 'gemini', 'deepseek'] as const) {
       expect(asked[key]).toBeLessThanOrEqual(2);
     }
-    expect(result.answered + result.failed + result.skipped).toBe(24);
+    expect(result.answered + result.failed + result.skipped).toBe(30);
     // Nothing goes on behind the closed run: no engine is asked later, nothing stays
     // reserved, and what was spent is what the run says, the lost answer included.
     await new Promise((resolve) => setTimeout(resolve, 300));
@@ -1387,6 +1618,97 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
     expect(await run({}, new Date(Date.UTC(2027, 4, 1, 7, 15)))).toMatchObject({
       status: 'stopped',
     });
+  });
+
+  // docs/adr/0063: the fifth engine is held by the same limit in the same way.
+  it('holds DeepSeek to the monthly limit like every other engine', async () => {
+    const DEEPSEEK_CEILING = geoCeilingMicros(GEO_ENGINE_INFO.deepseek.prices);
+    expect(DEEPSEEK_CEILING).toBe(22_916);
+    const answer = { inputTokens: 20_000, outputTokens: 800, searches: 3, costUsd: null };
+    await engine('openai');
+    await engine('deepseek');
+    await prompts('Q1', 'Q2', 'Q3', 'Q4');
+    scripts.deepseek = () => says('Acme.', [], answer);
+
+    // Another engine failing does not take DeepSeek with it, nor the other way round.
+    scripts.openai = () => ({ ok: false, error: 'billing' });
+    await limit('10');
+    const march = new Date(Date.UTC(2027, 2, 3, 7, 15));
+    expect(await run({}, march)).toMatchObject({
+      status: 'done',
+      answered: 4,
+      failed: 1,
+      skipped: 3,
+      costMicros: 4 * 6960,
+    });
+    scripts.openai = () => says('Acme.');
+    scripts.deepseek = () => ({ ok: false, error: 'billing' });
+    const id = await requestGeoRun(db, jobs, admin);
+    expect(await run({ runId: id })).toMatchObject({ answered: 4, failed: 1, skipped: 3 });
+    expect(calls).toMatchObject({ openai: 5, deepseek: 5 });
+    await removeGeoEngine(db, 'openai', admin);
+    scripts.deepseek = () => says('Acme.', [], answer);
+
+    // Each question reserves 22,916 and costs 6,960: with 0.04 dollars the fourth
+    // reservation (20,880 spent + 22,916) does not fit.
+    await db.delete(schema.geoRuns);
+    await limit('0.04');
+    const april = new Date(Date.UTC(2027, 3, 5, 7, 15));
+    calls.deepseek = 0;
+    expect(await run({}, april)).toMatchObject({
+      status: 'stopped',
+      error: 'cost_limit',
+      answered: 3,
+      skipped: 1,
+      costMicros: 3 * 6960,
+    });
+    expect(calls.deepseek).toBe(3);
+    expect(await monthSpend(db, monthOf(april))).toEqual({
+      month: '2027-04',
+      spentMicros: 20_880,
+      reservedMicros: 0,
+    });
+    // Nothing more on the schedule that month, and nothing by hand while no question fits.
+    for (const days of [1, 8, 20]) {
+      expect(await run({}, new Date(april.getTime() + days * DAY))).toEqual({
+        status: 'skipped',
+        reason: 'limit_reached',
+      });
+    }
+    expect(await refusal(requestGeoRun(db, jobs, admin, april))).toBe('limit_reached');
+    expect(calls.deepseek).toBe(3);
+
+    // What a run that broke off left reserved counts as spent before the month is judged.
+    const may = new Date(Date.UTC(2027, 4, 4, 7, 15));
+    await db.delete(schema.geoRuns);
+    await reserve(db, monthOf(may), DEEPSEEK_CEILING, 40_000);
+    expect(await run({}, may)).toEqual({ status: 'skipped', reason: 'limit_reached' });
+    expect(await monthSpend(db, monthOf(may))).toMatchObject({
+      spentMicros: DEEPSEEK_CEILING,
+      reservedMicros: 0,
+    });
+
+    // The switch, the limit and the engine are looked at again before every question.
+    await limit('10');
+    const june = new Date(Date.UTC(2027, 5, 7, 7, 15));
+    calls.deepseek = 0;
+    scripts.deepseek = (_q, call) => {
+      if (call === 2) moduleOn = false;
+      return says('Acme.', [], answer);
+    };
+    expect(await run({}, june)).toMatchObject({ answered: 2, skipped: 2, costMicros: 2 * 6960 });
+    expect(calls.deepseek).toBe(2);
+    moduleOn = true;
+    await db.delete(schema.geoRuns);
+    calls.deepseek = 0;
+    scripts.deepseek = async (_q, call) => {
+      if (call === 1) await removeGeoEngine(db, 'deepseek', admin);
+      return says('Acme.', [], answer);
+    };
+    const july = new Date(Date.UTC(2027, 6, 6, 7, 15));
+    expect(await run({}, july)).toMatchObject({ answered: 1, skipped: 3 });
+    expect(calls.deepseek).toBe(1);
+    expect((await monthSpend(db, monthOf(july))).reservedMicros).toBe(0);
   });
 
   // B7: what changes while a run works counts from the next question on.
