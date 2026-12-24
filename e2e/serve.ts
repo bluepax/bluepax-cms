@@ -43,6 +43,7 @@ Object.assign(process.env, {
   // Google is a stand-in the 1.1 spec starts on the same port (e2e/fake-google.ts,
   // docs/adr/0058); while it is not running, a sync fails as on a server that cannot reach Google.
   BLUEPAX_GOOGLE_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/google`,
+  BLUEPAX_GEO_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/engines`,
   // R2 goes to the S3 emulator when there is one (deploy/dev/compose.yaml, CI; docs/adr/0027).
   ...(process.env.TEST_S3_ENDPOINT ? { BLUEPAX_R2_ENDPOINT: process.env.TEST_S3_ENDPOINT } : {}),
 });
