@@ -350,6 +350,37 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 机器人已删除）不再重试；失败会在推送页、询盘列表和系统状态里标出，可以在推送记录里重发（记录保留 30 天）。停用或删除地址后，
 它还在等待的推送停止。重发时发送询盘当时的内容；已删除的询盘不再发送。
 
+## 看板
+
+看板（`insights` 模块，1.1 起）在后台给出 SEO、GEO 与技术健康三个页签，后台首页另有搜索摘要、转化摘要与热门文章
+三张卡片。它是可选模块：
+
+- **用 1.1 新装的实例**按预设开启。**从 1.0 升级上来的实例默认关闭**：升级不改变原来的界面与权限。要用时由管理员在
+  “设置 → 模块”里开启；第一次开启时，编辑角色得到“查看看板”的权限，看板的设置始终只有管理员能改。
+- 不接任何外部数据源也能用：内容体检、内容就绪度、技术健康、AI 爬虫访问与 301 命中都只用实例自己的数据。其余
+  面板各自需要一个数据源，见后面三节；没接的面板写明“尚未连接”，不影响别的面板。
+- 看板只读实例里已有的数据。外部数据由 worker 每天取回一次，打开看板时不会去问 Google 或任何引擎；所以没有
+  worker 在运行时，面板的数字不会更新。
+- 关闭模块后，菜单、首页卡片、每天的同步与监测、爬虫访问的记录全部停止，已有的数据保留，再开启时接着用。
+- 看板的设置里，默认国家、AI 引荐来源、竞品词、监测频率与费用上限属于实例配置，随配置导出；各种密钥不导出。
+
+内容体检每天在站点时区 3:00 扫描一遍全部在线内容，也可以在面板上点“立即重新扫描”；它只读数据库，不访问前台。
+
+**AI 爬虫访问**的数字来自前台：前台用 SDK 识别爬虫的请求并上报，CMS 再核对它是不是真的来自那家运营方（接法见
+[前台接入指南](../docs/frontend-integration.zh-CN.md)）。部署时要注意：
+
+- 网关要按[访客地址与 Cloudflare](#访客地址与-cloudflare)一节把访客的真实地址交给前台，否则前台看到的是网关的
+  地址，访问全部算“未核验”。
+- 核验用运营方公布的地址段，或反向 DNS。地址段随版本带一份，worker 每天再从运营方的网站读一次（`openai.com`、
+  `claude.com`、`www.perplexity.ai`、`developers.google.com`、`search.developer.apple.com`、`duckduckgo.com`、
+  `mistral.ai`、`index.commoncrawl.org`、`amzndevresources.com`，都是 443 端口）。读不到时沿用上一份或随版本带的
+  那份，不影响统计；“SEO → 爬虫”里能看到每个爬虫的地址段来自哪里与最近一次失败的原因，也可以点“立即更新地址段”。
+- 反向 DNS（例如 Bingbot）要求服务器能做 DNS 反查；查不到的访问算未核验。
+- 访问计数保留 400 天，明细保留 30 天。
+
+位于中国大陆的服务器一般连不到 Google 与四个引擎，对应的面板不会有数据，其余面板照常；看板不支持为这些请求
+单独设代理。
+
 ## 看板的数据源：Google Search Console
 
 看板（`insights` 模块）的搜索表现、机会词与收录状态三个面板读 Google Search Console 的数据。CMS 用一个 Google Cloud
@@ -363,7 +394,18 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 4. 打开这个服务账号，“密钥 → 添加密钥 → 创建新密钥”，类型选 **JSON**。浏览器会下载一个 `.json` 文件：它就是密钥，
    只能下载这一次，请妥善保管。
 5. 打开 [Search Console](https://search.google.com/search-console)，选中站点的属性，“设置 → 用户和权限 → 添加用户”，
-   把服务账号的邮箱（形如 `名字@项目.iam.gserviceaccount.com`）填进去，权限选“受限”即可。
+   把服务账号的邮箱（形如 `名字@项目.iam.gserviceaccount.com`）填进去，权限选“受限”（只读）。只有属性的所有者能
+   添加用户。
+
+Google 的界面与菜单名称会变，以上步骤以 Google 的文档为准：
+[创建和删除服务账号密钥](https://docs.cloud.google.com/iam/docs/keys-create-delete)、
+[管理 Search Console 的所有者、用户和权限](https://support.google.com/webmasters/answer/7687615)。两点提醒：
+
+- 归属于某个 Google Cloud **组织**的项目可能被组织政策禁止创建服务账号密钥（`iam.disableServiceAccountKeyCreation`，
+  2024-05-03 及之后建立的组织默认启用）。这时第 4 步会被拒绝，需要组织管理员为这个项目放开，或换用不属于该组织的
+  项目。
+- “受限”权限够不够读取收录状态，Google 的文档没有写明；测试连接通过而“收录状态”一直没有数据时，把权限改成
+  “完整”再试。
 
 然后在 CMS 里（“看板 → 设置”，仅管理员）：
 
@@ -394,11 +436,16 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 准备（在 Google 那边做）：
 
 1. 在服务账号所在的 Google Cloud 项目里，“API 和服务 → 库”搜索 **Google Analytics Data API**，点“启用”。
-2. 打开 [Google Analytics](https://analytics.google.com/)，“管理 → 媒体资源 → 媒体资源访问权限管理 → +”，把服务
-   账号的邮箱加进去，角色选“查看者”即可。
-3. 记下“管理 → 媒体资源 → 媒体资源详情”里的**媒体资源 ID**：一串数字，如 `123456789`。它不是以 `G-` 开头的衡量 ID。
-4. 把要算作转化的事件标为**关键事件**（“管理 → 数据显示 → 事件”）：提交询盘、点击即时通讯按钮等。面板统计的就是
-   这些。
+2. 打开 [Google Analytics](https://analytics.google.com/)，“管理”里媒体资源一栏的“访问权限管理”，点“+ → 添加
+   用户”，把服务账号的邮箱加进去，角色选“查看者”。做这一步的人要有这个媒体资源的“管理员”角色。
+3. 记下**媒体资源 ID**：一串数字，如 `123456789`，在“管理”里媒体资源的详情中。它不是以 `G-` 开头的衡量 ID。
+4. 把要算作转化的事件标为**关键事件**（“管理 → 数据显示 → 事件”，点事件旁的星标；需要“编辑者”或更高的角色）：
+   提交询盘、点击即时通讯按钮等。面板统计的就是这些。
+
+菜单的位置与名称以 Google 的文档为准：
+[添加、修改和删除用户](https://support.google.com/analytics/answer/9305788)、
+[关键事件](https://support.google.com/analytics/answer/13128484)、
+[Data API 快速入门](https://developers.google.com/analytics/devguides/reporting/data/v1/quickstart)。
 
 然后在 CMS 里（“看板 → 设置”，仅管理员）：
 
@@ -436,7 +483,8 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 | Perplexity    | [perplexity.ai](https://www.perplexity.ai/) 账户的 API 设置 | 账户要有余额                                                  |
 | Google Gemini | [Google AI Studio](https://aistudio.google.com/)            | 确认密钥所在的项目能用“Google 搜索”这个工具（通常要开通结算） |
 
-这些密钥与 Google 服务账号无关，也与“AI 供应商”（写作、翻译用）分开。建议给监测单独建一把密钥，并在各家后台给它
+各家后台里密钥页面的位置、计费与工具的开通方式以各家的文档为准。这些密钥与 Google 服务账号无关，也与“AI 供应商”
+（写作、翻译用）分开。建议给监测单独建一把密钥，并在各家后台给它
 设一个消费上限。
 
 然后在 CMS 里（“看板 → 设置”，仅管理员）：

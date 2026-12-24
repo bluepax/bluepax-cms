@@ -21,6 +21,8 @@
 - 给前台的 SEO 数据：带 JSON-LD 的 `seo` 对象、sitemap、robots.txt、llms.txt、RSS、自动 301 与 410、404 日志；
   站内搜索直接用 PostgreSQL。
 - Webhook 会写明受影响的前台路径，前台只刷新这些页面。
+- 可选的数据看板（1.1 起）：SEO、GEO 与技术健康三个页签——内容体检、Search Console 的搜索表现与收录状态、
+  GA4 的流量与转化、AI 爬虫访问、AI 引荐流量、AI 搜索里的引用监测；数据每天同步到本地，看板只读本地数据。
 - 默认本地存储，可选接入 Cloudflare R2 作镜像与分发。
 - 每日数据库备份，可选加密后复制到私有的 R2 桶。
 - SvelteKit + Node.js + PostgreSQL，一个容器镜像，用 docker compose 部署，不使用 Redis。
@@ -57,7 +59,7 @@ flowchart LR
 - **CMS** 是一个 SvelteKit 应用，一个进程里有两种角色：`web`（管理界面与接口）和 `worker`（后台任务，队列就放在
   PostgreSQL 里）。
 - **前台**由你实现。它只在服务端调用 CMS：把访客请求的路径交给 CMS 解析，再渲染内容；内容有变化时 CMS 用 Webhook 通知它。
-- **接口**：Delivery（已发布内容）、Preview（工作副本）、Event（上报 404）、Inquiry（提交询盘）与 Management（系统状态，
+- **接口**：Delivery（已发布内容）、Preview（工作副本）、Event（上报 404、爬虫访问与 301 命中）、Inquiry（提交询盘）与 Management（系统状态，
   以及给内部系统只读的内容），全部用 OpenAPI 3.1 描述。
 
 各部分的说明见[架构说明](docs/architecture.zh-CN.md)。
@@ -133,7 +135,7 @@ docker compose up -d
 
 - [架构说明](docs/architecture.zh-CN.md)：系统由哪些部分组成、怎么配合。
 - [前台接入指南](docs/frontend-integration.zh-CN.md)：一步步把站点接上来。
-- [部署说明](deploy/README.zh-CN.md)：网关、升级、备份、R2、邮件、询盘。
+- [部署说明](deploy/README.zh-CN.md)：网关、升级、备份、R2、邮件、询盘、看板的数据源。
 - SDK：[`@bluepax/cms-client`](packages/cms-client/README.zh-CN.md) 与
   [`@bluepax/cms-blocks`](packages/cms-blocks/README.zh-CN.md)。
 - [设计规范](docs/spec/README.md)：唯一实现依据。

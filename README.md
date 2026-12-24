@@ -27,6 +27,10 @@ typed SDK.
 - SEO data for the frontend: `seo` objects with JSON-LD, sitemaps, robots.txt, llms.txt, RSS,
   automatic 301s and 410s, a 404 log; site search built on PostgreSQL.
 - Webhooks that name the affected frontend paths, so a frontend refreshes exactly those.
+- Optional insights dashboards (from 1.1) in three tabs, SEO, GEO and technical health: content
+  audit, search performance and index status from Search Console, traffic and conversions from
+  GA4, AI crawler visits, AI referral traffic, and citation monitoring in AI search. The data is
+  synced to the instance once a day; the dashboards read local data only.
 - Local storage by default, with optional Cloudflare R2 mirroring and delivery.
 - Daily database backups, optionally encrypted and copied to a private R2 bucket.
 - SvelteKit + Node.js + PostgreSQL, shipped as one container image with docker compose. No Redis.
@@ -65,8 +69,8 @@ flowchart LR
   and APIs) and `worker` (background jobs from queues that live in PostgreSQL).
 - The **frontend** is yours. It calls the CMS from its server only, asks it what each requested
   path is, and renders the content. The CMS tells it by webhook what changed.
-- **APIs:** Delivery (published content), Preview (working copies), Event (404 reports), Inquiry
-  (form submissions) and Management (system status and read-only content for internal systems),
+- **APIs:** Delivery (published content), Preview (working copies), Event (404 reports, crawler visits and
+  301 hits), Inquiry (form submissions) and Management (system status and read-only content for internal systems),
   all described in OpenAPI 3.1.
 
 The [architecture overview](docs/architecture.md) explains each part.
@@ -145,7 +149,8 @@ Other stacks generate a client from the OpenAPI document (`GET /api/delivery/v1/
 
 - [Architecture overview](docs/architecture.md): the parts of the system and how they work together.
 - [Frontend integration guide](docs/frontend-integration.md): connecting a site, step by step.
-- [Deployment guide](deploy/README.md): gateway, upgrades, backups, R2, mail, inquiries.
+- [Deployment guide](deploy/README.md): gateway, upgrades, backups, R2, mail, inquiries, the data
+  sources of the dashboards.
 - SDK: [`@bluepax/cms-client`](packages/cms-client/README.md) and
   [`@bluepax/cms-blocks`](packages/cms-blocks/README.md).
 - [Specification](docs/spec/README.md) (Chinese): the single source of truth for the implementation.

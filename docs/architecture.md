@@ -129,7 +129,8 @@ Every background task is a pg-boss job, and the queues live in PostgreSQL
 
 Failed jobs are retried with exponential backoff; each queue has its own limits. The worker also
 reads Cloudflare's address ranges from Cloudflare's official endpoint once a day (see "The
-visitor's address").
+visitor's address") and, while `insights` is on, the address ranges crawler operators publish
+(see "Insights").
 
 **Outboxes.** Webhooks, mails and inquiry pushes are never sent from within a request. The change
 that causes one writes a row saying what to send in the same database transaction; after the
@@ -143,17 +144,20 @@ Features are grouped into modules. Each module registers a manifest with its tab
 migrations, permissions, menu entries, API endpoints, blocks, jobs and webhook events; the core
 depends on manifests only (`packages/core`).
 
-| Kind     | Modules                                                                                                            |
-| -------- | ------------------------------------------------------------------------------------------------------------------ |
-| Core     | `dashboard`, `site`, `pages`, `posts`, `media`, `seo`, `api`, `users`                                              |
-| Optional | `catalog`, `inquiries`, `regions` (regions and offices), `tracking` (tracking code)                                |
-| Planned  | `insights` (SEO / GEO dashboards), `ai` (AI writing and translation): in the module table, not provided by 1.0 yet |
+| Kind     | Modules                                                                                                                          |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Core     | `dashboard`, `site`, `pages`, `posts`, `media`, `seo`, `api`, `users`                                                            |
+| Optional | `catalog`, `inquiries`, `regions` (regions and offices), `tracking` (tracking code), `insights` (SEO / GEO dashboards, from 1.1) |
+| Planned  | `ai` (AI writing and translation): in the module table, arrives with 1.2                                                         |
 
 Admins switch optional modules under "Settings → Modules". Switching one off changes a single
 table and drops nothing: its menu is hidden, its permissions stop counting, its endpoints answer
 404, its jobs and blocks stop, and all its data stays for when it comes back (ADR
 [0035](adr/0035-module-switches-and-tracking.md)). Each module has its own set of migrations,
-which run whether the module is on or off.
+which run whether the module is on or off. A module that only arrives with a new version (the
+`insights` module of 1.1) starts switched off on an instance that was upgraded, for an admin to
+switch on; a newly set up instance has it on as its preset says (ADR
+[0055](adr/0055-insights-base.md)).
 
 The corporate and blog **presets** are two sets of defaults for the same code (which modules are
 on, the default route templates, the dashboard layout), not two branches.
@@ -264,11 +268,56 @@ touches paths or an object storage SDK.
   are not in the backups: mirror them to R2 for redundancy.
 - **System status.** `GET /api/manage/v1/system/status` and the admin's "About" page show the same
   checks: database, worker heartbeat, queues, backups and their off-site sync, disk, webhook and
-  mail failures, storage sync, the latest origin check, modules and the visitor's address (ADR
+  mail failures, storage sync, the latest origin check, modules, the visitor's address and, while
+  `insights` is on, the sync of its data sources (ADR
   [0025](adr/0025-management-api-and-system-status.md)). The CMS sends no alerts itself; an
   external monitor reads the status.
 - **Logs.** Structured JSON with a request ID. The audit log records logins, permissions,
   settings, publications, deletions, tokens and storage switches.
+
+## Insights
+
+The optional module `insights` (from 1.1) brings how the site does in search and in AI engines
+into the admin: six panels on the SEO tab (search performance, opportunities, index status,
+traffic and conversions, content audit, technical health), four on the GEO tab (AI crawler
+visits, AI referral traffic, citation monitoring, content readiness), and three cards on the
+admin home (search summary, conversion summary, popular posts). One rule holds throughout: **a
+page reads the local database only**. The worker brings external data in on a schedule; when a
+provider cannot be reached, the panels keep showing what was brought back and the system status
+warns under "data source sync" (ADR [0055](adr/0055-insights-base.md)).
+
+| Data                                         | Where it comes from                                                                                                    | Where it is kept (tables of `insights`)                       |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Content audit, content readiness             | The worker scans the live content once a day (3:00 in the site's time zone), or on request                             | `content_scans`, `content_issues`                             |
+| Top 404s, recent publications                | The 404 log and the revisions that already exist                                                                       | Core tables, nothing extra                                    |
+| AI crawler visits, 301 hits                  | The frontend reports them through the Event API (`crawler_visit`, `redirect_hit`)                                      | `crawler_hits_daily`, `crawler_visits`, `redirect_hits_daily` |
+| Search performance, opportunities, indexing  | Fetched daily from Google Search Console (a service account, read only)                                                | `gsc_*`                                                       |
+| Traffic and conversions, AI referral traffic | Fetched daily from Google Analytics 4 (the same service account, read only)                                            | `ga4_*`                                                       |
+| Citation monitoring                          | A question library is put to the monitoring engines (with web search) at the set frequency, under a monthly cost limit | `geo_prompts`, `geo_runs`, `geo_results`, `geo_spend`         |
+
+- **Recognising and verifying crawlers.** The list of crawlers belongs to the core `seo` module
+  (it is the list robots.txt uses). The frontend recognises User-Agents with the SDK and reports
+  them; the CMS then verifies the source address against the ranges the operator publishes or by
+  reverse DNS, so a forged User-Agent counts as "unverified" (ADR
+  [0057](adr/0057-crawlers-and-redirect-hits.md)).
+- **Credentials.** The Google service account key and the engines' API keys are stored encrypted
+  with `ENCRYPTION_KEY`; the admin shows their last four characters only and the configuration
+  export leaves them out (ADRs [0058](adr/0058-google-credentials-and-search-console.md),
+  [0060](adr/0060-citation-monitoring.md)).
+- **Outbound requests go to fixed addresses only**: Google (`oauth2.googleapis.com`,
+  `www.googleapis.com`, `searchconsole.googleapis.com`, `analyticsdata.googleapis.com`), the
+  monitoring engines that are set up (`api.openai.com`, `api.anthropic.com`, `api.perplexity.ai`,
+  `generativelanguage.googleapis.com`), and the files in which crawler operators publish their
+  address ranges. A server that cannot reach them gets no new data for those panels; everything
+  else works.
+- **Charts** are drawn by the admin itself (SVG), without a chart library; every value can be read
+  by hovering, with the keyboard or from the table under the chart.
+- **Switching the module off** stops its menu, permissions, schedules, home cards and the
+  recording of crawler events; the data stays.
+- The dashboards' data is not served by the Delivery or the Management API (the "data source sync"
+  check of the system status aside).
+
+The [deployment guide](../deploy/README.md) says how to connect each data source.
 
 ## The visitor's address
 
@@ -293,13 +342,15 @@ shipped with the version. A frontend reads the same ranges from `GET /network`, 
   login rate limits and lockout; sessions stored in the database, which an admin can end.
 - **Sessions and requests.** Cookies are `HttpOnly`, `Secure` and `SameSite=Lax`; writes in the
   admin are checked against CSRF; responses carry CSP, HSTS and the other security headers.
-- **Secrets.** In environment variables only. Third-party secrets (the SMTP password, R2 keys and
-  so on) are stored encrypted with `ENCRYPTION_KEY`.
+- **Secrets.** In environment variables only. Third-party secrets (the SMTP password, R2 keys, the
+  Google service account key, the monitoring engines' API keys and so on) are stored encrypted
+  with `ENCRYPTION_KEY`.
 - **Uploads.** The type is taken from the file's content, and SVGs are sanitised (scripts, event
   handlers and external references are removed).
 - **Outbound requests.** Webhooks, inquiry pushes and origin checks go to addresses an admin
   entered: http and https only, no redirects followed, the host itself and private networks
-  refused by default, and the connection only uses the addresses that were checked.
+  refused by default, and the connection only uses the addresses that were checked. The data
+  sources of the dashboards are reached at their providers' fixed addresses only (see "Insights").
 - **The CMS's domain is `noindex` as a whole**, media files included; public pages exist on the
   frontend only.
 
@@ -327,5 +378,5 @@ Report vulnerabilities as [SECURITY.md](../SECURITY.md) describes.
 - The [frontend integration guide](frontend-integration.md) and
   [`examples/minimal-site`](../examples/minimal-site/README.md).
 - The [deployment guide](../deploy/README.md): gateway, upgrades, backups and restoring, R2, mail,
-  inquiries.
+  inquiries, the data sources of the dashboards.
 - The [contributing guide](../CONTRIBUTING.md): development environment, branches and commits.
