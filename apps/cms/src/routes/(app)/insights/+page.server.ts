@@ -8,12 +8,34 @@ import {
   scanAction,
 } from '#lib/server/modules/insights/content-actions.ts';
 import { redirectHitsHealth } from '#lib/server/modules/insights/crawler-stats.ts';
+import {
+  indexingReport,
+  opportunities,
+  searchPerformance,
+} from '#lib/server/modules/insights/gsc-report.ts';
 import { notFoundHealth, publishingHealth } from '#lib/server/modules/insights/health.ts';
-import { INSIGHTS_VIEW, insightsRange } from '#lib/server/modules/insights/settings.ts';
+import {
+  INSIGHTS_MANAGE,
+  INSIGHTS_VIEW,
+  insightsRange,
+} from '#lib/server/modules/insights/settings.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
 import { getDatabase } from '#lib/server/runtime.ts';
 import { SEO_EDIT } from '#lib/server/seo-actions.ts';
+import { COUNTRY_CODES } from '@bluepax/presets';
+import { UNKNOWN_COUNTRY } from '#lib/server/modules/insights/countries.ts';
 import type { Actions, PageServerLoad } from './$types';
+
+/**
+ * The country the search panels are asked for (`?country=`): `all`, a country code, or —
+ * for anything else — the dashboards' default country.
+ */
+function searchCountry(url: URL, fallback: string): string {
+  const asked = url.searchParams.get('country');
+  if (asked === 'all') return '';
+  if (asked && (COUNTRY_CODES.includes(asked) || asked === UNKNOWN_COUNTRY)) return asked;
+  return fallback;
+}
 
 // The SEO dashboard (chapter 14; docs/adr/0055): read only, from local tables.
 export const load: PageServerLoad = async ({ locals, url, depends }) => {
@@ -34,7 +56,20 @@ export const load: PageServerLoad = async ({ locals, url, depends }) => {
       days,
     }),
   ]);
+  // The three Search Console panels read the local copy of the daily sync (docs/adr/0058).
+  const country = searchCountry(url, settings.insights.defaultCountry);
+  const [search, opportunity, indexing] = await Promise.all([
+    searchPerformance(db, { days, country }),
+    opportunities(db, { days, country, brandTerms: settings.site.brandTerms }),
+    indexingReport(db),
+  ]);
   return {
+    search,
+    opportunities: opportunity,
+    indexing,
+    defaultCountry: settings.insights.defaultCountry,
+    // Where the data source is set up, for those who may.
+    sourceSettings: can(user, INSIGHTS_MANAGE) ? '/insights/settings' : null,
     content: await panelReport({ locals }, 'audit', days, { settings, active }),
     notFound,
     publishing,

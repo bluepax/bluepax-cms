@@ -96,8 +96,11 @@ describe('insights manifest', () => {
     expect(registry.editorPermissions(['insights'])).toEqual([INSIGHTS_VIEW]);
   });
 
-  it('ships without a data source', () => {
-    expect(DATA_SOURCES).toEqual([]);
+  // Each data source of 1.1 joins this list with its feature (docs/adr/0058: Search Console).
+  it('ships with Search Console as its data source', () => {
+    expect(DATA_SOURCES.map((source) => [source.key, source.lateAfterMs])).toEqual([
+      ['gsc', 60 * 3600_000],
+    ]);
   });
 });
 

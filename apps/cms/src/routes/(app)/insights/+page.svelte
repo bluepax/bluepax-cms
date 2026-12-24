@@ -5,7 +5,10 @@
   import { m } from '#lib/paraglide/messages.js';
   import { formatDate } from '#lib/ui.ts';
   import ContentReport from './content-report.svelte';
+  import Indexing from './indexing.svelte';
+  import Opportunities from './opportunities.svelte';
   import Panel from './panel.svelte';
+  import SearchPerformance from './search-performance.svelte';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
@@ -27,7 +30,26 @@
 
 <div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
   {#each panelsOf('seo') as panel (panel.key)}
-    {#if panel.key === 'technical-health'}
+    {#if panel.key === 'search-performance'}
+      <div class="xl:col-span-2">
+        <Panel {panel}>
+          <SearchPerformance
+            report={data.search}
+            days={data.days}
+            defaultCountry={data.defaultCountry}
+            settings={data.sourceSettings}
+          />
+        </Panel>
+      </div>
+    {:else if panel.key === 'opportunities'}
+      <Panel {panel}>
+        <Opportunities report={data.opportunities} settings={data.sourceSettings} />
+      </Panel>
+    {:else if panel.key === 'indexing'}
+      <Panel {panel}>
+        <Indexing report={data.indexing} settings={data.sourceSettings} />
+      </Panel>
+    {:else if panel.key === 'technical-health'}
       <div class="xl:col-span-2">
         <Panel {panel}>
           <div class="grid grid-cols-1 gap-8 lg:grid-cols-2">

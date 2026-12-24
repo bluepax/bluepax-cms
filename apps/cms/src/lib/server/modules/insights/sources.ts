@@ -3,10 +3,11 @@
 // on a schedule and stores locally (Google Search Console, GA4, the monitoring engines); the
 // pages only ever read the local copy, so a source that is down costs freshness, never a page.
 // This file is the frame: each source registers one entry in `DATA_SOURCES` when its feature
-// is built, and the check below judges all of them by the same rules. 1.1's first step ships
-// with no source at all.
+// is built, and the check below judges all of them by the same rules. Search Console is the
+// first one (docs/adr/0058).
 import type { DataSourcesCheck, DataSourceStatus } from '@bluepax/cms-client/manage';
 import type { Database } from '@bluepax/db';
+import { gscSource } from './gsc.ts';
 
 /** How a configured data source is doing, as its own tables tell. */
 export interface DataSourceState {
@@ -33,7 +34,7 @@ export interface DataSource {
 }
 
 /** Every data source this version knows, in the order the status lists them. */
-export const DATA_SOURCES: DataSource[] = [];
+export const DATA_SOURCES: DataSource[] = [gscSource];
 
 function judge(source: DataSource, state: DataSourceState, now: Date): DataSourceStatus {
   const reasons: DataSourceStatus['reasons'] = [];
