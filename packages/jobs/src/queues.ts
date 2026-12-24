@@ -62,9 +62,17 @@ export interface JobData {
    * asked for; it reads the credentials and the property when it runs.
    */
   'ga4-sync': Record<string, never>;
+  /**
+   * Citation monitoring of the insights dashboards (docs/adr/0060): the run an admin asked
+   * for (`runId`), or — the daily job, which names none — a look whether one is due.
+   */
+  'geo-monitor': { runId?: string };
 }
 
 export type QueueName = keyof JobData;
+
+/** How long one run of citation monitoring may take: 50 questions, one after another per engine. */
+export const GEO_MONITOR_TIMEOUT_SECONDS = 2 * 60 * 60;
 
 /** How long one backup may run before pg-boss stops it (its `job.signal` aborts) and retries. */
 export const BACKUP_TIMEOUT_SECONDS = 4 * 60 * 60;
@@ -301,6 +309,15 @@ export const QUEUES = {
     retryBackoff: true,
     retryDelayMax: 2 * 60 * 60,
     expireInSeconds: GSC_SYNC_TIMEOUT_SECONDS,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  'geo-monitor': {
+    name: 'geo-monitor',
+    // One job per run; the `geo_runs` rows keep one run at a time.
+    policy: 'standard',
+    // Never retried: a second try would ask, and pay for, the same questions again.
+    retryLimit: 0,
+    expireInSeconds: GEO_MONITOR_TIMEOUT_SECONDS,
     deleteAfterSeconds: 7 * 24 * 60 * 60,
   },
   cleanup: {

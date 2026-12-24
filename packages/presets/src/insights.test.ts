@@ -10,11 +10,14 @@ import {
 import {
   AI_SOURCES_MAX,
   aiSourceHost,
+  COMPETITOR_MAX_LENGTH,
+  COMPETITORS_MAX,
   COUNTRY_CODES,
   countryCode,
   DEFAULT_INSIGHTS_RANGE,
   INSIGHTS_RANGES,
   insightsConfigSchema,
+  MONTHLY_LIMIT_MAX,
 } from './insights.ts';
 
 const answers = {
@@ -45,7 +48,12 @@ describe('insights configuration', () => {
   });
 
   it('defaults to all countries, accepts a code in any case, refuses anything else', () => {
-    expect(insightsConfigSchema.parse(undefined)).toEqual({ defaultCountry: '', aiSources: [] });
+    expect(insightsConfigSchema.parse(undefined)).toEqual({
+      defaultCountry: '',
+      aiSources: [],
+      competitors: [],
+      monitoring: { frequency: 'weekly', monthlyLimit: null },
+    });
     expect(insightsConfigSchema.parse({ defaultCountry: 'de' }).defaultCountry).toBe('DE');
     expect(insightsConfigSchema.safeParse({ defaultCountry: 'Germany' }).success).toBe(false);
     expect(insightsConfigSchema.safeParse({ defaultCountry: 'XX' }).success).toBe(false);
@@ -54,14 +62,29 @@ describe('insights configuration', () => {
 
   it('is part of every preset and survives export and import', () => {
     const config = configFromPreset(answers);
-    expect(config.insights).toEqual({ defaultCountry: '', aiSources: [] });
-    const insights = { defaultCountry: 'SG', aiSources: ['chat.example.com'] };
+    expect(config.insights).toEqual({
+      defaultCountry: '',
+      aiSources: [],
+      competitors: [],
+      monitoring: { frequency: 'weekly', monthlyLimit: null },
+    });
+    const insights = {
+      defaultCountry: 'SG',
+      aiSources: ['chat.example.com'],
+      competitors: ['Globex'],
+      monitoring: { frequency: 'monthly' as const, monthlyLimit: 12.5 },
+    };
     const changed = { ...config, insights };
     expect(parseConfigYaml(stringifyConfig(changed)).insights).toEqual(insights);
     // A file from 1.0 has no such section.
     const old: Record<string, unknown> = { ...config };
     delete old.insights;
-    expect(instanceConfigSchema.parse(old).insights).toEqual({ defaultCountry: '', aiSources: [] });
+    expect(instanceConfigSchema.parse(old).insights).toEqual({
+      defaultCountry: '',
+      aiSources: [],
+      competitors: [],
+      monitoring: { frequency: 'weekly', monthlyLimit: null },
+    });
   });
 
   it('keeps added AI sources as bare host names, at most 50, and refuses what is none', () => {
@@ -98,5 +121,28 @@ describe('insights configuration', () => {
     expect(withTerms(terms(21)).success).toBe(false);
     expect(withTerms(['x'.repeat(100)]).success).toBe(true);
     expect(withTerms(['x'.repeat(101)]).success).toBe(false);
+  });
+  it('keeps competitor terms tidy and the monitoring settings within bounds', () => {
+    const parse = (input: unknown) => insightsConfigSchema.safeParse(input);
+    expect(
+      insightsConfigSchema.parse({ competitors: [' Globex  Corp ', 'globex corp', '环球'] })
+        .competitors,
+    ).toEqual(['Globex Corp', '环球']);
+    expect(parse({ competitors: [''] }).success).toBe(false);
+    expect(parse({ competitors: ['x'.repeat(COMPETITOR_MAX_LENGTH + 1)] }).success).toBe(false);
+    expect(
+      parse({ competitors: Array.from({ length: COMPETITORS_MAX + 1 }, (_, i) => `c${i}`) })
+        .success,
+    ).toBe(false);
+    expect(insightsConfigSchema.parse({ monitoring: { monthlyLimit: 19.999 } }).monitoring).toEqual(
+      {
+        frequency: 'weekly',
+        monthlyLimit: 20,
+      },
+    );
+    expect(parse({ monitoring: { frequency: 'daily' } }).success).toBe(false);
+    expect(parse({ monitoring: { monthlyLimit: 0 } }).success).toBe(false);
+    expect(parse({ monitoring: { monthlyLimit: 0.001 } }).success).toBe(false);
+    expect(parse({ monitoring: { monthlyLimit: MONTHLY_LIMIT_MAX + 1 } }).success).toBe(false);
   });
 });

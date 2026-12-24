@@ -36,6 +36,22 @@ export const DEFAULT_INSIGHTS_RANGE: InsightsRange = 28;
 /** Host names an admin may add to the built-in list of AI assistants (chapter 14). */
 export const AI_SOURCES_MAX = 50;
 
+/** Competitor terms of citation monitoring (chapter 14; docs/adr/0060). */
+export const COMPETITORS_MAX = 20;
+export const COMPETITOR_MAX_LENGTH = 100;
+
+/** How often citation monitoring runs, and the days between two runs. */
+export const MONITORING_FREQUENCIES = ['weekly', 'biweekly', 'monthly'] as const;
+export type MonitoringFrequency = (typeof MONITORING_FREQUENCIES)[number];
+export const DEFAULT_MONITORING_FREQUENCY: MonitoringFrequency = 'weekly';
+export const MONITORING_DAYS: Record<MonitoringFrequency, number> = {
+  weekly: 7,
+  biweekly: 14,
+  monthly: 30,
+};
+/** The highest monthly cost limit one can enter, in US dollars. */
+export const MONTHLY_LIMIT_MAX = 10_000;
+
 /**
  * A host name as the AI referral panel compares it with GA4's session source: lower case,
  * without a scheme, a path or a leading `www.`; null if it is not a host name.
@@ -97,6 +113,48 @@ export const insightsConfigSchema = z
         return hosts;
       })
       .default([]),
+    /**
+     * Names of competitors citation monitoring looks for in the engines' answers (chapter 14;
+     * docs/adr/0060), judged the way the brand terms are.
+     */
+    competitors: z
+      .array(z.string())
+      .max(COMPETITORS_MAX)
+      .transform((values, ctx) => {
+        const terms: string[] = [];
+        for (const [index, value] of values.entries()) {
+          const term = value.trim().replace(/\s+/g, ' ');
+          if (term === '' || term.length > COMPETITOR_MAX_LENGTH) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [index],
+              message: `must be 1 to ${COMPETITOR_MAX_LENGTH} characters`,
+            });
+            return z.NEVER;
+          }
+          if (!terms.some((known) => known.toLowerCase() === term.toLowerCase())) terms.push(term);
+        }
+        return terms;
+      })
+      .default([]),
+    /**
+     * How often citation monitoring asks the engines and how much it may cost a month
+     * (docs/adr/0060). Without a limit it does not run.
+     */
+    monitoring: z
+      .strictObject({
+        frequency: z.enum(MONITORING_FREQUENCIES).default(DEFAULT_MONITORING_FREQUENCY),
+        /** US dollars per UTC month, in whole cents; null: not set. */
+        monthlyLimit: z
+          .number()
+          .positive()
+          .max(MONTHLY_LIMIT_MAX)
+          .transform((value) => Math.round(value * 100) / 100)
+          .refine((value) => value > 0, 'must be at least 0.01')
+          .nullable()
+          .default(null),
+      })
+      .prefault({}),
   })
   .prefault({});
 

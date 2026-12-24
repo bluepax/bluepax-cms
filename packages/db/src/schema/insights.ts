@@ -4,7 +4,8 @@
 // problems themselves are kept for the latest finished scan only — and what the frontend
 // reports through the Event API: visits of crawlers and hits of 301 entries. From
 // docs/adr/0058 on also the state of the data sources a worker reads on a schedule and what
-// it brings back from Google Search Console, and from docs/adr/0059 on from GA4.
+// it brings back from Google Search Console, and from docs/adr/0059 on from GA4; from
+// docs/adr/0060 on citation monitoring: its questions, runs, results and monthly cost.
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -391,4 +392,132 @@ export const ga4EventsDaily = pgTable(
     keyEvents: integer('key_events').notNull(),
   },
   (t) => [uniqueIndex('ga4_events_daily_unique').on(t.day, t.event)],
+);
+
+/**
+ * The question library of citation monitoring (chapter 24, `geo_prompts`; chapter 14;
+ * docs/adr/0060): what is asked of every monitoring engine on every run, as it is written.
+ * At most 50, kept by anyone who can see the dashboards.
+ */
+export const geoPrompts = pgTable(
+  'geo_prompts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    text: text('text').notNull(),
+    /** A paused question stays in the library and is not asked. */
+    enabled: boolean('enabled').notNull().default(true),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [index('geo_prompts_created_idx').on(t.createdAt)],
+);
+
+/** `schedule`: the frequency came due; `manual`: an admin pressed "monitor now". */
+export const GEO_RUN_SOURCES = ['schedule', 'manual'] as const;
+export type GeoRunSource = (typeof GEO_RUN_SOURCES)[number];
+
+/**
+ * `done`: every question was put to every engine (single questions may have failed);
+ * `stopped`: the monthly cost limit ended the run early; `failed`: no question got an answer
+ * or the run broke off.
+ */
+export const GEO_RUN_STATUSES = ['queued', 'running', 'done', 'stopped', 'failed'] as const;
+export type GeoRunStatus = (typeof GEO_RUN_STATUSES)[number];
+
+/** One monitoring run (chapter 24, `geo_runs`). Money is in millionths of a US dollar. */
+export const geoRuns = pgTable(
+  'geo_runs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    status: text('status').$type<GeoRunStatus>().notNull().default('queued'),
+    source: text('source').$type<GeoRunSource>().notNull(),
+    requestedBy: uuid('requested_by').references(() => users.id, { onDelete: 'set null' }),
+    /** Questions × engines the run set out to ask. */
+    planned: integer('planned').notNull().default(0),
+    answered: integer('answered').notNull().default(0),
+    failed: integer('failed').notNull().default(0),
+    /** Not asked: the cost limit was reached or the engine had been given up for this run. */
+    skipped: integer('skipped').notNull().default(0),
+    costMicros: bigint('cost_micros', { mode: 'number' }).notNull().default(0),
+    /** Why the run did not finish in the ordinary way: `cost_limit`, `no_answers`, `interrupted`, … */
+    error: text('error'),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    startedAt: timestamptz('started_at'),
+    finishedAt: timestamptz('finished_at'),
+    /** Last progress; a run that makes none for a while is treated as interrupted. */
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('geo_runs_created_idx').on(t.createdAt.desc()),
+    check(
+      'geo_runs_status_check',
+      sql`${t.status} in ('queued', 'running', 'done', 'stopped', 'failed')`,
+    ),
+    check('geo_runs_source_check', sql`${t.source} in ('schedule', 'manual')`),
+  ],
+);
+
+/** A link an engine gave as a source of its answer. */
+export interface GeoCitation {
+  url: string;
+  title: string;
+  /** The host name without a leading `www.`, in lower case. */
+  host: string;
+}
+
+/**
+ * What one engine answered to one question in one run (chapter 24, `geo_results`). The
+ * verdicts — brand mentioned, site cited, competitors mentioned — are judged when the answer
+ * arrives and stay 490 days; the answer's text and its links are cleared after 90. `prompt`
+ * is the question as it was asked: a deleted question keeps counting in the trend.
+ */
+export const geoResults = pgTable(
+  'geo_results',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => geoRuns.id, { onDelete: 'cascade' }),
+    promptId: uuid('prompt_id').references(() => geoPrompts.id, { onDelete: 'set null' }),
+    prompt: text('prompt').notNull(),
+    engine: text('engine').notNull(),
+    model: text('model').notNull(),
+    /** Null when an answer came back; otherwise why none did. */
+    error: text('error'),
+    mentioned: boolean('mentioned').notNull().default(false),
+    cited: boolean('cited').notNull().default(false),
+    competitors: jsonb('competitors').$type<string[]>().notNull().default([]),
+    /** Null once the 90 days are over. */
+    citations: jsonb('citations').$type<GeoCitation[]>(),
+    answer: text('answer'),
+    searches: integer('searches').notNull().default(0),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    costMicros: bigint('cost_micros', { mode: 'number' }).notNull().default(0),
+    askedAt: timestamptz('asked_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('geo_results_run_idx').on(t.runId),
+    index('geo_results_prompt_idx').on(t.promptId, t.askedAt.desc()),
+    index('geo_results_asked_idx').on(t.askedAt),
+  ],
+);
+
+/**
+ * The estimated cost of citation monitoring per UTC month (`geo_spend`; docs/adr/0060), in
+ * millionths of a US dollar: what was spent, and what the questions being asked right now
+ * have reserved. A reservation is one conditional update, so questions asked side by side
+ * cannot pass the monthly limit together.
+ */
+export const geoSpend = pgTable(
+  'geo_spend',
+  {
+    /** `YYYY-MM`. */
+    month: text('month').primaryKey(),
+    spentMicros: bigint('spent_micros', { mode: 'number' }).notNull().default(0),
+    reservedMicros: bigint('reserved_micros', { mode: 'number' }).notNull().default(0),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [check('geo_spend_not_negative', sql`${t.spentMicros} >= 0 and ${t.reservedMicros} >= 0`)],
 );
