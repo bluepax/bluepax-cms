@@ -250,9 +250,13 @@ export async function ga4Property(db: Executor): Promise<string | null> {
   return ga4.testedAt !== null ? ga4.propertyId : null;
 }
 
-/** Hands a sync to the queue; false when one waits already. */
-export async function sendGa4Sync(db: Database, jobs: Pick<Jobs, 'send'>): Promise<boolean> {
-  const sent = (await jobs.send('ga4-sync', {}, { singletonKey: GA4_SYNC })) !== null;
+/** Hands a sync to the queue; false when one waits already. `backfill` asks for 90 days. */
+export async function sendGa4Sync(
+  db: Database,
+  jobs: Pick<Jobs, 'send'>,
+  data: { backfill?: boolean } = {},
+): Promise<boolean> {
+  const sent = (await jobs.send('ga4-sync', { ...data }, { singletonKey: GA4_SYNC })) !== null;
   if (sent) {
     await db
       .update(s)
@@ -280,6 +284,31 @@ export async function requestGa4Sync(
     ip: actor.ip,
   });
 }
+
+/**
+ * "Fetch the latest 90 days again" of the settings page (docs/adr/0062): a sync that asks for
+ * the whole backfill, for days an earlier sync left out. Audited; refused while a sync waits.
+ */
+export async function requestGa4Backfill(
+  db: Database,
+  jobs: Pick<Jobs, 'send'>,
+  actor: Actor,
+): Promise<void> {
+  const property = await ga4Property(db);
+  if (!property) throw new Ga4Error('not_configured');
+  if (!(await sendGa4Sync(db, jobs, { backfill: true }))) throw new Ga4Error('sync_pending');
+  await audit(db, {
+    action: 'insights.ga4_backfill',
+    actorId: actor.id,
+    targetType: 'settings',
+    targetId: GA4_KEY,
+    details: { property, days: GA4_LIMITS.backfillDays },
+    ip: actor.ip,
+  });
+}
+
+/** Takes the lock of the Google settings: a sync writes under it (docs/adr/0062). */
+export const holdGa4Settings = (tx: Executor) => lock(tx);
 
 /** What the latest successful sync covered (`data_source_syncs.details`). */
 export interface Ga4SyncDetails {

@@ -1,14 +1,17 @@
 // The sync of Google Search Console (docs/spec/README.md chapter 14, "看板"; docs/adr/0058):
 // once a day and whenever an admin asks. It brings back Google's final web search data — the
-// latest 10 days every time, 90 days after a change of the property or the default country —
-// then the submitted sitemaps, then the index status of up to 200 addresses of the sitemap.
+// latest 10 days every time, the days since the sync before when that is longer ago, 90 days
+// after a change of the property or the default country or when an admin asks for them — then
+// the submitted sitemaps, then the index status of up to 200 addresses of the sitemap a day.
 // Everything lands in local tables; the pages never ask Google. Each step replaces what it
-// wrote before, so a retry does no harm.
+// wrote before, so a retry does no harm. Every write looks at the property again under the
+// lock of the Google settings: a sync that another choice overtook writes nothing more
+// (docs/adr/0062).
 import type { ModuleRegistry } from '@bluepax/core';
-import { schema, type Database } from '@bluepax/db';
+import { schema, type Database, type Executor } from '@bluepax/db';
 import type { StorageDriver } from '@bluepax/storage';
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
-import { GSC_LIMITS } from '#lib/insights.ts';
+import { GSC_LIMITS, syncSpan } from '#lib/insights.ts';
 import { daysBefore, zonedDay } from '../../dashboard.ts';
 import { deliveryContext } from '../../delivery/context.ts';
 import { sitemapAddresses, type SitemapAddress } from '../../delivery/seo-data.ts';
@@ -22,7 +25,13 @@ import {
   querySearchAnalytics,
   type SearchAnalyticsRow,
 } from './gsc-api.ts';
-import { GSC_SOURCE, GSC_TIME_ZONE, gscProperty, type GscSyncDetails } from './gsc.ts';
+import {
+  GSC_SOURCE,
+  GSC_TIME_ZONE,
+  gscProperty,
+  holdGoogleSettings,
+  type GscSyncDetails,
+} from './gsc.ts';
 import {
   serviceAccountKey,
   type GoogleContext,
@@ -64,6 +73,12 @@ class Stop extends Error {
   }
 }
 
+/** The property or the default country is another than when the sync began. */
+class Superseded extends Error {}
+
+/** A write of the sync: a transaction that first makes sure the sync is still wanted. */
+type Write = (run: (tx: Executor) => Promise<void>) => Promise<void>;
+
 export interface GscSyncContext {
   db: Database;
   encryptionKey: Buffer;
@@ -75,12 +90,18 @@ export interface GscSyncContext {
   origin: string | undefined;
   fetch?: typeof fetch;
   now?: Date;
+  /** Ask for the whole backfill again, whatever the sync before covered. */
+  backfill?: boolean;
+  /** Set by the sync itself when it starts over after the default country changed. */
+  restarted?: boolean;
 }
 
 export type GscSyncResult =
   | { status: 'done'; details: GscSyncDetails }
   | { status: 'failed'; error: GscSyncError }
-  | { status: 'skipped' };
+  | { status: 'skipped' }
+  /** Another property was chosen meanwhile: nothing more was written, no state either. */
+  | { status: 'superseded' };
 
 const s = schema.dataSourceSyncs;
 
@@ -111,8 +132,8 @@ async function syncSearchData(
   window: { first: string; last: string },
   locales: Map<string, string>,
   touch: () => Promise<void>,
+  write: Write,
 ): Promise<string[]> {
-  const { db } = ctx;
   const days = unwrap(
     await querySearchAnalytics(google, property, {
       startDate: window.first,
@@ -170,7 +191,7 @@ async function syncSearchData(
         });
       }
     }
-    await db.transaction(async (tx) => {
+    await write(async (tx) => {
       await tx.delete(schema.gscDaily).where(eq(schema.gscDaily.day, day));
       await tx.delete(schema.gscQueriesDaily).where(eq(schema.gscQueriesDaily.day, day));
       await tx.delete(schema.gscPagesDaily).where(eq(schema.gscPagesDaily.day, day));
@@ -197,6 +218,7 @@ async function syncQueryPages(
   property: string,
   country: string,
   dataThrough: string,
+  write: Write,
 ): Promise<void> {
   const rows: (typeof schema.gscQueryPages.$inferInsert)[] = [];
   for (const scope of country ? ['', country] : ['']) {
@@ -221,7 +243,7 @@ async function syncQueryPages(
       });
     }
   }
-  await ctx.db.transaction(async (tx) => {
+  await write(async (tx) => {
     await tx.delete(schema.gscQueryPages);
     await slices(rows, (slice) =>
       tx.insert(schema.gscQueryPages).values(slice).onConflictDoNothing(),
@@ -233,9 +255,10 @@ async function syncSitemaps(
   ctx: GscSyncContext,
   google: GoogleContext,
   property: string,
+  write: Write,
 ): Promise<number> {
   const sitemaps = unwrap(await listSitemaps(google, property));
-  await ctx.db.transaction(async (tx) => {
+  await write(async (tx) => {
     await tx.delete(schema.gscSitemaps);
     await slices(sitemaps, (slice) =>
       tx.insert(schema.gscSitemaps).values(slice).onConflictDoNothing(),
@@ -265,8 +288,25 @@ export function inspectionOrder<
 }
 
 /**
- * Keeps one row per address of the sitemap and inspects those whose turn it is. Trouble with
- * single addresses or with the quota ends the round, not the sync.
+ * The addresses to inspect now: those that had no turn today yet, in their order, as many as
+ * the day's 200 leave. What had its turn today counts against them, whichever sync it was in
+ * (docs/adr/0062). `today` is the day of Google's Pacific time.
+ */
+export function dueInspections<
+  T extends { url: string; home: boolean; inspectedAt: Date | null; modifiedAt: Date | null },
+>(rows: T[], today: string): T[] {
+  const waiting = rows.filter(
+    (row) => row.inspectedAt === null || zonedDay(row.inspectedAt, GSC_TIME_ZONE) !== today,
+  );
+  const left = Math.max(0, GSC_LIMITS.inspectionsPerDay - (rows.length - waiting.length));
+  return inspectionOrder(waiting).slice(0, left);
+}
+
+/**
+ * Keeps one row per address of the sitemap and inspects those whose turn it is: up to 200 a
+ * day of Google's Pacific time, so a second sync of the same day only inspects what the first
+ * left of them, and no address twice a day. Trouble with single addresses or with the quota
+ * ends the round, not the sync.
  */
 async function syncInspections(
   ctx: GscSyncContext,
@@ -274,11 +314,14 @@ async function syncInspections(
   property: string,
   addresses: SitemapAddress[],
   touch: () => Promise<void>,
+  write: Write,
+  today: string,
+  clock: () => Date,
 ): Promise<{ inspected: number; inspection: string }> {
   const { db } = ctx;
   const t = schema.gscInspections;
   const listed = new Map(addresses.map((address) => [address.url, address]));
-  await db.transaction(async (tx) => {
+  await write(async (tx) => {
     const known = await tx.select({ url: t.url }).from(t);
     const gone = known.filter((row) => !listed.has(row.url)).map((row) => row.url);
     await slices(gone, (slice) => tx.delete(t).where(inArray(t.url, slice)));
@@ -313,24 +356,28 @@ async function syncInspections(
   if (mine.length === 0) return { inspected: 0, inspection: 'outside_property' };
   let inspected = 0;
   let failures = 0;
-  for (const row of inspectionOrder(mine).slice(0, GSC_LIMITS.inspectionsPerSync)) {
+  for (const row of dueInspections(mine, today)) {
     const result = await inspectUrl(google, property, row.url);
     if (result.ok) {
       failures = 0;
       inspected += 1;
-      await db
-        .update(t)
-        .set({ ...result.data, inspectedAt: sql`now()`, error: null })
-        .where(eq(t.url, row.url));
+      await write(async (tx) => {
+        await tx
+          .update(t)
+          .set({ ...result.data, inspectedAt: clock(), error: null })
+          .where(eq(t.url, row.url));
+      });
     } else if (result.error === 'quota_exceeded') {
       return { inspected, inspection: 'quota' };
     } else {
       failures += 1;
       // It had its turn: the next round starts with others.
-      await db
-        .update(t)
-        .set({ inspectedAt: sql`now()`, error: result.error })
-        .where(eq(t.url, row.url));
+      await write(async (tx) => {
+        await tx
+          .update(t)
+          .set({ inspectedAt: clock(), error: result.error })
+          .where(eq(t.url, row.url));
+      });
       if (failures >= INSPECTION_FAILURES || result.error === 'auth_failed') {
         return { inspected, inspection: 'failed' };
       }
@@ -348,14 +395,26 @@ async function syncInspections(
 export async function runGscSync(ctx: GscSyncContext): Promise<GscSyncResult> {
   const { db } = ctx;
   const now = ctx.now ?? new Date();
+  const started = Date.now();
   const property = await gscProperty(db);
   if (!property) return { status: 'skipped' };
   const [before] = await db
     .insert(s)
     .values({ key: GSC_SOURCE, status: 'running' })
     .onConflictDoUpdate({ target: s.key, set: { status: 'running', updatedAt: sql`now()` } })
-    .returning({ details: s.details });
+    .returning({ details: s.details, lastSuccessAt: s.lastSuccessAt });
   const previous = (before?.details ?? {}) as GscSyncDetails;
+  let country = '';
+  // Every write goes through here: under the lock a change of the Google settings takes, the
+  // property and the default country are read again, and a sync that is no longer the one
+  // wanted stops without writing (docs/adr/0062).
+  const write: Write = (run) =>
+    db.transaction(async (tx) => {
+      await holdGoogleSettings(tx);
+      if ((await gscProperty(tx)) !== property) throw new Superseded();
+      if ((await instanceSettings(tx)).insights.defaultCountry !== country) throw new Superseded();
+      await run(tx);
+    });
   const touch = async () => {
     await db
       .update(s)
@@ -372,7 +431,7 @@ export async function runGscSync(ctx: GscSyncContext): Promise<GscSyncResult> {
       now: () => new Date(),
     };
     const settings = await instanceSettings(db);
-    const country = settings.insights.defaultCountry;
+    country = settings.insights.defaultCountry;
     const addresses = await sitemapAddresses(
       await deliveryContext({
         db,
@@ -385,8 +444,14 @@ export async function runGscSync(ctx: GscSyncContext): Promise<GscSyncResult> {
     const locales = new Map(addresses.map((address) => [bare(address.url), address.locale]));
 
     const today = zonedDay(now, GSC_TIME_ZONE);
-    const caughtUp = previous.property === property && (previous.country ?? '') === country;
-    const span = caughtUp ? GSC_LIMITS.refreshDays : GSC_LIMITS.backfillDays;
+    const caughtUp =
+      !ctx.backfill && previous.property === property && (previous.country ?? '') === country;
+    // The day the sync before ran on stands for what it reached: its window ended there.
+    const covered = !caughtUp
+      ? null
+      : (previous.syncedDay ??
+        (before?.lastSuccessAt ? zonedDay(before.lastSuccessAt, GSC_TIME_ZONE) : null));
+    const span = syncSpan(covered, today, GSC_LIMITS);
     const days = await syncSearchData(
       ctx,
       google,
@@ -395,45 +460,81 @@ export async function runGscSync(ctx: GscSyncContext): Promise<GscSyncResult> {
       { first: daysBefore(today, span - 1), last: today },
       locales,
       touch,
+      write,
     );
-    const dataThrough = days.at(-1) ?? (caughtUp ? (previous.dataThrough ?? null) : null);
-    if (dataThrough) await syncQueryPages(ctx, google, property, country, dataThrough);
+    const same = previous.property === property && (previous.country ?? '') === country;
+    const dataThrough = days.at(-1) ?? (same ? (previous.dataThrough ?? null) : null);
+    if (dataThrough) await syncQueryPages(ctx, google, property, country, dataThrough, write);
     await touch();
-    const sitemaps = await syncSitemaps(ctx, google, property);
-    const inspections = await syncInspections(ctx, google, property, addresses, touch);
+    const sitemaps = await syncSitemaps(ctx, google, property, write);
+    const inspections = await syncInspections(
+      ctx,
+      google,
+      property,
+      addresses,
+      touch,
+      write,
+      today,
+      // The time of the sync as it goes on: the day's 200 are counted by it.
+      () => new Date(now.getTime() + Date.now() - started),
+    );
 
     const details: GscSyncDetails = {
       property,
       country,
       dataThrough,
+      syncedDay: today,
       days: days.length,
       sitemaps,
       ...inspections,
     };
-    await db
-      .update(s)
-      .set({
-        status: 'idle',
-        lastAttemptAt: sql`now()`,
-        lastSuccessAt: sql`now()`,
-        error: null,
-        details: { ...details },
-        updatedAt: sql`now()`,
-      })
-      .where(eq(s.key, GSC_SOURCE));
+    await write(async (tx) => {
+      await tx
+        .update(s)
+        .set({
+          status: 'idle',
+          lastAttemptAt: sql`now()`,
+          lastSuccessAt: sql`now()`,
+          error: null,
+          details: { ...details },
+          updatedAt: sql`now()`,
+        })
+        .where(eq(s.key, GSC_SOURCE));
+    });
     log('info', 'search console synced', { ...details });
     return { status: 'done', details };
   } catch (error) {
+    if (error instanceof Superseded) {
+      log('info', 'search console sync given up: the property or the country changed');
+      // Another property: its own sync was started with the choice. Another country: this
+      // sync starts over with it, once.
+      if ((await gscProperty(db)) === property && !ctx.restarted) {
+        return runGscSync({ ...ctx, restarted: true });
+      }
+      await db
+        .update(s)
+        .set({ status: 'idle' })
+        .where(and(eq(s.key, GSC_SOURCE), eq(s.status, 'running')));
+      return { status: 'superseded' };
+    }
     const code = error instanceof Stop ? error.code : null;
-    await db
-      .update(s)
-      .set({
-        status: 'idle',
-        lastAttemptAt: sql`now()`,
-        error: code ?? 'unexpected',
-        updatedAt: sql`now()`,
-      })
-      .where(eq(s.key, GSC_SOURCE));
+    try {
+      await write(async (tx) => {
+        await tx
+          .update(s)
+          .set({
+            status: 'idle',
+            lastAttemptAt: sql`now()`,
+            error: code ?? 'unexpected',
+            updatedAt: sql`now()`,
+          })
+          .where(eq(s.key, GSC_SOURCE));
+      });
+    } catch (inner) {
+      // The failure of a sync nobody wants any more is not the new property's failure.
+      if (inner instanceof Superseded) return { status: 'superseded' };
+      throw inner;
+    }
     if (!code) throw error;
     log('warn', 'search console sync failed', { error: code });
     if (FINAL_ERRORS.has(code)) return { status: 'failed', error: code };

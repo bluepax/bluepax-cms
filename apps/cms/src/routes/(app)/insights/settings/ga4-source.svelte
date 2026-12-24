@@ -35,6 +35,9 @@
       if (!confirm(m.insights_ga4_property_confirm())) event.preventDefault();
     }
   }
+  function confirmBackfill(event: MouseEvent) {
+    if (!confirm(m.insights_sync_backfill_confirm())) event.preventDefault();
+  }
   function confirmRemove(event: MouseEvent) {
     if (!confirm(m.insights_ga4_remove_confirm())) event.preventDefault();
   }
@@ -112,10 +115,25 @@
                 {m.insights_gsc_sync_running()}
               </p>
             {/if}
-            <form method="POST" action="?/ga4Sync" use:enhance={keepValues}>
-              <Button type="submit" variant="outline">{m.insights_gsc_sync_now()}</Button>
-            </form>
-            <p class="text-muted-foreground text-xs">{m.insights_ga4_sync_hint()}</p>
+            <div class="flex flex-wrap gap-2">
+              <form method="POST" action="?/ga4Sync" use:enhance={keepValues}>
+                <Button type="submit" variant="outline">{m.insights_gsc_sync_now()}</Button>
+              </form>
+              <form method="POST" action="?/ga4Backfill" use:enhance={keepValues}>
+                <Button
+                  type="submit"
+                  variant="outline"
+                  onclick={confirmBackfill}
+                  data-testid="ga4-backfill"
+                >
+                  {m.insights_sync_backfill()}
+                </Button>
+              </form>
+            </div>
+            <p class="text-muted-foreground text-xs">
+              {m.insights_ga4_sync_hint()}
+              {m.insights_sync_backfill_hint()}
+            </p>
           </div>
         {/if}
 

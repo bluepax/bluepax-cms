@@ -4,8 +4,9 @@ import { field, requirePermission } from '#lib/server/guard.ts';
 import { clientIp } from '#lib/server/http.ts';
 import { moduleSwitches, ModuleSwitchError, switchModule } from '#lib/server/module-switches.ts';
 import { registry } from '#lib/server/modules.ts';
+import { syncAfterSwitchingOn } from '#lib/server/modules/insights/sources.ts';
 import { InvalidInputError } from '#lib/server/modules/site/values.ts';
-import { getDatabase } from '#lib/server/runtime.ts';
+import { getDatabase, getJobs } from '#lib/server/runtime.ts';
 import { SITE_PERMISSION } from '#lib/server/site-actions.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -34,6 +35,10 @@ export const actions: Actions = {
         { id, enabled, confirm: /^\d{1,9}$/.test(confirm) ? Number(confirm) : null },
         { id: user.id, ip: clientIp(event) },
       );
+      // The dashboards are back: their data sources catch up now, not at their next daily time.
+      if (result.changed && enabled && id === 'insights') {
+        await syncAfterSwitchingOn(getDatabase(), getJobs());
+      }
       return {
         saved: enabled ? 'enabled' : 'disabled',
         module: id,

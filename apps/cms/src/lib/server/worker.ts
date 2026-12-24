@@ -286,8 +286,9 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   // taken and does nothing.
   await jobs.work(
     'gsc-sync',
-    whileModuleActive(db, registry, 'insights', async () => {
+    whileModuleActive(db, registry, 'insights', async (job: { data: { backfill?: boolean } }) => {
       await runGscSync({
+        backfill: job.data?.backfill === true,
         db,
         encryptionKey: options.encryptionKey,
         endpoints: googleEndpoints(options.googleEndpoint),
@@ -307,8 +308,9 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   // same rules as Search Console's.
   await jobs.work(
     'ga4-sync',
-    whileModuleActive(db, registry, 'insights', async () => {
+    whileModuleActive(db, registry, 'insights', async (job: { data: { backfill?: boolean } }) => {
       await runGa4Sync({
+        backfill: job.data?.backfill === true,
         db,
         encryptionKey: options.encryptionKey,
         endpoints: googleEndpoints(options.googleEndpoint),

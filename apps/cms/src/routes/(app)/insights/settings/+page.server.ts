@@ -14,6 +14,7 @@ import {
   Ga4Error,
   ga4Settings,
   removeGa4Property,
+  requestGa4Backfill,
   requestGa4Sync,
   saveGa4Property,
   sendGa4Sync,
@@ -24,6 +25,7 @@ import {
   GscError,
   gscSettings,
   removeGoogleKey,
+  requestGscBackfill,
   requestGscSync,
   saveGoogleKey,
   sendGscSync,
@@ -192,6 +194,10 @@ export const actions: Actions = {
   gscSync: (event) =>
     google(event, 'gsc-sync', (actor) => requestGscSync(getDatabase(), getJobs(), actor)),
 
+  // The latest 90 days once more, for days an earlier sync left out (docs/adr/0062).
+  gscBackfill: (event) =>
+    google(event, 'gsc-backfill', (actor) => requestGscBackfill(getDatabase(), getJobs(), actor)),
+
   // GA4 (docs/adr/0059): the property ID is typed in, then tested, then synced.
   ga4Property: async (event) => {
     const form = await event.request.formData();
@@ -218,6 +224,9 @@ export const actions: Actions = {
   },
   ga4Sync: (event) =>
     google(event, 'ga4-sync', (actor) => requestGa4Sync(getDatabase(), getJobs(), actor)),
+
+  ga4Backfill: (event) =>
+    google(event, 'ga4-backfill', (actor) => requestGa4Backfill(getDatabase(), getJobs(), actor)),
   ga4Remove: (event) =>
     google(event, 'ga4-removed', (actor) => removeGa4Property(getDatabase(), actor)),
   // The host names added to the built-in AI assistants.

@@ -32,7 +32,7 @@ import {
 import { daysBefore } from '../../dashboard.ts';
 import { deliveryContext } from '../../delivery/context.ts';
 import { sitemapAddresses } from '../../delivery/seo-data.ts';
-import { activeModules, initializeInstance } from '../../instance.ts';
+import { activeModules, initializeInstance, updateInstanceConfig } from '../../instance.ts';
 import { switchModule } from '../../module-switches.ts';
 import { migrationSetNames, registry } from '../../modules.ts';
 import { parseEncryptionKey } from '../../security/crypto.ts';
@@ -41,20 +41,28 @@ import { createTerm } from '../posts/terms.ts';
 import { batchRunReports, ga4PropertyId, runReport } from './ga4-api.ts';
 import { insightsCards } from './cards.ts';
 import { aiReferralReport, ga4Summary, popularPosts, trafficReport } from './ga4-report.ts';
-import { barePath, cleanupGa4Data, Ga4SyncFailed, reportsOf, runGa4Sync } from './ga4-sync.ts';
+import {
+  barePath,
+  cleanupGa4Data,
+  Ga4SyncFailed,
+  reportsOf,
+  runGa4Sync,
+  sourcesByName,
+} from './ga4-sync.ts';
 import {
   GA4_SOURCE,
   Ga4Error,
   ga4Property,
   ga4Settings,
   removeGa4Property,
+  requestGa4Backfill,
   requestGa4Sync,
   saveGa4Property,
   testGa4,
 } from './ga4.ts';
 import { removeGoogleKey, saveGoogleKey } from './gsc.ts';
 import { forgetGoogleTokens, googleEndpoints, parseServiceAccountKey } from './google.ts';
-import { dataSourcesCheck } from './sources.ts';
+import { dataSourcesCheck, syncAfterSwitchingOn } from './sources.ts';
 
 const baseUrl = process.env.TEST_DATABASE_URL;
 const migrations = fileURLToPath(
@@ -90,6 +98,8 @@ class FakeGoogle {
   timeZone = ZONE;
   /** The path GA4 counts the post's views under. */
   post = '/en/blog/pump-guide';
+  /** Session sources on top of the usual ones: name, sessions, engaged sessions, key events. */
+  moreSources: [string, number, number, number][] = [];
 
   fetch: typeof fetch = async (input, init) => {
     const path = decodeURIComponent(new URL(String(input)).pathname);
@@ -143,6 +153,7 @@ class FakeGoogle {
         row('chat.example.com', s(2, 1, 0)),
         row('notchatgpt.com', s(4, 0, 0)),
         row('partner.example', s(3, 1, 0)),
+        ...this.moreSources.map(([name, a, b, c]) => row(name, s(a, b, c))),
       ],
       landingPage: [
         row('/en', s(40, 30, 2)),
@@ -287,6 +298,21 @@ describe('the GA4 Data API calls', () => {
     expect(barePath('/en/blog/a/')).toBe('/en/blog/a');
     expect(barePath('/en/blog/a?x=1')).toBe('/en/blog/a');
     expect(barePath('/')).toBe('/');
+  });
+
+  it('adds up session sources that differ only in case', () => {
+    const row = (name: string, ...metrics: number[]) => ({ dimensions: [name], metrics });
+    expect(
+      sourcesByName([
+        row('ChatGPT', 5, 3, 1),
+        row('google', 50, 35, 3),
+        row('chatgpt', 7, 5, 1),
+        row('CHATGPT', 1, 0, 0),
+      ]),
+    ).toEqual([
+      { source: 'chatgpt', sessions: 13, engagedSessions: 8, keyEvents: 2 },
+      { source: 'google', sessions: 50, engagedSessions: 35, keyEvents: 3 },
+    ]);
   });
 });
 
@@ -879,6 +905,159 @@ describe.skipIf(!baseUrl)('insights: GA4', { timeout: 120_000 }, () => {
       schema.ga4EventsDaily,
     ]) {
       expect(await count(table)).toBe(1);
+    }
+  });
+  it('picks up where the sync before stopped, up to 90 days back', async () => {
+    await setUp();
+    await sync();
+    // The worker was down for three weeks: every day in between is fetched, not just three.
+    google.calls = [];
+    const later = new Date(NOW.getTime() + 21 * 24 * 3600_000);
+    const laterDay = daysBefore(YESTERDAY, -21);
+    expect(await sync(later)).toMatchObject({
+      status: 'done',
+      details: { dataThrough: laterDay, days: 21 + GA4_LIMITS.refreshDays - 1 },
+    });
+    const days = (
+      await db
+        .selectDistinct({ day: schema.ga4Daily.day })
+        .from(schema.ga4Daily)
+        .orderBy(schema.ga4Daily.day)
+    ).map((row) => row.day);
+    expect(days).toHaveLength(90 + 21);
+    for (let i = 1; i < days.length; i += 1) expect(daysBefore(days[i]!, 1)).toBe(days[i - 1]);
+    // The day after: three days again.
+    expect(await sync(new Date(later.getTime() + 24 * 3600_000))).toMatchObject({
+      details: { days: GA4_LIMITS.refreshDays },
+    });
+    // Half a year without a sync: no more than the backfill.
+    const muchLater = new Date(NOW.getTime() + 200 * 24 * 3600_000);
+    expect(await sync(muchLater)).toMatchObject({ details: { days: GA4_LIMITS.backfillDays } });
+    // "Fetch the latest 90 days again" does so whatever the sync before covered.
+    expect(await sync(muchLater)).toMatchObject({ details: { days: GA4_LIMITS.refreshDays } });
+    const again = await runGa4Sync({
+      db,
+      encryptionKey,
+      endpoints,
+      registry,
+      storage,
+      origin: 'https://cms.example.com',
+      fetch: google.fetch,
+      now: muchLater,
+      backfill: true,
+    });
+    expect(again).toMatchObject({ details: { days: GA4_LIMITS.backfillDays } });
+  });
+
+  it('hands the backfill to the queue for admins, audited, and not twice', async () => {
+    const sent: unknown[] = [];
+    const queue = {
+      refuse: false,
+      send: async (_name: string, data: unknown) => {
+        if (queue.refuse) return null;
+        sent.push(data);
+        return 'job';
+      },
+    };
+    await expect(requestGa4Backfill(db, queue, admin)).rejects.toMatchObject({
+      code: 'not_configured',
+    });
+    await setUp();
+    await db.delete(schema.auditLog);
+    await requestGa4Backfill(db, queue, admin);
+    expect(sent).toEqual([{ backfill: true }]);
+    expect(await audits()).toEqual(['insights.ga4_backfill']);
+    queue.refuse = true;
+    await expect(requestGa4Backfill(db, queue, admin)).rejects.toMatchObject({
+      code: 'sync_pending',
+    });
+    expect(await audits()).toEqual(['insights.ga4_backfill']);
+    // Switching the dashboards on again syncs what is set up: GA4, not Search Console.
+    queue.refuse = false;
+    sent.length = 0;
+    expect(await syncAfterSwitchingOn(db, queue)).toEqual({ gsc: false, ga4: true });
+    expect(sent).toEqual([{}]);
+  });
+
+  it('writes nothing more once another property is entered during the sync', async () => {
+    await setUp();
+    let batches = 0;
+    const result = await runGa4Sync({
+      db,
+      encryptionKey,
+      endpoints,
+      registry,
+      storage,
+      origin: 'https://cms.example.com',
+      now: NOW,
+      fetch: async (input, init) => {
+        if (String(input).includes(':batchRunReports')) {
+          batches += 1;
+          // Ten days are stored when the admin enters another property.
+          if (batches === 21) await saveGa4Property(db, '987654321', admin);
+        }
+        return google.fetch(input, init);
+      },
+    });
+    expect(result).toEqual({ status: 'superseded' });
+    expect(batches).toBeLessThanOrEqual(22);
+    for (const table of [
+      schema.ga4Daily,
+      schema.ga4SourcesDaily,
+      schema.ga4LandingPagesDaily,
+      schema.ga4PagesDaily,
+      schema.ga4EventsDaily,
+    ]) {
+      expect(await count(table)).toBe(0);
+    }
+    // No state of the old property's sync: the new one is not set up before its test.
+    expect(await state()).toBeUndefined();
+    expect((await ga4Settings(db)).propertyId).toBe('987654321');
+  });
+
+  it('adds up sources that differ in case and knows posts under a path prefix', async () => {
+    await setUp();
+    google.moreSources = [
+      ['ChatGPT.com', 5, 3, 1],
+      ['CHATGPT.COM', 2, 0, 0],
+    ];
+    // The frontend lives under a path: GA4 reports the whole path, the CMS knows `/en/…`.
+    await updateInstanceConfig(db, (config) => ({
+      ...config,
+      frontend: { ...config.frontend, baseUrl: 'https://www.example.com/site' },
+    }));
+    const bare = google.post;
+    google.post = `/site${bare}`;
+    try {
+      await sync();
+      const [source] = await db
+        .select()
+        .from(schema.ga4SourcesDaily)
+        .where(
+          sql`${schema.ga4SourcesDaily.day} = ${YESTERDAY} and ${schema.ga4SourcesDaily.source} = 'chatgpt.com'`,
+        );
+      expect(source).toMatchObject({ sessions: 14, engagedSessions: 8, keyEvents: 2 });
+      expect(await count(schema.ga4SourcesDaily)).toBe(90 * 8);
+      const pages = await db
+        .select({ page: schema.ga4PagesDaily.page, postId: schema.ga4PagesDaily.postId })
+        .from(schema.ga4PagesDaily)
+        .where(eq(schema.ga4PagesDaily.day, YESTERDAY))
+        .orderBy(schema.ga4PagesDaily.page);
+      expect(pages).toEqual([
+        { page: '/en', postId: null },
+        { page: '/en/blog/gone', postId: null },
+        { page: `/site${bare}`, postId },
+        { page: `/site${bare}/`, postId },
+      ]);
+      expect((await popularPosts(db, { days: 7, limit: 5, now: NOW }))[0]).toMatchObject({
+        postId,
+        views: 6 * 80,
+      });
+    } finally {
+      await updateInstanceConfig(db, (config) => ({
+        ...config,
+        frontend: { ...config.frontend, baseUrl: 'https://www.example.com' },
+      }));
     }
   });
 });
