@@ -27,6 +27,7 @@ import { runGeoMonitor } from '#lib/server/modules/insights/geo-run.ts';
 import { monthOf, monthSpend } from '#lib/server/modules/insights/geo-spend.ts';
 import { saveGeoEngine, saveMonitoring, testGeoEngine } from '#lib/server/modules/insights/geo.ts';
 import { saveGoogleKey } from '#lib/server/modules/insights/gsc.ts';
+import type { CrawlerVerifier } from '#lib/server/modules/seo/crawler-verify.ts';
 import type { AuthUser } from '#lib/server/modules/users/auth.ts';
 import { parseEncryptionKey } from '#lib/server/security/crypto.ts';
 import { defaultEditor, testUser } from '#lib/server/testing.ts';
@@ -176,7 +177,11 @@ describe.skipIf(!baseUrl)('insights: what a viewer is handed', { timeout: 120_00
     await recordCrawlerVisits(
       db,
       [{ path: '/en', userAgent: 'GPTBot/1.2', status: 200, ip: VISITOR }],
-      { verifier: { verify: async () => ({ verified: false, reason: 'no_method' }) } },
+      {
+        verifier: {
+          verify: async () => ({ verified: false, reason: 'no_method' }),
+        } as unknown as CrawlerVerifier,
+      },
     );
     expect(await db.select().from(schema.crawlerVisits)).toHaveLength(1);
   }, 60_000);
