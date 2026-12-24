@@ -57,6 +57,11 @@ export interface JobData {
    * or one an admin asked for; it reads the credentials and the property when it runs.
    */
   'gsc-sync': Record<string, never>;
+  /**
+   * A sync of GA4 for the insights dashboards (docs/adr/0059): the daily one or one an admin
+   * asked for; it reads the credentials and the property when it runs.
+   */
+  'ga4-sync': Record<string, never>;
 }
 
 export type QueueName = keyof JobData;
@@ -280,6 +285,17 @@ export const QUEUES = {
     // Sent with the singleton key `sync`: at most one sync waits and one runs.
     policy: 'stately',
     // Google being unreachable or over quota is retried; the next day's sync comes anyway.
+    retryLimit: GSC_SYNC_RETRY_LIMIT,
+    retryDelay: 10 * 60,
+    retryBackoff: true,
+    retryDelayMax: 2 * 60 * 60,
+    expireInSeconds: GSC_SYNC_TIMEOUT_SECONDS,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  'ga4-sync': {
+    name: 'ga4-sync',
+    // The same rules as the Search Console sync: one waits, one runs, three retries.
+    policy: 'stately',
     retryLimit: GSC_SYNC_RETRY_LIMIT,
     retryDelay: 10 * 60,
     retryBackoff: true,
