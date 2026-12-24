@@ -13,6 +13,8 @@ import { defaultEditor, testUser } from '#lib/server/testing.ts';
 import { load as layoutLoad } from './+layout.server.ts';
 import { actions as seoActions, load as seoLoad } from './+page.server.ts';
 import { actions as geoActions, load as geoLoad } from './geo/+page.server.ts';
+import { actions as promptActions, load as promptLoad } from './geo/prompts/[id]/+page.server.ts';
+import { actions as promptsActions, load as promptsLoad } from './geo/prompts/+page.server.ts';
 import { load as visitsLoad } from './geo/visits/+page.server.ts';
 import { actions as settingsActions, load as settingsLoad } from './settings/+page.server.ts';
 
@@ -53,6 +55,14 @@ const viewing = [
   // "Scan again" of the content panels (docs/adr/0056): for whoever may view.
   { name: 'SEO ?/scan', method: 'POST', run: seoActions.scan as Handler },
   { name: 'GEO ?/scan', method: 'POST', run: geoActions.scan as Handler },
+  // The question library of citation monitoring (docs/adr/0060): kept by whoever may view.
+  { name: 'GEO prompts', method: 'GET', run: promptsLoad as Handler },
+  { name: 'GEO prompt', method: 'GET', run: promptLoad as Handler },
+  ...Object.entries({ ...promptsActions, ...promptActions }).map(([name, run]) => ({
+    name: `GEO prompts ?/${name}`,
+    method: 'POST',
+    run: run as Handler,
+  })),
 ];
 const managing = [
   { name: 'settings tab', method: 'GET', run: settingsLoad as Handler },
@@ -74,6 +84,12 @@ describe('insights access', () => {
       'GEO tab',
       'SEO ?/scan',
       'GEO ?/scan',
+      'GEO prompts',
+      'GEO prompt',
+      'GEO prompts ?/add',
+      'GEO prompts ?/edit',
+      'GEO prompts ?/toggle',
+      'GEO prompts ?/remove',
       'settings tab',
       'GEO visits',
       // The Google key and Search Console (docs/adr/0058).
@@ -88,6 +104,13 @@ describe('insights access', () => {
       'settings ?/ga4Sync',
       'settings ?/ga4Remove',
       'settings ?/aiSources',
+      // The monitoring engines, the frequency, the limit and "monitor now" (docs/adr/0060).
+      'settings ?/geoEngineSave',
+      'settings ?/geoEngineTest',
+      'settings ?/geoEngineRemove',
+      'settings ?/geoMonitoring',
+      'settings ?/geoCompetitors',
+      'settings ?/geoRun',
       'settings ?/save',
     ]);
   });

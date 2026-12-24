@@ -1,5 +1,13 @@
 import { fail } from '@sveltejs/kit';
-import { AI_SOURCES_MAX, BRAND_TERMS_MAX, COUNTRY_CODES } from '@bluepax/presets';
+import {
+  AI_SOURCES_MAX,
+  BRAND_TERMS_MAX,
+  COMPETITOR_MAX_LENGTH,
+  COMPETITORS_MAX,
+  COUNTRY_CODES,
+  MONITORING_FREQUENCIES,
+  MONTHLY_LIMIT_MAX,
+} from '@bluepax/presets';
 import { field, requirePermission } from '#lib/server/guard.ts';
 import { clientIp } from '#lib/server/http.ts';
 import {
@@ -21,6 +29,25 @@ import {
   sendGscSync,
   testGsc,
 } from '#lib/server/modules/insights/gsc.ts';
+import {
+  GeoSettingsError,
+  geoEngineSettings,
+  limitMicros,
+  removeGeoEngine,
+  saveCompetitors,
+  saveGeoEngine,
+  saveMonitoring,
+  testGeoEngine,
+} from '#lib/server/modules/insights/geo.ts';
+import { geoEndpoints } from '#lib/server/modules/insights/geo-engines.ts';
+import {
+  currentGeoRun,
+  geoReadiness,
+  GeoRunError,
+  latestGeoRun,
+  requestGeoRun,
+} from '#lib/server/modules/insights/geo-run.ts';
+import { monthOf, monthSpend } from '#lib/server/modules/insights/geo-spend.ts';
 import { googleEndpoints } from '#lib/server/modules/insights/google.ts';
 import {
   INSIGHTS_MANAGE,
@@ -33,6 +60,7 @@ import { InvalidInputError } from '#lib/server/modules/site/values.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
 import {
   encryptionKey,
+  geoEndpointOverride,
   getDatabase,
   getJobs,
   googleEndpointOverride,
@@ -42,12 +70,31 @@ import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 // Settings of the dashboards (chapter 14, "看板"; docs/adr/0055): admins only, and only while
 // the module is on (404 otherwise). The Google service account and Search Console are set up
-// here (docs/adr/0058), GA4 and the AI referral sources too (docs/adr/0059); the monitoring
-// engines get their section with a later 1.1 feature. Nothing the page loads holds a secret.
+// here (docs/adr/0058), GA4 and the AI referral sources too (docs/adr/0059), and the monitoring
+// engines with the frequency and the monthly cost limit of citation monitoring (docs/adr/0060).
+// Nothing the page loads holds a secret.
 export const load: PageServerLoad = async ({ locals }) => {
   const user = requirePermission(locals, INSIGHTS_MANAGE);
+  const db = getDatabase();
+  const now = new Date();
+  const insights = await readInsights(db);
+  const ready = await geoReadiness(db, now);
   return {
-    insights: await readInsights(getDatabase()),
+    insights,
+    geo: {
+      engines: await geoEngineSettings(db),
+      frequencies: [...MONITORING_FREQUENCIES],
+      competitorsMax: COMPETITORS_MAX,
+      competitorLength: COMPETITOR_MAX_LENGTH,
+      limitMax: MONTHLY_LIMIT_MAX,
+      month: monthOf(now),
+      spentMicros: (await monthSpend(db, monthOf(now))).spentMicros,
+      limitMicros: limitMicros(insights),
+      prompts: ready.prompts,
+      problem: ready.problem,
+      running: await currentGeoRun(db, now),
+      latest: await latestGeoRun(db, now),
+    },
     google: await gscSettings(getDatabase()),
     ga4: await ga4Settings(getDatabase()),
     aiSourcesMax: AI_SOURCES_MAX,
@@ -85,6 +132,30 @@ async function google<T>(event: RequestEvent, saved: string, run: (actor: Actor)
     }
     if (!(error instanceof GscError)) throw error;
     return fail(error.code === 'sync_pending' ? 409 : 400, { failed: 'google', error: error.code });
+  }
+}
+
+/** Runs one of the monitoring actions; a refusal becomes a message of the page. */
+async function geo<T>(event: RequestEvent, saved: string, run: (actor: Actor) => Promise<T>) {
+  const user = requirePermission(event.locals, INSIGHTS_MANAGE);
+  try {
+    const result = await run({ id: user.id, ip: clientIp(event) });
+    return { saved, ...(result as object) };
+  } catch (error) {
+    if (error instanceof GoogleRefused) {
+      return fail(400, { failed: 'geo', error: `geo_engine_${error.code}` });
+    }
+    if (error instanceof GeoSettingsError) {
+      return fail(400, { failed: 'geo', error: `geo_${error.code}` });
+    }
+    if (error instanceof GeoRunError) {
+      return fail(error.code === 'run_pending' ? 409 : 400, {
+        failed: 'geo',
+        error: `geo_${error.code}`,
+      });
+    }
+    if (!(error instanceof InvalidInputError)) throw error;
+    return fail(400, { failed: saved, invalid: error.fields });
   }
 }
 
@@ -164,6 +235,64 @@ export const actions: Actions = {
       return fail(400, { failed: 'ai-sources', invalid: error.fields });
     }
   },
+
+  // The monitoring engines (docs/adr/0060): a key, a model and prices each; tested by listing
+  // the engine's models, which costs nothing.
+  geoEngineSave: async (event) => {
+    const form = await event.request.formData();
+    return geo(event, 'geo-engine', async (actor) => {
+      await saveGeoEngine(
+        getDatabase(),
+        {
+          engine: field(form, 'engine'),
+          apiKey: field(form, 'apiKey'),
+          model: field(form, 'model'),
+          input: field(form, 'input'),
+          output: field(form, 'output'),
+          search: field(form, 'search'),
+        },
+        actor,
+        encryptionKey(),
+      );
+    });
+  },
+  geoEngineTest: async (event) => {
+    const form = await event.request.formData();
+    return geo(event, 'geo-engine-test', async () => {
+      const test = await testGeoEngine(getDatabase(), field(form, 'engine'), {
+        encryptionKey: encryptionKey(),
+        endpoints: geoEndpoints(geoEndpointOverride()),
+      });
+      if (!test.ok) throw new GoogleRefused(test.error);
+    });
+  },
+  geoEngineRemove: async (event) => {
+    const form = await event.request.formData();
+    return geo(event, 'geo-engine-removed', (actor) =>
+      removeGeoEngine(getDatabase(), field(form, 'engine'), actor),
+    );
+  },
+  geoMonitoring: async (event) => {
+    const form = await event.request.formData();
+    return geo(event, 'geo-monitoring', async (actor) => {
+      await saveMonitoring(
+        getDatabase(),
+        { frequency: field(form, 'frequency'), monthlyLimit: field(form, 'monthlyLimit') },
+        actor,
+      );
+    });
+  },
+  geoCompetitors: async (event) => {
+    const form = await event.request.formData();
+    return geo(event, 'geo-competitors', async (actor) => {
+      await saveCompetitors(getDatabase(), field(form, 'competitors'), actor);
+    });
+  },
+  // "Monitor now": a run outside the frequency, under the same limit.
+  geoRun: (event) =>
+    geo(event, 'geo-run', async (actor) => {
+      await requestGeoRun(getDatabase(), getJobs(), actor);
+    }),
 
   save: async (event) => {
     const user = requirePermission(event.locals, INSIGHTS_MANAGE);

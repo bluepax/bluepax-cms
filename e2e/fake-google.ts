@@ -24,6 +24,8 @@ export interface FakeGoogle {
   state: {
     /** The account was taken off the property: 403 for everything about it. */
     denied: boolean;
+    /** The list of Search Console properties answers 403: the connection test fails. */
+    sitesDenied: boolean;
     /** Addresses Google has not indexed, with the fields of their index status. */
     notIndexed: Map<string, Record<string, string>>;
     /** How often each kind of request was made. */
@@ -201,6 +203,7 @@ export function createFakeGoogle(options: FakeGoogleOptions): FakeGoogle {
   const property = `${site}/`;
   const state: FakeGoogle['state'] = {
     denied: false,
+    sitesDenied: false,
     notIndexed: new Map(),
     requests: { token: 0, sites: 0, query: 0, sitemaps: 0, inspect: 0, ga4: 0 },
   };
@@ -238,6 +241,7 @@ export function createFakeGoogle(options: FakeGoogleOptions): FakeGoogle {
       const denied = () => send(403, { error: { code: 403, status: 'PERMISSION_DENIED' } });
       if (path === '/google/webmasters/v3/sites') {
         state.requests.sites += 1;
+        if (state.sitesDenied) return denied();
         return send(200, {
           siteEntry: state.denied
             ? []

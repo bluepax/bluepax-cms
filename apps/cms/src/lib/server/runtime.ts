@@ -22,6 +22,7 @@ import {
   BLUEPAX_BACKUPS_DIR,
   BLUEPAX_CLOUDFLARE_IPS_ENDPOINT,
   BLUEPAX_CRAWLER_RANGES_ENDPOINT,
+  BLUEPAX_GEO_ENDPOINT,
   BLUEPAX_GOOGLE_ENDPOINT,
   BLUEPAX_CONFIG_FILE,
   BLUEPAX_IMAGE_CONCURRENCY,
@@ -106,6 +107,11 @@ export function crawlerRangesEndpointOverride(): string | undefined {
 /** BLUEPAX_GOOGLE_ENDPOINT: what stands in for Google in development and tests (docs/adr/0058). */
 export function googleEndpointOverride(): string | undefined {
   return BLUEPAX_GOOGLE_ENDPOINT;
+}
+
+/** BLUEPAX_GEO_ENDPOINT: what stands in for the monitoring engines (docs/adr/0060). */
+export function geoEndpointOverride(): string | undefined {
+  return BLUEPAX_GEO_ENDPOINT;
 }
 
 export function turnstileEndpointOverride(): string | undefined {
@@ -345,6 +351,7 @@ export async function startup(): Promise<void> {
         refreshCrawlerRanges: () =>
           refreshCrawlerRanges(getDatabase(), { endpoint: crawlerRangesEndpointOverride() }),
         googleEndpoint: googleEndpointOverride(),
+        geoEndpoint: geoEndpointOverride(),
       });
     }
     stopOnShutdown();

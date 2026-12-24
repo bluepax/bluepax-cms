@@ -1,0 +1,1335 @@
+// Citation monitoring (docs/spec/README.md chapter 14, "引用监测"; docs/adr/0060): the four
+// engine adapters, the verdict on an answer, the question library, the engines' settings, the
+// monthly cost limit, a run from start to end, the panel's numbers, the clean-up and the
+// system status. The engines are stand-ins: a `fetch` that answers like each of them, or
+// adapters put in their place; nothing leaves the machine and nothing is spent. The parts
+// with a database need PostgreSQL (TEST_DATABASE_URL).
+import { fileURLToPath } from 'node:url';
+import {
+  createDatabase,
+  createPool,
+  migrationSets,
+  runMigrations,
+  schema,
+  type Database,
+} from '@bluepax/db';
+import { freshTestDatabase } from '@bluepax/db/testing';
+import { configFromPreset } from '@bluepax/presets';
+import { asc, eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  DATA_SOURCE_NAMES,
+  formatUsd,
+  GEO_ENGINE_INFO,
+  GEO_ENGINES,
+  GEO_LIMITS,
+  geoCeilingMicros,
+  geoCostMicros,
+  type GeoEngineKey,
+} from '#lib/insights.ts';
+import { initializeInstance, updateInstanceConfig } from '../../instance.ts';
+import { migrationSetNames, registry } from '../../modules.ts';
+import { parseEncryptionKey } from '../../security/crypto.ts';
+import { InvalidInputError } from '../site/values.ts';
+import {
+  GEO_ENGINE_ADAPTERS,
+  geoEndpoints,
+  geoErrorOf,
+  type GeoAskResult,
+  type GeoEngine,
+  type GeoError,
+  type GeoQuestion,
+  type GeoUsage,
+} from './geo-engines.ts';
+import { judgeAnswer, mentionedTerms, storedCitations } from './geo-judge.ts';
+import { addPrompt, deletePrompt, listPrompts, PromptError, updatePrompt } from './geo-prompts.ts';
+import { citationReport, promptDetail } from './geo-report.ts';
+import {
+  cleanupGeoData,
+  currentGeoRun,
+  GEO_RUN_STALE_MS,
+  GEO_SOURCE,
+  GeoRunError,
+  geoReadiness,
+  geoRunDue,
+  latestGeoRun,
+  requestGeoRun,
+  runGeoMonitor,
+} from './geo-run.ts';
+import { dropReservations, fits, monthOf, monthSpend, reserve, settle } from './geo-spend.ts';
+import {
+  activeEngines,
+  GEO_KEY,
+  geoEngineSettings,
+  GeoSettingsError,
+  removeGeoEngine,
+  saveCompetitors,
+  saveGeoEngine,
+  saveMonitoring,
+  storedGeo,
+  testGeoEngine,
+} from './geo.ts';
+import { dataSourcesCheck } from './sources.ts';
+
+const baseUrl = process.env.TEST_DATABASE_URL;
+const migrations = fileURLToPath(
+  new URL('../../../../../../../packages/db/migrations', import.meta.url),
+);
+const encryptionKey = parseEncryptionKey(Buffer.alloc(32, 9).toString('base64'));
+const endpoints = geoEndpoints('http://engines.test');
+const DAY = 86_400_000;
+
+type Body = Record<string, unknown>;
+interface Seen {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: Body | null;
+  redirect: string | undefined;
+}
+
+/** A `fetch` that records what it is asked and answers with what the test hands it. */
+function fakeFetch(answer: (seen: Seen) => Response | Promise<Response>) {
+  const calls: Seen[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    const seen: Seen = {
+      url: String(input),
+      method: init?.method ?? 'GET',
+      headers: Object.fromEntries(
+        Object.entries(init?.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]),
+      ),
+      body: init?.body ? (JSON.parse(String(init.body)) as Body) : null,
+      redirect: init?.redirect,
+    };
+    calls.push(seen);
+    return answer(seen);
+  };
+  return { calls, fetch: fetcher };
+}
+
+const question: GeoQuestion = { text: 'Who makes good pumps?', model: 'model-x', country: 'DE' };
+const ask = (engine: GeoEngineKey, body: unknown, status = 200, q = question) => {
+  const fake = fakeFetch(() => Response.json(body, { status }));
+  return GEO_ENGINE_ADAPTERS[engine]
+    .ask({ apiKey: 'key-123456', endpoint: endpoints[engine], fetch: fake.fetch }, q)
+    .then((result) => ({ result, call: fake.calls[0]! }));
+};
+
+describe('the monitoring engines', () => {
+  it('asks the real hosts unless a stand-in is named', () => {
+    expect(geoEndpoints()).toEqual({
+      openai: 'https://api.openai.com/v1',
+      anthropic: 'https://api.anthropic.com/v1',
+      perplexity: 'https://api.perplexity.ai/v1',
+      gemini: 'https://generativelanguage.googleapis.com/v1beta',
+    });
+    expect(geoEndpoints('http://127.0.0.1:4177/engines/')).toEqual({
+      openai: 'http://127.0.0.1:4177/engines/openai/v1',
+      anthropic: 'http://127.0.0.1:4177/engines/anthropic/v1',
+      perplexity: 'http://127.0.0.1:4177/engines/perplexity/v1',
+      gemini: 'http://127.0.0.1:4177/engines/gemini/v1beta',
+    });
+    for (const engine of GEO_ENGINES) {
+      expect(geoEndpoints()[engine]).toContain(GEO_ENGINE_INFO[engine].host);
+    }
+  });
+
+  it('asks OpenAI through the Responses API with web search required', async () => {
+    const { result, call } = await ask('openai', {
+      output: [
+        { type: 'web_search_call', action: { type: 'search' } },
+        { type: 'web_search_call', action: { type: 'open_page' } },
+        {
+          type: 'message',
+          content: [
+            {
+              type: 'output_text',
+              text: 'Acme makes pumps.',
+              annotations: [
+                { type: 'url_citation', url: 'https://www.acme.example/pumps', title: 'Pumps' },
+                { type: 'url_citation', url: 'https://www.acme.example/pumps', title: 'Again' },
+                { type: 'url_citation', url: 'javascript:alert(1)', title: 'No' },
+                { type: 'file_citation', url: 'https://files.example/a' },
+              ],
+            },
+          ],
+        },
+      ],
+      usage: { input_tokens: 1000, output_tokens: 200 },
+    });
+    expect(call).toMatchObject({
+      url: 'http://engines.test/openai/v1/responses',
+      method: 'POST',
+      redirect: 'error',
+      headers: { authorization: 'Bearer key-123456', 'content-type': 'application/json' },
+      body: {
+        model: 'model-x',
+        input: 'Who makes good pumps?',
+        tool_choice: 'required',
+        tools: [{ type: 'web_search', user_location: { type: 'approximate', country: 'DE' } }],
+      },
+    });
+    expect(call.body!.max_output_tokens).toBe(GEO_LIMITS.ceilingOutputTokens);
+    expect(result).toEqual({
+      ok: true,
+      answer: {
+        text: 'Acme makes pumps.',
+        citations: [{ url: 'https://www.acme.example/pumps', title: 'Pumps' }],
+        // Opening a page is not a billed search.
+        usage: { inputTokens: 1000, outputTokens: 200, searches: 1, costUsd: null },
+      },
+    });
+  });
+
+  it('asks Anthropic through the Messages API with the web search tool', async () => {
+    const { result, call } = await ask('anthropic', {
+      content: [
+        { type: 'server_tool_use', name: 'web_search' },
+        { type: 'web_search_tool_result', content: [] },
+        { type: 'text', text: 'Acme ' },
+        {
+          type: 'text',
+          text: 'is known for pumps.',
+          citations: [
+            { type: 'web_search_result_location', url: 'https://acme.example/', title: 'Acme' },
+            { type: 'char_location', url: 'https://ignored.example/' },
+          ],
+        },
+      ],
+      stop_reason: 'end_turn',
+      usage: {
+        input_tokens: 5000,
+        output_tokens: 300,
+        server_tool_use: { web_search_requests: 2 },
+      },
+    });
+    expect(call).toMatchObject({
+      url: 'http://engines.test/anthropic/v1/messages',
+      headers: { 'x-api-key': 'key-123456' },
+      body: {
+        model: 'model-x',
+        max_tokens: GEO_LIMITS.ceilingOutputTokens,
+        messages: [{ role: 'user', content: 'Who makes good pumps?' }],
+        tools: [
+          {
+            type: 'web_search_20250305',
+            name: 'web_search',
+            user_location: { type: 'approximate', country: 'DE' },
+          },
+        ],
+      },
+    });
+    expect(call.headers['anthropic-version']).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(call.headers.authorization).toBeUndefined();
+    expect(result).toEqual({
+      ok: true,
+      answer: {
+        text: 'Acme is known for pumps.',
+        citations: [{ url: 'https://acme.example/', title: 'Acme' }],
+        usage: { inputTokens: 5000, outputTokens: 300, searches: 2, costUsd: null },
+      },
+    });
+
+    // A refusal was billed and holds nothing to judge.
+    const refused = await ask('anthropic', {
+      content: [{ type: 'text', text: 'I cannot help with that.' }],
+      stop_reason: 'refusal',
+      usage: { input_tokens: 40, output_tokens: 8 },
+    });
+    expect(refused.result).toEqual({
+      ok: false,
+      error: 'no_answer',
+      usage: { inputTokens: 40, outputTokens: 8, searches: 0, costUsd: null },
+    });
+  });
+
+  it('asks Perplexity through the Agent API and takes the cost it names', async () => {
+    const body = {
+      output: [
+        {
+          type: 'search_results',
+          results: [
+            { id: 1, url: 'https://acme.example/a', title: 'A' },
+            { id: 2, url: 'https://other.example/b', title: 'B' },
+            { id: 3, url: 'https://unused.example/c', title: 'C' },
+          ],
+        },
+        {
+          type: 'message',
+          content: [{ type: 'output_text', text: 'Acme [1] and others [web:2].' }],
+        },
+      ],
+      usage: {
+        input_tokens: 900,
+        output_tokens: 120,
+        tool_calls_details: { search_web: { invocation: 3 } },
+        cost: { total_cost: 0.0123 },
+      },
+    };
+    const { result, call } = await ask('perplexity', body, 200, { ...question, model: 'fast' });
+    expect(call).toMatchObject({
+      url: 'http://engines.test/perplexity/v1/agent',
+      headers: { authorization: 'Bearer key-123456' },
+      body: {
+        effort: 'fast',
+        input: 'Who makes good pumps?',
+        tools: [{ type: 'web_search', user_location: { country: 'DE' } }],
+      },
+    });
+    expect(call.body).not.toHaveProperty('model');
+    expect(result).toEqual({
+      ok: true,
+      answer: {
+        text: 'Acme [1] and others [web:2].',
+        // Only the sources the answer points at.
+        citations: [
+          { url: 'https://acme.example/a', title: 'A' },
+          { url: 'https://other.example/b', title: 'B' },
+        ],
+        usage: { inputTokens: 900, outputTokens: 120, searches: 3, costUsd: 0.0123 },
+      },
+    });
+
+    // A `provider/model` names a model; an answer without markers rests on every source; no
+    // country, no location.
+    const named = await ask(
+      'perplexity',
+      {
+        ...body,
+        output: [
+          body.output[0],
+          { type: 'message', content: [{ type: 'output_text', text: 'Yes.' }] },
+        ],
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+      200,
+      { text: 'Q', model: 'openai/gpt-x', country: '' },
+    );
+    expect(named.call.body).toMatchObject({
+      model: 'openai/gpt-x',
+      tools: [{ type: 'web_search' }],
+    });
+    expect(named.call.body).not.toHaveProperty('effort');
+    expect(JSON.stringify(named.call.body)).not.toContain('user_location');
+    expect(named.result).toMatchObject({
+      ok: true,
+      answer: {
+        citations: [{ title: 'A' }, { title: 'B' }, { title: 'C' }],
+        usage: { costUsd: null },
+      },
+    });
+  });
+
+  it('asks Gemini through the Interactions API with Google Search', async () => {
+    const { result, call } = await ask('gemini', {
+      steps: [
+        { type: 'google_search_call' },
+        {
+          type: 'model_output',
+          content: [
+            {
+              type: 'text',
+              text: 'Acme.',
+              annotations: [{ type: 'url_citation', url: 'https://acme.example/x', title: 'X' }],
+            },
+          ],
+        },
+      ],
+      usage: {
+        total_input_tokens: 100,
+        total_tool_use_tokens: 2000,
+        total_output_tokens: 50,
+        total_thought_tokens: 30,
+        grounding_tool_count: [
+          { type: 'google_search', count: 2 },
+          { type: 'google_maps', count: 9 },
+        ],
+      },
+    });
+    expect(call).toMatchObject({
+      url: 'http://engines.test/gemini/v1beta/interactions',
+      headers: { 'x-goog-api-key': 'key-123456' },
+      body: {
+        model: 'model-x',
+        input: 'Who makes good pumps?',
+        tools: [{ type: 'google_search' }],
+      },
+    });
+    // The key never travels in the address.
+    expect(call.url).not.toContain('key-123456');
+    expect(result).toEqual({
+      ok: true,
+      answer: {
+        text: 'Acme.',
+        citations: [{ url: 'https://acme.example/x', title: 'X' }],
+        usage: { inputTokens: 2100, outputTokens: 80, searches: 2, costUsd: null },
+      },
+    });
+  });
+
+  it('tells an empty answer, a refusal by the engine and a network failure apart', async () => {
+    for (const engine of GEO_ENGINES) {
+      const empty = await ask(engine, { output: [], content: [], steps: [], usage: {} });
+      expect(empty.result, engine).toMatchObject({ ok: false, error: 'no_answer' });
+      expect((await ask(engine, { error: { message: 'no' } }, 401)).result, engine).toEqual({
+        ok: false,
+        error: 'auth_failed',
+      });
+      expect((await ask(engine, [1, 2])).result, engine).toEqual({
+        ok: false,
+        error: 'invalid_response',
+      });
+      const ctx = { apiKey: 'key-123456', endpoint: endpoints[engine] };
+      const late: typeof fetch = async () => {
+        throw new DOMException('too late', 'TimeoutError');
+      };
+      const down: typeof fetch = async () => {
+        throw new TypeError('fetch failed');
+      };
+      const adapter = GEO_ENGINE_ADAPTERS[engine];
+      expect(await adapter.ask({ ...ctx, fetch: late }, question)).toEqual({
+        ok: false,
+        error: 'timeout',
+      });
+      expect(await adapter.ask({ ...ctx, fetch: down }, question)).toEqual({
+        ok: false,
+        error: 'unreachable',
+      });
+    }
+  });
+
+  it('sorts the refusals of the four engines into the same few reasons', () => {
+    const cases: [number, unknown, GeoError][] = [
+      [401, { error: { code: 'invalid_api_key' } }, 'auth_failed'],
+      [
+        400,
+        { error: { status: 'INVALID_ARGUMENT', message: 'API key not valid.' } },
+        'auth_failed',
+      ],
+      [
+        400,
+        { error: { status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } },
+        'auth_failed',
+      ],
+      [402, {}, 'billing'],
+      [429, { error: { code: 'insufficient_quota' } }, 'billing'],
+      [400, { error: { type: 'billing_error', message: 'credit balance is too low' } }, 'billing'],
+      [429, { error: { code: 'rate_limit_exceeded' } }, 'rate_limited'],
+      [429, { error: { status: 'RESOURCE_EXHAUSTED' } }, 'rate_limited'],
+      [403, { error: { type: 'permission_error' } }, 'permission_denied'],
+      [404, { error: { type: 'not_found_error' } }, 'model_not_found'],
+      [400, { error: { code: 'model_not_found' } }, 'model_not_found'],
+      [400, { error: { message: 'max_tokens too large' } }, 'invalid_request'],
+      [500, {}, 'unavailable'],
+      [503, { error: { type: 'overloaded_error' } }, 'unavailable'],
+      [529, null, 'unavailable'],
+      [408, {}, 'unavailable'],
+      [302, {}, 'invalid_response'],
+    ];
+    for (const [status, body, expected] of cases) {
+      expect(geoErrorOf(status, body), `${status} ${JSON.stringify(body)}`).toBe(expected);
+    }
+  });
+
+  it('tests a key by listing the models, which costs nothing', async () => {
+    for (const engine of GEO_ENGINES) {
+      const fake = fakeFetch(() => Response.json({ data: [] }));
+      const ctx = { apiKey: 'key-123456', endpoint: endpoints[engine], fetch: fake.fetch };
+      expect(await GEO_ENGINE_ADAPTERS[engine].test(ctx)).toEqual({ ok: true });
+      expect(fake.calls).toHaveLength(1);
+      expect(fake.calls[0]).toMatchObject({ method: 'GET', body: null, redirect: 'error' });
+      expect(fake.calls[0]!.url).toBe(`${endpoints[engine]}/models`);
+      expect(JSON.stringify(fake.calls[0]!.headers)).toContain('key-123456');
+
+      const refused = fakeFetch(() => Response.json({ error: {} }, { status: 401 }));
+      expect(await GEO_ENGINE_ADAPTERS[engine].test({ ...ctx, fetch: refused.fetch })).toEqual({
+        ok: false,
+        error: 'auth_failed',
+      });
+    }
+    // A restricted OpenAI key may ask without being allowed to list models.
+    const restricted = fakeFetch(() => Response.json({ error: {} }, { status: 403 }));
+    const ctx = { apiKey: 'key-123456', fetch: restricted.fetch };
+    expect(await GEO_ENGINE_ADAPTERS.openai.test({ ...ctx, endpoint: endpoints.openai })).toEqual({
+      ok: true,
+    });
+    expect(
+      await GEO_ENGINE_ADAPTERS.anthropic.test({ ...ctx, endpoint: endpoints.anthropic }),
+    ).toEqual({ ok: false, error: 'permission_denied' });
+  });
+});
+
+describe('the verdict on an answer', () => {
+  it('finds terms as whole words, whatever the case and the width of the letters', () => {
+    const terms = ['Acme', 'Blue Pax', 'C++', '安科', 'R2-D2'];
+    expect(mentionedTerms('We like ACME and blue pax.', terms)).toEqual(['Acme', 'Blue Pax']);
+    expect(mentionedTerms('Acmeology and Macme are not it.', terms)).toEqual([]);
+    expect(mentionedTerms('Ａｃｍｅ in full-width letters', terms)).toEqual(['Acme']);
+    // Next to Chinese there is no space to look for.
+    expect(mentionedTerms('推荐Acme的产品，也有人选安科阀门。', terms)).toEqual(['Acme', '安科']);
+    expect(mentionedTerms('Written in C++, built by R2-D2.', terms)).toEqual(['C++', 'R2-D2']);
+    expect(mentionedTerms('Acme2 and xR2-D2', terms)).toEqual([]);
+    expect(mentionedTerms('anything', ['', '  '])).toEqual([]);
+  });
+
+  it('counts a link as the site only on the site’s own host or below it', () => {
+    const judge = (links: string[], text = 'Acme and Rival Co are named.') =>
+      judgeAnswer(
+        text,
+        links.map((url) => ({ url, title: '' })),
+        {
+          brandTerms: ['Acme'],
+          competitors: ['Rival Co', 'Nobody Inc'],
+          siteUrl: 'https://www.acme.example',
+        },
+      );
+    expect(judge(['https://acme.example/pumps'])).toMatchObject({
+      mentioned: true,
+      cited: true,
+      competitors: ['Rival Co'],
+    });
+    expect(judge(['https://WWW.ACME.example./x']).cited).toBe(true);
+    expect(judge(['https://shop.acme.example/x']).cited).toBe(true);
+    expect(judge(['https://notacme.example/', 'https://acme.example.evil.test/']).cited).toBe(
+      false,
+    );
+    expect(judge(['https://other.example/?u=https://acme.example/']).cited).toBe(false);
+    expect(judge([], 'Nothing relevant.')).toEqual({
+      mentioned: false,
+      cited: false,
+      competitors: [],
+      citations: [],
+    });
+  });
+
+  it('keeps web links only, each once, with their host', () => {
+    expect(
+      storedCitations([
+        { url: 'https://www.a.example/x', title: 'X' },
+        { url: 'https://www.a.example/x', title: 'X again' },
+        { url: 'ftp://files.example/x', title: 'no' },
+        { url: 'not a url', title: 'no' },
+        { url: 'http://B.example/', title: '' },
+      ]),
+    ).toEqual([
+      { url: 'https://www.a.example/x', title: 'X', host: 'a.example' },
+      { url: 'http://B.example/', title: '', host: 'b.example' },
+    ]);
+    const many = Array.from({ length: 80 }, (_, i) => ({
+      url: `https://a.example/${i}`,
+      title: '',
+    }));
+    expect(storedCitations(many)).toHaveLength(GEO_LIMITS.citations);
+  });
+});
+
+describe('the cost estimate', () => {
+  it('counts tokens per million and searches per thousand, rounded up', () => {
+    const prices = { input: 0.1, output: 0.5, search: 10 };
+    expect(geoCostMicros(prices, { inputTokens: 1000, outputTokens: 200, searches: 1 })).toBe(
+      10_200,
+    );
+    expect(geoCostMicros(prices, { inputTokens: 1, outputTokens: 0, searches: 0 })).toBe(1);
+    expect(geoCostMicros(prices, { inputTokens: 0, outputTokens: 0, searches: 0 })).toBe(0);
+    // What is reserved: 5 searches, 60,000 tokens in, 4,096 out.
+    expect(geoCeilingMicros(prices)).toBe(6000 + 2048 + 50_000);
+    expect(formatUsd(0)).toBe('0.00');
+    expect(formatUsd(1)).toBe('0.01');
+    expect(formatUsd(58_048)).toBe('0.06');
+    expect(formatUsd(20_000_000)).toBe('20.00');
+    expect(monthOf(new Date('2026-12-31T23:59:59Z'))).toBe('2026-12');
+    expect(monthOf(new Date('2027-01-01T00:00:00Z'))).toBe('2027-01');
+    expect(DATA_SOURCE_NAMES[GEO_SOURCE]).toBe('AI citation monitoring');
+  });
+});
+
+/** What a stand-in engine does with a question. */
+type Script = (question: GeoQuestion, call: number) => GeoAskResult | Promise<GeoAskResult>;
+const USAGE: GeoUsage = { inputTokens: 1000, outputTokens: 200, searches: 1, costUsd: null };
+const says = (text: string, urls: string[] = [], usage = USAGE): GeoAskResult => ({
+  ok: true,
+  answer: { text, citations: urls.map((url) => ({ url, title: '' })), usage },
+});
+
+describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 }, () => {
+  let pool: ReturnType<typeof createPool>;
+  let db: Database;
+  let admin: { id: string; ip: string };
+  const jobs = { sent: [] as unknown[], send: async () => null as string | null };
+  jobs.send = async (...args: unknown[]) => {
+    jobs.sent.push(args);
+    return 'job';
+  };
+  /** How often each stand-in engine was asked, and what it answers. */
+  let calls: Record<GeoEngineKey, number>;
+  let scripts: Partial<Record<GeoEngineKey, Script>>;
+  const standIn = (key: GeoEngineKey): GeoEngine => ({
+    key,
+    test: async () => ({ ok: true }),
+    ask: async (_ctx, q) => {
+      calls[key] += 1;
+      return (scripts[key] ?? (() => says('Nothing to see.')))(q, calls[key]);
+    },
+  });
+  const adapters: Record<GeoEngineKey, GeoEngine> = {
+    openai: standIn('openai'),
+    anthropic: standIn('anthropic'),
+    perplexity: standIn('perplexity'),
+    gemini: standIn('gemini'),
+  };
+  const services = { encryptionKey, endpoints, adapters };
+  const run = (data: { runId?: string } = {}, now = new Date()) =>
+    runGeoMonitor(
+      { db, encryptionKey, endpoints, adapters, now: () => now, wait: async () => {} },
+      data,
+    );
+  const engine = async (key: GeoEngineKey, prices: Partial<Record<string, string>> = {}) => {
+    await saveGeoEngine(
+      db,
+      {
+        engine: key,
+        apiKey: `secret-${key}-0001`,
+        model: '',
+        input: '',
+        output: '',
+        search: '',
+        ...prices,
+      },
+      admin,
+      encryptionKey,
+    );
+    await testGeoEngine(db, key, services);
+  };
+  const limit = (monthlyLimit: string, frequency = 'weekly') =>
+    saveMonitoring(db, { frequency, monthlyLimit }, admin);
+  const prompts = async (...texts: string[]) => {
+    for (const text of texts) await addPrompt(db, text, admin);
+  };
+  const audits = async (prefix = 'insights.geo') =>
+    (
+      await db
+        .select({ action: schema.auditLog.action, details: schema.auditLog.details })
+        .from(schema.auditLog)
+        .where(sql`${schema.auditLog.action} like ${`${prefix}%`}`)
+        .orderBy(schema.auditLog.id)
+    ).map((row) => row);
+  const results = () => db.select().from(schema.geoResults).orderBy(asc(schema.geoResults.id));
+  const refusal = (promise: Promise<unknown>) =>
+    promise.then(
+      () => null,
+      (error: unknown) =>
+        error instanceof GeoRunError ||
+        error instanceof GeoSettingsError ||
+        error instanceof PromptError
+          ? error.code
+          : error instanceof InvalidInputError
+            ? error.fields
+            : Promise.reject(error),
+    );
+  const OPENAI_CEILING = geoCeilingMicros(GEO_ENGINE_INFO.openai.prices);
+
+  beforeAll(async () => {
+    pool = createPool(await freshTestDatabase(baseUrl!, 'geo'), 6);
+    await runMigrations(pool, migrationSets(migrations, migrationSetNames()));
+    db = createDatabase(pool);
+    const config = configFromPreset({
+      type: 'corporate',
+      name: 'Acme',
+      contentLanguages: ['en'],
+      primaryLanguage: 'en',
+      adminLocale: 'en',
+      frontendBaseUrl: 'https://www.acme.example',
+    });
+    const { adminId } = await initializeInstance(db, config, {
+      registry,
+      source: 'wizard',
+      admin: {
+        email: 'owner@example.com',
+        displayName: 'Owner',
+        password: 'a long enough password',
+        locale: 'en',
+      },
+    });
+    admin = { id: adminId!, ip: '203.0.113.7' };
+    await db.transaction((tx) =>
+      updateInstanceConfig(tx, (config) => ({
+        ...config,
+        site: { ...config.site, brandTerms: ['Acme'] },
+      })),
+    );
+  }, 60_000);
+
+  afterAll(async () => {
+    await pool?.end();
+  });
+
+  beforeEach(async () => {
+    calls = { openai: 0, anthropic: 0, perplexity: 0, gemini: 0 };
+    scripts = {};
+    jobs.sent = [];
+    await db.delete(schema.geoRuns);
+    await db.delete(schema.geoPrompts);
+    await db.delete(schema.geoSpend);
+    await db.delete(schema.settings).where(eq(schema.settings.key, GEO_KEY));
+    await db.delete(schema.auditLog);
+    await db.transaction((tx) =>
+      updateInstanceConfig(tx, (config) => ({
+        ...config,
+        insights: {
+          ...config.insights,
+          competitors: [],
+          defaultCountry: '',
+          monitoring: { frequency: 'weekly', monthlyLimit: null },
+        },
+      })),
+    );
+  });
+
+  it('keeps a question library of one-line questions, each once, and audits every change', async () => {
+    const first = await addPrompt(db, '  Who makes\n good   pumps? ', admin);
+    expect(first).toMatchObject({ text: 'Who makes good pumps?', enabled: true });
+    expect(await refusal(addPrompt(db, 'who makes good PUMPS?', admin))).toBe('duplicate');
+    expect(await refusal(addPrompt(db, '   ', admin))).toBe('empty');
+    expect(await refusal(addPrompt(db, 'x'.repeat(GEO_LIMITS.promptLength + 1), admin))).toBe(
+      'too_long',
+    );
+    // Characters, not bytes: 300 Chinese characters fit.
+    const long = await addPrompt(db, '泵'.repeat(GEO_LIMITS.promptLength), admin);
+
+    expect(
+      await updatePrompt(db, first.id, { text: 'Who makes the best pumps?' }, admin),
+    ).toMatchObject({ text: 'Who makes the best pumps?' });
+    expect(await refusal(updatePrompt(db, first.id, { text: long.text }, admin))).toBe('duplicate');
+    expect(await updatePrompt(db, first.id, { enabled: false }, admin)).toMatchObject({
+      enabled: false,
+    });
+    // Nothing changed: nothing audited.
+    await updatePrompt(db, first.id, { enabled: false }, admin);
+    await updatePrompt(db, first.id, { enabled: true }, admin);
+    await deletePrompt(db, long.id, admin);
+    expect(await refusal(deletePrompt(db, long.id, admin))).toBe('not_found');
+    expect(await refusal(updatePrompt(db, 'not-an-id', { enabled: true }, admin))).toBe(
+      'not_found',
+    );
+    expect((await listPrompts(db)).map((p) => p.text)).toEqual(['Who makes the best pumps?']);
+    expect((await audits('insights.geo_prompt')).map((a) => (a.details as Body).change)).toEqual([
+      'add',
+      'add',
+      'edit',
+      'pause',
+      'resume',
+      'delete',
+    ]);
+
+    for (let i = 1; i < GEO_LIMITS.prompts; i += 1) await addPrompt(db, `Question ${i}`, admin);
+    expect(await listPrompts(db)).toHaveLength(GEO_LIMITS.prompts);
+    expect(await refusal(addPrompt(db, 'One too many', admin))).toBe('too_many');
+  });
+
+  it('stores an engine’s key encrypted and asks it only after its test passed', async () => {
+    const save = (input: Partial<Parameters<typeof saveGeoEngine>[1]>) =>
+      saveGeoEngine(
+        db,
+        { engine: 'openai', apiKey: '', model: '', input: '', output: '', search: '', ...input },
+        admin,
+        encryptionKey,
+      );
+    expect(await refusal(save({ engine: 'bing', apiKey: 'sk-12345678' }))).toBe('unknown_engine');
+    expect(await refusal(save({}))).toBe('key_required');
+    expect(await refusal(save({ apiKey: 'short' }))).toBe('invalid_key');
+    expect(await refusal(save({ apiKey: 'has a space in it' }))).toBe('invalid_key');
+    expect(await refusal(save({ apiKey: 'sk-12345678', model: 'bad model!' }))).toBe(
+      'invalid_model',
+    );
+    expect(await refusal(save({ apiKey: 'sk-12345678', input: '-1' }))).toBe('invalid_prices');
+    expect(await refusal(save({ apiKey: 'sk-12345678', search: 'ten' }))).toBe('invalid_prices');
+    expect(await refusal(testGeoEngine(db, 'openai', services))).toBe('no_key');
+
+    await save({ apiKey: ' sk-live-secret-ABCD ' });
+    const stored = (await storedGeo(db)).engines.openai!;
+    expect(stored).toMatchObject({
+      keyTail: 'ABCD',
+      model: GEO_ENGINE_INFO.openai.model,
+      prices: GEO_ENGINE_INFO.openai.prices,
+      testedAt: null,
+    });
+    expect(JSON.stringify(stored)).not.toContain('sk-live-secret');
+    expect(JSON.stringify(await geoEngineSettings(db))).not.toContain('secret');
+    expect(JSON.stringify(await audits())).not.toContain('sk-live');
+    expect(await activeEngines(db, encryptionKey)).toEqual([]);
+    expect((await geoReadiness(db)).problem).toBe('no_engine');
+
+    // A test that fails keeps the engine out and remembers why.
+    const failing = {
+      ...adapters,
+      openai: {
+        ...adapters.openai,
+        test: async () => ({ ok: false as const, error: 'auth_failed' as const }),
+      },
+    };
+    expect(await testGeoEngine(db, 'openai', { ...services, adapters: failing })).toEqual({
+      ok: false,
+      error: 'auth_failed',
+    });
+    expect((await storedGeo(db)).engines.openai).toMatchObject({
+      testedAt: null,
+      testError: 'auth_failed',
+    });
+    expect((await storedGeo(db)).configuredAt).toBeNull();
+
+    expect(await testGeoEngine(db, 'openai', services)).toEqual({ ok: true });
+    expect(await activeEngines(db, encryptionKey)).toEqual([
+      {
+        key: 'openai',
+        apiKey: 'sk-live-secret-ABCD',
+        model: GEO_ENGINE_INFO.openai.model,
+        prices: GEO_ENGINE_INFO.openai.prices,
+        ceilingMicros: OPENAI_CEILING,
+      },
+    ]);
+    expect((await storedGeo(db)).configuredAt).not.toBeNull();
+    // With another encryption key the stored key cannot be read: the engine is left out.
+    expect(
+      await activeEngines(db, parseEncryptionKey(Buffer.alloc(32, 1).toString('base64'))),
+    ).toEqual([]);
+
+    // Another model or other prices keep the key and its test; a new key has to be tested again.
+    await save({ model: 'gpt-next', input: '0.2', output: '', search: '12.5' });
+    expect((await storedGeo(db)).engines.openai).toMatchObject({
+      keyTail: 'ABCD',
+      model: 'gpt-next',
+      prices: { input: 0.2, output: GEO_ENGINE_INFO.openai.prices.output, search: 12.5 },
+    });
+    expect((await activeEngines(db, encryptionKey))[0]).toMatchObject({ model: 'gpt-next' });
+    await save({ apiKey: 'sk-another-key-WXYZ' });
+    expect((await storedGeo(db)).engines.openai).toMatchObject({ keyTail: 'WXYZ', testedAt: null });
+    expect(await activeEngines(db, encryptionKey)).toEqual([]);
+
+    await removeGeoEngine(db, 'openai', admin);
+    expect((await storedGeo(db)).engines.openai).toBeUndefined();
+    expect((await audits('insights.geo_engine')).map((a) => a.action)).toEqual([
+      'insights.geo_engine',
+      'insights.geo_engine',
+      'insights.geo_engine',
+      'insights.geo_engine_remove',
+    ]);
+  });
+
+  it('saves the frequency, the limit and the competitor terms as instance configuration', async () => {
+    expect(await limit('20', 'biweekly')).toEqual({ frequency: 'biweekly', monthlyLimit: 20 });
+    expect(await limit('$12.345')).toEqual({ frequency: 'weekly', monthlyLimit: 12.35 });
+    expect(await limit('')).toEqual({ frequency: 'weekly', monthlyLimit: null });
+    expect(await refusal(limit('5', 'daily'))).toEqual(['frequency']);
+    expect(await refusal(limit('-5'))).toEqual(['monthlyLimit']);
+    expect(await refusal(limit('lots'))).toEqual(['monthlyLimit']);
+    expect(await refusal(limit('10001'))).toEqual(['monthlyLimit']);
+
+    expect(await saveCompetitors(db, 'Rival Co\n\n  Other   Inc \nrival co', admin)).toEqual([
+      'Rival Co',
+      'Other Inc',
+    ]);
+    const tooMany = Array.from({ length: 21 }, (_, i) => `Competitor ${i}`).join('\n');
+    expect(await refusal(saveCompetitors(db, tooMany, admin))).toEqual(['competitors']);
+    expect(await refusal(saveCompetitors(db, 'x'.repeat(101), admin))).toEqual(['competitors']);
+    expect((await audits('insights.update')).length).toBeGreaterThan(0);
+  });
+
+  it('never lets reservations pass the limit, however many arrive at once', async () => {
+    const month = '2026-12';
+    const granted = await Promise.all(Array.from({ length: 20 }, () => reserve(db, month, 10, 55)));
+    expect(granted.filter(Boolean)).toHaveLength(5);
+    expect(await monthSpend(db, month)).toMatchObject({ spentMicros: 0, reservedMicros: 50 });
+    expect(await fits(db, month, 5, 55)).toBe(true);
+    expect(await fits(db, month, 6, 55)).toBe(false);
+
+    // Settling gives the reservation back and counts what was really spent.
+    await settle(db, month, 10, 4);
+    await settle(db, month, 10, 0);
+    expect(await monthSpend(db, month)).toMatchObject({ spentMicros: 4, reservedMicros: 30 });
+    // What a broken run left reserved goes when the next one starts.
+    await dropReservations(db);
+    expect(await monthSpend(db, month)).toMatchObject({ spentMicros: 4, reservedMicros: 0 });
+    // Another month starts at nothing.
+    expect(await reserve(db, '2027-01', 55, 55)).toBe(true);
+    expect(await reserve(db, month, 52, 55)).toBe(false);
+    expect(await reserve(db, month, 51, 55)).toBe(true);
+  });
+
+  it('does not run without an engine, a question and a limit', async () => {
+    const manual = () => refusal(requestGeoRun(db, jobs, admin));
+    expect(await manual()).toBe('no_engine');
+    expect(await run()).toEqual({ status: 'skipped', reason: 'no_engine' });
+    await engine('openai');
+    expect(await manual()).toBe('no_prompts');
+    const [paused] = [await addPrompt(db, 'Paused question', admin)];
+    await updatePrompt(db, paused!.id, { enabled: false }, admin);
+    expect(await manual()).toBe('no_prompts');
+    await prompts('Who makes good pumps?');
+    // Chapter 25: no call without a monthly limit.
+    expect(await manual()).toBe('no_limit');
+    expect(await run()).toEqual({ status: 'skipped', reason: 'no_limit' });
+    // A limit below one question's reservation is a limit already reached.
+    await limit('0.05');
+    expect(await manual()).toBe('limit_reached');
+    expect(await run()).toEqual({ status: 'skipped', reason: 'limit_reached' });
+    expect(calls.openai).toBe(0);
+    expect(jobs.sent).toEqual([]);
+    expect(await db.select().from(schema.geoRuns)).toEqual([]);
+
+    await limit('1');
+    const id = await requestGeoRun(db, jobs, admin);
+    expect(jobs.sent).toEqual([['geo-monitor', { runId: id }]]);
+    expect(await currentGeoRun(db)).toMatchObject({ id, status: 'queued', source: 'manual' });
+    expect(await manual()).toBe('run_pending');
+    expect(await run()).toEqual({ status: 'skipped', reason: 'run_pending' });
+    expect((await audits('insights.geo_run'))[0]!.details).toEqual({
+      engines: ['openai'],
+      prompts: 1,
+    });
+
+    expect(await run({ runId: id })).toMatchObject({ status: 'done', id, answered: 1 });
+    // The same job delivered twice asks nothing again.
+    expect(await run({ runId: id })).toEqual({ status: 'skipped', reason: 'run_pending' });
+    expect(calls.openai).toBe(1);
+  });
+
+  it('asks every question of every engine, judges the answers and adds up the cost', async () => {
+    await engine('openai');
+    await engine('perplexity');
+    await limit('5');
+    await saveCompetitors(db, 'Rival Co', admin);
+    await db.transaction((tx) =>
+      updateInstanceConfig(tx, (config) => ({
+        ...config,
+        insights: { ...config.insights, defaultCountry: 'DE' },
+      })),
+    );
+    await prompts('Who makes good pumps?', '有哪些水泵品牌？');
+    const asked: GeoQuestion[] = [];
+    scripts.openai = (q) => {
+      asked.push(q);
+      return says('Acme and Rival Co make pumps.', ['https://www.acme.example/pumps']);
+    };
+    scripts.perplexity = () =>
+      says('Rival Co is popular.', ['https://rival.example/'], { ...USAGE, costUsd: 0.004 });
+
+    const now = new Date();
+    const result = await run({}, now);
+    expect(result).toMatchObject({
+      status: 'done',
+      answered: 4,
+      failed: 0,
+      skipped: 0,
+      error: null,
+      // Two answers at OpenAI's prices, two at the cost Perplexity named.
+      costMicros: 2 * 10_200 + 2 * 4000,
+    });
+    // As written, with the configured model and the default country.
+    expect(asked).toEqual([
+      { text: 'Who makes good pumps?', model: GEO_ENGINE_INFO.openai.model, country: 'DE' },
+      { text: '有哪些水泵品牌？', model: GEO_ENGINE_INFO.openai.model, country: 'DE' },
+    ]);
+    const rows = await results();
+    expect(rows).toHaveLength(4);
+    expect(rows.find((r) => r.engine === 'openai')).toMatchObject({
+      prompt: 'Who makes good pumps?',
+      model: GEO_ENGINE_INFO.openai.model,
+      error: null,
+      mentioned: true,
+      cited: true,
+      competitors: ['Rival Co'],
+      citations: [{ url: 'https://www.acme.example/pumps', title: '', host: 'acme.example' }],
+      answer: 'Acme and Rival Co make pumps.',
+      searches: 1,
+      inputTokens: 1000,
+      outputTokens: 200,
+      costMicros: 10_200,
+    });
+    expect(rows.find((r) => r.engine === 'perplexity')).toMatchObject({
+      mentioned: false,
+      cited: false,
+      competitors: ['Rival Co'],
+      costMicros: 4000,
+    });
+    expect(await latestGeoRun(db)).toMatchObject({
+      status: 'done',
+      source: 'schedule',
+      planned: 4,
+      answered: 4,
+    });
+    expect(await monthSpend(db, monthOf(now))).toMatchObject({
+      spentMicros: 28_400,
+      reservedMicros: 0,
+    });
+
+    // The frequency: not again until the interval is (nearly) over.
+    expect(await geoRunDue(db, new Date(now.getTime() + 6 * DAY))).toBe(false);
+    expect(await run({}, new Date(now.getTime() + 6 * DAY))).toEqual({
+      status: 'skipped',
+      reason: 'not_due',
+    });
+    expect(await geoRunDue(db, new Date(now.getTime() + 6.6 * DAY))).toBe(true);
+    await limit('5', 'monthly');
+    expect(await geoRunDue(db, new Date(now.getTime() + 20 * DAY))).toBe(false);
+    expect(await geoRunDue(db, new Date(now.getTime() + 29.6 * DAY))).toBe(true);
+    // "Monitor now" does not wait for the interval.
+    const id = await requestGeoRun(db, jobs, admin);
+    expect(await run({ runId: id })).toMatchObject({ status: 'done', answered: 4 });
+    expect(calls).toMatchObject({ openai: 4, perplexity: 4 });
+  });
+
+  it('stops at the monthly limit and never spends past it', async () => {
+    await engine('openai');
+    await prompts('Q1', 'Q2', 'Q3', 'Q4', 'Q5');
+    scripts.openai = () => says('Acme.');
+    // Each answer costs 10,200; each question reserves 58,048 first. After three answers
+    // (30,600 spent) the fourth reservation would reach 88,648.
+    await limit('0.08');
+    const now = new Date();
+    expect(await run({}, now)).toMatchObject({
+      status: 'stopped',
+      error: 'cost_limit',
+      answered: 3,
+      failed: 0,
+      skipped: 2,
+      costMicros: 30_600,
+    });
+    expect(calls.openai).toBe(3);
+    const spend = await monthSpend(db, monthOf(now));
+    expect(spend).toMatchObject({ spentMicros: 30_600, reservedMicros: 0 });
+    expect(spend.spentMicros).toBeLessThanOrEqual(80_000);
+    expect(await latestGeoRun(db)).toMatchObject({ status: 'stopped', error: 'cost_limit' });
+
+    // Nothing more this month, on the schedule or by hand.
+    const later = new Date(now.getTime() + 8 * DAY);
+    if (monthOf(later) === monthOf(now)) {
+      expect(await run({}, later)).toEqual({ status: 'skipped', reason: 'limit_reached' });
+    }
+    expect(await refusal(requestGeoRun(db, jobs, admin))).toBe('limit_reached');
+    expect(calls.openai).toBe(3);
+    // The next month starts at nothing.
+    const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 2));
+    expect(await run({}, nextMonth)).toMatchObject({ status: 'stopped', answered: 3 });
+    expect(await monthSpend(db, monthOf(nextMonth))).toMatchObject({ spentMicros: 30_600 });
+    // A higher limit lets it go on.
+    await limit('1');
+    const id = await requestGeoRun(db, jobs, admin);
+    expect(await run({ runId: id })).toMatchObject({ status: 'done', answered: 5, skipped: 0 });
+  });
+
+  it('holds the limit while four engines ask at the same time', async () => {
+    for (const key of GEO_ENGINES) await engine(key);
+    await prompts('Q1', 'Q2', 'Q3');
+    // The four reservations of a round add up to 228,336; 0.16 dollars cannot hold them all.
+    await limit('0.16');
+    const now = new Date();
+    const month = monthOf(now);
+    let highest = 0;
+    const slow: Script = async () => {
+      const spend = await monthSpend(db, month);
+      highest = Math.max(highest, spend.spentMicros + spend.reservedMicros);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return says('Acme.');
+    };
+    for (const key of GEO_ENGINES) scripts[key] = slow;
+
+    const result = await run({}, now);
+    expect(result).toMatchObject({ status: 'stopped', error: 'cost_limit' });
+    if (result.status === 'skipped') throw new Error('the run was skipped');
+    expect(result.answered).toBeGreaterThan(0);
+    expect(result.answered + result.failed + result.skipped).toBe(12);
+    expect(result.skipped).toBeGreaterThan(0);
+    // At no moment was more set aside and spent than the limit, and nothing stays reserved.
+    expect(highest).toBeGreaterThan(0);
+    expect(highest).toBeLessThanOrEqual(160_000);
+    const spend = await monthSpend(db, month);
+    expect(spend.reservedMicros).toBe(0);
+    expect(spend.spentMicros).toBeLessThanOrEqual(160_000);
+    expect(spend.spentMicros).toBe(result.costMicros);
+    expect(await results()).toHaveLength(result.answered);
+  });
+
+  it('counts a failed question by what it may have cost', async () => {
+    for (const key of GEO_ENGINES) await engine(key);
+    await limit('10');
+    await prompts('Q1', 'Q2', 'Q3');
+    // OpenAI: refused outright — not billed, and the engine is left for this run.
+    scripts.openai = () => ({ ok: false, error: 'auth_failed' });
+    // Anthropic: no answer in time — the whole reservation counts, the next question is asked.
+    scripts.anthropic = (_q, call) =>
+      call === 1 ? { ok: false, error: 'timeout' } : says('Acme.');
+    // Perplexity: answered and billed, but nothing usable — counted by its usage.
+    scripts.perplexity = (_q, call) =>
+      call === 1
+        ? { ok: false, error: 'no_answer', usage: { ...USAGE, costUsd: 0.002 } }
+        : says('Acme.', [], { ...USAGE, costUsd: 0.003 });
+    // Gemini: rate limited once, then fine — one more try, the same question.
+    scripts.gemini = (_q, call) =>
+      call === 1 ? { ok: false, error: 'rate_limited' } : says('Acme.');
+
+    const now = new Date();
+    const result = await run({}, now);
+    const anthropicCeiling = geoCeilingMicros(GEO_ENGINE_INFO.anthropic.prices);
+    const geminiAnswer = geoCostMicros(GEO_ENGINE_INFO.gemini.prices, USAGE);
+    expect(result).toMatchObject({
+      status: 'done',
+      answered: 2 + 2 + 3,
+      failed: 1 + 1 + 1,
+      // OpenAI's two remaining questions.
+      skipped: 2,
+      costMicros: anthropicCeiling + 2 * 10_200 + (2000 + 2 * 3000) + 3 * geminiAnswer,
+    });
+    expect(calls).toEqual({ openai: 1, anthropic: 3, perplexity: 3, gemini: 4 });
+    const rows = await results();
+    const failed = rows.filter((row) => row.error !== null);
+    expect(failed.map((row) => [row.engine, row.error, row.costMicros]).sort()).toEqual([
+      ['anthropic', 'timeout', anthropicCeiling],
+      ['openai', 'auth_failed', 0],
+      ['perplexity', 'no_answer', 2000],
+    ]);
+    for (const row of failed) {
+      expect(row).toMatchObject({ mentioned: false, cited: false, answer: null, citations: null });
+    }
+    expect(await monthSpend(db, monthOf(now))).toMatchObject({
+      spentMicros: result.status === 'skipped' ? -1 : result.costMicros,
+      reservedMicros: 0,
+    });
+
+    // Still failing after the second try: recorded once, both tries asked.
+    calls.gemini = 0;
+    scripts = { gemini: () => ({ ok: false, error: 'unavailable' }) };
+    await removeGeoEngine(db, 'openai', admin);
+    await removeGeoEngine(db, 'anthropic', admin);
+    await removeGeoEngine(db, 'perplexity', admin);
+    const id = await requestGeoRun(db, jobs, admin);
+    expect(await run({ runId: id })).toMatchObject({
+      status: 'failed',
+      error: 'no_answers',
+      answered: 0,
+      failed: 3,
+      costMicros: 0,
+    });
+    expect(calls.gemini).toBe(6);
+  });
+
+  it('survives an engine that throws and a run that broke off', async () => {
+    await engine('openai');
+    await limit('5');
+    await prompts('Q1');
+    scripts.openai = () => {
+      throw new Error('adapter bug');
+    };
+    expect(await run()).toMatchObject({ status: 'failed', error: 'no_answers', failed: 1 });
+    expect((await results())[0]).toMatchObject({ error: 'invalid_response', costMicros: 0 });
+
+    // A run that stopped making progress counts as interrupted, and its reservation goes.
+    await db.delete(schema.geoRuns);
+    const [stuck] = await db
+      .insert(schema.geoRuns)
+      .values({
+        status: 'running',
+        source: 'schedule',
+        startedAt: new Date(Date.now() - DAY),
+        updatedAt: new Date(Date.now() - GEO_RUN_STALE_MS - 1000),
+      })
+      .returning({ id: schema.geoRuns.id });
+    await reserve(db, monthOf(new Date()), OPENAI_CEILING, 5_000_000);
+    expect(await currentGeoRun(db)).toBeNull();
+    expect(await latestGeoRun(db)).toMatchObject({
+      id: stuck!.id,
+      status: 'failed',
+      error: 'interrupted',
+    });
+    scripts.openai = () => says('Acme.');
+    const id = await requestGeoRun(db, jobs, admin);
+    expect(await run({ runId: id })).toMatchObject({ status: 'done', answered: 1 });
+    const [closed] = await db.select().from(schema.geoRuns).where(eq(schema.geoRuns.id, stuck!.id));
+    expect(closed).toMatchObject({ status: 'failed', error: 'interrupted' });
+    expect((await monthSpend(db, monthOf(new Date()))).reservedMicros).toBe(0);
+  });
+
+  it('reports rates per engine and run, the competitors and the cited domains', async () => {
+    await engine('openai');
+    await engine('anthropic');
+    await limit('5');
+    await saveCompetitors(db, 'Rival Co\nOther Inc', admin);
+    await prompts('Q1', 'Q2');
+    const [first, second] = await listPrompts(db);
+    const now = new Date();
+    scripts.openai = (q) =>
+      q.text === 'Q1'
+        ? says('Acme, Rival Co.', [
+            'https://acme.example/a',
+            'https://acme.example/b',
+            'https://wiki.example/',
+          ])
+        : says('Rival Co and Other Inc.', ['https://wiki.example/x']);
+    scripts.anthropic = (q) =>
+      q.text === 'Q1' ? says('Acme.') : { ok: false, error: 'unavailable' };
+    await run({}, new Date(now.getTime() - 10 * DAY));
+    scripts.openai = () => says('Acme.', ['https://www.acme.example/']);
+    scripts.anthropic = () => says('Nothing.');
+    await run({}, new Date(now.getTime() - 2 * DAY));
+
+    const report = await citationReport(db, { days: 28, manage: true, now });
+    expect(report).toMatchObject({
+      days: 28,
+      engines: ['openai', 'anthropic'],
+      seen: ['openai', 'anthropic'],
+      frequency: 'weekly',
+      problem: null,
+      running: null,
+      latest: { status: 'done', answered: 4 },
+    });
+    expect(report.trend.map((point) => point.engines)).toEqual([
+      {
+        openai: { mentionRate: 0.5, citeRate: 0.5 },
+        // One answer of two questions: the failed one is not part of the share.
+        anthropic: { mentionRate: 1, citeRate: 0 },
+      },
+      {
+        openai: { mentionRate: 1, citeRate: 1 },
+        anthropic: { mentionRate: 0, citeRate: 0 },
+      },
+    ]);
+    expect(report.totals).toEqual([
+      {
+        engine: 'openai',
+        asked: 4,
+        failed: 0,
+        answered: 4,
+        mentioned: 3,
+        cited: 3,
+        mentionRate: 0.75,
+        citeRate: 0.75,
+      },
+      {
+        engine: 'anthropic',
+        asked: 4,
+        failed: 1,
+        answered: 3,
+        mentioned: 1,
+        cited: 0,
+        mentionRate: 1 / 3,
+        citeRate: 0,
+      },
+    ]);
+    expect(report.competitors).toEqual([
+      { name: 'Rival Co', answers: 2 },
+      { name: 'Other Inc', answers: 1 },
+    ]);
+    // A domain counts once per answer, however many of its pages are linked.
+    expect(report.domains).toEqual([
+      { name: 'acme.example', answers: 3 },
+      { name: 'wiki.example', answers: 2 },
+    ]);
+    expect(
+      report.prompts.map((p) => [p.text, p.latest.map((l) => [l.engine, l.mentioned, l.cited])]),
+    ).toEqual([
+      [
+        'Q1',
+        [
+          ['openai', true, true],
+          ['anthropic', false, false],
+        ],
+      ],
+      [
+        'Q2',
+        [
+          ['openai', true, true],
+          ['anthropic', false, false],
+        ],
+      ],
+    ]);
+    expect(report.cost).toMatchObject({ limitMicros: 5_000_000 });
+
+    // Seven days: only the second run. Those who cannot manage see no money.
+    const week = await citationReport(db, { days: 7, manage: false, now });
+    expect(week.trend).toHaveLength(1);
+    expect(week.totals.map((t) => t.asked)).toEqual([2, 2]);
+    expect(week.competitors).toEqual([]);
+    expect(week.cost).toBeNull();
+
+    // A deleted question keeps counting; its page is gone.
+    const detail = await promptDetail(db, second!.id);
+    expect(detail!.engines.map((e) => [e.engine, e.results.map((r) => r.error)])).toEqual([
+      ['openai', [null, null]],
+      ['anthropic', [null, 'unavailable']],
+    ]);
+    expect(detail!.engines[0]!.results[0]).toMatchObject({
+      answer: 'Acme.',
+      citations: [{ host: 'acme.example' }],
+      mentioned: true,
+      cited: true,
+    });
+    await deletePrompt(db, second!.id, admin);
+    expect(await promptDetail(db, second!.id)).toBeNull();
+    expect(await promptDetail(db, 'nonsense')).toBeNull();
+    const after = await citationReport(db, { days: 28, manage: true, now });
+    expect(after.totals.map((t) => t.asked)).toEqual([4, 4]);
+    expect(after.prompts.map((p) => p.id)).toEqual([first!.id]);
+  });
+
+  it('drops the answers’ text after 90 days and the results after 490', async () => {
+    await engine('openai');
+    await limit('5');
+    await prompts('Q1');
+    scripts.openai = () => says('Acme.', ['https://acme.example/']);
+    const now = new Date();
+    await run({}, new Date(now.getTime() - 500 * DAY));
+    await run({}, new Date(now.getTime() - 100 * DAY));
+    await run({}, new Date(now.getTime() - 10 * DAY));
+    // `created_at` is when the row was written: move it with the run's own time.
+    await db.execute(sql`update geo_runs set created_at = started_at`);
+
+    expect(await cleanupGeoData(db, now)).toEqual({ geoAnswers: 2, geoRuns: 1 });
+    const rows = await results();
+    expect(
+      rows.map((row) => [row.answer, row.citations === null, row.mentioned, row.cited]),
+    ).toEqual([
+      [null, true, true, true],
+      ['Acme.', false, true, true],
+    ]);
+    expect(await cleanupGeoData(db, now)).toEqual({ geoAnswers: 0, geoRuns: 0 });
+    // The month's spend is kept: it is what the limit is checked against.
+    expect((await db.select().from(schema.geoSpend)).length).toBeGreaterThan(0);
+  });
+
+  it('shows in the system status once an engine and a limit are set', async () => {
+    const source = async (now = new Date()) =>
+      (await dataSourcesCheck(db, now)).sources.find((s) => s.key === GEO_SOURCE);
+    expect(await source()).toBeUndefined();
+    await engine('openai');
+    expect(await source()).toBeUndefined();
+    await limit('0.08');
+    // Set up, never ran: fine for one interval and three days.
+    expect(await source()).toMatchObject({ status: 'ok', reasons: [], lastSuccessAt: null });
+    expect(await source(new Date(Date.now() + 9 * DAY))).toMatchObject({ status: 'ok' });
+    expect(await source(new Date(Date.now() + 10.1 * DAY))).toMatchObject({
+      status: 'warn',
+      reasons: ['sync_late'],
+    });
+    await limit('0.08', 'monthly');
+    expect(await source(new Date(Date.now() + 32 * DAY))).toMatchObject({ status: 'ok' });
+    expect(await source(new Date(Date.now() + 34 * DAY))).toMatchObject({ status: 'warn' });
+
+    await prompts('Q1');
+    scripts.openai = () => says('Acme.');
+    await run();
+    expect(await source()).toMatchObject({ status: 'ok', reasons: [], error: null });
+    expect((await source())!.lastSuccessAt).not.toBeNull();
+
+    // Stopped at the limit: a warning that names it.
+    await prompts('Q2', 'Q3', 'Q4', 'Q5');
+    const id = await requestGeoRun(db, jobs, admin);
+    expect(await run({ runId: id })).toMatchObject({ status: 'stopped' });
+    expect(await source()).toMatchObject({
+      status: 'warn',
+      reasons: ['sync_failed'],
+      error: 'cost_limit',
+    });
+    // Without a limit monitoring is off, by choice: not listed.
+    await limit('');
+    expect(await source()).toBeUndefined();
+  });
+});

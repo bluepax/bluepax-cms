@@ -533,6 +533,85 @@ After that:
 - After replacing the key, test the connection again. Another property ID clears the GA4 data brought back so far
   (it belongs to another site). Removing the property or the key stops the sync; the data stays until it expires.
 
+## Data source of the dashboards: the four engines of citation monitoring
+
+The "Citation monitoring" panel of the GEO tab puts the questions of the question library to AI engines at
+regular intervals, with web search on, and records whether each answer mentions the brand, cites this site,
+and which competitors it mentions. Four engines are built in: OpenAI, Anthropic, Perplexity and Google
+Gemini. Connect one or several; with none the panel says that no monitoring engine is set up, and the other
+panels are not affected. **This feature costs money**: every question is billed by the engine by usage, to
+the account you hold with it.
+
+Preparation (at each engine you want to use):
+
+| Engine        | Where the key is made                                                        | Mind                                                                                   |
+| ------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| OpenAI        | [platform.openai.com](https://platform.openai.com/)                          | The account needs credit; a restricted key has to be allowed to call the Responses API |
+| Anthropic     | [platform.claude.com](https://platform.claude.com/)                          | The account needs credit; an organisation admin has to allow the web search tool       |
+| Perplexity    | The API settings of your [perplexity.ai](https://www.perplexity.ai/) account | The account needs credit                                                               |
+| Google Gemini | [Google AI Studio](https://aistudio.google.com/)                             | Check that the key's project may use the Google Search tool (usually: billing enabled) |
+
+These keys have nothing to do with the Google service account, and they are separate from the "AI providers"
+used for writing and translation. Make a key of its own for monitoring and give it a spending limit at the
+engine.
+
+Then in the CMS (Insights → Settings, admins only):
+
+1. Under "Monitoring engines", open the engine, paste the key and save. Leave the model and the prices empty
+   to use the built-in values (shown in grey in the fields).
+2. Press "Test". The test lists the engine's models and costs nothing; the engine is asked only once it has
+   passed.
+3. Under "Citation monitoring", pick the frequency (weekly, every two weeks, monthly), enter the **monthly
+   cost limit** in US dollars and save. Without a limit monitoring does not run.
+4. To count competitors, enter the competitor terms in the same card (one per line, at most 20). The brand
+   terms are those of Settings → Site.
+5. Open the question library (Insights → GEO → "Manage the question library"; editors can keep it too) and
+   add the questions to monitor, at most 50. A question is sent as it is written, in the language it is
+   written in.
+6. Press "Monitor now" for a first run, or wait for the worker to run it by the frequency.
+
+After that:
+
+- The worker looks once a day (07:15 UTC) whether a run is due: once a full interval (7, 14 or 30 days) has
+  passed since the last run, every active question is put to every engine that passed its test. The four
+  engines are asked side by side, one question at a time each. A run of 50 questions and four engines usually
+  takes twenty to thirty minutes.
+- **Costs are estimates**, computed from the token and search counts each engine reports and the prices on
+  the settings page (Perplexity reports the cost of each call, which is used as it is). Models and prices
+  change; the built-in model names and prices are those found on 2026-12-24, so check them against each
+  engine's price list and correct them on the settings page. **The engines' invoices are what counts**, and
+  they may differ from the estimate.
+- **How the limit works**: before each question its highest expected cost is set aside (5 searches, 60,000
+  input tokens and 4,096 output tokens — about US$0.02–0.09 a question at the built-in prices). If that no
+  longer fits under the limit the question is not asked, the run is marked "stopped at the cost limit" and
+  nothing more runs until the next calendar month (UTC) or until the limit is raised. The real cost is
+  usually far below the reservation. Where a single answer costs more than was set aside, the real figure is
+  counted, so the total can pass the limit by that difference.
+- Failed questions: a refusal by the engine or a connection that fails costs nothing; a timeout counts the
+  whole reservation (the engine may have billed it); an answer without usable content counts by the usage
+  reported. A rate limit or an outage is tried once more after 5 seconds; after a rejected key, an empty
+  balance or an unknown model the engine is left alone for the rest of the run. A run is never repeated
+  automatically, so nothing is paid twice.
+- A rough budget: with the built-in models a question usually costs about US$0.01–0.03, most of it the
+  search. Twenty questions, four engines, once a week come to about US$5–10 a month; a limit of US$15 is a
+  sensible start. This is an estimate from the price lists of 2026-12-24; the invoices are what counts.
+- The server of the CMS has to reach port 443 of the engines you use: `api.openai.com`, `api.anthropic.com`,
+  `api.perplexity.ai`, `generativelanguage.googleapis.com`. Where it cannot (a server in mainland China
+  usually reaches none of them), the questions fail: the panel keeps showing what it has, and "Data source
+  sync" in the system status warns. The CMS has no proxy setting of its own for these requests.
+- "Data source sync" warns when the latest run failed or stopped at the limit, and when no run has finished
+  for one interval and three days more. Without an engine that passed its test, or without a limit, the item
+  is not listed.
+- The text of the answers and their links are kept for 90 days, the verdicts and costs for 490. A deleted
+  question's results keep counting in the trend.
+- This is a trend indicator only: what an engine's API answers is not exactly what people see in its app, and
+  the answer to one question differs from one asking to the next. Gemini's search takes no country; the
+  other three are asked from the default country of the dashboard settings.
+- Keys are stored encrypted with `ENCRYPTION_KEY`, never shown again and not part of the exported
+  configuration; the pages show their last four characters. After changing `ENCRYPTION_KEY`, or after
+  rebuilding the instance from its configuration, paste and test them again. The frequency, the limit and
+  the competitor terms are instance configuration and are exported with it.
+
 ## Cloudflare R2
 
 Media files always live in the `uploads` volume; that copy stays the primary one. Cloudflare R2

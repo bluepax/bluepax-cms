@@ -22,7 +22,7 @@ export const INSIGHTS_PANELS = [
   { key: 'technical-health', group: 'seo', ready: true },
   { key: 'ai-crawlers', group: 'geo', ready: true },
   { key: 'ai-referrals', group: 'geo', ready: true },
-  { key: 'citations', group: 'geo', ready: false },
+  { key: 'citations', group: 'geo', ready: true },
   { key: 'content-readiness', group: 'geo', ready: true },
 ] as const satisfies readonly InsightsPanel[];
 
@@ -137,11 +137,13 @@ export type IndexReason = (typeof INDEX_REASONS)[number];
 
 /**
  * What a data source is called where its key would show (the system status). Product names,
- * the same in every language; a source without a name shows its key.
+ * the same in every language; a source without a name shows its key. Citation monitoring is
+ * no product: the pages use its panel's translated title, and this name is for logs.
  */
 export const DATA_SOURCE_NAMES: Record<string, string> = {
   gsc: 'Google Search Console',
   ga4: 'Google Analytics 4',
+  citations: 'AI citation monitoring',
 };
 
 /**
@@ -204,4 +206,108 @@ export function aiAssistantOf(source: string, added: readonly string[] = []): st
     if (assistant.hosts.some((known) => underHost(host, known))) return assistant.name;
   }
   return added.find((known) => underHost(host, known)) ?? null;
+}
+
+/**
+ * The monitoring engines of citation monitoring (chapter 14, "引用监测引擎"; docs/adr/0060), in
+ * the order the pages list them and the charts colour them. Product names, the same in every
+ * language. `model` and `prices` are what the documentation of each said on 2026-12-24: a
+ * starting point an admin can change, since model names and prices do.
+ */
+export const GEO_ENGINES = ['openai', 'anthropic', 'perplexity', 'gemini'] as const;
+export type GeoEngineKey = (typeof GEO_ENGINES)[number];
+
+/** US dollars: per million input tokens, per million output tokens, per 1,000 searches. */
+export interface GeoPrices {
+  input: number;
+  output: number;
+  search: number;
+}
+
+export const GEO_ENGINE_INFO: Record<
+  GeoEngineKey,
+  { name: string; host: string; model: string; prices: GeoPrices }
+> = {
+  openai: {
+    name: 'OpenAI',
+    host: 'api.openai.com',
+    model: 'gpt-6-luna',
+    prices: { input: 0.1, output: 0.5, search: 10 },
+  },
+  anthropic: {
+    name: 'Anthropic',
+    host: 'api.anthropic.com',
+    model: 'claude-haiku-5-5',
+    prices: { input: 0.1, output: 0.5, search: 10 },
+  },
+  perplexity: {
+    name: 'Perplexity',
+    host: 'api.perplexity.ai',
+    // An effort level of the Agent API; `provider/model` names a model instead.
+    model: 'fast',
+    // The fast level runs at the priority tier, twice the listed token price.
+    prices: { input: 0.2, output: 1, search: 1 },
+  },
+  gemini: {
+    name: 'Google Gemini',
+    host: 'generativelanguage.googleapis.com',
+    model: 'gemini-3.1-flash-lite',
+    prices: { input: 0.25, output: 1.5, search: 14 },
+  },
+};
+
+export const isGeoEngine = (value: string): value is GeoEngineKey =>
+  (GEO_ENGINES as readonly string[]).includes(value);
+
+/** The numbers behind citation monitoring; the pages name them in their explanations. */
+export const GEO_LIMITS = {
+  /** Questions in the library, and characters of one. */
+  prompts: 50,
+  promptLength: 300,
+  /** Characters of an answer that are kept, and links of one answer. */
+  answerLength: 8000,
+  citations: 50,
+  /** Days the answers' text and links are kept; days the verdicts and costs are. */
+  answerKeepDays: 90,
+  keepDays: 490,
+  /** Rows of the competitor and domain lists; runs a chart shows. */
+  listed: 10,
+  chartRuns: 30,
+  /** Runs of one question its page lists. */
+  history: 20,
+  /** What one question may use at most, for the reservation against the monthly limit. */
+  ceilingSearches: 5,
+  ceilingInputTokens: 60_000,
+  ceilingOutputTokens: 4096,
+  /** Days past its interval after which a missing run makes the system status warn. */
+  lateSlackDays: 3,
+} as const;
+
+export interface GeoUsageNumbers {
+  inputTokens: number;
+  outputTokens: number;
+  searches: number;
+}
+
+/** The estimated cost of one answer in millionths of a US dollar, rounded up. */
+export function geoCostMicros(prices: GeoPrices, usage: GeoUsageNumbers): number {
+  return Math.ceil(
+    usage.inputTokens * prices.input +
+      usage.outputTokens * prices.output +
+      usage.searches * prices.search * 1000,
+  );
+}
+
+/** The most one question is expected to cost with these prices: what is reserved before asking. */
+export function geoCeilingMicros(prices: GeoPrices): number {
+  return geoCostMicros(prices, {
+    inputTokens: GEO_LIMITS.ceilingInputTokens,
+    outputTokens: GEO_LIMITS.ceilingOutputTokens,
+    searches: GEO_LIMITS.ceilingSearches,
+  });
+}
+
+/** Millionths of a US dollar as dollars with two decimals, rounded up: `0.07`. */
+export function formatUsd(micros: number): string {
+  return (Math.ceil(micros / 10_000) / 100).toFixed(2);
 }

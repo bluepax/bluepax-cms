@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { E2E } from './config.ts';
+import { createFakeEngines } from './fake-engines.ts';
 import { createFakeGoogle, FAKE_GA4_PROPERTY } from './fake-google.ts';
 import { logIn } from './login.ts';
 
@@ -89,7 +90,7 @@ test('the dashboards show every panel, with the technical health from this insta
     'citations',
     'content-readiness',
   ]);
-  await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(1);
+  await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(0);
 });
 
 // docs/acceptance/1.1.md, K4: what the scan lists is what the content is like, and a problem
@@ -471,6 +472,13 @@ test('Search Console: the key, a property, a sync and the three panels', async (
     expect((await post(page, '/insights/settings?/gscSync', {})).status()).toBe(400);
     await gsc.getByRole('button', { name: 'Test connection' }).click();
     await expect(page.getByTestId('gsc-test-state')).toContainText('Test passed');
+    // A test Google refuses shows its reason right away, without a reload.
+    google.state.sitesDenied = true;
+    await gsc.getByRole('button', { name: 'Test connection' }).click();
+    await expect(page.getByTestId('gsc-test-state')).toContainText('did not pass');
+    google.state.sitesDenied = false;
+    await gsc.getByRole('button', { name: 'Test connection' }).click();
+    await expect(page.getByTestId('gsc-test-state')).toContainText('Test passed');
     // The properties the account can read; the unverified one is left out.
     const options = gsc.locator('select[name=property] option:not([disabled])');
     await expect(options).toHaveCount(2);
@@ -651,7 +659,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     await page.goto('/insights/geo');
     const referrals = page.locator('[data-panel="ai-referrals"]');
     await expect(referrals.locator('[data-ga4-empty="off"]')).toBeVisible();
-    await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(1);
+    await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(0);
 
     // GA4 shares the service account key of Search Console.
     await page.goto('/insights/settings');
@@ -742,7 +750,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     await expect(referrals.locator('[data-ai-list="sources"] tbody tr').first()).toContainText(
       'chatgpt.com',
     );
-    await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(1);
+    await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(0);
 
     // A host name of the admin's own re-sorts what was brought back; a bad line is refused.
     await referrals.getByRole('link', { name: 'Edit the list of sources' }).click();
@@ -826,6 +834,315 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
   }
 });
 
+// docs/acceptance/1.1.md, K7 (docs/adr/0060): the monitoring engines, the question library, a
+// run, the panel, an engine that fails and the monthly cost limit. The four engines are the
+// stand-in of e2e/fake-engines.ts; nothing leaves the machine and nothing is spent.
+test('citation monitoring: engines, the question library, a run, a failure and the limit', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const BRAND = 'Bluepax E2E';
+  const engines = createFakeEngines({ site: E2E.site, brand: BRAND, competitor: 'Rivalco' });
+  await new Promise<void>((resolve) =>
+    engines.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
+  );
+  const dialogs: string[] = [];
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message());
+    void dialog.accept();
+  });
+  const notice = (text: string | RegExp) => page.getByRole('status').filter({ hasText: text });
+  const card = page.getByTestId('insights-geo-engines');
+  const monitoring = page.getByTestId('insights-geo-monitoring');
+  const engine = (key: string) => card.locator(`[data-engine="${key}"]`);
+  const panel = page.locator('[data-panel="citations"]');
+  const sources = page.getByTestId('system-status').locator('li', { hasText: 'Data source sync' });
+  const setUp = async (key: string, name: string, apiKey: string) => {
+    const section = engine(key);
+    if (!(await section.locator('input[name=apiKey]').isVisible())) {
+      await section.locator('summary').click();
+    }
+    await section.locator('input[name=apiKey]').fill(apiKey);
+    await section.getByRole('button', { name: `Save ${name}`, exact: true }).click();
+    await expect(notice('Engine saved')).toBeVisible();
+    await section.getByRole('button', { name: `Test ${name}`, exact: true }).click();
+  };
+  /** Starts a run and reloads the settings until it has ended. */
+  const monitor = async () => {
+    await page.goto('/insights/settings');
+    await monitoring.getByRole('button', { name: 'Monitor now' }).click();
+    await expect(notice('Monitoring started')).toBeVisible();
+    await expect(async () => {
+      await page.goto('/insights/settings');
+      await expect(page.getByTestId('geo-running')).toHaveCount(0, { timeout: 500 });
+      await expect(page.getByTestId('geo-latest-run')).not.toHaveAttribute('data-status', 'none', {
+        timeout: 500,
+      });
+    }).toPass({ timeout: 90_000 });
+  };
+  const brandTerms = async (value: string) => {
+    await page.goto('/settings');
+    await page.locator('#brandTerms').fill(value);
+    await page.locator('form:has(#brandTerms) button[type=submit]').click();
+    await expect(page.getByRole('status')).toBeVisible();
+  };
+
+  try {
+    await logIn(page, E2E.admin);
+    // Nothing set up: the panel says so, leads to the settings, and is no placeholder.
+    await page.goto('/insights/geo');
+    await expect(panel.locator('[data-geo-empty="no_engine"]')).toBeVisible();
+    await expect(panel.getByRole('link', { name: /settings/i })).toHaveAttribute(
+      'href',
+      '/insights/settings#geo-engines',
+    );
+    await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(0);
+    await expect(panel.getByTestId('geo-no-prompts')).toBeVisible();
+
+    // An engine: a key the engine rejects fails the test, with the reason, without a reload.
+    await page.goto('/insights/settings');
+    await expect(page.locator('[data-pending]')).toHaveCount(0);
+    await expect(card.locator('[data-engine]')).toHaveCount(4);
+    await expect(engine('openai').locator('[data-engine-state]')).toHaveText('Not set up');
+    await setUp('openai', 'OpenAI', 'sk-bad-key-e2e-0001');
+    await expect(notice('The engine rejected the API key')).toBeVisible();
+    await expect(engine('openai').locator('[data-engine-test]')).toContainText('did not pass');
+    await expect(engine('openai').locator('[data-engine-state]')).toHaveText('Not tested');
+    await setUp('openai', 'OpenAI', 'sk-e2e-openai-key-A1B2');
+    await expect(notice('Test passed')).toBeVisible();
+    await expect(engine('openai').locator('[data-engine-state]')).toHaveText('In use');
+    await expect(engine('openai').locator('[data-engine-key]')).toHaveText('••••A1B2');
+    await setUp('anthropic', 'Anthropic', 'sk-ant-e2e-key-C3D4');
+    await expect(engine('anthropic').locator('[data-engine-state]')).toHaveText('In use');
+    await setUp('perplexity', 'Perplexity', 'pplx-e2e-key-E5F6');
+    await expect(engine('perplexity').locator('[data-engine-state]')).toHaveText('In use');
+    // The test listed the models and asked nothing; no key comes back to the browser.
+    expect(engines.state.requests.openai).toEqual({ models: 1, ask: 0 });
+    await page.reload();
+    const html = await page.content();
+    for (const secret of ['sk-e2e-openai', 'sk-ant-e2e', 'pplx-e2e']) {
+      expect(html).not.toContain(secret);
+    }
+    // Other prices are kept with the key and its test.
+    await engine('perplexity').locator('summary').click();
+    await engine('perplexity').locator('input[name=search]').fill('lots');
+    await engine('perplexity').getByRole('button', { name: 'Save Perplexity' }).click();
+    await expect(notice('Prices must be numbers')).toBeVisible();
+    await engine('perplexity').locator('input[name=search]').fill('2');
+    await engine('perplexity').getByRole('button', { name: 'Save Perplexity' }).click();
+    await expect(notice('Engine saved')).toBeVisible();
+    await expect(engine('perplexity').locator('[data-engine-state]')).toHaveText('In use');
+
+    // No question, then no limit: monitoring cannot start, and says why.
+    await expect(page.getByTestId('geo-problem')).toHaveAttribute('data-problem', 'no_prompts');
+    await expect(monitoring.getByRole('button', { name: 'Monitor now' })).toBeDisabled();
+    expect((await post(page, '/insights/settings?/geoRun', {})).status()).toBe(400);
+
+    // The question library: one-line questions, each once.
+    await monitoring.getByRole('link', { name: 'Open the question library' }).click();
+    await expect(page).toHaveURL(`${E2E.cms}/insights/geo/prompts`);
+    await expect(page.getByTestId('prompts-empty')).toBeVisible();
+    const add = async (text: string) => {
+      await page.locator('#promptText').fill(text);
+      await page.getByRole('button', { name: 'Add question' }).click();
+    };
+    const listed = (text: string) => page.getByRole('link', { name: text, exact: true });
+    await add('Which pump brand is best?');
+    await expect(notice('Question added')).toBeVisible();
+    await expect(listed('Which pump brand is best?')).toBeVisible();
+    await add('which PUMP brand is best?');
+    await expect(notice('already in the library')).toBeVisible();
+    await add('Does nobody know a valve maker?');
+    await expect(listed('Does nobody know a valve maker?')).toBeVisible();
+    await add('A question to delete');
+    await expect(listed('A question to delete')).toBeVisible();
+    await expect(page.getByTestId('prompt-count')).toHaveText('3 of 50 questions.');
+    await expect(page.getByTestId('prompts').locator('tbody tr')).toHaveCount(3);
+    // Its own page: the wording, pausing and deleting.
+    await page.getByRole('link', { name: 'A question to delete' }).click();
+    await expect(page.getByTestId('results-empty')).toBeVisible();
+    await page.locator('#promptText').fill('A question to delete soon');
+    await page.getByRole('button', { name: 'Save question' }).click();
+    await expect(notice('Question saved')).toBeVisible();
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(page.getByTestId('prompt-state')).toHaveText('Paused');
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    await expect(page.getByTestId('prompt-state')).toHaveText('Active');
+    await page.getByRole('button', { name: 'Delete question' }).click();
+    await expect(page).toHaveURL(`${E2E.cms}/insights/geo/prompts?removed=1`);
+    await expect(notice('Question deleted')).toBeVisible();
+    await expect(page.getByTestId('prompts').locator('tbody tr')).toHaveCount(2);
+
+    // The limit, the frequency and the competitor terms; the brand term is the site's.
+    await page.goto('/insights/settings');
+    await expect(page.getByTestId('geo-problem')).toHaveAttribute('data-problem', 'no_limit');
+    await monitoring.locator('input[name=monthlyLimit]').fill('a lot');
+    await monitoring.getByRole('button', { name: 'Save frequency and limit' }).click();
+    await expect(monitoring.getByRole('alert')).toContainText('Enter an amount');
+    await monitoring.locator('select[name=frequency]').selectOption('biweekly');
+    await monitoring.locator('input[name=monthlyLimit]').fill('5');
+    await monitoring.getByRole('button', { name: 'Save frequency and limit' }).click();
+    await expect(notice('Frequency and limit saved')).toBeVisible();
+    await monitoring.locator('textarea[name=competitors]').fill('Rivalco\nNobody Inc\n');
+    await monitoring.getByRole('button', { name: 'Save competitor terms' }).click();
+    await expect(notice('Competitor terms saved')).toBeVisible();
+    await expect(page.getByTestId('geo-problem')).toHaveCount(0);
+    await expect(page.getByTestId('geo-month-cost')).toHaveText('US$0.00 of US$5.00 this month.');
+    await brandTerms(BRAND);
+    await page.goto('/about');
+    await expect(sources).not.toContainText('failed');
+
+    // A run, confirmed first since it costs money: every question to every engine.
+    await monitor();
+    expect(dialogs.at(-1)).toContain('costs money');
+    await expect(page.getByTestId('geo-latest-run')).toHaveAttribute('data-status', 'done');
+    await expect(page.getByTestId('geo-latest-run')).toContainText(
+      '6 answered, 0 failed, 0 not asked',
+    );
+    // OpenAI and Anthropic by their token and search counts, Perplexity by the cost it names.
+    await expect(page.getByTestId('geo-month-cost')).toHaveText('US$0.05 of US$5.00 this month.');
+    expect(engines.state.asked).toHaveLength(6);
+    expect(engines.state.asked.filter((asked) => asked.engine === 'openai')).toEqual([
+      { engine: 'openai', text: 'Which pump brand is best?', model: 'gpt-6-luna', country: '' },
+      {
+        engine: 'openai',
+        text: 'Does nobody know a valve maker?',
+        model: 'gpt-6-luna',
+        country: '',
+      },
+    ]);
+    expect(engines.state.asked.find((asked) => asked.engine === 'perplexity')!.model).toBe('fast');
+
+    // The panel: rates per engine, the competitors, the cited domains, each question's latest.
+    await page.goto('/insights/geo');
+    await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(0);
+    await expect(panel.getByRole('img', { name: /mention the brand/ })).toBeVisible();
+    await expect(panel.getByRole('img', { name: /cite this site/ })).toBeVisible();
+    const rates = (key: string) =>
+      panel.getByTestId('geo-engines').locator(`tr[data-engine="${key}"] [data-rate]`);
+    await expect(rates('openai')).toHaveText(['50%', '50%']);
+    await expect(rates('anthropic')).toHaveText(['0%', '0%']);
+    await expect(rates('perplexity')).toHaveText(['50%', '50%']);
+    await expect(panel.locator('[data-geo-list="competitors"] tbody tr')).toHaveText([
+      /Rivalco\s*2/,
+    ]);
+    await expect(panel.locator('[data-geo-list="domains"] tbody tr').first()).toContainText(
+      'en.wikipedia.org',
+    );
+    await expect(panel.locator('[data-geo-list="domains"] tbody')).toContainText('rival.example');
+    const first = panel.getByTestId('geo-prompts').locator('tbody tr').first();
+    await expect(first.locator('[data-result]')).toHaveText(['Cited', 'Not mentioned', 'Cited']);
+    await expect(panel.getByTestId('geo-cost')).toContainText('US$0.05 of US$5.00');
+    await expect(panel.getByTestId('geo-standing')).toContainText('Every two weeks');
+    // A question's page keeps the answers and their links.
+    await first.getByRole('link').click();
+    const openai = page.locator('section[data-engine="openai"]');
+    await expect(openai.getByTestId('answer').first()).toHaveText(`${BRAND} is a good choice. [1]`);
+    await expect(openai.getByTestId('links').first().getByRole('link')).toHaveAttribute(
+      'href',
+      `${E2E.site}/en`,
+    );
+    await expect(page.locator('section[data-engine="anthropic"]')).toContainText(
+      'Competitors mentioned: Rivalco',
+    );
+
+    // One engine is out of credit, another is down: their questions fail, the third goes on.
+    engines.state.noCredit.add('openai');
+    engines.state.down.add('anthropic');
+    await monitor();
+    await expect(page.getByTestId('geo-latest-run')).toHaveAttribute('data-status', 'done');
+    // OpenAI is left after its first refusal; Anthropic is tried twice per question.
+    await expect(page.getByTestId('geo-latest-run')).toContainText(
+      '2 answered, 3 failed, 1 not asked',
+    );
+    expect(engines.state.requests.openai.ask).toBe(3);
+    expect(engines.state.requests.anthropic.ask).toBe(6);
+    engines.state.noCredit.clear();
+    engines.state.down.clear();
+    await page.goto('/insights/geo');
+    const failed = (key: string) =>
+      panel.getByTestId('geo-engines').locator(`tr[data-engine="${key}"] td`).nth(2);
+    await expect(failed('openai')).toHaveText('1');
+    await expect(failed('anthropic')).toHaveText('2');
+    await expect(failed('perplexity')).toHaveText('0');
+    await expect(first.locator('[data-result]').first()).toHaveAttribute('data-result', 'failed');
+    await expect(first.locator('[data-result]').first()).toHaveAttribute('title', /no credit left/);
+
+    // The limit: about 6 cents are spent; with 10 cents a month the next reservation of
+    // OpenAI or Anthropic (6 cents each) no longer fits, and the run stops there.
+    await page.goto('/insights/settings');
+    await monitoring.locator('input[name=monthlyLimit]').fill('0.1');
+    await monitoring.getByRole('button', { name: 'Save frequency and limit' }).click();
+    await expect(notice('Frequency and limit saved')).toBeVisible();
+    const before = engines.state.asked.length;
+    await monitor();
+    await expect(page.getByTestId('geo-latest-run')).toHaveAttribute('data-status', 'stopped');
+    await expect(page.getByTestId('geo-latest-run')).toContainText('monthly cost limit');
+    // At most Perplexity's two questions were still asked.
+    expect(engines.state.asked.length - before).toBeLessThanOrEqual(2);
+    await page.goto('/insights/geo');
+    await expect(panel.getByTestId('geo-stopped')).toContainText('monthly cost limit');
+    await page.goto('/about');
+    await expect(sources).toContainText('The latest sync of a data source failed');
+    await expect(sources).toContainText('Citation monitoring');
+
+    // Editors see the panel without the money and keep the question library; the engines,
+    // the limit and "monitor now" are not theirs.
+    await page.context().clearCookies();
+    await logIn(page, E2E.editor);
+    await page.goto('/insights/geo');
+    await expect(panel.getByTestId('geo-engines')).toBeVisible();
+    await expect(panel.getByTestId('geo-cost')).toHaveCount(0);
+    await expect(panel.getByRole('link', { name: /settings/i })).toHaveCount(0);
+    await panel.getByRole('link', { name: 'Manage the question library' }).click();
+    await add('Asked by an editor?');
+    await expect(notice('Question added')).toBeVisible();
+    await page.getByRole('link', { name: 'Asked by an editor?' }).click();
+    await page.getByRole('button', { name: 'Delete question' }).click();
+    await expect(notice('Question deleted')).toBeVisible();
+    for (const action of [
+      'geoEngineSave',
+      'geoEngineTest',
+      'geoEngineRemove',
+      'geoMonitoring',
+      'geoCompetitors',
+      'geoRun',
+    ]) {
+      expect((await post(page, `/insights/settings?/${action}`, {})).status(), action).toBe(403);
+    }
+    await page.context().clearCookies();
+    await logIn(page, E2E.admin);
+
+    await page.goto('/users/audit');
+    for (const action of ['insights.geo_engine', 'insights.geo_prompt', 'insights.geo_run']) {
+      await expect(page.getByText(action).first()).toBeVisible();
+    }
+
+    // Left as the other tests expect it: no engine, no limit, no terms of its own.
+    await page.goto('/insights/settings');
+    for (const name of ['OpenAI', 'Anthropic', 'Perplexity']) {
+      await card.getByRole('button', { name: `Remove ${name}`, exact: true }).click();
+      await expect(notice('Engine removed')).toBeVisible();
+    }
+    await expect(card.locator('[data-engine-state]')).toHaveText(Array(4).fill('Not set up'));
+    await monitoring.locator('input[name=monthlyLimit]').fill('');
+    await monitoring.getByRole('button', { name: 'Save frequency and limit' }).click();
+    await expect(notice('Frequency and limit saved')).toBeVisible();
+    await monitoring.locator('textarea[name=competitors]').fill('');
+    await monitoring.getByRole('button', { name: 'Save competitor terms' }).click();
+    await expect(notice('Competitor terms saved')).toBeVisible();
+    await brandTerms('');
+    await page.goto('/about');
+    await expect(sources).toContainText('No data source is configured yet');
+    // What was measured stays on the panel.
+    await page.goto('/insights/geo');
+    await expect(panel.getByTestId('geo-engines')).toBeVisible();
+  } finally {
+    engines.server.closeAllConnections();
+    await new Promise((resolve) => engines.server.close(resolve));
+  }
+});
+
 test('switching insights off removes the dashboards for everyone, and on brings them back', async ({
   page,
 }) => {
@@ -842,6 +1159,7 @@ test('switching insights off removes the dashboards for everyone, and on brings 
       '/insights',
       '/insights/geo',
       '/insights/geo/visits',
+      '/insights/geo/prompts',
       '/insights/settings',
     ]) {
       expect((await page.goto(address))?.status(), address).toBe(404);

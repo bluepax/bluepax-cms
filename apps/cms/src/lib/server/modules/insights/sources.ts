@@ -4,10 +4,12 @@
 // pages only ever read the local copy, so a source that is down costs freshness, never a page.
 // This file is the frame: each source registers one entry in `DATA_SOURCES` when its feature
 // is built, and the check below judges all of them by the same rules. Search Console is the
-// first one (docs/adr/0058), GA4 the second (docs/adr/0059).
+// first one (docs/adr/0058), GA4 the second (docs/adr/0059), citation monitoring the third
+// (docs/adr/0060).
 import type { DataSourcesCheck, DataSourceStatus } from '@bluepax/cms-client/manage';
 import type { Database } from '@bluepax/db';
 import { ga4Source } from './ga4.ts';
+import { citationsSource } from './geo-run.ts';
 import { gscSource } from './gsc.ts';
 
 /** How a configured data source is doing, as its own tables tell. */
@@ -20,6 +22,8 @@ export interface DataSourceState {
   lastAttemptAt: Date | null;
   /** The error code of the latest attempt when it failed; null when it worked or none ran. */
   error: string | null;
+  /** Overrides the source's `lateAfterMs` when its interval is a setting. */
+  lateAfterMs?: number;
 }
 
 export interface DataSource {
@@ -35,13 +39,14 @@ export interface DataSource {
 }
 
 /** Every data source this version knows, in the order the status lists them. */
-export const DATA_SOURCES: DataSource[] = [gscSource, ga4Source];
+export const DATA_SOURCES: DataSource[] = [gscSource, ga4Source, citationsSource];
 
 function judge(source: DataSource, state: DataSourceState, now: Date): DataSourceStatus {
   const reasons: DataSourceStatus['reasons'] = [];
   if (state.error !== null) reasons.push('sync_failed');
   const since = state.lastSuccessAt ?? state.configuredAt;
-  if (now.getTime() - since.getTime() > source.lateAfterMs) reasons.push('sync_late');
+  if (now.getTime() - since.getTime() > (state.lateAfterMs ?? source.lateAfterMs))
+    reasons.push('sync_late');
   return {
     key: source.key,
     // Never `fail`: the dashboards keep showing what they have (chapter 14).

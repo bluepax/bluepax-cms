@@ -290,7 +290,11 @@
       }
       case 'dataSources':
         return (checks.dataSources?.sources ?? []).map((source) => {
-          const name = DATA_SOURCE_NAMES[source.key] ?? source.key;
+          // Citation monitoring is no product name: it is called what its panel is called.
+          const name =
+            source.key === 'citations'
+              ? m.insights_panel_citations_title()
+              : (DATA_SOURCE_NAMES[source.key] ?? source.key);
           return source.lastSuccessAt
             ? m.status_data_source_last({ source: name, date: formatDate(source.lastSuccessAt) })
             : m.status_data_source_never({ source: name });

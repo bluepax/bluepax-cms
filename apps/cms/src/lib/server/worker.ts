@@ -38,6 +38,8 @@ import { runContentScan, syncScanSchedule } from './modules/insights/content-sca
 import { cleanupCrawlerData } from './modules/insights/crawler-stats.ts';
 import { GA4_SCHEDULE, GA4_SYNC } from './modules/insights/ga4.ts';
 import { cleanupGa4Data, runGa4Sync } from './modules/insights/ga4-sync.ts';
+import { geoEndpoints } from './modules/insights/geo-engines.ts';
+import { cleanupGeoData, GEO_SCHEDULE, runGeoMonitor } from './modules/insights/geo-run.ts';
 import { GSC_SCHEDULE, GSC_SYNC } from './modules/insights/gsc.ts';
 import { cleanupGscData, runGscSync } from './modules/insights/gsc-sync.ts';
 import { googleEndpoints } from './modules/insights/google.ts';
@@ -104,6 +106,8 @@ export interface WorkerOptions {
   refreshCrawlerRanges?: () => Promise<unknown>;
   /** BLUEPAX_GOOGLE_ENDPOINT (development and tests): what is asked instead of Google. */
   googleEndpoint?: string | undefined;
+  /** BLUEPAX_GEO_ENDPOINT (development and tests): what is asked instead of the engines. */
+  geoEndpoint?: string | undefined;
 }
 
 export interface Worker {
@@ -125,6 +129,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     'content-scan',
     'gsc-sync',
     'ga4-sync',
+    'geo-monitor',
     'cleanup',
   ];
 
@@ -247,6 +252,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     const gscData = await cleanupGscData(db);
     // And for GA4's daily rows, 490 days as well (docs/adr/0059).
     const ga4Data = await cleanupGa4Data(db);
+    // Citation monitoring: answers and links 90 days, results 490 (docs/adr/0060).
+    const geoData = await cleanupGeoData(db);
     log('info', 'cleaned up', {
       webhookDeliveries,
       inquiryPushes,
@@ -259,6 +266,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       ...crawlerData,
       ...gscData,
       ...ga4Data,
+      ...geoData,
     });
   });
   // The content scan of the insights dashboards (docs/adr/0056): daily at 03:00 of the site's
@@ -315,6 +323,28 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     GA4_SCHEDULE.cron,
     {},
     { key: GA4_SCHEDULE.key, tz: GA4_SCHEDULE.tz, singletonKey: GA4_SYNC, missed: 'once' },
+  );
+  // Citation monitoring (docs/adr/0060): a daily look at 07:15 UTC whether the frequency asks
+  // for a run, and whenever an admin asks. Every question costs money, so a job is never
+  // retried. While the module is off a job is taken and does nothing.
+  await jobs.work(
+    'geo-monitor',
+    whileModuleActive(db, registry, 'insights', async (job: { data: { runId?: string } }) => {
+      await runGeoMonitor(
+        {
+          db,
+          encryptionKey: options.encryptionKey,
+          endpoints: geoEndpoints(options.geoEndpoint),
+        },
+        job.data,
+      );
+    }),
+  );
+  await jobs.schedule(
+    'geo-monitor',
+    GEO_SCHEDULE.cron,
+    {},
+    { key: GEO_SCHEDULE.key, tz: GEO_SCHEDULE.tz, singletonKey: GEO_SCHEDULE.key, missed: 'once' },
   );
   await jobs.schedule(
     'cleanup',
