@@ -67,3 +67,4 @@
 | [0056](0056-content-scan.md)                          | 内容扫描：内容体检与内容就绪度                                             | 已采纳            |
 | [0057](0057-crawlers-and-redirect-hits.md)            | 爬虫列表、AI 爬虫访问与 301 命中                                           | 已采纳            |
 | [0058](0058-google-credentials-and-search-console.md) | Google 凭证与 Search Console：搜索表现、机会词、收录状态                   | 已采纳            |
+| [0059](0059-ga4-traffic-and-ai-referrals.md)          | Google Analytics 4：流量与转化、AI 引荐流量                                | 已采纳            |
