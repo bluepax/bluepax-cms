@@ -69,3 +69,4 @@
 | [0058](0058-google-credentials-and-search-console.md) | Google 凭证与 Search Console：搜索表现、机会词、收录状态                   | 已采纳            |
 | [0059](0059-ga4-traffic-and-ai-referrals.md)          | Google Analytics 4：流量与转化、AI 引荐流量                                | 已采纳            |
 | [0060](0060-citation-monitoring.md)                   | 引用监测：问题库、四个监测引擎、频率与月度费用上限                         | 已采纳            |
+| [0061](0061-insights-cards-and-docs.md)               | 仪表盘上的看板卡片、配置导出里的看板与 1.1 的文档收尾                      | 已采纳            |
