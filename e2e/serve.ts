@@ -38,6 +38,8 @@ Object.assign(process.env, {
   // No request leaves the machine: the read of Cloudflare's address ranges fails, as on a
   // server that cannot reach Cloudflare, and the shipped ranges stay (docs/adr/0052).
   BLUEPAX_CLOUDFLARE_IPS_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/cloudflare-ips`,
+  // The same for the address ranges of the crawlers: the shipped ones stay (docs/adr/0057).
+  BLUEPAX_CRAWLER_RANGES_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/crawler-ranges`,
   // R2 goes to the S3 emulator when there is one (deploy/dev/compose.yaml, CI; docs/adr/0027).
   ...(process.env.TEST_S3_ENDPOINT ? { BLUEPAX_R2_ENDPOINT: process.env.TEST_S3_ENDPOINT } : {}),
 });
