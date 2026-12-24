@@ -120,6 +120,7 @@ Every background task is a pg-boss job, and the queues live in PostgreSQL
 | `verify`          | Full verification of local storage against R2                                    |
 | `origin-check`    | Origin check: reads frontend pages and checks the media addresses in them        |
 | `content-scan`    | Scans the live content for the insights dashboards (content audit and readiness) |
+| `gsc-sync`        | Daily sync of Google Search Console for the search panels of the dashboards      |
 | `backup`          | Daily and manual database backups                                                |
 | `offsite`         | Encrypts the daily backups and syncs them to the off-site R2 bucket              |
 | `cleanup`         | Daily clean-up of logs past their retention                                      |

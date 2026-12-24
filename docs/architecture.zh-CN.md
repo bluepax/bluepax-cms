@@ -107,6 +107,7 @@ pnpm workspace，一个仓库放下全部代码：
 | `verify`          | 本地与 R2 的全量校验                                          |
 | `origin-check`    | 前台源站检查：读前台页面，核对里面的媒体地址                  |
 | `content-scan`    | 扫描线上内容，供看板的内容体检与内容就绪度使用                |
+| `gsc-sync`        | 每天同步 Google Search Console 的数据，供看板的搜索面板使用   |
 | `backup`          | 每日与手动的数据库备份                                        |
 | `offsite`         | 把每日备份加密后同步到异地的 R2 桶                            |
 | `cleanup`         | 每天清理过了保留期的日志                                      |

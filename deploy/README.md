@@ -449,6 +449,50 @@ system status, and can be sent again from the push record (kept 30 days). Disabl
 address stops its pushes still waiting. A push sent again carries the inquiry as it is then; a
 deleted inquiry is not sent again.
 
+## Data source of the dashboards: Google Search Console
+
+The search performance, opportunity and indexing panels of the dashboards (module `insights`) read data from Google
+Search Console. The CMS reads it with a Google Cloud **service account** and asks for read-only access. Without this
+data source the three panels say that Search Console is not connected; the other panels are not affected.
+
+Preparation, on Google's side (about ten minutes):
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com/) and pick a project, or create one.
+2. Under "APIs & Services → Library", search for **Google Search Console API** and enable it.
+3. "IAM & Admin → Service Accounts → Create service account". A name is enough; it needs no role in the project.
+4. Open the service account, "Keys → Add key → Create new key", type **JSON**. The browser downloads a `.json` file:
+   that is the key. It can be downloaded only this once, so keep it safe.
+5. Open [Search Console](https://search.google.com/search-console), choose the property of the site, "Settings → Users
+   and permissions → Add user", and enter the service account's e-mail address
+   (`name@project.iam.gserviceaccount.com`). The permission "Restricted" is enough.
+
+Then in the CMS (Insights → Settings, admins only):
+
+1. Paste the whole content of the JSON file under "Google service account" and save.
+2. Click "Test connection". When it passes, the properties this service account can read are listed.
+3. Choose the property the frontend belongs to and save. The first sync starts at once and brings back the latest 90
+   days.
+
+After that:
+
+- The worker syncs once a day (05:15 UTC); "Sync now" on the settings page does it at once. Google's data is usually
+  2–3 days behind, and the CMS takes final data only, so the panels show the numbers Search Console itself shows a
+  few days later. What was brought back is kept for 16 months.
+- The index status is checked for the addresses the sitemap lists, at most 200 a day, in turn; a site with many
+  addresses takes several days for one round. The frontend's address has to be within the chosen property, or there
+  is search data and the state of the sitemaps but no index status.
+- The server of the CMS has to reach port 443 of `oauth2.googleapis.com`, `www.googleapis.com` and
+  `searchconsole.googleapis.com`. Where it cannot (a server in mainland China, for example) the sync fails: the panels
+  keep showing what was brought back before, and "Data source sync" in the system status warns.
+- A failed sync is retried three times; the settings page shows why the latest one failed. After 60 hours without a
+  successful sync the system status warns as well.
+- The key is stored encrypted with `ENCRYPTION_KEY`, is never shown again and is not part of the exported
+  configuration; the pages show the service account's address and the last four characters of the key's ID only.
+  Paste it again after changing `ENCRYPTION_KEY` or rebuilding the instance from a configuration.
+- After replacing the key, test the connection again. Choosing another property clears the data brought back so far
+  (it belongs to another site). Removing the key stops the sync; the data stays until it expires.
+- The same service account will also serve Google Analytics 4 (a later part of 1.1); no second one is needed.
+
 ## Cloudflare R2
 
 Media files always live in the `uploads` volume; that copy stays the primary one. Cloudflare R2
