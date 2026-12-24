@@ -9,6 +9,7 @@
   import { failedFields, keepValues, selectClass, textareaClass } from '#lib/ui.ts';
   import Notice from '../../settings/notice.svelte';
   import Ga4Source from './ga4-source.svelte';
+  import GeoMonitoring from './geo-monitoring.svelte';
   import GoogleSource from './google-source.svelte';
   import type { PageProps } from './$types';
 
@@ -44,6 +45,30 @@
     ga4_sync_pending: m.insights_gsc_error_sync_pending,
     google_ga4_permission_denied: m.insights_ga4_error_permission,
     google_ga4_not_found: m.insights_ga4_error_permission,
+    // Citation monitoring (docs/adr/0060): refusals of the CMS, then of an engine.
+    geo_unknown_engine: m.insights_geo_error_unknown_engine,
+    geo_key_required: m.insights_geo_error_key_required,
+    geo_invalid_key: m.insights_geo_error_invalid_key,
+    geo_invalid_model: m.insights_geo_error_invalid_model,
+    geo_invalid_prices: m.insights_geo_error_invalid_prices,
+    geo_no_key: m.insights_geo_error_no_key,
+    geo_key_unreadable: m.insights_google_error_unreadable,
+    geo_no_engine: m.insights_geo_error_no_engine,
+    geo_no_prompts: m.insights_geo_error_no_prompts,
+    geo_no_limit: m.insights_geo_error_no_limit,
+    geo_limit_reached: m.insights_geo_error_limit_reached,
+    geo_run_pending: m.insights_geo_error_run_pending,
+    geo_engine_auth_failed: m.insights_geo_engine_error_auth_failed,
+    geo_engine_billing: m.insights_geo_engine_error_billing,
+    geo_engine_permission_denied: m.insights_geo_engine_error_permission_denied,
+    geo_engine_model_not_found: m.insights_geo_engine_error_model_not_found,
+    geo_engine_rate_limited: m.insights_geo_engine_error_rate_limited,
+    geo_engine_unavailable: m.insights_geo_engine_error_unavailable,
+    geo_engine_timeout: m.insights_geo_engine_error_timeout,
+    geo_engine_unreachable: m.insights_geo_engine_error_unreachable,
+    geo_engine_invalid_request: m.insights_geo_engine_error_invalid_request,
+    geo_engine_invalid_response: m.insights_geo_engine_error_invalid_response,
+    geo_engine_no_answer: m.insights_geo_engine_error_no_answer,
   };
   // A GA4 refusal of Google without wording of its own reads like Search Console's.
   const errorText = (code: string) =>
@@ -62,6 +87,12 @@
     'ga4-sync': m.insights_gsc_sync_started(),
     'ga4-removed': m.insights_ga4_removed(),
     'ai-sources': m.insights_ai_sources_saved(),
+    'geo-engine': m.insights_geo_engine_saved(),
+    'geo-engine-test': m.insights_geo_engine_test_passed(),
+    'geo-engine-removed': m.insights_geo_engine_removed(),
+    'geo-monitoring': m.insights_geo_monitoring_saved(),
+    'geo-competitors': m.insights_geo_competitors_saved(),
+    'geo-run': m.insights_geo_run_started(),
   });
 
   // Names in the admin's language, sorted the way that language sorts; the code stays visible.
@@ -178,18 +209,5 @@
     </Card.Root>
   </form>
 
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>{m.insights_sources()}</Card.Title>
-      <Card.Description>{m.insights_sources_hint()}</Card.Description>
-    </Card.Header>
-    <Card.Content>
-      <p
-        class="text-muted-foreground rounded-md border border-dashed px-3 py-6 text-center text-sm"
-        data-pending
-      >
-        {m.insights_section_pending()}
-      </p>
-    </Card.Content>
-  </Card.Root>
+  <GeoMonitoring geo={data.geo} insights={data.insights} {form} {errorText} />
 </div>

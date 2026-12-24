@@ -9,6 +9,7 @@ import {
 } from '#lib/server/modules/insights/content-actions.ts';
 import { instanceSettings } from '#lib/server/instance.ts';
 import { aiReferralReport } from '#lib/server/modules/insights/ga4-report.ts';
+import { citationReport } from '#lib/server/modules/insights/geo-report.ts';
 import { crawlerReport } from '#lib/server/modules/insights/crawler-stats.ts';
 import {
   INSIGHTS_MANAGE,
@@ -21,9 +22,9 @@ import { SEO_MANAGE } from '#lib/server/seo-actions.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // The GEO dashboard (chapter 14; docs/adr/0055, 0056, 0057): the visits of crawlers the
-// frontend reports, content readiness from the content scan and the AI referrals from GA4; the
-// citation panel arrives with a later 1.1 feature. The page checks the permission itself, like every page of the
-// module.
+// frontend reports, content readiness from the content scan, the AI referrals from GA4 and
+// citation monitoring from its own runs (docs/adr/0060). The page checks the permission itself,
+// like every page of the module.
 export const load: PageServerLoad = async ({ locals, url, depends }) => {
   const user = requirePermission(locals, INSIGHTS_VIEW);
   depends(CONTENT_SCAN_DEPENDENCY);
@@ -41,6 +42,8 @@ export const load: PageServerLoad = async ({ locals, url, depends }) => {
   return {
     // The AI referral panel reads the local copy of the GA4 sync (docs/adr/0059).
     aiReferrals: await aiReferralReport(db, { days, added: insights.aiSources }),
+    // What the monitoring engines answered, from the local tables (docs/adr/0060).
+    citations: await citationReport(db, { days, manage: can(user, INSIGHTS_MANAGE) }),
     sourceSettings: can(user, INSIGHTS_MANAGE) ? '/insights/settings' : null,
     content: await panelReport({ locals }, 'readiness', days),
     crawlers,

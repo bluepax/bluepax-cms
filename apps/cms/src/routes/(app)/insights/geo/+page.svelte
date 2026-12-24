@@ -2,6 +2,7 @@
   import { panelsOf } from '#lib/insights.ts';
   import { m } from '#lib/paraglide/messages.js';
   import AiReferrals from '../ai-referrals.svelte';
+  import Citations from '../citations.svelte';
   import ContentReport from '../content-report.svelte';
   import CrawlerReport from '../crawler-report.svelte';
   import Panel from '../panel.svelte';
@@ -32,6 +33,12 @@
       <div class="xl:col-span-2">
         <Panel {panel}>
           <AiReferrals report={data.aiReferrals} settings={data.sourceSettings} />
+        </Panel>
+      </div>
+    {:else if panel.key === 'citations'}
+      <div class="xl:col-span-2">
+        <Panel {panel}>
+          <Citations report={data.citations} settings={data.sourceSettings} />
         </Panel>
       </div>
     {:else}
