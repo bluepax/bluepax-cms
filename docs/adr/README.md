@@ -7,62 +7,63 @@
 
 格式：每条一个文件 `NNNN-标题.md`，包含「状态 / 背景 / 决策 / 影响」。状态为「已采纳」「已替代（见 NNNN）」或「已废弃」。
 
-| 编号                                                 | 标题                                                                       | 状态              |
-| ---------------------------------------------------- | -------------------------------------------------------------------------- | ----------------- |
-| [0001](0001-npm-packages-on-github-packages.md)      | npm 包发布到 GitHub Packages                                               | 已替代（见 0017） |
-| [0002](0002-migration-sets-and-startup-lock.md)      | 按模块分开的迁移集与启动锁                                                 | 已采纳            |
-| [0003](0003-license-gate-scope.md)                   | 许可证检查：生产依赖与开发依赖分开要求                                     | 已采纳            |
-| [0004](0004-toolchain-versions.md)                   | 工具链版本：不追最新、遵守最小发布时长                                     | 已采纳            |
-| [0005](0005-runtime-only-database-url.md)            | `DATABASE_URL` 只在运行时必填                                              | 已采纳            |
-| [0006](0006-instance-config-and-setup.md)            | 实例配置文件与初始化向导                                                   | 已采纳            |
-| [0007](0007-site-settings.md)                        | site 模块：设置的存放与实例配置的扩展                                      | 已采纳            |
-| [0008](0008-media-local-storage.md)                  | media 模块（仅本地存储）：对象、衍生图、引用与站点图片                     | 已采纳            |
-| [0009](0009-pages-block-pages.md)                    | pages 模块：区块页的存储、区块定义、状态、首页与保留 slug                  | 已采纳            |
-| [0010](0010-posts-categories-tags-authors.md)        | posts 模块：文章、分类、标签与作者                                         | 已采纳            |
-| [0011](0011-route-templates.md)                      | 路由模板：配置、校验、地址生成与路径解析                                   | 已采纳            |
-| [0012](0012-delivery-preview-api.md)                 | Delivery / Preview API：端点、Token、限速、seo 与预览                      | 已采纳            |
-| [0013](0013-cms-client-and-cms-blocks-packages.md)   | `@bluepax/cms-client` 与 `@bluepax/cms-blocks`：契约、客户端与发布         | 已采纳            |
-| [0014](0014-minimal-site-example.md)                 | `examples/minimal-site`：只依赖 SDK 的最小 SvelteKit 前台                  | 已采纳            |
-| [0015](0015-image-compose-and-startup.md)            | 镜像、compose 快速启动、启动顺序与镜像发布                                 | 已采纳            |
-| [0016](0016-m1-acceptance-e2e-and-contract-tests.md) | M1 验收：按里程碑划分验收项、契约测试、E2E 测试与仓库历史                  | 已采纳            |
-| [0017](0017-npm-packages-on-npmjs.md)                | npm 包改发 npmjs：受信任发布、来源证明与首次发布                           | 已采纳            |
-| [0018](0018-m2-order.md)                             | M2 的实施顺序                                                              | 已采纳            |
-| [0019](0019-jobs-and-daily-backups.md)               | 后台任务（`packages/jobs` 与 pg-boss）与每日备份                           | 已采纳            |
-| [0020](0020-working-copies-revisions-rollback.md)    | 工作副本、版本快照与回滚                                                   | 已采纳            |
-| [0021](0021-scheduled-publishing.md)                 | 定时发布                                                                   | 已采纳            |
-| [0022](0022-webhooks.md)                             | Webhook：事件、受影响路径、outbox 投递、重试与接收端校验                   | 已采纳            |
-| [0023](0023-seo.md)                                  | seo：重定向表、自动 301 / 410、SEO 数据与 404 日志                         | 已采纳            |
-| [0024](0024-site-search.md)                          | 站内搜索：检索列、归一化、`GET /search` 与 SDK                             | 已采纳            |
-| [0025](0025-management-api-and-system-status.md)     | Management API：Management Token、`system/status` 与后台的系统状态         | 已采纳            |
-| [0026](0026-m3-order.md)                             | M3 的实施顺序                                                              | 已采纳            |
-| [0027](0027-r2-driver-and-connection.md)             | R2 驱动、本地 S3 模拟服务、R2 凭证与测试连接                               | 已采纳            |
-| [0028](0028-image-jobs.md)                           | 衍生图改由 worker 生成                                                     | 已采纳            |
-| [0029](0029-r2-mirror.md)                            | 媒体镜像到 R2                                                              | 已采纳            |
-| [0030](0030-media-origin.md)                         | 分发源切换与全量校验                                                       | 已采纳            |
-| [0031](0031-origin-check.md)                         | 前台源站检查                                                               | 已采纳            |
-| [0032](0032-offsite-backup.md)                       | 每日备份总开关、加密异地备份与恢复                                         | 已采纳            |
-| [0033](0033-m3-acceptance-on-real-r2.md)             | 在真实 R2 上验收 M3 时的修正                                               | 已采纳            |
-| [0034](0034-m4-order.md)                             | M4 的实施顺序                                                              | 已采纳            |
-| [0035](0035-module-switches-and-tracking.md)         | 模块开关与 tracking 模块                                                   | 已采纳            |
-| [0036](0036-regions-and-service-network.md)          | 区域与分部、服务网络区块                                                   | 已采纳            |
-| [0037](0037-catalog-data-and-admin.md)               | catalog 模块：数据与后台编辑；可用区块的设置                               | 已采纳            |
-| [0038](0038-catalog-review-fixes.md)                 | catalog 审查后的修复：发布与品类语言、隐藏的规格值、请求里读设置           | 已采纳            |
-| [0039](0039-catalog-delivery.md)                     | catalog 对外交付（第一段）：地址、301 / 410、目录接口、型号匹配与 SDK      | 已采纳            |
-| [0040](0040-catalog-embeds.md)                       | catalog 对外交付（第二段）：区块 7 / 8、选型条、卡片、关联目录项与引用保护 | 已采纳            |
-| [0041](0041-catalog-delivery-review-fixes.md)        | catalog 交付审查后的修复：下线期间的地址、停用期间的改动、型号搜索的查询   | 已采纳            |
-| [0042](0042-review-leftovers.md)                     | 审查遗留：关闭期间的作者页地址、后台请求里的空字符                         | 已采纳            |
-| [0043](0043-mail.md)                                 | 邮件：发信、发信记录、测试邮件与邮件重置密码                               | 已采纳            |
-| [0044](0044-inquiries.md)                            | 询盘：表单定义、提交接口、防护与后台处理                                   | 已采纳            |
-| [0045](0045-inquiry-routing-and-form.md)             | 询盘：归属规则、邮件通知与前台表单                                         | 已采纳            |
-| [0046](0046-mail-and-inquiries-review-fixes.md)      | 邮件与询盘审查后的修复：救回误拦的询盘、重发全部失败的邮件、重复提交       | 已采纳            |
-| [0047](0047-inquiry-mail-addresses-only.md)          | 询盘通知只发给填写的邮箱                                                   | 已采纳            |
-| [0048](0048-inquiry-webhooks.md)                     | 询盘推送：通用 JSON 与四种群机器人模板                                     | 已采纳            |
-| [0049](0049-management-content.md)                   | Management API：读内容、管理端搜索与读询盘                                 | 已采纳            |
-| [0050](0050-dashboard.md)                            | 仪表盘：后台首页的卡片与提醒                                               | 已采纳            |
-| [0051](0051-m4-acceptance.md)                        | M4 总验收：发现、修正与留到 1.0 之后的事                                   | 已采纳            |
-| [0052](0052-client-address-and-cloudflare.md)        | 访客地址：自动识别 Cloudflare、官方地址段、GTM 提示与 Turnstile 语言       | 已采纳            |
-| [0053](0053-spec-regrouped-and-docs.md)              | 设计规范重排为四部分 29 章，以及面向读者的文档                             | 已采纳            |
-| [0054](0054-v1-1-order.md)                           | 1.1 的实施顺序                                                             | 已采纳            |
-| [0055](0055-insights-base.md)                        | 看板的骨架：模块、升级后默认关闭、自绘图表与技术健康                       | 已采纳            |
-| [0056](0056-content-scan.md)                         | 内容扫描：内容体检与内容就绪度                                             | 已采纳            |
-| [0057](0057-crawlers-and-redirect-hits.md)           | 爬虫列表、AI 爬虫访问与 301 命中                                           | 已采纳            |
+| 编号                                                  | 标题                                                                       | 状态              |
+| ----------------------------------------------------- | -------------------------------------------------------------------------- | ----------------- |
+| [0001](0001-npm-packages-on-github-packages.md)       | npm 包发布到 GitHub Packages                                               | 已替代（见 0017） |
+| [0002](0002-migration-sets-and-startup-lock.md)       | 按模块分开的迁移集与启动锁                                                 | 已采纳            |
+| [0003](0003-license-gate-scope.md)                    | 许可证检查：生产依赖与开发依赖分开要求                                     | 已采纳            |
+| [0004](0004-toolchain-versions.md)                    | 工具链版本：不追最新、遵守最小发布时长                                     | 已采纳            |
+| [0005](0005-runtime-only-database-url.md)             | `DATABASE_URL` 只在运行时必填                                              | 已采纳            |
+| [0006](0006-instance-config-and-setup.md)             | 实例配置文件与初始化向导                                                   | 已采纳            |
+| [0007](0007-site-settings.md)                         | site 模块：设置的存放与实例配置的扩展                                      | 已采纳            |
+| [0008](0008-media-local-storage.md)                   | media 模块（仅本地存储）：对象、衍生图、引用与站点图片                     | 已采纳            |
+| [0009](0009-pages-block-pages.md)                     | pages 模块：区块页的存储、区块定义、状态、首页与保留 slug                  | 已采纳            |
+| [0010](0010-posts-categories-tags-authors.md)         | posts 模块：文章、分类、标签与作者                                         | 已采纳            |
+| [0011](0011-route-templates.md)                       | 路由模板：配置、校验、地址生成与路径解析                                   | 已采纳            |
+| [0012](0012-delivery-preview-api.md)                  | Delivery / Preview API：端点、Token、限速、seo 与预览                      | 已采纳            |
+| [0013](0013-cms-client-and-cms-blocks-packages.md)    | `@bluepax/cms-client` 与 `@bluepax/cms-blocks`：契约、客户端与发布         | 已采纳            |
+| [0014](0014-minimal-site-example.md)                  | `examples/minimal-site`：只依赖 SDK 的最小 SvelteKit 前台                  | 已采纳            |
+| [0015](0015-image-compose-and-startup.md)             | 镜像、compose 快速启动、启动顺序与镜像发布                                 | 已采纳            |
+| [0016](0016-m1-acceptance-e2e-and-contract-tests.md)  | M1 验收：按里程碑划分验收项、契约测试、E2E 测试与仓库历史                  | 已采纳            |
+| [0017](0017-npm-packages-on-npmjs.md)                 | npm 包改发 npmjs：受信任发布、来源证明与首次发布                           | 已采纳            |
+| [0018](0018-m2-order.md)                              | M2 的实施顺序                                                              | 已采纳            |
+| [0019](0019-jobs-and-daily-backups.md)                | 后台任务（`packages/jobs` 与 pg-boss）与每日备份                           | 已采纳            |
+| [0020](0020-working-copies-revisions-rollback.md)     | 工作副本、版本快照与回滚                                                   | 已采纳            |
+| [0021](0021-scheduled-publishing.md)                  | 定时发布                                                                   | 已采纳            |
+| [0022](0022-webhooks.md)                              | Webhook：事件、受影响路径、outbox 投递、重试与接收端校验                   | 已采纳            |
+| [0023](0023-seo.md)                                   | seo：重定向表、自动 301 / 410、SEO 数据与 404 日志                         | 已采纳            |
+| [0024](0024-site-search.md)                           | 站内搜索：检索列、归一化、`GET /search` 与 SDK                             | 已采纳            |
+| [0025](0025-management-api-and-system-status.md)      | Management API：Management Token、`system/status` 与后台的系统状态         | 已采纳            |
+| [0026](0026-m3-order.md)                              | M3 的实施顺序                                                              | 已采纳            |
+| [0027](0027-r2-driver-and-connection.md)              | R2 驱动、本地 S3 模拟服务、R2 凭证与测试连接                               | 已采纳            |
+| [0028](0028-image-jobs.md)                            | 衍生图改由 worker 生成                                                     | 已采纳            |
+| [0029](0029-r2-mirror.md)                             | 媒体镜像到 R2                                                              | 已采纳            |
+| [0030](0030-media-origin.md)                          | 分发源切换与全量校验                                                       | 已采纳            |
+| [0031](0031-origin-check.md)                          | 前台源站检查                                                               | 已采纳            |
+| [0032](0032-offsite-backup.md)                        | 每日备份总开关、加密异地备份与恢复                                         | 已采纳            |
+| [0033](0033-m3-acceptance-on-real-r2.md)              | 在真实 R2 上验收 M3 时的修正                                               | 已采纳            |
+| [0034](0034-m4-order.md)                              | M4 的实施顺序                                                              | 已采纳            |
+| [0035](0035-module-switches-and-tracking.md)          | 模块开关与 tracking 模块                                                   | 已采纳            |
+| [0036](0036-regions-and-service-network.md)           | 区域与分部、服务网络区块                                                   | 已采纳            |
+| [0037](0037-catalog-data-and-admin.md)                | catalog 模块：数据与后台编辑；可用区块的设置                               | 已采纳            |
+| [0038](0038-catalog-review-fixes.md)                  | catalog 审查后的修复：发布与品类语言、隐藏的规格值、请求里读设置           | 已采纳            |
+| [0039](0039-catalog-delivery.md)                      | catalog 对外交付（第一段）：地址、301 / 410、目录接口、型号匹配与 SDK      | 已采纳            |
+| [0040](0040-catalog-embeds.md)                        | catalog 对外交付（第二段）：区块 7 / 8、选型条、卡片、关联目录项与引用保护 | 已采纳            |
+| [0041](0041-catalog-delivery-review-fixes.md)         | catalog 交付审查后的修复：下线期间的地址、停用期间的改动、型号搜索的查询   | 已采纳            |
+| [0042](0042-review-leftovers.md)                      | 审查遗留：关闭期间的作者页地址、后台请求里的空字符                         | 已采纳            |
+| [0043](0043-mail.md)                                  | 邮件：发信、发信记录、测试邮件与邮件重置密码                               | 已采纳            |
+| [0044](0044-inquiries.md)                             | 询盘：表单定义、提交接口、防护与后台处理                                   | 已采纳            |
+| [0045](0045-inquiry-routing-and-form.md)              | 询盘：归属规则、邮件通知与前台表单                                         | 已采纳            |
+| [0046](0046-mail-and-inquiries-review-fixes.md)       | 邮件与询盘审查后的修复：救回误拦的询盘、重发全部失败的邮件、重复提交       | 已采纳            |
+| [0047](0047-inquiry-mail-addresses-only.md)           | 询盘通知只发给填写的邮箱                                                   | 已采纳            |
+| [0048](0048-inquiry-webhooks.md)                      | 询盘推送：通用 JSON 与四种群机器人模板                                     | 已采纳            |
+| [0049](0049-management-content.md)                    | Management API：读内容、管理端搜索与读询盘                                 | 已采纳            |
+| [0050](0050-dashboard.md)                             | 仪表盘：后台首页的卡片与提醒                                               | 已采纳            |
+| [0051](0051-m4-acceptance.md)                         | M4 总验收：发现、修正与留到 1.0 之后的事                                   | 已采纳            |
+| [0052](0052-client-address-and-cloudflare.md)         | 访客地址：自动识别 Cloudflare、官方地址段、GTM 提示与 Turnstile 语言       | 已采纳            |
+| [0053](0053-spec-regrouped-and-docs.md)               | 设计规范重排为四部分 29 章，以及面向读者的文档                             | 已采纳            |
+| [0054](0054-v1-1-order.md)                            | 1.1 的实施顺序                                                             | 已采纳            |
+| [0055](0055-insights-base.md)                         | 看板的骨架：模块、升级后默认关闭、自绘图表与技术健康                       | 已采纳            |
+| [0056](0056-content-scan.md)                          | 内容扫描：内容体检与内容就绪度                                             | 已采纳            |
+| [0057](0057-crawlers-and-redirect-hits.md)            | 爬虫列表、AI 爬虫访问与 301 命中                                           | 已采纳            |
+| [0058](0058-google-credentials-and-search-console.md) | Google 凭证与 Search Console：搜索表现、机会词、收录状态                   | 已采纳            |
