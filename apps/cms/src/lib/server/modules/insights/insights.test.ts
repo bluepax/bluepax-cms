@@ -20,6 +20,7 @@ import { configFromPreset } from '@bluepax/presets';
 import { createLocalDriver } from '@bluepax/storage';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
+import { DATA_SOURCE_NAMES } from '#lib/insights.ts';
 import { listAudit } from '../../audit.ts';
 import { zonedDay } from '../../dashboard.ts';
 import {
@@ -101,6 +102,8 @@ describe('insights manifest', () => {
     expect(DATA_SOURCES.map((source) => [source.key, source.lateAfterMs])).toEqual([
       ['gsc', 60 * 3600_000],
     ]);
+    // The system status names each of them.
+    for (const source of DATA_SOURCES) expect(DATA_SOURCE_NAMES[source.key]).toBeTruthy();
   });
 });
 

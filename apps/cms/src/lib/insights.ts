@@ -134,3 +134,11 @@ export const INDEX_REASONS = [
   'other',
 ] as const;
 export type IndexReason = (typeof INDEX_REASONS)[number];
+
+/**
+ * What a data source is called where its key would show (the system status). Product names,
+ * the same in every language; a source without a name shows its key.
+ */
+export const DATA_SOURCE_NAMES: Record<string, string> = {
+  gsc: 'Google Search Console',
+};

@@ -21,6 +21,7 @@ import { freshTestDatabase } from '@bluepax/db/testing';
 import { configFromPreset, COUNTRY_CODES } from '@bluepax/presets';
 import { createLocalDriver, type StorageDriver } from '@bluepax/storage';
 import { eq, sql } from 'drizzle-orm';
+import type { PgTable } from 'drizzle-orm/pg-core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { GSC_LIMITS } from '#lib/insights.ts';
 import { daysBefore } from '../../dashboard.ts';
@@ -479,7 +480,7 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
       ...config,
       insights: { ...config.insights, defaultCountry },
     }));
-  const count = async (table: Parameters<Database['select']>[0] extends never ? never : unknown) =>
+  const count = async (table: PgTable) =>
     (await db.execute<{ n: number }>(sql`select count(*)::int as n from ${table}`)).rows[0]!.n;
   const audits = async () =>
     (
@@ -494,17 +495,14 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     pool = createPool(await freshTestDatabase(baseUrl!, 'gsc'), 4);
     await runMigrations(pool, migrationSets(migrations, migrationSetNames()));
     db = createDatabase(pool);
-    const config = configFromPreset(
-      {
-        type: 'blog',
-        name: 'Example Blog',
-        contentLanguages: ['en'],
-        primaryLanguage: 'en',
-        adminLocale: 'en',
-        frontendBaseUrl: 'https://www.example.com',
-      },
-      60_000,
-    );
+    const config = configFromPreset({
+      type: 'blog',
+      name: 'Example Blog',
+      contentLanguages: ['en'],
+      primaryLanguage: 'en',
+      adminLocale: 'en',
+      frontendBaseUrl: 'https://www.example.com',
+    });
     const { adminId } = await initializeInstance(db, config, {
       registry,
       source: 'wizard',
@@ -538,7 +536,7 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     );
     home = addresses.find((address) => address.path.endsWith('/about'))!.url;
     expect(addresses.length).toBeGreaterThanOrEqual(2);
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await pool?.end();

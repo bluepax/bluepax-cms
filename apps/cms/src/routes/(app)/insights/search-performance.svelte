@@ -151,24 +151,30 @@
     <GscNote standing={report.standing} empty={false} {settings} />
 
     <div class="grid grid-cols-1 gap-8 lg:grid-cols-2">
-      <LineChart
-        title={m.insights_gsc_clicks_chart()}
-        {labels}
-        tick={shortDay}
-        labelHeading={m.insights_gsc_day()}
-        series={[{ name: m.insights_gsc_clicks(), values: report.daily.map((d) => d.clicks) }]}
-        empty={m.insights_gsc_no_data()}
-      />
-      <LineChart
-        title={m.insights_gsc_impressions_chart()}
-        {labels}
-        tick={shortDay}
-        labelHeading={m.insights_gsc_day()}
-        series={[
-          { name: m.insights_gsc_impressions(), values: report.daily.map((d) => d.impressions) },
-        ]}
-        empty={m.insights_gsc_no_data()}
-      />
+      <section class="grid min-w-0 grid-cols-1 content-start gap-2">
+        <h3 class="text-sm font-medium">{m.insights_gsc_clicks_chart()}</h3>
+        <LineChart
+          title={m.insights_gsc_clicks_chart()}
+          {labels}
+          tick={shortDay}
+          labelHeading={m.insights_gsc_day()}
+          series={[{ name: m.insights_gsc_clicks(), values: report.daily.map((d) => d.clicks) }]}
+          empty={m.insights_gsc_no_data()}
+        />
+      </section>
+      <section class="grid min-w-0 grid-cols-1 content-start gap-2">
+        <h3 class="text-sm font-medium">{m.insights_gsc_impressions_chart()}</h3>
+        <LineChart
+          title={m.insights_gsc_impressions_chart()}
+          {labels}
+          tick={shortDay}
+          labelHeading={m.insights_gsc_day()}
+          series={[
+            { name: m.insights_gsc_impressions(), values: report.daily.map((d) => d.impressions) },
+          ]}
+          empty={m.insights_gsc_no_data()}
+        />
+      </section>
     </div>
 
     {#if report.queries === null}

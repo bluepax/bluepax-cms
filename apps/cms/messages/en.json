@@ -2659,7 +2659,7 @@
   "insights_gsc_not_indexed_more": "{listed} of {total} listed.",
   "insights_gsc_sitemaps": "Submitted sitemaps",
   "insights_gsc_sitemaps_none": "No sitemap is submitted for this property in Search Console. Submit the frontend's sitemap address under “Sitemaps” there.",
-  "insights_gsc_sitemap_submitted": "Addresses",
+  "insights_gsc_sitemap_submitted": "Submitted addresses",
   "insights_gsc_sitemap_errors": "Errors",
   "insights_gsc_sitemap_warnings": "Warnings",
   "insights_gsc_sitemap_read": "Last read by Google",

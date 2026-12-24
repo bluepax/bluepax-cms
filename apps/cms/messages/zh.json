@@ -2659,7 +2659,7 @@
   "insights_gsc_not_indexed_more": "列出 {listed} 条，共 {total} 条。",
   "insights_gsc_sitemaps": "已提交的 sitemap",
   "insights_gsc_sitemaps_none": "Search Console 里还没有为这个属性提交 sitemap。请到 Search Console 的“站点地图”提交前台的 sitemap 地址。",
-  "insights_gsc_sitemap_submitted": "地址数",
+  "insights_gsc_sitemap_submitted": "提交的地址数",
   "insights_gsc_sitemap_errors": "错误",
   "insights_gsc_sitemap_warnings": "警告",
   "insights_gsc_sitemap_read": "Google 最近读取",
