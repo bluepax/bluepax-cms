@@ -230,9 +230,10 @@ export function aiAssistantOf(source: string, added: readonly string[] = []): st
  * The monitoring engines of citation monitoring (chapter 14, "引用监测引擎"; docs/adr/0060), in
  * the order the pages list them and the charts colour them. Product names, the same in every
  * language. `model` and `prices` are what the documentation of each said on 2026-12-24: a
- * starting point an admin can change, since model names and prices do.
+ * starting point an admin can change, since model names and prices do. DeepSeek was added
+ * after the other four (docs/adr/0063).
  */
-export const GEO_ENGINES = ['openai', 'anthropic', 'perplexity', 'gemini'] as const;
+export const GEO_ENGINES = ['openai', 'anthropic', 'perplexity', 'gemini', 'deepseek'] as const;
 export type GeoEngineKey = (typeof GEO_ENGINES)[number];
 
 /** US dollars: per million input tokens, per million output tokens, per 1,000 searches. */
@@ -271,6 +272,15 @@ export const GEO_ENGINE_INFO: Record<
     host: 'generativelanguage.googleapis.com',
     model: 'gemini-3.1-flash-lite',
     prices: { input: 0.25, output: 1.5, search: 14 },
+  },
+  deepseek: {
+    name: 'DeepSeek',
+    host: 'api.deepseek.com',
+    // The only model its web search works with.
+    model: 'deepseek-flash',
+    // The peak-hour prices, twice the off-peak ones, and input as if nothing came from the
+    // cache: an estimate must not come out low. The searches themselves are not billed.
+    prices: { input: 0.3, output: 1.2, search: 0 },
   },
 };
 

@@ -1,5 +1,5 @@
 // Citation monitoring as an admin sets it up (docs/spec/README.md chapter 14, "引用监测引擎";
-// docs/adr/0060): the API key, model and prices of each of the four monitoring engines, the
+// docs/adr/0060): the API key, model and prices of each of the monitoring engines, the
 // connection test, and the frequency, the monthly cost limit and the competitor terms. The
 // keys are stored encrypted with ENCRYPTION_KEY in the `settings` row `insights.geo` and never
 // shown again: the page knows their last four characters only. Frequency, limit and

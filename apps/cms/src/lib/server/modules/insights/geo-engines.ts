@@ -1,9 +1,10 @@
 // The monitoring engines of citation monitoring (docs/spec/README.md chapter 14, "引用监测引擎";
 // docs/adr/0060): one adapter per engine, each asking a question with the engine's own web
-// search and reading back the answer's text, the links it cites and what the call used. The
-// four differ in everything but the idea, so nothing is shared except the HTTP call and the
+// search and reading back the answer's text, the links it cites and what the call used. They
+// differ in everything but the idea, so nothing is shared except the HTTP call and the
 // sorting of failures. The interfaces are the ones each documentation described on
-// 2026-12-24 (the ADR names the pages); none has been called for real yet.
+// 2026-12-24 (the ADRs name the pages; DeepSeek is in docs/adr/0063); none has been called
+// for real yet.
 //
 // There is no SDK: every call is a plain HTTPS request to the engine's fixed host. These are
 // not addresses an admin entered, so the checks for such addresses (security/outbound.ts) do
@@ -33,6 +34,7 @@ export function geoEndpoints(override?: string): GeoEndpoints {
       anthropic: `${base}/anthropic/v1`,
       perplexity: `${base}/perplexity/v1`,
       gemini: `${base}/gemini/v1beta`,
+      deepseek: `${base}/deepseek`,
     };
   }
   return {
@@ -40,6 +42,8 @@ export function geoEndpoints(override?: string): GeoEndpoints {
     anthropic: 'https://api.anthropic.com/v1',
     perplexity: 'https://api.perplexity.ai/v1',
     gemini: 'https://generativelanguage.googleapis.com/v1beta',
+    // The OpenAI-compatible base address of DeepSeek has no version in its path.
+    deepseek: 'https://api.deepseek.com',
   };
 }
 
@@ -189,7 +193,7 @@ const isTimeout = (error: unknown) =>
   error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
 
 /**
- * Sorts a refusal by its status and by what the body names: the four engines use different
+ * Sorts a refusal by its status and by what the body names: the engines use different
  * shapes (`error.code`, `error.type`, `error.status`, `error.details[].reason`), so every
  * string that could carry the reason is looked at.
  */
@@ -211,7 +215,8 @@ export function geoErrorOf(status: number, body: unknown): GeoError {
   if (status === 403) return 'permission_denied';
   if (status === 404) return 'model_not_found';
   if (status === 429) return money ? 'billing' : 'rate_limited';
-  if (status === 400) {
+  // 422 is DeepSeek's "invalid parameters": the request is refused as it is written.
+  if (status === 400 || status === 422) {
     if (badKey) return 'auth_failed';
     if (money) return 'billing';
     return /model_not_found|unknown model|model .*not (found|exist)/.test(said)
@@ -492,11 +497,64 @@ const gemini: GeoEngine = {
   },
 };
 
+/**
+ * DeepSeek: Chat Completions with the server tool `deepseek_web_search` (docs/adr/0063). Only
+ * `deepseek-flash` searches, and with thinking off: thinking is on by default and would turn
+ * the question into a "deep thinking search" of up to about twenty tool calls. The tool takes
+ * no option at all (no country), and `tool_choice` cannot name it: whether to search is the
+ * model's own decision. The searches are not billed; what they found is, as input tokens.
+ */
+const deepseek: GeoEngine = {
+  key: 'deepseek',
+  test: (ctx) => listModels(ctx, { Authorization: `Bearer ${ctx.apiKey}` }),
+  async ask(ctx, question) {
+    const reply = await call(ctx, {
+      method: 'POST',
+      path: '/chat/completions',
+      headers: { Authorization: `Bearer ${ctx.apiKey}` },
+      body: {
+        model: question.model,
+        messages: [{ role: 'user', content: question.text }],
+        thinking: { type: 'disabled' },
+        tools: [{ type: 'deepseek_web_search' }],
+        // Per step of the answer, not for the whole of it: the reservation covers the rest.
+        max_tokens: MAX_OUTPUT_TOKENS,
+        stream: false,
+      },
+    });
+    if (reply.kind !== 'ok') return { ok: false, error: failure(reply) };
+    const usage = object(reply.body.usage);
+    const numbers: GeoUsage = {
+      inputTokens: count(usage.prompt_tokens),
+      outputTokens: count(usage.completion_tokens),
+      searches: count(object(usage.server_tool_use).tool_search),
+      costUsd: null,
+    };
+    // A failure after the answer had begun comes with status 200, an `error` and the usage.
+    if (reply.body.error !== undefined && reply.body.error !== null) {
+      return { ok: false, error: 'no_answer', usage: numbers };
+    }
+    const choice = list(reply.body.choices)[0] ?? {};
+    const message = object(choice.message);
+    // `stop` is a whole answer and `length` one cut short, which still says what it says.
+    // Anything else (filtered, broken off for lack of capacity) is not an answer to judge.
+    const reason = text(choice.finish_reason);
+    if (reason !== 'stop' && reason !== 'length') {
+      return { ok: false, error: 'no_answer', usage: numbers };
+    }
+    const citations = list(message.annotations)
+      .filter((a) => a.type === 'url_citation')
+      .map((a) => link(object(a.url_citation).url, object(a.url_citation).title));
+    return answered(text(message.content), citations, numbers);
+  },
+};
+
 export const GEO_ENGINE_ADAPTERS: Record<GeoEngineKey, GeoEngine> = {
   openai,
   anthropic,
   perplexity,
   gemini,
+  deepseek,
 };
 
 export const geoEngines = (): GeoEngine[] => GEO_ENGINES.map((key) => GEO_ENGINE_ADAPTERS[key]);

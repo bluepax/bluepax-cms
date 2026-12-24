@@ -97,9 +97,9 @@ export const variables = defineEnvVars({
   },
   BLUEPAX_GEO_ENDPOINT: {
     description:
-      'Development and tests only: address asked instead of the four monitoring engines of ' +
-      'citation monitoring (OpenAI, Anthropic, Perplexity, Google Gemini), e.g. a local ' +
-      'stand-in http://127.0.0.1:4177/engines (docs/adr/0060)',
+      'Development and tests only: address asked instead of the monitoring engines of citation ' +
+      'monitoring (OpenAI, Anthropic, Perplexity, Google Gemini, DeepSeek), e.g. a local ' +
+      'stand-in http://127.0.0.1:4177/engines (docs/adr/0060, 0063)',
     schema: z
       .string()
       .regex(/^https?:\/\/[^\s]+$/, 'must be an http(s) URL')

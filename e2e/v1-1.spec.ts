@@ -990,7 +990,7 @@ test('the home shows the search, conversion and popular post cards with their pa
 });
 
 // docs/acceptance/1.1.md, K7 (docs/adr/0060): the monitoring engines, the question library, a
-// run, the panel, an engine that fails and the monthly cost limit. The four engines are the
+// run, the panel, an engine that fails and the monthly cost limit. The engines are the
 // stand-in of e2e/fake-engines.ts; nothing leaves the machine and nothing is spent.
 test('citation monitoring: engines, the question library, a run, a failure and the limit', async ({
   page,
@@ -1057,7 +1057,7 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     // An engine: a key the engine rejects fails the test, with the reason, without a reload.
     await page.goto('/insights/settings');
     await expect(page.locator('[data-pending]')).toHaveCount(0);
-    await expect(card.locator('[data-engine]')).toHaveCount(4);
+    await expect(card.locator('[data-engine]')).toHaveCount(5);
     await expect(engine('openai').locator('[data-engine-state]')).toHaveText('Not set up');
     await setUp('openai', 'OpenAI', 'sk-bad-key-e2e-0001');
     await expect(notice('The engine rejected the API key')).toBeVisible();
@@ -1071,11 +1071,15 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     await expect(engine('anthropic').locator('[data-engine-state]')).toHaveText('In use');
     await setUp('perplexity', 'Perplexity', 'pplx-e2e-key-E5F6');
     await expect(engine('perplexity').locator('[data-engine-state]')).toHaveText('In use');
+    await setUp('deepseek', 'DeepSeek', 'sk-e2e-deepseek-key-G7H8');
+    await expect(engine('deepseek').locator('[data-engine-state]')).toHaveText('In use');
+    await expect(engine('deepseek').locator('[data-engine-key]')).toHaveText('••••G7H8');
+    expect(engines.state.requests.deepseek).toEqual({ models: 1, ask: 0 });
     // The test listed the models and asked nothing; no key comes back to the browser.
     expect(engines.state.requests.openai).toEqual({ models: 1, ask: 0 });
     await page.reload();
     const html = await page.content();
-    for (const secret of ['sk-e2e-openai', 'sk-ant-e2e', 'pplx-e2e']) {
+    for (const secret of ['sk-e2e-openai', 'sk-ant-e2e', 'pplx-e2e', 'sk-e2e-deepseek']) {
       expect(html).not.toContain(secret);
     }
     // Other prices are kept with the key and its test.
@@ -1152,11 +1156,12 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     expect(dialogs.at(-1)).toContain('costs money');
     await expect(page.getByTestId('geo-latest-run')).toHaveAttribute('data-status', 'done');
     await expect(page.getByTestId('geo-latest-run')).toContainText(
-      '6 answered, 0 failed, 0 not asked',
+      '8 answered, 0 failed, 0 not asked',
     );
-    // OpenAI and Anthropic by their token and search counts, Perplexity by the cost it names.
-    await expect(page.getByTestId('geo-month-cost')).toHaveText('US$0.05 of US$5.00 this month.');
-    expect(engines.state.asked).toHaveLength(6);
+    // OpenAI and Anthropic by their token and search counts, Perplexity by the cost it names,
+    // DeepSeek by its tokens alone (its searches are free): 53,400 millionths in all.
+    await expect(page.getByTestId('geo-month-cost')).toHaveText('US$0.06 of US$5.00 this month.');
+    expect(engines.state.asked).toHaveLength(8);
     expect(engines.state.asked.filter((asked) => asked.engine === 'openai')).toEqual([
       { engine: 'openai', text: 'Which pump brand is best?', model: 'gpt-6-luna', country: '' },
       {
@@ -1167,6 +1172,21 @@ test('citation monitoring: engines, the question library, a run, a failure and t
       },
     ]);
     expect(engines.state.asked.find((asked) => asked.engine === 'perplexity')!.model).toBe('fast');
+    // DeepSeek takes no country and only its one searching model.
+    expect(engines.state.asked.filter((asked) => asked.engine === 'deepseek')).toEqual([
+      {
+        engine: 'deepseek',
+        text: 'Which pump brand is best?',
+        model: 'deepseek-flash',
+        country: '',
+      },
+      {
+        engine: 'deepseek',
+        text: 'Does nobody know a valve maker?',
+        model: 'deepseek-flash',
+        country: '',
+      },
+    ]);
 
     // The panel: rates per engine, the competitors, the cited domains, each question's latest.
     await page.goto('/insights/geo');
@@ -1178,6 +1198,8 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     await expect(rates('openai')).toHaveText(['50%', '50%']);
     await expect(rates('anthropic')).toHaveText(['0%', '0%']);
     await expect(rates('perplexity')).toHaveText(['50%', '50%']);
+    // Named, but the answer's links are somebody else's.
+    await expect(rates('deepseek')).toHaveText(['50%', '0%']);
     await expect(panel.locator('[data-geo-list="competitors"] tbody tr')).toHaveText([
       /Rivalco\s*2/,
     ]);
@@ -1186,8 +1208,13 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     );
     await expect(panel.locator('[data-geo-list="domains"] tbody')).toContainText('rival.example');
     const first = panel.getByTestId('geo-prompts').locator('tbody tr').first();
-    await expect(first.locator('[data-result]')).toHaveText(['Cited', 'Not mentioned', 'Cited']);
-    await expect(panel.getByTestId('geo-cost')).toContainText('US$0.05 of US$5.00');
+    await expect(first.locator('[data-result]')).toHaveText([
+      'Cited',
+      'Not mentioned',
+      'Cited',
+      'Mentioned',
+    ]);
+    await expect(panel.getByTestId('geo-cost')).toContainText('US$0.06 of US$5.00');
     await expect(panel.getByTestId('geo-standing')).toContainText('Every two weeks');
     // A question's page keeps the answers and their links.
     await first.getByRole('link').click();
@@ -1201,14 +1228,14 @@ test('citation monitoring: engines, the question library, a run, a failure and t
       'Competitors mentioned: Rivalco',
     );
 
-    // One engine is out of credit, another is down: their questions fail, the third goes on.
+    // One engine is out of credit, another is down: their questions fail, the others go on.
     engines.state.noCredit.add('openai');
     engines.state.down.add('anthropic');
     await monitor();
     await expect(page.getByTestId('geo-latest-run')).toHaveAttribute('data-status', 'done');
     // OpenAI is left after its first refusal; Anthropic is tried twice per question.
     await expect(page.getByTestId('geo-latest-run')).toContainText(
-      '2 answered, 3 failed, 1 not asked',
+      '4 answered, 3 failed, 1 not asked',
     );
     expect(engines.state.requests.openai.ask).toBe(3);
     expect(engines.state.requests.anthropic.ask).toBe(6);
@@ -1220,10 +1247,11 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     await expect(failed('openai')).toHaveText('1');
     await expect(failed('anthropic')).toHaveText('2');
     await expect(failed('perplexity')).toHaveText('0');
+    await expect(failed('deepseek')).toHaveText('0');
     await expect(first.locator('[data-result]').first()).toHaveAttribute('data-result', 'failed');
     await expect(first.locator('[data-result]').first()).toHaveAttribute('title', /no credit left/);
 
-    // The limit: about 6 cents are spent; with 10 cents a month the next reservation of
+    // The limit: about 7 cents are spent; with 10 cents a month the next reservation of
     // OpenAI or Anthropic (6 cents each) no longer fits, and the run stops there.
     await page.goto('/insights/settings');
     await monitoring.locator('input[name=monthlyLimit]').fill('0.1');
@@ -1233,8 +1261,9 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     await monitor();
     await expect(page.getByTestId('geo-latest-run')).toHaveAttribute('data-status', 'stopped');
     await expect(page.getByTestId('geo-latest-run')).toContainText('monthly cost limit');
-    // At most Perplexity's two questions were still asked.
-    expect(engines.state.asked.length - before).toBeLessThanOrEqual(2);
+    // At most the two questions of Perplexity and of DeepSeek (under 3 cents each) were
+    // still asked.
+    expect(engines.state.asked.length - before).toBeLessThanOrEqual(4);
     await page.goto('/insights/geo');
     await expect(panel.getByTestId('geo-stopped')).toContainText('monthly cost limit');
     await page.goto('/about');
@@ -1275,11 +1304,11 @@ test('citation monitoring: engines, the question library, a run, a failure and t
 
     // Left as the other tests expect it: no engine, no limit, no terms of its own.
     await page.goto('/insights/settings');
-    for (const name of ['OpenAI', 'Anthropic', 'Perplexity']) {
+    for (const name of ['OpenAI', 'Anthropic', 'Perplexity', 'DeepSeek']) {
       await card.getByRole('button', { name: `Remove ${name}`, exact: true }).click();
       await expect(notice('Engine removed')).toBeVisible();
     }
-    await expect(card.locator('[data-engine-state]')).toHaveText(Array(4).fill('Not set up'));
+    await expect(card.locator('[data-engine-state]')).toHaveText(Array(5).fill('Not set up'));
     await monitoring.locator('input[name=monthlyLimit]').fill('');
     await monitoring.getByRole('button', { name: 'Save frequency and limit' }).click();
     await expect(notice('Frequency and limit saved')).toBeVisible();
