@@ -27,6 +27,7 @@ import {
   textSize,
   titleKey,
   titleWidth,
+  isInnerLink,
   type ContentRefs,
   type LinkMap,
 } from './content-rules.ts';
@@ -210,6 +211,10 @@ export async function scanContent(db: Database, input: ScanInput): Promise<ScanO
     templates: setup.templates,
     languages: new Set(languages.map((code) => code.toLowerCase())),
     reserved: new Set(settings.frontend.reservedSlugs),
+    home:
+      addresses
+        .find((address) => address.home && address.locale === settings.languages.primary)
+        ?.path.toLowerCase() ?? null,
   };
 
   const blocksOf = new Map<string, { type: string; data: unknown }[]>();
@@ -400,7 +405,7 @@ export async function scanContent(db: Database, input: ScanInput): Promise<ScanO
       if (target.kind === 'external') continue;
       if (target.kind === 'broken') broken.push({ url, status: target.status });
       else if (target.kind === 'redirected') redirected.push({ url, to: target.to });
-      if (target.kind !== 'broken' && target.path !== own) inner += 1;
+      if (isInnerLink(target, own, map)) inner += 1;
     }
     if (version.kind !== 'catalog_item' && inner === 0) add(version, 'no-internal-links');
     if (broken.length > 0) {

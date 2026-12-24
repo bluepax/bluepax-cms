@@ -156,6 +156,8 @@ export interface LinkMap {
   languages: ReadonlySet<string>;
   /** `frontend.reservedSlugs`: fixed sections of the frontend. */
   reserved: ReadonlySet<string>;
+  /** The address `/` leads to: the home page of the primary language, when it is live. */
+  home?: string | null;
 }
 
 export type LinkTarget =
@@ -215,7 +217,14 @@ export function linkTarget(url: string, map: LinkMap): LinkTarget {
   const bare = cut === -1 ? written : written.slice(0, cut);
   if (/^\/+$/u.test(bare)) return { kind: 'content', path: '/' };
   const path = normalizeSource(bare);
-  if (path === null) return { kind: 'broken', path: bare, status: 404 };
+  if (path === null) {
+    // No path content could answer at (a space, written `%20`, among other things). With an
+    // extension it is a file of the frontend's all the same, and those are never called
+    // broken (docs/adr/0056, 0062): `/downloads/Product%20Sheet.pdf`.
+    return isFile(bare)
+      ? { kind: 'frontend', path: bare }
+      : { kind: 'broken', path: bare, status: 404 };
+  }
   if (map.paths.has(path)) return { kind: 'content', path };
   const redirect = map.redirects.get(path);
   if (redirect) {
@@ -232,6 +241,40 @@ export function linkTarget(url: string, map: LinkMap): LinkTarget {
     templateSection(path, map) ||
     map.sections.has(path);
   return section ? { kind: 'frontend', path } : { kind: 'broken', path, status: 404 };
+}
+
+/** Whether the last part of a path has an extension: a file, not a page. */
+function isFile(path: string): boolean {
+  const last = path.replace(/\/+$/u, '').split('/').at(-1) ?? '';
+  return /\.[^./]+$/u.test(last);
+}
+
+/**
+ * Whether a link counts as an internal link of the content at `own` (chapter 14, "没有内链":
+ * a link to other content of the site; docs/adr/0062). Not: a broken link, a link to the
+ * content itself — also by its old address, which the redirect table sends back to it, and
+ * by `/` for the home page of the primary language —, an old address that leads to another
+ * site, and a file (`/sitemap.xml`, a PDF).
+ */
+export function isInnerLink(
+  target: LinkTarget,
+  own: string | undefined,
+  map: LinkMap,
+  hops = 0,
+): boolean {
+  switch (target.kind) {
+    case 'external':
+    case 'broken':
+      return false;
+    case 'frontend':
+      return !isFile(target.path);
+    case 'content':
+      return (target.path === '/' ? (map.home ?? '/') : target.path) !== own;
+    case 'redirected': {
+      // Judged by where it leads, through a few old addresses in a row at most.
+      return hops >= 5 || isInnerLink(linkTarget(target.to, map), own, map, hops + 1);
+    }
+  }
 }
 
 /** The paths above the given ones, for `LinkMap.sections`. */

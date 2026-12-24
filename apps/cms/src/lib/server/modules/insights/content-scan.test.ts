@@ -473,6 +473,19 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
         picture(id.image),
       ]);
       expect(await found()).toEqual(['no-internal-links page en']);
+      // Nor do the page's own old address, which leads back to it, and files of the frontend —
+      // whose names with `%20` are no broken links either (docs/adr/0062).
+      await db
+        .insert(schema.redirects)
+        .values({ fromPath: '/en/former', toPath: path.page.en, status: 301, source: 'manual' });
+      await setBlocks('en', [
+        richText(doc(paragraph('Before', '/en/former'))),
+        richText(doc(paragraph('Map', '/sitemap.xml'))),
+        richText(doc(paragraph('Sheet', '/downloads/Product%20Sheet.pdf'))),
+        picture(id.image),
+      ]);
+      expect(await found()).toEqual(['no-internal-links page en', 'redirected-links page en']);
+      await db.delete(schema.redirects).where(eq(schema.redirects.fromPath, '/en/former'));
       // A block that lists content links to it.
       await setBlocks('en', [
         { type: 'latest-posts', data: emptyBlockData('latest-posts') },
