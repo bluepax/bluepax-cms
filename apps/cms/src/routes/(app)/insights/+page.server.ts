@@ -25,7 +25,7 @@ import { can } from '#lib/server/modules/users/auth.ts';
 import { getDatabase } from '#lib/server/runtime.ts';
 import { SEO_EDIT } from '#lib/server/seo-actions.ts';
 import { COUNTRY_CODES } from '@bluepax/presets';
-import { UNKNOWN_COUNTRY } from '#lib/server/modules/insights/countries.ts';
+import { OTHER_COUNTRIES } from '#lib/server/modules/insights/countries.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -35,7 +35,7 @@ import type { Actions, PageServerLoad } from './$types';
 function searchCountry(url: URL, fallback: string): string {
   const asked = url.searchParams.get('country');
   if (asked === 'all') return '';
-  if (asked && (COUNTRY_CODES.includes(asked) || asked === UNKNOWN_COUNTRY)) return asked;
+  if (asked && (COUNTRY_CODES.includes(asked) || OTHER_COUNTRIES.includes(asked))) return asked;
   return fallback;
 }
 

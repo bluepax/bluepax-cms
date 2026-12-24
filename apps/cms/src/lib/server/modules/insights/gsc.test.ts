@@ -526,6 +526,9 @@ describe('what the panels work out', () => {
     expect(namesBrand('艾克米水泵', ['艾克米'])).toBe(true);
     expect(namesBrand('industrial valve', ['Acme', ' '])).toBe(false);
     expect(namesBrand('industrial valve', [])).toBe(false);
+    // A whole word, as in citation monitoring: another word that starts alike is not the brand.
+    expect(namesBrand('acmeology course', ['Acme'])).toBe(false);
+    expect(namesBrand('ａｃｍｅ pumps', ['Acme'])).toBe(true);
   });
 });
 
@@ -1137,6 +1140,8 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     const kept = await searchPerformance(db, { days: 28, country: '', now: NOW });
     expect(kept.totals.clicks).toBe(25 * 18);
     expect(kept.standing.configured).toBe(false);
+    // The sync's record is gone; the data itself says how far it reaches.
+    expect(kept.standing.dataThrough).toBe(FINAL);
     expect(await sync()).toEqual({ status: 'skipped' });
 
     // Another property is another site: its data starts empty.
