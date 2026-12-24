@@ -798,6 +798,8 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     google.state.denied = false;
     await page.goto('/insights/settings');
     await ga4.getByRole('button', { name: 'Sync now' }).click();
+    // Without this wait the next step leaves the page before the request is sent.
+    await expect(notice('The sync has started')).toBeVisible();
     await synced();
     await expect(page.getByTestId('ga4-sync-error')).toHaveCount(0);
     await page.goto('/about');
