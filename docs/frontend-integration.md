@@ -49,7 +49,7 @@ The checklist:
 - [ ] Site settings, languages and navigation (section 3)
 - [ ] Resolve paths and render pages, posts and the catalog (sections 4 and 5)
 - [ ] `<head>` and JSON-LD (section 6)
-- [ ] Sitemap, robots.txt, llms.txt, RSS and 404 reports (section 7)
+- [ ] Sitemap, robots.txt, llms.txt, RSS, 404 reports, crawler visits and 301 hits (section 7)
 - [ ] Caching and webhooks (section 8)
 - [ ] Previews (section 9)
 - [ ] Site search (section 10)
@@ -72,7 +72,7 @@ As an admin, open "Integration & API" (接入与 API) in the CMS:
 You also need `BLUEPAX_CMS_URL`: the public URL of the CMS (not of the frontend).
 
 - A Delivery Token has two scopes by default: `delivery:read` (content) and `events:write` (404
-  reports).
+  reports, crawler visits and 301 hits).
 - An instance serves one frontend. To rotate the token, issue a new one, switch the frontend, then
   revoke the old one. A new form key stops the old one at once.
 - When the frontend and the CMS share a machine or a private network, the webhook URL is a private
@@ -389,11 +389,38 @@ await cms.reportEvents([
 ```
 
 Reports are best effort: drop them when they fail, and never let them affect a page. The CMS
-stores no IP addresses.
+stores no IP addresses of 404s.
+
+**Report crawler visits and 301 hits (CMS 1.1 and later).** While the insights module is on, the
+dashboards show which AI crawlers and search engines fetch the site and which 301 entries are
+still hit. The CMS cannot see your requests, so the frontend reports them with the same batches:
+
+```ts
+import { crawlerVisitEvent, createCrawlerMatcher, redirectHitEvent } from '@bluepax/cms-client';
+
+const crawlers = createCrawlerMatcher(cms); // once per process; reads GET /seo/crawlers hourly
+
+// After answering a page request, without making the response wait:
+const userAgent = request.headers.get('user-agent');
+if (userAgent && (await crawlers.match(userAgent))) {
+  queue(crawlerVisitEvent({ path: url.pathname + url.search, status, userAgent, ip }));
+}
+// After a 301 that resolveRoute() gave:
+if (await crawlers.reporting()) queue(redirectHitEvent({ path: url.pathname }));
+```
+
+- `match` answers `null` for ordinary visitors, while the module is off and with a CMS older than
+  1.1, so nothing is sent then. It never throws.
+- `ip` is the visitor's address as section 13 obtains it. The CMS uses it to verify the crawler
+  (published address ranges or reverse DNS); a forged User-Agent counts as unverified. The
+  addresses are kept for 30 days and shown to admins only; the daily counts carry none.
+- Count requests that reach your server. If a CDN caches HTML, cached answers are not counted.
+- Only hits of entries of the CMS's redirect table are counted; other paths are ignored.
 
 > In the example: `src/routes/sitemap.xml/`, `src/routes/sitemaps/[file]/`,
 > `src/routes/robots.txt/`, `src/routes/llms.txt/`, `src/routes/[locale]/feed.xml/`,
-> `src/lib/server/not-found-reports.ts` (batching).
+> `src/lib/server/event-reports.ts` (batching), `src/lib/server/cms.ts` (`reportVisit`),
+> `src/hooks.server.ts`.
 
 ## 8. Caching and webhooks
 
