@@ -36,6 +36,9 @@ import { r2Driver } from './modules/media/r2.ts';
 import { runVerification } from './modules/media/verification.ts';
 import { runContentScan, syncScanSchedule } from './modules/insights/content-scans.ts';
 import { cleanupCrawlerData } from './modules/insights/crawler-stats.ts';
+import { GSC_SCHEDULE, GSC_SYNC } from './modules/insights/gsc.ts';
+import { cleanupGscData, runGscSync } from './modules/insights/gsc-sync.ts';
+import { googleEndpoints } from './modules/insights/google.ts';
 import { CRAWLER_RANGES_CHECK_MS } from './modules/seo/crawlers.ts';
 import { cleanupLogs } from './modules/seo/not-found.ts';
 import { cleanupResets } from './modules/users/password-reset.ts';
@@ -97,6 +100,8 @@ export interface WorkerOptions {
    * Left out, the worker reads none.
    */
   refreshCrawlerRanges?: () => Promise<unknown>;
+  /** BLUEPAX_GOOGLE_ENDPOINT (development and tests): what is asked instead of Google. */
+  googleEndpoint?: string | undefined;
 }
 
 export interface Worker {
@@ -116,6 +121,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     'verify',
     'origin-check',
     'content-scan',
+    'gsc-sync',
     'cleanup',
   ];
 
@@ -234,6 +240,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     const retried = await retryMirrorFailures(db, { daily: true });
     // Also while the module is off: counts stay 400 days, single visits 30 (docs/adr/0057).
     const crawlerData = await cleanupCrawlerData(db);
+    // The same for Search Console's daily rows: 490 days (docs/adr/0058).
+    const gscData = await cleanupGscData(db);
     log('info', 'cleaned up', {
       webhookDeliveries,
       inquiryPushes,
@@ -244,6 +252,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       auditLog: removed.audit,
       mirrorRetried: retried.objects + retried.deletions,
       ...crawlerData,
+      ...gscData,
     });
   });
   // The content scan of the insights dashboards (docs/adr/0056): daily at 03:00 of the site's
@@ -257,6 +266,28 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   );
   await every(SYNC_INTERVAL_MS, 'could not update the content scan schedule', () =>
     syncScanSchedule(db, jobs),
+  );
+  // The sync of Google Search Console (docs/adr/0058): daily at 05:15 UTC and whenever an admin
+  // asks; it does nothing while the source is not set up. While the module is off a job is
+  // taken and does nothing.
+  await jobs.work(
+    'gsc-sync',
+    whileModuleActive(db, registry, 'insights', async () => {
+      await runGscSync({
+        db,
+        encryptionKey: options.encryptionKey,
+        endpoints: googleEndpoints(options.googleEndpoint),
+        registry,
+        storage: options.storage,
+        origin: options.mail.origin,
+      });
+    }),
+  );
+  await jobs.schedule(
+    'gsc-sync',
+    GSC_SCHEDULE.cron,
+    {},
+    { key: GSC_SCHEDULE.key, tz: GSC_SCHEDULE.tz, singletonKey: GSC_SYNC, missed: 'once' },
   );
   await jobs.schedule(
     'cleanup',

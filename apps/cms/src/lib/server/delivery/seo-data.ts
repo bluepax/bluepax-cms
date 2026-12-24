@@ -367,17 +367,31 @@ async function sitemapEntries(ctx: DeliveryContext, type: SitemapType) {
     .sort((a, b) => (a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : 0));
 }
 
+/** An address the sitemap lists. */
+export interface SitemapAddress {
+  path: string;
+  url: string;
+  locale: string;
+  /** A home page. */
+  home: boolean;
+  lastModified: Date | null;
+}
+
 /**
  * Every address the sitemap lists, with its frontend path: what the crawler statistics compare
- * the visits with (docs/adr/0057).
+ * the visits with (docs/adr/0057) and what the index status is checked for (docs/adr/0058).
  */
-export async function sitemapAddresses(
-  ctx: DeliveryContext,
-): Promise<{ path: string; url: string }[]> {
-  const addresses: { path: string; url: string }[] = [];
+export async function sitemapAddresses(ctx: DeliveryContext): Promise<SitemapAddress[]> {
+  const addresses: SitemapAddress[] = [];
   for (const type of SITEMAP_TYPES) {
     for (const entry of await indexable(ctx, type)) {
-      addresses.push({ path: entry.path, url: entry.loc });
+      addresses.push({
+        path: entry.path,
+        url: entry.loc,
+        locale: entry.locale,
+        home: entry.route === 'home',
+        lastModified: entry.lastModified,
+      });
     }
   }
   return addresses;

@@ -44,9 +44,6 @@ describe('insights panels', () => {
   // Each later 1.1 feature takes its panels off this list when it builds them.
   it('still wait for their feature, all but the local ones', () => {
     expect(INSIGHTS_PANELS.filter((panel) => !panel.ready).map((panel) => panel.key)).toEqual([
-      'search-performance',
-      'opportunities',
-      'indexing',
       'traffic',
       'ai-referrals',
       'citations',

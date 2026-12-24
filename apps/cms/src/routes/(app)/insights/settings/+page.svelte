@@ -7,10 +7,41 @@
   import { getLocale } from '#lib/paraglide/runtime.js';
   import { failedFields, keepValues, selectClass } from '#lib/ui.ts';
   import Notice from '../../settings/notice.svelte';
+  import GoogleSource from './google-source.svelte';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
   const bad = $derived(failedFields(form, 'insights'));
+
+  // What the Google actions answer with (docs/adr/0058): refusals of the CMS and of Google.
+  const errors: Record<string, () => string> = {
+    key_too_large: m.insights_google_error_key,
+    key_not_json: m.insights_google_error_key,
+    key_not_service_account: m.insights_google_error_not_service_account,
+    key_bad_private_key: m.insights_google_error_private_key,
+    no_key: m.insights_gsc_needs_key,
+    key_unreadable: m.insights_google_error_unreadable,
+    not_tested: m.insights_gsc_untested,
+    unknown_property: m.insights_gsc_error_unknown_property,
+    not_configured: m.insights_gsc_error_not_configured,
+    sync_pending: m.insights_gsc_error_sync_pending,
+    google_auth_failed: m.insights_google_error_auth,
+    google_permission_denied: m.insights_google_error_permission,
+    google_not_found: m.insights_google_error_not_found,
+    google_quota_exceeded: m.insights_google_error_quota,
+    google_google_unavailable: m.insights_google_error_unavailable,
+    google_invalid_response: m.insights_google_error_response,
+    google_credentials_unreadable: m.insights_google_error_unreadable,
+    google_unexpected: m.insights_google_error_unexpected,
+  };
+  const errorText = (code: string) => errors[code]?.() ?? m.settings_invalid();
+  const texts = $derived({
+    google: m.insights_google_saved(),
+    'google-removed': m.insights_google_removed(),
+    'gsc-test': m.insights_gsc_test_passed(),
+    'gsc-property': m.insights_gsc_property_saved(),
+    'gsc-sync': m.insights_gsc_sync_started(),
+  });
 
   // Names in the admin's language, sorted the way that language sorts; the code stays visible.
   const countries = $derived.by(() => {
@@ -26,7 +57,7 @@
   <title>{m.insights_tab_settings()} · {m.nav_insights()} · {m.app_name()}</title>
 </svelte:head>
 
-<Notice {form} />
+<Notice {form} {texts} {errorText} />
 
 <div class="grid max-w-3xl grid-cols-1 gap-6">
   <form method="POST" action="?/save" use:enhance={keepValues}>
@@ -88,6 +119,8 @@
       {/if}
     </Card.Content>
   </Card.Root>
+
+  <GoogleSource google={data.google} {errorText} />
 
   <Card.Root>
     <Card.Header>

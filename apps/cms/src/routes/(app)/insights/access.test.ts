@@ -76,6 +76,12 @@ describe('insights access', () => {
       'GEO ?/scan',
       'settings tab',
       'GEO visits',
+      // The Google key and Search Console (docs/adr/0058).
+      'settings ?/googleSave',
+      'settings ?/googleRemove',
+      'settings ?/gscTest',
+      'settings ?/gscProperty',
+      'settings ?/gscSync',
       'settings ?/save',
     ]);
   });

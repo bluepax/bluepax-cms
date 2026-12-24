@@ -14,9 +14,9 @@ export interface InsightsPanel {
 }
 
 export const INSIGHTS_PANELS = [
-  { key: 'search-performance', group: 'seo', ready: false },
-  { key: 'opportunities', group: 'seo', ready: false },
-  { key: 'indexing', group: 'seo', ready: false },
+  { key: 'search-performance', group: 'seo', ready: true },
+  { key: 'opportunities', group: 'seo', ready: true },
+  { key: 'indexing', group: 'seo', ready: true },
   { key: 'traffic', group: 'seo', ready: false },
   { key: 'content-audit', group: 'seo', ready: true },
   { key: 'technical-health', group: 'seo', ready: true },
@@ -82,3 +82,63 @@ export const CONTENT_LIMITS = {
   /** Days the scans are kept. */
   keepDays: 90,
 } as const;
+
+/**
+ * The numbers behind the Search Console panels (chapter 14; docs/adr/0058); the pages name
+ * them in their explanations.
+ */
+export const GSC_LIMITS = {
+  /** Days asked for again on every sync: Google revises recent days. */
+  refreshDays: 10,
+  /** Days asked for on the first sync, after another property or another default country. */
+  backfillDays: 90,
+  /** Queries and pages kept per day and country scope. */
+  rowsPerDay: 1000,
+  /** Days of the query × page snapshot, and its rows per country scope. */
+  snapshotDays: 28,
+  snapshotRows: 25_000,
+  /** Days the daily rows are kept: 16 months. */
+  keepDays: 490,
+  /** Rows a list of the search performance panel shows. */
+  listed: 10,
+  /** Addresses inspected per sync. */
+  inspectionsPerSync: 200,
+  /** Addresses that are not indexed, as listed on the panel. */
+  notIndexedListed: 50,
+  /** Hours without a successful sync after which the system status warns. */
+  lateAfterHours: 60,
+} as const;
+
+/** What makes a query an opportunity (chapter 14, "机会词"). */
+export const OPPORTUNITY_RULES = {
+  minPosition: 5,
+  maxPosition: 20,
+  /** Impressions in the range; the 7-day range asks for less. */
+  minImpressions: 100,
+  minImpressionsWeek: 50,
+  /** Click-through rate below this, as a fraction. */
+  maxCtr: 0.03,
+  listed: 50,
+} as const;
+
+/** Why an address is not in Google's index, as the indexing panel groups it. */
+export const INDEX_REASONS = [
+  'robots',
+  'noindex',
+  'not-found',
+  'soft-404',
+  'server-error',
+  'redirect-error',
+  'access-denied',
+  'canonical',
+  'other',
+] as const;
+export type IndexReason = (typeof INDEX_REASONS)[number];
+
+/**
+ * What a data source is called where its key would show (the system status). Product names,
+ * the same in every language; a source without a name shows its key.
+ */
+export const DATA_SOURCE_NAMES: Record<string, string> = {
+  gsc: 'Google Search Console',
+};

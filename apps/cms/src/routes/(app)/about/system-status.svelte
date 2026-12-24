@@ -6,6 +6,7 @@
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
+  import { DATA_SOURCE_NAMES } from '#lib/insights.ts';
   import { formatBytes } from '#lib/media.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { formatDate } from '#lib/ui.ts';
@@ -288,14 +289,12 @@
         return lines;
       }
       case 'dataSources':
-        return (checks.dataSources?.sources ?? []).map((source) =>
-          source.lastSuccessAt
-            ? m.status_data_source_last({
-                source: source.key,
-                date: formatDate(source.lastSuccessAt),
-              })
-            : m.status_data_source_never({ source: source.key }),
-        );
+        return (checks.dataSources?.sources ?? []).map((source) => {
+          const name = DATA_SOURCE_NAMES[source.key] ?? source.key;
+          return source.lastSuccessAt
+            ? m.status_data_source_last({ source: name, date: formatDate(source.lastSuccessAt) })
+            : m.status_data_source_never({ source: name });
+        });
       case 'modules':
         return [checks.modules.enabled.join(', ')];
       case 'clientAddress': {
