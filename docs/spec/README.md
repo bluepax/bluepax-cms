@@ -93,7 +93,7 @@ BluePax CMS 是开源（MIT）的通用 Headless CMS，面向企业官网与博�
 | 询盘 | 业务类型、表单字段（含内置字段的开关与必填）、提交限速、Turnstile 站点 Key、归属规则（见第 11 章）；Turnstile 密钥不进配置 |
 | 文章 | 预置分类 |
 | 区域 | 分部的关系类型选项（见第 9 章） |
-| 运营 | 追踪、看板（默认国家；品牌词用“站点”一行的那一份）、AI（默认起稿语言）、日志保留天数、备份（开关、时间与保留份数） |
+| 运营 | 追踪、看板（默认国家、另加的 AI 引荐来源域名；品牌词用“站点”一行的那一份）、AI（默认起稿语言）、日志保留天数、备份（开关、时间与保留份数） |
 
 **种子分层**：企业与博客两套预设及其通用种子随代码发布（`packages/presets`）；各站点的配置文件放在各自的私有部署仓库；公司资料、目录项、文章、媒体、法律文本不进种子，上线后在后台录入。开发环境可用单独命令加载虚构测试数据，该命令不随生产部署执行。
 
@@ -281,12 +281,20 @@ Search Console 的同步由 worker 每天进行一次（UTC 5:15），管理员�
 
 收录状态面板的 sitemap 状态取自 Search Console 里该属性已提交的 sitemap（地址、类型、最近提交与读取的时间、警告与错误数、提交的地址数），一个都没有提交时提示去提交。索引状态经 URL Inspection 逐个检查 sitemap 列出的地址：每天最多 200 个，各内容语言的首页每天都查，其余先查还没查过的（新近变动的在前）、再查最久没查的；不再列入 sitemap 的地址不保留结果。面板给出已收录、未收录与还没检查的数量，未收录的原因分布（被 robots.txt 禁止、被 noindex 禁止、找不到、软 404、服务器错误、跳转出错、无权访问、Google 选了别的规范地址、其他），并列出未收录的地址（最多 50 条）及 Google 最近一次抓取的时间。前台基础 URL 不在所选属性之内时不检查并给出提示。
 
+接入 GA4 时，先在 GA4 的“媒体资源访问权限管理”里把服务账号的邮箱加为该媒体资源的用户（查看者即可），并在服务账号所在的 Google Cloud 项目里启用 Google Analytics Data API；管理员在看板设置里填写媒体资源 ID（一串数字，不是以 `G-` 开头的衡量 ID），“测试连接”通过后才开始同步。改填另一个媒体资源时清空已取回的 GA4 数据，从头取；移除媒体资源或密钥后停止同步，已取回的数据保留；换了密钥要重新测试。
+
+GA4 的同步由 worker 每天进行一次（UTC 6:15），管理员也可以在看板设置里立即同步（写入审计）；同一时间只运行一次，失败后自动重试 3 次，结果记入系统状态的“数据源同步”，超过 60 小时没有成功算长时间没有成功。日期按媒体资源自己的报告时区，只取到昨天为止（当天的数据还会变）；每次重取最近 3 天，首次接入与改填媒体资源后回填最近 90 天。每天存五样：全站合计与各渠道（GA4 的默认渠道分组）的会话、互动会话、用户、浏览量与关键事件数；会话最多的 1,000 个会话来源；会话最多的 500 个着陆页；浏览量最多的 1,000 个页面路径，其中与已上线文章的地址相符的记下是哪篇文章；各关键事件的次数。每日数据保留 16 个月（490 天）。
+
+流量与转化面板显示所选范围内的会话、互动会话与互动率、浏览量、关键事件数与日均用户数（用户数不能跨天相加）和每天的会话与关键事件，并注明数据截至哪一天；按渠道、着陆页各列出会话最多的 10 项，按浏览量列出 10 篇热门文章（只算仍在线的文章，标题取现在的），并列出各关键事件的次数（最多 10 个）。转化以 GA4 中标为“关键事件”的事件为准：事件的命名属于前台与 GTM（见第 13 章），CMS 不按事件名另作判断。面板不按国家筛选。
+
+AI 引荐流量面板统计会话来源属于 AI 助手的会话：来源等于清单中的域名或是它的子域名即算，不看 GA4 自己的渠道归类。清单内置一份、随版本更新（ChatGPT、Perplexity、Gemini、Copilot、Claude 等），管理员可以在看板设置里另加自己的域名，最多 50 个；归类在显示时进行，改了清单后已取回的数据随之重新归类。面板给出所选范围内来自 AI 助手的会话、互动会话、关键事件数与占全部会话的比例和每天的会话，以及各助手、各来源的数字（各最多 10 项）。只能统计存下来的来源；Google 搜索里的 AI 概览与 AI 模式被 Google 计为自然搜索，无法单列。
+
 | 看板 | 面板 | 内容 | 数据源 |
 | --- | --- | --- | --- |
 | SEO | 搜索表现 | 点击、展示、CTR、排名，按查询词、页面、国家、设备、语言拆分 | GSC（每日） |
 | SEO | 机会词 | 展示高、CTR 低、排名 5–20 的词，可一键转 AI 选题 | GSC |
 | SEO | 收录状态 | sitemap 状态、重点页索引（受 URL Inspection 配额限制） | GSC |
-| SEO | 流量与转化 | 会话、渠道、着陆页、热门文章、转化事件数 | GA4 |
+| SEO | 流量与转化 | 会话、渠道、着陆页、热门文章、关键事件（转化）数 | GA4 |
 | SEO | 内容体检 | 缺语言版本、缺 meta、标题过长或重复、缺 alt、正文过短、无内链、坏链 | 本地扫描 |
 | SEO | 技术健康 | 404 排行、301 命中、近期发布 | 本地日志 |
 | GEO | AI 爬虫抓取 | GPTBot、OAI-SearchBot、ClaudeBot、PerplexityBot、Googlebot、Bingbot 等的抓取次数（分已核验与未核验）、页面、状态码，范围内未被抓取的页面 | 前台经 Event API 上报 |
@@ -490,7 +498,7 @@ slug 修改自动写入 301；301 表保存与导入时拒绝循环、合并多�
 | media / seo / api | media、media\_objects、media\_usages、storage\_checks；redirects、not\_found\_log、crawlers；frontends、api\_tokens、webhook\_deliveries |
 | catalog | catalog\_types、categories、catalog\_items、spec\_definitions、spec\_options、catalog\_item\_specs、brands |
 | inquiries | inquiries（业务类型与表单字段的定义在实例配置中；自定义字段值存 JSONB `fields`）、inquiry\_notes、inquiry\_routing\_rules |
-| regions / insights / ai | regions、regional\_offices；data\_source\_syncs、gsc\_daily、gsc\_queries\_daily、gsc\_pages\_daily、gsc\_query\_pages、gsc\_sitemaps、gsc\_inspections、ga4\_daily、crawler\_hits\_daily、crawler\_visits、redirect\_hits\_daily、content\_scans、content\_issues、geo\_prompts、geo\_runs、geo\_results；ai\_providers、ai\_prompt\_templates、ai\_jobs、brand\_facts |
+| regions / insights / ai | regions、regional\_offices；data\_source\_syncs、gsc\_daily、gsc\_queries\_daily、gsc\_pages\_daily、gsc\_query\_pages、gsc\_sitemaps、gsc\_inspections、ga4\_daily、ga4\_sources\_daily、ga4\_landing\_pages\_daily、ga4\_pages\_daily、ga4\_events\_daily、crawler\_hits\_daily、crawler\_visits、redirect\_hits\_daily、content\_scans、content\_issues、geo\_prompts、geo\_runs、geo\_results；ai\_providers、ai\_prompt\_templates、ai\_jobs、brand\_facts |
 
 - 索引：外键 B-tree；列表 (locale, status, published\_at DESC)；目录 (catalog\_type\_id, category\_id, sort\_order)；`catalog_item_specs` 的 (spec\_id, num\_value) 与 (spec\_id, text\_value)；`inquiries.fields` GIN；`redirects.from_path` 唯一。
 - 全文检索：页面、文章、文章分类、标签、作者、品类与目录项的翻译表各有生成列 `search_vector` + GIN 索引。按语言主代码选 PostgreSQL 自带的检索配置（如 `en` → english、`fr` → french，做词干还原并忽略停用词），没有对应配置的语言用 simple；阿拉伯文在归一化之后按 light10 规则去掉常见的冠词、连词与词尾（与 Lucene / Elasticsearch 的阿拉伯文分析相同），不用自带的 arabic 配置；中文、日文、韩文不依赖分词扩展，连续的文字切成相邻两字的片段（“搜索引擎” → 搜索 / 索引 / 引擎），查询词同样切分并要求片段相邻出现。权重：标题与名称最高，其次是摘要、文章要点、SEO 描述与分类 / 标签 / 作者 / 品类的介绍与目录项的应用场景，最低是正文（区块文字与富文本，写入翻译行时提取为纯文本列）。生成检索列与处理查询词用同一套归一化：Unicode 兼容折叠（全角字符、阿拉伯文表现形式）、不分大小写、去重音；阿拉伯文另去音标与延长符，أ / إ / آ → ا，ى → ي，ة → ه。归一化只作用于检索列与查询词，存储和显示的原文不变。编号 / 型号不进全文检索：目录列表的 q 用 pg\_trgm 匹配，比较前去掉大小写、空格与连字符等分隔符（a100 可找到 A-100），包含即命中，另按相似度 0.3 容许少量错字；扩展与索引随目录模块的迁移建立，数据库须允许安装 pg\_trgm。
