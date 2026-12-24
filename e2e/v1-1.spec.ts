@@ -2,8 +2,10 @@
 // instance as the earlier spec files: set up by this version from the blog preset, so
 // `insights` is on from the start. Each later 1.1 feature adds its tests here.
 import { spawn } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { E2E } from './config.ts';
+import { createFakeGoogle } from './fake-google.ts';
 import { logIn } from './login.ts';
 
 test.describe.configure({ mode: 'serial' });
@@ -178,7 +180,7 @@ test('the settings of the dashboards are for admins; editors see the panels only
   await logIn(page, E2E.admin);
   await page.goto('/insights/settings');
   await page.locator('select[name=defaultCountry]').selectOption('DE');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status')).toBeVisible();
   await page.reload();
   await expect(page.locator('select[name=defaultCountry]')).toHaveValue('DE');
@@ -215,7 +217,7 @@ test('the settings of the dashboards are for admins; editors see the panels only
   await page.goto('/insights/settings');
   await expect(page.locator('select[name=defaultCountry]')).toHaveValue('DE');
   await page.locator('select[name=defaultCountry]').selectOption('');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status')).toBeVisible();
 });
 
@@ -400,6 +402,206 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
   await expect(list.locator('tbody tr')).toHaveCount(20);
   await page.goto('/seo/robots');
   await expect(page.locator('main pre')).not.toContainText('E2EBot');
+});
+
+// docs/acceptance/1.1.md, K2 and K3 (docs/adr/0058): the key of a service account, the choice of
+// a property, a sync and the three panels of Search Console. Google is the stand-in of
+// e2e/fake-google.ts, which checks the signature of the assertion; nothing leaves the machine.
+test('Search Console: the key, a property, a sync and the three panels', async ({ page }) => {
+  test.setTimeout(180_000);
+  const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const google = createFakeGoogle({ site: E2E.site, publicKey: pair.publicKey });
+  await new Promise<void>((resolve) =>
+    google.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
+  );
+  const keyFile = JSON.stringify({
+    type: 'service_account',
+    project_id: 'e2e-project',
+    private_key_id: 'e2e0000000000000000000000000000000001a2b',
+    private_key: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    client_email: 'dashboards@e2e-project.iam.gserviceaccount.com',
+  });
+  page.on('dialog', (dialog) => void dialog.accept());
+  const key = page.getByTestId('insights-google');
+  const gsc = page.getByTestId('insights-gsc');
+  /** Reloads the settings until the latest sync has ended. */
+  const synced = async () => {
+    await expect(async () => {
+      await page.goto('/insights/settings');
+      await expect(page.getByTestId('gsc-sync-running')).toHaveCount(0, { timeout: 500 });
+    }).toPass({ timeout: 90_000 });
+  };
+
+  try {
+    await logIn(page, E2E.admin);
+    // Before anything is set up the panels say so and lead to the settings.
+    await page.goto('/insights');
+    const search = page.locator('[data-panel="search-performance"]');
+    await expect(search.locator('[data-gsc-empty="off"]')).toBeVisible();
+    await expect(search.getByRole('link', { name: /settings/i })).toHaveAttribute(
+      'href',
+      '/insights/settings',
+    );
+    await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(1);
+
+    await page.goto('/insights/settings');
+    await expect(page.getByTestId('gsc-needs-key')).toBeVisible();
+    // Not a service account key: refused with the reason.
+    await key.locator('textarea[name=key]').fill('{"type":"authorized_user"}');
+    await key.getByRole('button', { name: 'Save key' }).click();
+    await expect(page.getByRole('status')).toContainText('This is not a service account key');
+    await expect(page.getByTestId('google-email')).toHaveCount(0);
+
+    await key.locator('textarea[name=key]').fill(keyFile);
+    await key.getByRole('button', { name: 'Save key' }).click();
+    await expect(page.getByTestId('google-email')).toHaveText(
+      'dashboards@e2e-project.iam.gserviceaccount.com',
+    );
+    await expect(page.getByTestId('google-key-id')).toHaveText('…1a2b');
+    // The key itself never comes back to the browser.
+    await page.reload();
+    await expect(key.locator('textarea[name=key]')).toHaveValue('');
+    const html = await page.content();
+    expect(html).not.toContain('PRIVATE KEY');
+    expect(html).not.toContain('e2e00000000');
+
+    // Nothing is synced before the connection is tested and a property chosen.
+    await expect(page.getByTestId('gsc-test-state')).toContainText('has not been tested');
+    await expect(page.getByTestId('gsc-sync-state')).toHaveCount(0);
+    expect((await post(page, '/insights/settings?/gscSync', {})).status()).toBe(400);
+    await gsc.getByRole('button', { name: 'Test connection' }).click();
+    await expect(page.getByTestId('gsc-test-state')).toContainText('Test passed');
+    // The properties the account can read; the unverified one is left out.
+    const options = gsc.locator('select[name=property] option:not([disabled])');
+    await expect(options).toHaveCount(2);
+    await expect(options.first()).toContainText(`${E2E.site}/`);
+    expect(
+      (
+        await post(page, '/insights/settings?/gscProperty', { property: 'https://nope.example/' })
+      ).status(),
+    ).toBe(400);
+    await gsc.locator('select[name=property]').selectOption(`${E2E.site}/`);
+    await gsc.getByRole('button', { name: 'Save property' }).click();
+    await expect(page.getByTestId('gsc-sync-state')).toBeVisible();
+
+    // The first sync starts by itself and brings back 90 days.
+    await synced();
+    await expect(page.getByTestId('gsc-last-success')).not.toHaveText('None yet');
+    await expect(page.getByTestId('gsc-sync-error')).toHaveCount(0);
+    // The token of the connection test served the whole sync.
+    expect(google.state.requests.token).toBe(1);
+    expect(google.state.requests.query).toBeGreaterThan(200);
+    expect(google.state.requests.inspect).toBeGreaterThan(0);
+    await page.goto('/about');
+    const sources = page
+      .getByTestId('system-status')
+      .locator('li', { hasText: 'Data source sync' });
+    await expect(sources).toContainText('Google Search Console: last synced');
+    await expect(sources).not.toContainText('No data source is configured yet');
+
+    // The three panels.
+    await page.goto('/insights');
+    await expect(search.locator('[data-pending]')).toHaveCount(0);
+    await expect(search.locator('[data-total="clicks"]')).not.toContainText(/^\s*Clicks\s*0\s*$/);
+    await expect(search.locator('[data-total="position"]')).toContainText('9.1');
+    await expect(search.getByRole('img', { name: 'Clicks per day' })).toBeVisible();
+    await expect(search.locator('[data-gsc-list="queries"] tbody tr').first()).toContainText(
+      'example blog',
+    );
+    await expect(search.locator('[data-gsc-list="pages"] tbody tr').first()).toContainText(
+      '/en/blog/hello-world',
+    );
+    await expect(search.locator('[data-gsc-list="countries"] tbody tr')).toHaveCount(4);
+    await expect(search.locator('[data-gsc-list="devices"] tbody tr')).toHaveCount(3);
+    await expect(search.locator('[data-gsc-standing]')).toContainText('Data through');
+    const found = page.locator('[data-panel="opportunities"]');
+    // Ranked 5–20, shown often, seldom clicked; the query that ranks first is none.
+    await expect(found.locator('[data-opportunity]')).toHaveCount(3);
+    await expect(found.locator('[data-opportunity="example blog"]')).toHaveCount(0);
+    await expect(found.locator('[data-opportunity="marmalade recipe"]')).toContainText(
+      '/en/blog/hello-world',
+    );
+    const indexing = page.locator('[data-panel="indexing"]');
+    await expect(indexing.locator('[data-count="indexed"]')).not.toContainText(/^\s*\D*0\s*$/);
+    await expect(indexing.locator('[data-count="not-indexed"]')).toContainText('0');
+    await expect(indexing.locator('[data-count="unchecked"]')).toContainText('0');
+    await expect(indexing.locator('[data-sitemap]')).toHaveCount(1);
+    await expect(indexing.locator('[data-sitemap]')).toContainText(`${E2E.site}/sitemap.xml`);
+
+    // One country: totals for any, queries and pages only for the default one.
+    await search.locator('select[name=country]').selectOption('DE');
+    await search.getByRole('button', { name: 'Apply' }).click();
+    await expect(page).toHaveURL(/country=DE/);
+    await expect(search.locator('[data-gsc-list="devices"] tbody tr')).toHaveCount(1);
+    await expect(search.getByTestId('gsc-scope-note')).toBeVisible();
+    await expect(search.locator('[data-gsc-list="queries"]')).toHaveCount(0);
+    await expect(found.getByTestId('opportunities-scope-note')).toBeVisible();
+
+    // Editors see the panels and cannot touch the key or the sync.
+    await page.context().clearCookies();
+    await logIn(page, E2E.editor);
+    await page.goto('/insights');
+    await expect(search.locator('[data-total="clicks"]')).toBeVisible();
+    for (const action of ['googleSave', 'googleRemove', 'gscTest', 'gscProperty', 'gscSync']) {
+      expect((await post(page, `/insights/settings?/${action}`, {})).status(), action).toBe(403);
+    }
+    await page.context().clearCookies();
+    await logIn(page, E2E.admin);
+
+    // The account is taken off the property, and an address is no longer indexed: the sync
+    // fails, the system status warns and the panels keep what they had.
+    google.state.denied = true;
+    await page.goto('/insights/settings');
+    await gsc.getByRole('button', { name: 'Sync now' }).click();
+    await expect(page.getByRole('status').first()).toBeVisible();
+    await synced();
+    await expect(page.getByTestId('gsc-sync-error')).toContainText('Google refused');
+    await page.goto('/about');
+    await expect(sources).toContainText('The latest sync of a data source failed');
+    await page.goto('/insights');
+    await expect(search.locator('[data-gsc-standing="failed"]')).toBeVisible();
+    await expect(search.locator('[data-gsc-list="queries"] tbody tr').first()).toBeVisible();
+
+    google.state.denied = false;
+    google.state.notIndexed.set(`${E2E.site}/en`, {
+      verdict: 'NEUTRAL',
+      coverageState: 'Excluded by ‘noindex’ tag',
+      robotsTxtState: 'ALLOWED',
+      indexingState: 'BLOCKED_BY_META_TAG',
+      pageFetchState: 'SUCCESSFUL',
+    });
+    await page.goto('/insights/settings');
+    await gsc.getByRole('button', { name: 'Sync now' }).click();
+    await expect(page.getByRole('status').first()).toBeVisible();
+    await synced();
+    await expect(page.getByTestId('gsc-sync-error')).toHaveCount(0);
+    await page.goto('/about');
+    await expect(sources).not.toContainText('failed');
+    await page.goto('/insights');
+    await expect(indexing.locator('[data-count="not-indexed"]')).toContainText('1');
+    await expect(indexing.locator('tr[data-reason="noindex"]')).toContainText('1');
+    await expect(indexing.locator('[data-not-indexed="/en"]')).toBeVisible();
+
+    // Both steps are in the audit log, without the key.
+    await page.goto('/users/audit');
+    for (const action of ['insights.google_save', 'insights.gsc_property', 'insights.gsc_sync']) {
+      await expect(page.getByText(action).first()).toBeVisible();
+    }
+
+    // Removing the key stops the sync and keeps what was brought back.
+    await page.goto('/insights/settings');
+    await key.getByRole('button', { name: 'Remove key' }).click();
+    await expect(page.getByTestId('gsc-needs-key')).toBeVisible();
+    await expect(page.getByTestId('google-email')).toHaveCount(0);
+    await page.goto('/about');
+    await expect(sources).toContainText('No data source is configured yet');
+    await page.goto('/insights');
+    await expect(search.locator('[data-gsc-standing="off"]')).toBeVisible();
+    await expect(search.locator('[data-gsc-list="queries"] tbody tr').first()).toBeVisible();
+  } finally {
+    google.server.closeAllConnections();
+    await new Promise((resolve) => google.server.close(resolve));
+  }
 });
 
 test('switching insights off removes the dashboards for everyone, and on brings them back', async ({
