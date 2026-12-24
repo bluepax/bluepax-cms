@@ -21,22 +21,27 @@
 - 给前台的 SEO 数据：带 JSON-LD 的 `seo` 对象、sitemap、robots.txt、llms.txt、RSS、自动 301 与 410、404 日志；
   站内搜索直接用 PostgreSQL。
 - Webhook 会写明受影响的前台路径，前台只刷新这些页面。
+- 可选的数据看板（1.1 起）：SEO、GEO 与技术健康三个页签——内容体检、Search Console 的搜索表现与收录状态、
+  GA4 的流量与转化、AI 爬虫访问、AI 引荐流量、AI 搜索里的引用监测；数据每天同步到本地，看板只读本地数据。
 - 默认本地存储，可选接入 Cloudflare R2 作镜像与分发。
 - 每日数据库备份，可选加密后复制到私有的 R2 桶。
 - SvelteKit + Node.js + PostgreSQL，一个容器镜像，用 docker compose 部署，不使用 Redis。
 
 ## 界面截图
 
-企业预设下的管理界面，以及示例前台。图中内容都是虚构的演示数据。
+企业预设下的管理界面，以及示例前台。图中内容都是虚构的演示数据；看板的数字来自本地的
+模拟数据源，不是真实的 Google 或 AI 引擎数据。
 
-|                                                                                    |                                                                                                     |
-| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| ![后台首页：待审草稿、新询盘、定时发布与近期发布](docs/images/zh-CN/dashboard.png) | ![页面编辑器：左边是页面的区块，右边是 SEO 面板](docs/images/zh-CN/page-editor.png)                 |
-| **仪表盘**：待审草稿、新询盘、定时发布与近期发布。                                 | **区块页**：页面由一组区块组成，按语言编辑，旁边是 SEO 面板。                                       |
-| ![目录：目录项的型号、状态、品类与语言](docs/images/zh-CN/catalog.png)             | ![询盘列表：业务类型、状态与负责人](docs/images/zh-CN/inquiries.png)                                |
-| **目录**（可选模块）：目录项、品类、规格与筛选。                                   | **询盘**（可选模块）：表单提交、归属规则、统计与 CSV 导出。                                         |
-| ![媒体库：上传、文件夹与演示站点的图片](docs/images/zh-CN/media-library.png)       | ![示例前台的首页，用上面的内容渲染](docs/images/zh-CN/frontend.png)                                 |
-| **媒体库**：文件夹、自动生成 AVIF 与 WebP 衍生图，可选接入 R2。                    | **你的前台**：这里是[最小示例前台](examples/minimal-site/README.zh-CN.md)，渲染的就是上面这些内容。 |
+|                                                                                                            |                                                                                                     |
+| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| ![后台首页：定时发布、近期发布，以及搜索摘要、转化摘要与热门文章三张卡片](docs/images/zh-CN/dashboard.png) | ![页面编辑器：左边是页面的区块，右边是 SEO 面板](docs/images/zh-CN/page-editor.png)                 |
+| **仪表盘**：待审草稿、新询盘、定时发布、近期发布，以及看板的搜索摘要、转化摘要与热门文章。                 | **区块页**：页面由一组区块组成，按语言编辑，旁边是 SEO 面板。                                       |
+| ![目录：目录项的型号、状态、品类与语言](docs/images/zh-CN/catalog.png)                                     | ![询盘列表：业务类型、状态与负责人](docs/images/zh-CN/inquiries.png)                                |
+| **目录**（可选模块）：目录项、品类、规格与筛选。                                                           | **询盘**（可选模块）：表单提交、归属规则、统计与 CSV 导出。                                         |
+| ![看板的 SEO 页签：搜索表现的点击、展示、点击率与平均排名](docs/images/zh-CN/insights-seo.png)             | ![看板的 GEO 页签：各家 AI 爬虫的访问次数，已核验与未核验分开](docs/images/zh-CN/insights-geo.png)  |
+| **看板 · SEO**（可选模块）：搜索表现、机会词、收录状态、流量与转化、内容体检、技术健康。                   | **看板 · GEO**：AI 爬虫访问、AI 引荐流量、引用监测、内容就绪度。                                    |
+| ![媒体库：上传、文件夹与演示站点的图片](docs/images/zh-CN/media-library.png)                               | ![示例前台的首页，用上面的内容渲染](docs/images/zh-CN/frontend.png)                                 |
+| **媒体库**：文件夹、自动生成 AVIF 与 WebP 衍生图，可选接入 R2。                                            | **你的前台**：这里是[最小示例前台](examples/minimal-site/README.zh-CN.md)，渲染的就是上面这些内容。 |
 
 ## 系统构成
 
@@ -57,7 +62,7 @@ flowchart LR
 - **CMS** 是一个 SvelteKit 应用，一个进程里有两种角色：`web`（管理界面与接口）和 `worker`（后台任务，队列就放在
   PostgreSQL 里）。
 - **前台**由你实现。它只在服务端调用 CMS：把访客请求的路径交给 CMS 解析，再渲染内容；内容有变化时 CMS 用 Webhook 通知它。
-- **接口**：Delivery（已发布内容）、Preview（工作副本）、Event（上报 404）、Inquiry（提交询盘）与 Management（系统状态，
+- **接口**：Delivery（已发布内容）、Preview（工作副本）、Event（上报 404、爬虫访问与 301 命中）、Inquiry（提交询盘）与 Management（系统状态，
   以及给内部系统只读的内容），全部用 OpenAPI 3.1 描述。
 
 各部分的说明见[架构说明](docs/architecture.zh-CN.md)。
@@ -133,7 +138,7 @@ docker compose up -d
 
 - [架构说明](docs/architecture.zh-CN.md)：系统由哪些部分组成、怎么配合。
 - [前台接入指南](docs/frontend-integration.zh-CN.md)：一步步把站点接上来。
-- [部署说明](deploy/README.zh-CN.md)：网关、升级、备份、R2、邮件、询盘。
+- [部署说明](deploy/README.zh-CN.md)：网关、升级、备份、R2、邮件、询盘、看板的数据源。
 - SDK：[`@bluepax/cms-client`](packages/cms-client/README.zh-CN.md) 与
   [`@bluepax/cms-blocks`](packages/cms-blocks/README.zh-CN.md)。
 - [设计规范](docs/spec/README.md)：唯一实现依据。

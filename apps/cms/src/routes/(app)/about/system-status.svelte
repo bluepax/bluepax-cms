@@ -6,6 +6,7 @@
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
+  import { DATA_SOURCE_NAMES } from '#lib/insights.ts';
   import { formatBytes } from '#lib/media.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { formatDate } from '#lib/ui.ts';
@@ -43,6 +44,7 @@
     mail: m.status_check_mail,
     storageSync: m.status_check_storage_sync,
     originCheck: m.status_check_origin_check,
+    dataSources: m.status_check_data_sources,
     modules: m.status_check_modules,
     clientAddress: m.status_check_client_address,
   };
@@ -87,6 +89,12 @@
       never_succeeded: m.status_reason_offsite_never_succeeded,
       offsite_late: m.status_reason_offsite_late,
       last_failed: m.status_reason_offsite_last_failed,
+    },
+    // docs/adr/0055: the same codes, said for the dashboards' data sources.
+    dataSources: {
+      not_configured: m.status_reason_sources_not_configured,
+      sync_failed: m.status_reason_source_failed,
+      sync_late: m.status_reason_source_late,
     },
   };
   const reasonText = (name: SystemCheckName, code: string) =>
@@ -280,6 +288,17 @@
         if (running) lines.push(m.status_origin_check_running());
         return lines;
       }
+      case 'dataSources':
+        return (checks.dataSources?.sources ?? []).map((source) => {
+          // Citation monitoring is no product name: it is called what its panel is called.
+          const name =
+            source.key === 'citations'
+              ? m.insights_panel_citations_title()
+              : (DATA_SOURCE_NAMES[source.key] ?? source.key);
+          return source.lastSuccessAt
+            ? m.status_data_source_last({ source: name, date: formatDate(source.lastSuccessAt) })
+            : m.status_data_source_never({ source: name });
+        });
       case 'modules':
         return [checks.modules.enabled.join(', ')];
       case 'clientAddress': {
@@ -303,12 +322,17 @@
   }
 
   const rows = $derived(
-    (Object.keys(names) as SystemCheckName[]).map((name) => ({
-      name,
-      status: status.checks[name].status,
-      reasons: (status.checks[name].reasons as string[]).map((r) => reasonText(name, r)),
-      details: details(name),
-    })),
+    // A check that depends on a module (dataSources) is absent while the module is off.
+    (Object.keys(names) as SystemCheckName[]).flatMap((name) => {
+      const check = status.checks[name];
+      if (!check) return [];
+      return {
+        name,
+        status: check.status,
+        reasons: (check.reasons as string[]).map((r) => reasonText(name, r)),
+        details: details(name),
+      };
+    }),
   );
 </script>
 

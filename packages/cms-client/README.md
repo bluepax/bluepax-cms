@@ -103,10 +103,12 @@ if (route.status === 200 && route.type === 'post') {
 | `getSitemapSegment(type, { page })`                                                   | `GET /seo/sitemap/{type}`                                                 |
 | `getRobots()`                                                                         | `GET /seo/robots`                                                         |
 | `getLlms()`                                                                           | `GET /seo/llms`                                                           |
+| `getCrawlers()`                                                                       | `GET /seo/crawlers` (the crawlers to report, see "Crawler visits")        |
 | `listRedirects({ page, pageSize })`                                                   | `GET /seo/redirects`                                                      |
 | `getFeed({ locale })`                                                                 | `GET /feed`                                                               |
 | `search({ q, locale, type, page, pageSize })`                                         | `GET /search` (600 a minute per token; not kept in the cache)             |
 | `reportEvents(events)`, `reportNotFound({ path, … })`                                 | `POST /events` (Event API, `events:write`; never cached or retried)       |
+| `reportCrawlerVisit({ path, status, … })`, `reportRedirectHit({ path })`              | `POST /events` with one `crawler_visit` / `redirect_hit` event            |
 | `getOpenApi()`                                                                        | `GET /openapi.json` (no token)                                            |
 
 Every method takes `{ signal }` as its last argument. `cms.withFetch(fetch)` returns a client that
@@ -167,6 +169,8 @@ rssXml(await cms.getFeed({ locale: 'en' }), { selfUrl: 'https://www.example.com/
   `reportEvents` (100 per call). The token needs the `events:write` scope; each token may make 120
   Event API requests a minute, so batch the reports (the example frontend sends one batch every 10
   seconds). The CMS keeps them in its 404 log, totalled per path and day, without IP addresses.
+- Crawler visits and hits of 301 entries are reported the same way; see "Crawler visits and 301
+  hits" below.
 - `/site` carries the search engines' site verification tags in `verification`
   (`<meta name content>` for the `<head>`).
 - `/site` carries the tracking settings in `tracking` while the tracking module is on (`null` while
@@ -175,6 +179,41 @@ rssXml(await cms.getFeed({ locale: 'en' }), { selfUrl: 'https://www.example.com/
   are switched on, e.g. `im_click`, `phone_click`, `email_click`, `search`) and `cspDomains`
   (`https://host` sources to allow in the frontend's Content-Security-Policy; GTM's own host is
   among them once a container ID is set). Only the frontend outputs any of it.
+
+### Crawler visits and 301 hits
+
+From CMS 1.1 the insights dashboards show which AI crawlers and search engines fetch the site and
+which 301 entries are still hit (`docs/adr/0057`). The CMS cannot see the frontend's requests, so
+the frontend reports them through the Event API:
+
+```ts
+import { crawlerVisitEvent, createCrawlerMatcher, redirectHitEvent } from '@bluepax/cms-client';
+
+const crawlers = createCrawlerMatcher(cms); // once per process
+
+// After answering a page request (do not make the response wait for it):
+if (await crawlers.match(request.headers.get('user-agent'))) {
+  queue(crawlerVisitEvent({ path, status, userAgent, ip })); // ip: see "The visitor's address"
+}
+// After answering with a 301 that `resolveRoute` gave:
+if (await crawlers.reporting()) queue(redirectHitEvent({ path }));
+
+// Every few seconds: await cms.reportEvents(batch) with up to 100 queued events.
+```
+
+- `createCrawlerMatcher` reads `GET /seo/crawlers` (the crawlers the admins count, and whether the
+  CMS records such events now), keeps the answer for an hour and reuses it when the CMS cannot be
+  reached. `match` returns the crawler a User-Agent belongs to, or `null` — also while the insights
+  module is off and with a CMS older than 1.1, so a match always means "report this request". It
+  never throws. `matchCrawler(userAgent, crawlers)` is the comparison alone: the User-Agent contains
+  the crawler's text, ignoring case; the longest text wins.
+- Send the address the request came from (`createClientAddressResolver`). The CMS verifies each
+  visit with it — the operator's published address ranges or reverse DNS — and counts forged
+  User-Agents as unverified. Without an address every visit counts as unverified.
+- The events carry their own time (`at`, now unless given), so batching does not move them to
+  another day. `reportCrawlerVisit` and `reportRedirectHit` send a single event.
+- Only hits of entries of the CMS's redirect table are counted; anything else is ignored. While the
+  insights module is off the events are answered as usual (`recorded: 0`) and dropped.
 
 ### Catalog
 
@@ -412,7 +451,7 @@ if (status.status !== 'ok') {
 
 `getSystemStatus()` (`GET /system/status`, scope `system:read`) returns every check (`database`,
 `worker`, `queues`, `backups`, `offsite`, `disk`, `webhooks`, `mail`, `storageSync`, `originCheck`,
-`modules`, `clientAddress`) with
+`modules`, `clientAddress`, and `dataSources` while the insights module is on) with
 its `status` (`ok`, `warn`, `fail`), the `reasons` codes and its values; `status` at the top is the
 worst of them. A failing check is still a 200; only an unreachable database makes the call fail
 (`CmsError` with `kind: 'server'`, status 503). It is never cached. The entry also exports the Zod schemas

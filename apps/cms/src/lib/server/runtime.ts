@@ -21,8 +21,12 @@ import {
   APP_SECRET,
   BLUEPAX_BACKUPS_DIR,
   BLUEPAX_CLOUDFLARE_IPS_ENDPOINT,
+  BLUEPAX_CRAWLER_RANGES_ENDPOINT,
+  BLUEPAX_GEO_ENDPOINT,
+  BLUEPAX_GOOGLE_ENDPOINT,
   BLUEPAX_CONFIG_FILE,
   BLUEPAX_IMAGE_CONCURRENCY,
+  BLUEPAX_INSIGHTS_SCHEDULES,
   BLUEPAX_MIGRATIONS_DIR,
   BLUEPAX_R2_ENDPOINT,
   BLUEPAX_ROLES,
@@ -52,6 +56,7 @@ import { UPLOADS_PATH } from './modules/media/files.ts';
 import { RESET_KEY_PURPOSE } from './modules/users/password-reset.ts';
 import type { Role } from './roles.ts';
 import { deriveKey, parseEncryptionKey } from './security/crypto.ts';
+import { builtInCrawlersReady, refreshCrawlerRanges } from './modules/seo/crawlers.ts';
 import { replayRedirectHistory } from './modules/seo/replay.ts';
 import { fillBodyText } from './search/fill.ts';
 import { startWorker, type Worker } from './worker.ts';
@@ -95,6 +100,21 @@ export function r2EndpointOverride(): string | undefined {
 }
 
 /** What stands in for Cloudflare's Turnstile check in development and tests (docs/adr/0044). */
+/** BLUEPAX_CRAWLER_RANGES_ENDPOINT: where the crawlers' address ranges are read from instead. */
+export function crawlerRangesEndpointOverride(): string | undefined {
+  return BLUEPAX_CRAWLER_RANGES_ENDPOINT;
+}
+
+/** BLUEPAX_GOOGLE_ENDPOINT: what stands in for Google in development and tests (docs/adr/0058). */
+export function googleEndpointOverride(): string | undefined {
+  return BLUEPAX_GOOGLE_ENDPOINT;
+}
+
+/** BLUEPAX_GEO_ENDPOINT: what stands in for the monitoring engines (docs/adr/0060). */
+export function geoEndpointOverride(): string | undefined {
+  return BLUEPAX_GEO_ENDPOINT;
+}
+
 export function turnstileEndpointOverride(): string | undefined {
   return BLUEPAX_TURNSTILE_ENDPOINT;
 }
@@ -304,6 +324,8 @@ export async function startup(): Promise<void> {
     // Moved addresses logged before the redirect table existed become its 301s, once.
     const replayed = await replayRedirectHistory(getDatabase());
     if (replayed !== null) log('info', 'redirect history replayed', { written: replayed });
+    // The crawlers this version knows get their rules; the admin's ticks stay (docs/adr/0057).
+    await builtInCrawlersReady(getDatabase());
     // Bodies saved before search existed get their plain text, once (docs/adr/0024).
     const filled = await fillBodyText(getDatabase());
     if (filled > 0) log('info', 'search text filled', { rows: filled });
@@ -327,6 +349,11 @@ export async function startup(): Promise<void> {
         mail: { origin: ORIGIN, resetKey: signingKey(RESET_KEY_PURPOSE) },
         refreshRanges: () =>
           refreshCloudflareRanges(getDatabase(), { url: BLUEPAX_CLOUDFLARE_IPS_ENDPOINT }),
+        refreshCrawlerRanges: () =>
+          refreshCrawlerRanges(getDatabase(), { endpoint: crawlerRangesEndpointOverride() }),
+        googleEndpoint: googleEndpointOverride(),
+        geoEndpoint: geoEndpointOverride(),
+        insightsSchedules: BLUEPAX_INSIGHTS_SCHEDULES !== 'off',
       });
     }
     stopOnShutdown();

@@ -1,13 +1,16 @@
-// Tables of the seo module, see docs/spec/README.md chapters 16, 17 and 24 and docs/adr/0023:
-// the redirect table (301 and 410 entries) and the 404 log the frontend reports through the
-// Event API. Neither references content rows: an entry outlives the content it came from.
+// Tables of the seo module, see docs/spec/README.md chapters 14, 16, 17 and 24 and
+// docs/adr/0023, 0057: the redirect table (301 and 410 entries), the 404 log the frontend
+// reports through the Event API and the list of crawlers behind robots.txt and the crawler
+// statistics. None references content rows: an entry outlives the content it came from.
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   date,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -87,5 +90,74 @@ export const notFoundLog = pgTable(
   (t) => [
     uniqueIndex('not_found_log_day_path_unique').on(t.day, t.path),
     index('not_found_log_path_idx').on(t.path),
+  ],
+);
+
+/**
+ * What a crawler fetches pages for: `training` — to collect training data; `search` — for an
+ * AI search index; `user` — because a user of an assistant asked; `engine` — a classic search
+ * engine's own crawler (counted, never turned away one by one: the "indexing" switch covers
+ * it); `other` — entries an admin added.
+ */
+export const CRAWLER_PURPOSES = ['training', 'search', 'user', 'engine', 'other'] as const;
+export type CrawlerPurpose = (typeof CRAWLER_PURPOSES)[number];
+
+/**
+ * How a visit is verified: `ip-ranges` — the address is in the ranges the operator publishes
+ * at `verify_source`; `reverse-dns` — the address resolves to a host under one of
+ * `verify_domains` that resolves back to it; `none` — the operator publishes neither, so
+ * every visit counts as unverified.
+ */
+export const CRAWLER_VERIFY_METHODS = ['ip-ranges', 'reverse-dns', 'none'] as const;
+export type CrawlerVerifyMethod = (typeof CRAWLER_VERIFY_METHODS)[number];
+
+/**
+ * The crawlers (chapter 24, `crawlers`; chapter 14, "AI 爬虫统计"; docs/adr/0057): one list for
+ * robots.txt (`blocked`) and for the statistics (`tracked`). Built-in rows follow the version
+ * (their rules are rewritten at every start); an admin only ticks `blocked` and `tracked` on
+ * them and owns the rows that are not built in. `ua_match` is the text looked for in a
+ * request's user agent, case-insensitively; null for names that only exist in robots.txt
+ * (Google-Extended). `ranges` is the latest list read from `verify_source`; null until one was
+ * read (built-in rows then use the list shipped with the version).
+ */
+export const crawlers = pgTable(
+  'crawlers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** The product token: the `User-agent` of robots.txt and the name shown everywhere. */
+    token: text('token').notNull(),
+    operator: text('operator').notNull().default(''),
+    purpose: text('purpose').$type<CrawlerPurpose>().notNull().default('other'),
+    builtin: boolean('builtin').notNull().default(false),
+    uaMatch: text('ua_match'),
+    verifyMethod: text('verify_method').$type<CrawlerVerifyMethod>().notNull().default('none'),
+    verifySource: text('verify_source'),
+    verifyDomains: jsonb('verify_domains').$type<string[]>().notNull().default([]),
+    ranges: jsonb('ranges').$type<string[]>(),
+    /** When `ranges` was read from `verify_source`. */
+    rangesFetchedAt: timestamptz('ranges_fetched_at'),
+    /** When the worker last tried, whatever came of it. */
+    rangesCheckedAt: timestamptz('ranges_checked_at'),
+    /** Why the latest try failed; null when it worked or none ran. */
+    rangesError: text('ranges_error'),
+    /** robots.txt turns it away. */
+    blocked: boolean('blocked').notNull().default(false),
+    /** Its visits are counted. */
+    tracked: boolean('tracked').notNull().default(true),
+    position: integer('position').notNull().default(0),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('crawlers_token_unique').on(sql`lower(${t.token})`),
+    index('crawlers_position_idx').on(t.position),
+    check(
+      'crawlers_purpose_check',
+      sql`${t.purpose} in ('training', 'search', 'user', 'engine', 'other')`,
+    ),
+    check(
+      'crawlers_verify_method_check',
+      sql`${t.verifyMethod} in ('ip-ranges', 'reverse-dns', 'none')`,
+    ),
   ],
 );

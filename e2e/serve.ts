@@ -38,6 +38,15 @@ Object.assign(process.env, {
   // No request leaves the machine: the read of Cloudflare's address ranges fails, as on a
   // server that cannot reach Cloudflare, and the shipped ranges stay (docs/adr/0052).
   BLUEPAX_CLOUDFLARE_IPS_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/cloudflare-ips`,
+  // The same for the address ranges of the crawlers: the shipped ones stay (docs/adr/0057).
+  BLUEPAX_CRAWLER_RANGES_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/crawler-ranges`,
+  // Google is a stand-in the 1.1 spec starts on the same port (e2e/fake-google.ts,
+  // docs/adr/0058); while it is not running, a sync fails as on a server that cannot reach Google.
+  BLUEPAX_GOOGLE_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/google`,
+  BLUEPAX_GEO_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/engines`,
+  // Nothing of the dashboards starts by the clock during a run: the tests start every scan,
+  // sync and monitoring run themselves and count what they asked (docs/adr/0062).
+  BLUEPAX_INSIGHTS_SCHEDULES: 'off',
   // R2 goes to the S3 emulator when there is one (deploy/dev/compose.yaml, CI; docs/adr/0027).
   ...(process.env.TEST_S3_ENDPOINT ? { BLUEPAX_R2_ENDPOINT: process.env.TEST_S3_ENDPOINT } : {}),
 });

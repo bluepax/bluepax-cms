@@ -75,6 +75,13 @@ The dev server sends R2 requests to the emulator when `.env` has `BLUEPAX_R2_END
 `BLUEPAX_R2_ENDPOINT` in production: it also allows http and private addresses for the public
 domain. No real Cloudflare account is needed for development. `BLUEPAX_TURNSTILE_ENDPOINT` does the same
 for the Turnstile check of inquiries: an address that answers like Cloudflare's `siteverify`.
+`BLUEPAX_GOOGLE_ENDPOINT` points the Google key and the Search Console and GA4 syncs of the dashboards at a
+stand-in (`node e2e/fake-google.ts`, see the file's first lines): no Google account is needed for
+development, and the tests never ask Google. `BLUEPAX_GEO_ENDPOINT` does the same for the four engines
+of citation monitoring (`node e2e/fake-engines.ts`): no API key is needed for development, and the
+tests never ask an engine or spend anything. `BLUEPAX_INSIGHTS_SCHEDULES=off` (set by `e2e/serve.ts`)
+keeps the worker from starting the dashboards' timed jobs by itself, so an end-to-end run cannot
+meet the daily scan, a sync or a monitoring run it did not start.
 
 Integration tests also fail on a query sent while another one still runs on the same database
 client, which pg 9 refuses. A transaction holds one client, so code that may run in one reads in

@@ -3,8 +3,8 @@ import { SEO_DATA_DEFAULTS, SEO_EDIT, SEO_MANAGE } from './settings.ts';
 
 // seo module (chapter 4, docs/adr/0023): the redirect table (301 / 410, CSV import, automatic
 // entries for moved and deleted addresses), the 404 log the frontend reports through the Event
-// API, the global defaults of the `seo` object, robots and the site verification tags (admins
-// only), and the data of sitemap, robots, llms.txt, the redirect table and RSS for the frontend.
+// API, the global defaults of the `seo` object, robots, the list of crawlers behind robots.txt
+// and the crawler statistics (docs/adr/0057) and the site verification tags (admins only), and the data of sitemap, robots, llms.txt, the redirect table and RSS for the frontend.
 // Content health checks belong to the insights dashboards (1.1).
 export const seoModule = defineModule({
   id: 'seo',
@@ -22,6 +22,7 @@ export const seoModule = defineModule({
     { method: 'GET', path: '/delivery/v1/seo/sitemap' },
     { method: 'GET', path: '/delivery/v1/seo/sitemap/{type}' },
     { method: 'GET', path: '/delivery/v1/seo/robots' },
+    { method: 'GET', path: '/delivery/v1/seo/crawlers' },
     { method: 'GET', path: '/delivery/v1/seo/llms' },
     { method: 'GET', path: '/delivery/v1/seo/redirects' },
     { method: 'GET', path: '/delivery/v1/feed' },

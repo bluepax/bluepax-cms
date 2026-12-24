@@ -4,9 +4,13 @@
   import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
+  import { plainNumber } from '#lib/charts.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { getLocale } from '#lib/paraglide/runtime.js';
   import { scheduleTime } from '#lib/schedules.ts';
   import type { PageProps } from './$types';
+  import Ga4Note from './insights/ga4-note.svelte';
+  import GscNote from './insights/gsc-note.svelte';
 
   let { data }: PageProps = $props();
 
@@ -23,6 +27,19 @@
       : kind === 'post'
         ? m.dashboard_item_post()
         : m.dashboard_item_catalog_item();
+  // The insights cards write their numbers the way their panels do (docs/adr/0061).
+  const locale = $derived(getLocale() === 'zh' ? 'zh-CN' : 'en');
+  const number = (value: number) => plainNumber(value, locale);
+  const percent = (value: number | null) => (value === null ? '–' : `${(value * 100).toFixed(1)}%`);
+  const position = (value: number | null) => (value === null ? '–' : value.toFixed(1));
+  const countryName = (code: string) => {
+    if (code === 'ZZ') return m.insights_gsc_country_unknown();
+    try {
+      return new Intl.DisplayNames(locale, { type: 'region' }).of(code) ?? code;
+    } catch {
+      return code;
+    }
+  };
   const reminderLink: Record<string, { href: string; text: () => string }> = {
     system: { href: '/about', text: m.dashboard_reminder_system_link },
     mail_off: { href: '/settings/email', text: m.dashboard_reminder_mail_link },
@@ -263,6 +280,148 @@
                 {/each}
               </ul>
             {/if}
+          </Card.Content>
+        </Card.Root>
+      {:else if card === 'search-summary' && board.insights}
+        {@const search = board.insights.search}
+        <Card.Root class="min-w-0" data-card="search-summary">
+          <Card.Header>
+            <Card.Title>{m.dashboard_search_title()}</Card.Title>
+            <Card.Description>
+              {m.insights_range_days({ days: board.insights.days })}
+              {#if search.country}
+                <span data-country={search.country}>
+                  · {m.dashboard_search_country({ country: countryName(search.country) })}
+                </span>
+              {/if}
+            </Card.Description>
+          </Card.Header>
+          <Card.Content class="grid grid-cols-1 gap-3">
+            {#if !search.hasData}
+              <GscNote standing={search.standing} empty settings={board.insights.settings} />
+            {:else}
+              <dl class="grid grid-cols-2 gap-3" data-totals>
+                {#each [{ key: 'clicks', label: m.insights_gsc_clicks(), value: number(search.totals.clicks) }, { key: 'impressions', label: m.insights_gsc_impressions(), value: number(search.totals.impressions) }, { key: 'ctr', label: m.insights_gsc_ctr(), value: percent(search.totals.ctr) }, { key: 'position', label: m.insights_gsc_position(), value: position(search.totals.position) }] as total (total.key)}
+                  <div class="rounded-md border px-3 py-2" data-total={total.key}>
+                    <dt class="text-muted-foreground text-xs">{total.label}</dt>
+                    <dd class="text-xl font-semibold tabular-nums">{total.value}</dd>
+                  </div>
+                {/each}
+              </dl>
+              <GscNote
+                standing={search.standing}
+                empty={false}
+                settings={board.insights.settings}
+              />
+            {/if}
+            <p class="text-xs">
+              <a href={search.href} class="underline">{m.dashboard_search_link()}</a>
+            </p>
+          </Card.Content>
+        </Card.Root>
+      {:else if card === 'conversion-summary' && board.insights}
+        {@const conversions = board.insights.conversions}
+        <Card.Root class="min-w-0" data-card="conversion-summary">
+          <Card.Header>
+            <Card.Title>{m.dashboard_conversion_title()}</Card.Title>
+            <Card.Description>
+              {m.insights_range_days({ days: board.insights.days })}
+            </Card.Description>
+          </Card.Header>
+          <Card.Content class="grid grid-cols-1 gap-3">
+            {#if !conversions.hasData}
+              <Ga4Note standing={conversions.standing} empty settings={board.insights.settings} />
+            {:else}
+              <dl class="grid grid-cols-2 gap-3" data-totals>
+                {#each [{ key: 'key-events', label: m.insights_ga4_key_events(), value: number(conversions.keyEvents) }, { key: 'sessions', label: m.insights_ga4_sessions(), value: number(conversions.sessions) }] as total (total.key)}
+                  <div class="rounded-md border px-3 py-2" data-total={total.key}>
+                    <dt class="text-muted-foreground text-xs">{total.label}</dt>
+                    <dd class="text-xl font-semibold tabular-nums">{total.value}</dd>
+                  </div>
+                {/each}
+              </dl>
+              {#if conversions.events.length > 0}
+                <div class="grid grid-cols-1 gap-1">
+                  <p class="text-muted-foreground text-xs">{m.dashboard_conversion_top()}</p>
+                  <ul class="grid grid-cols-1 gap-1 text-sm" data-events>
+                    {#each conversions.events as event (event.event)}
+                      <li class="flex min-w-0 items-baseline gap-2">
+                        <span class="min-w-0 truncate font-mono text-xs" title={event.event}>
+                          {event.event}
+                        </span>
+                        <span class="ml-auto shrink-0 tabular-nums">{number(event.keyEvents)}</span>
+                      </li>
+                    {/each}
+                  </ul>
+                </div>
+              {:else}
+                <p class="text-muted-foreground text-sm">{m.insights_ga4_events_empty()}</p>
+              {/if}
+              <Ga4Note
+                standing={conversions.standing}
+                empty={false}
+                settings={board.insights.settings}
+              />
+            {/if}
+            <p class="text-xs">
+              <a href={conversions.href} class="underline">{m.dashboard_traffic_link()}</a>
+            </p>
+          </Card.Content>
+        </Card.Root>
+      {:else if card === 'popular-posts' && board.insights}
+        {@const popular = board.insights.popular}
+        <Card.Root class="min-w-0" data-card="popular-posts">
+          <Card.Header>
+            <Card.Title>{m.dashboard_popular_title()}</Card.Title>
+            <Card.Description>
+              {m.insights_range_days({ days: board.insights.days })}
+            </Card.Description>
+          </Card.Header>
+          <Card.Content class="grid grid-cols-1 gap-3">
+            {#if !popular.hasData}
+              <Ga4Note standing={popular.standing} empty settings={board.insights.settings} />
+            {:else}
+              {#if popular.posts.length > 0}
+                <ol class="grid grid-cols-1 gap-2 text-sm" data-posts>
+                  {#each popular.posts as post (`${post.postId}/${post.locale}`)}
+                    <li class="flex min-w-0 items-baseline gap-2">
+                      <span class="min-w-0 truncate" title={post.path} dir="auto">
+                        {#if board.postsEditable}
+                          <a
+                            href="/posts/{post.postId}?locale={encodeURIComponent(post.locale)}"
+                            class="font-medium hover:underline"
+                          >
+                            {post.title}
+                          </a>
+                        {:else}
+                          <span class="font-medium">{post.title}</span>
+                        {/if}
+                      </span>
+                      <Badge variant="outline" class="shrink-0 font-mono text-xs">
+                        {post.locale}
+                      </Badge>
+                      <span
+                        class="ml-auto shrink-0 tabular-nums"
+                        title={m.insights_ga4_views()}
+                        data-views
+                      >
+                        {number(post.views)}
+                      </span>
+                    </li>
+                  {/each}
+                </ol>
+              {:else}
+                <p class="text-muted-foreground text-sm">{m.insights_ga4_posts_empty()}</p>
+              {/if}
+              <Ga4Note
+                standing={popular.standing}
+                empty={false}
+                settings={board.insights.settings}
+              />
+            {/if}
+            <p class="text-xs">
+              <a href={popular.href} class="underline">{m.dashboard_traffic_link()}</a>
+            </p>
           </Card.Content>
         </Card.Root>
       {/if}

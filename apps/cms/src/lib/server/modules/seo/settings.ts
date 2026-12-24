@@ -3,8 +3,9 @@
 //
 // - `seo.defaults` — the default description per content language and the default share
 //   image, the last fallbacks of the `seo` object (editors);
-// - `seo.robots` — whether search engines may index the site, the AI crawlers that are turned
-//   away and further rules (admins);
+// - `seo.robots` — whether search engines may index the site and further rules (admins); the
+//   crawlers robots.txt turns away are rows of the crawler list (`crawlers.ts`, docs/adr/0057),
+//   saved with the same form;
 // - `seo.verification` — the site verification meta tags of search engines (admins), sent with
 //   `GET /site`.
 //
@@ -23,34 +24,12 @@ import {
 } from '../media/library.ts';
 import { contentLanguages, type Actor } from '../site/settings.ts';
 import { InvalidInputError, localized, mergeLocalized, parseInput } from '../site/values.ts';
+import { blockedCrawlers, builtInCrawlersReady, setBlockedCrawlers } from './crawlers.ts';
 
 /** Permission of the redirects, the 404 log, the defaults and the previews (editors too). */
 export const SEO_EDIT = 'seo.edit';
 /** Permission of robots and the verification tags (admins only, chapter 28). */
 export const SEO_MANAGE = 'seo.manage';
-
-/**
- * Crawlers of AI companies that robots can turn away one by one: the ones that collect
- * training data and the ones that fetch pages for answers. Search engines' own crawlers are not
- * listed; the "indexing" switch covers them.
- */
-export const AI_CRAWLERS = [
-  'GPTBot',
-  'OAI-SearchBot',
-  'ChatGPT-User',
-  'ClaudeBot',
-  'Claude-SearchBot',
-  'Claude-User',
-  'PerplexityBot',
-  'Perplexity-User',
-  'Google-Extended',
-  'Applebot-Extended',
-  'Meta-ExternalAgent',
-  'Amazonbot',
-  'Bytespider',
-  'CCBot',
-] as const;
-export type AiCrawler = (typeof AI_CRAWLERS)[number];
 
 /** Search engines with a verification tag field of their own, and the meta name each uses. */
 export const VERIFICATION_ENGINES = {
@@ -87,10 +66,6 @@ const seoData = {
   }),
   'seo.robots': z.strictObject({
     index: z.boolean(),
-    blockedAiCrawlers: z
-      .array(z.enum(AI_CRAWLERS))
-      .max(AI_CRAWLERS.length)
-      .transform((list) => AI_CRAWLERS.filter((c) => list.includes(c))),
     /** Further lines, appended as written (e.g. `User-agent: …` groups). */
     extra: z
       .string()
@@ -111,7 +86,7 @@ export type SeoData<K extends SeoDataKey> = z.output<(typeof seoData)[K]>;
 
 export const SEO_DATA_DEFAULTS: { readonly [K in SeoDataKey]: SeoData<K> } = {
   'seo.defaults': { description: {}, image: null },
-  'seo.robots': { index: true, blockedAiCrawlers: [], extra: '' },
+  'seo.robots': { index: true, extra: '' },
   'seo.verification': { google: '', bing: '', baidu: '', yandex: '', others: [] },
 };
 
@@ -138,7 +113,11 @@ export async function readSeoData<K extends SeoDataKey>(db: Executor, key: K): P
     .where(eq(schema.settings.key, key));
   const defaults = SEO_DATA_DEFAULTS[key];
   if (row === undefined) return structuredClone(defaults);
-  const parsed = seoData[key].safeParse({ ...defaults, ...(row.value as object) });
+  const stored = { ...(row.value as Record<string, unknown>) };
+  // Before 1.1 the blocked crawlers were names in this value; the migration moved them to the
+  // crawler list. A value restored from an old backup must not fail the whole setting.
+  if (key === 'seo.robots') delete stored.blockedAiCrawlers;
+  const parsed = seoData[key].safeParse({ ...defaults, ...stored });
   // A value that no longer fits (e.g. a crawler taken off the list) falls back field by field.
   return (parsed.success ? parsed.data : structuredClone(defaults)) as SeoData<K>;
 }
@@ -149,14 +128,19 @@ async function writeSeoData<K extends SeoDataKey>(
   value: SeoData<K>,
   actor: Actor,
   refs?: UsageRef[],
+  /** Fields saved with the form that live elsewhere and changed (robots: the crawlers). */
+  also: string[] = [],
 ): Promise<SeoData<K>> {
   const before = await readSeoData(tx, key);
-  const fields = changedFields(before, value);
-  if (fields.length > 0) {
+  const own = changedFields(before, value);
+  const fields = [...own, ...also].sort();
+  if (own.length > 0) {
     await tx
       .insert(schema.settings)
       .values({ key, value })
       .onConflictDoUpdate({ target: schema.settings.key, set: { value, updatedAt: sql`now()` } });
+  }
+  if (fields.length > 0) {
     await audit(tx, {
       action: 'seo.update',
       actorId: actor.id,
@@ -211,13 +195,47 @@ export async function saveSeoDefaults(
   });
 }
 
+/** The robots settings with the crawlers robots.txt turns away, in the order of the list. */
+export interface RobotsSettings {
+  index: boolean;
+  blockedAiCrawlers: string[];
+  extra: string;
+}
+
+export async function readRobots(db: Database): Promise<RobotsSettings> {
+  const value = await readSeoData(db, 'seo.robots');
+  return { ...value, blockedAiCrawlers: await blockedCrawlers(db) };
+}
+
+const robotsInput = z.strictObject({
+  ...seoData['seo.robots'].shape,
+  /** Names of the crawler list; exactly these are turned away. */
+  blockedAiCrawlers: z.array(z.string().max(200)).max(500),
+});
+
+/**
+ * Saves the robots form: the switch and the further rules as the `seo.robots` setting, the
+ * ticked crawlers on the crawler list. One audit entry, one `site.updated`.
+ */
 export async function saveRobots(
   db: Database,
   input: unknown,
   actor: Actor,
-): Promise<SeoData<'seo.robots'>> {
-  const value = parseInput(seoData['seo.robots'], input);
-  return db.transaction((tx) => writeSeoData(tx, 'seo.robots', value, actor));
+): Promise<RobotsSettings> {
+  const { blockedAiCrawlers, ...value } = parseInput(robotsInput, input);
+  await builtInCrawlersReady(db);
+  await db.transaction(async (tx) => {
+    const changed = await setBlockedCrawlers(tx, blockedAiCrawlers);
+    await writeSeoData(
+      tx,
+      'seo.robots',
+      value,
+      actor,
+      undefined,
+      changed ? ['blockedAiCrawlers'] : [],
+    );
+  });
+  return readRobots(db);
 }
 
 export async function saveVerification(
