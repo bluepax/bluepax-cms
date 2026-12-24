@@ -3,11 +3,12 @@
 // question at a time per engine. What comes back is judged and stored; what it cost is added
 // to the month. Before each question its ceiling is reserved against the monthly limit, and
 // the first reservation that does not fit ends the run. A question that fails is recorded
-// and not asked again; a run is never retried, since that would spend the money twice.
+// and not asked again; a run is never retried, since that would spend the money twice. How
+// the limit holds when things go wrong is in docs/adr/0062.
 import { schema, type Database, type Executor } from '@bluepax/db';
 import type { Jobs } from '@bluepax/jobs';
 import { MONITORING_DAYS } from '@bluepax/presets';
-import { and, desc, eq, gt, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
 import { GEO_LIMITS, geoCeilingMicros, geoCostMicros, type GeoEngineKey } from '#lib/insights.ts';
 import { audit } from '../../audit.ts';
 import { instanceSettings } from '../../instance.ts';
@@ -22,11 +23,20 @@ import {
   type GeoEngine,
   type GeoError,
   type GeoUsage,
+  storable,
 } from './geo-engines.ts';
 import { judgeAnswer } from './geo-judge.ts';
 import { enabledPrompts, type Prompt } from './geo-prompts.ts';
-import { dropReservations, fits, monthOf, reserve, settle } from './geo-spend.ts';
-import { activeEngines, limitMicros, storedGeo, testedEngines, type ActiveEngine } from './geo.ts';
+import { closeReservations, fits, monthOf, reserve, settle } from './geo-spend.ts';
+import {
+  activeEngines,
+  cappedAt,
+  limitMicros,
+  noteCapped,
+  storedGeo,
+  testedEngines,
+  type ActiveEngine,
+} from './geo.ts';
 import type { DataSource } from './sources.ts';
 
 const r = schema.geoRuns;
@@ -108,17 +118,21 @@ export async function requestGeoRun(
   actor: Actor,
   now = new Date(),
 ): Promise<string> {
-  const id = await db.transaction(async (tx) => {
+  // The refusal is thrown after the transaction: what it closed on the way stays closed.
+  const opened = await db.transaction(async (tx): Promise<{ problem: GeoRunProblem } | string> => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${RUN_LOCK}))`);
     const [running] = await tx
       .select({ id: r.id })
       .from(r)
       .where(and(active(), fresh(now)))
       .limit(1);
-    if (running) throw new GeoRunError('run_pending');
-    const ready = await geoReadiness(tx, now);
-    if (ready.problem) throw new GeoRunError(ready.problem);
+    if (running) return { problem: 'run_pending' };
+    // No run is at work: what is still reserved was left by one that broke off. It is
+    // counted before the month is judged, so the judgement and the amount shown agree.
     await endStale(tx, now);
+    await closeReservations(tx);
+    const ready = await geoReadiness(tx, now);
+    if (ready.problem) return { problem: ready.problem };
     const [created] = await tx
       .insert(r)
       .values({ source: 'manual', requestedBy: actor.id })
@@ -133,10 +147,11 @@ export async function requestGeoRun(
     });
     return created!.id;
   });
-  // After the commit, so the job finds its row. Should this fail, the row counts as
-  // interrupted after GEO_RUN_STALE_MS and a new run can start.
-  await jobs.send('geo-monitor', { runId: id });
-  return id;
+  if (typeof opened !== 'string') throw new GeoRunError(opened.problem);
+  // After the commit, so the job finds its row. Should this fail, or no worker take the job
+  // in time, the row counts as interrupted after GEO_RUN_STALE_MS and is never run.
+  await jobs.send('geo-monitor', { runId: opened });
+  return opened;
 }
 
 /** When the latest run that asked anything started; null when none has. */
@@ -169,10 +184,21 @@ export interface GeoRunContext {
   adapters?: Record<GeoEngineKey, GeoEngine>;
   /** The pause before a second try; tests make it nothing. */
   wait?: (ms: number) => Promise<void>;
+  /**
+   * Whether the module is still switched on, asked before every question; without it the
+   * module counts as on.
+   */
+  moduleActive?: () => Promise<boolean>;
 }
 
+/** Why a run ended before every question was asked. */
+type Halt = 'cost_limit' | 'module_off' | 'limit_removed' | 'interrupted' | 'storage_failed';
+
 export type GeoRunResult =
-  | { status: 'skipped'; reason: 'not_due' | 'run_pending' | Readiness['problem'] }
+  | {
+      status: 'skipped';
+      reason: 'not_due' | 'run_pending' | 'expired' | Readiness['problem'];
+    }
   | {
       status: 'done' | 'stopped' | 'failed';
       id: string;
@@ -200,10 +226,32 @@ function costOf(engine: ActiveEngine, result: GeoAskResult): number {
   return 0;
 }
 
+/** An answer as the tables take it (see `storable`). */
+function storableResult(result: GeoAskResult): GeoAskResult {
+  if (!result.ok) return result;
+  return {
+    ok: true,
+    answer: {
+      ...result.answer,
+      text: storable(result.answer.text),
+      citations: result.answer.citations.map((link) => ({
+        url: storable(link.url, 2000),
+        title: storable(link.title, 300),
+      })),
+    },
+  };
+}
+
 /**
  * Runs one monitoring: the one a job names (an admin asked for it), or — for the daily job,
  * which names none — a new one when the frequency says it is due. `skipped` when there is
  * nothing to do. Never throws for what an engine does; the run's row tells how it went.
+ *
+ * What keeps the money safe (docs/adr/0062): a run starts under one lock, after every older
+ * run is closed and its reservations are counted; a question is only asked after its ceiling
+ * was reserved, and only while this run's row still says it is the one at work; before every
+ * question the module switch, the limit, the engine and the question are read again; and the
+ * function returns only after every engine has stopped asking.
  */
 export async function runGeoMonitor(
   ctx: GeoRunContext,
@@ -212,32 +260,78 @@ export async function runGeoMonitor(
   const { db } = ctx;
   const clock = ctx.now ?? (() => new Date());
   const startedAt = clock();
-  let runId: string;
+  const nothing = { answered: 0, failed: 0, skipped: 0, costMicros: 0 };
 
-  if (data.runId) {
-    runId = data.runId;
-    const [row] = await db.select({ status: r.status }).from(r).where(eq(r.id, runId));
-    if (!row || row.status !== 'queued') return { status: 'skipped', reason: 'run_pending' };
-  } else {
-    const created = await db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${RUN_LOCK}))`);
-      const [running] = await tx
-        .select({ id: r.id })
+  type Opened =
+    | { skip: Extract<GeoRunResult, { status: 'skipped' }>['reason'] }
+    | { id: string; problem: Exclude<Readiness['problem'], null> }
+    | {
+        id: string;
+        engines: ActiveEngine[];
+        prompts: Prompt[];
+        settings: Awaited<ReturnType<typeof instanceSettings>>;
+      };
+  const opened = await db.transaction(async (tx): Promise<Opened> => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${RUN_LOCK}))`);
+    let id: string | null = null;
+    if (data.runId) {
+      const [row] = await tx
+        .select({ status: r.status, updatedAt: r.updatedAt })
         .from(r)
-        .where(and(active(), fresh(startedAt)))
-        .limit(1);
-      if (running) return { reason: 'run_pending' as const };
-      const ready = await geoReadiness(tx, startedAt);
-      if (ready.problem) return { reason: ready.problem };
-      if (!(await geoRunDue(tx, startedAt))) return { reason: 'not_due' as const };
-      await endStale(tx, startedAt);
+        .where(eq(r.id, data.runId));
+      if (!row || row.status !== 'queued') return { skip: 'run_pending' };
+      if (row.updatedAt.getTime() < stale(startedAt).getTime()) {
+        // The page has shown it as interrupted for a while (no worker took the job in
+        // time): it must not start, and spend, behind the admin's back now.
+        await endStale(tx, startedAt);
+        return { skip: 'expired' };
+      }
+      id = data.runId;
+    }
+    const [other] = await tx
+      .select({ id: r.id })
+      .from(r)
+      .where(and(active(), fresh(startedAt), id ? ne(r.id, id) : undefined))
+      .limit(1);
+    if (other) return { skip: 'run_pending' };
+    // No other run is at work: older ones are closed, and what they left reserved is counted
+    // before the month is judged.
+    await endStale(tx, startedAt);
+    await closeReservations(tx);
+    const ready = await geoReadiness(tx, startedAt);
+    const settings = await instanceSettings(tx as Database);
+    if (id === null) {
+      if (ready.problem) return { skip: ready.problem };
+      // A run stopped at the limit this month, and the limit is no higher now: nothing more
+      // on the schedule until next month (chapter 14).
+      if (cappedAt(await storedGeo(tx), monthOf(startedAt), ready.limitMicros!)) {
+        return { skip: 'limit_reached' };
+      }
+      if (!(await geoRunDue(tx, startedAt))) return { skip: 'not_due' };
       const [row] = await tx.insert(r).values({ source: 'schedule' }).returning({ id: r.id });
-      return row!.id;
-    });
-    if (typeof created !== 'string') return { status: 'skipped', reason: created.reason };
-    runId = created;
-  }
+      id = row!.id;
+    } else if (ready.problem) {
+      // What was true when the run was asked for has changed since.
+      return { id, problem: ready.problem };
+    }
+    const engines = await activeEngines(tx, ctx.encryptionKey);
+    const prompts = await enabledPrompts(tx);
+    if (engines.length === 0) return { id, problem: 'no_engine' };
+    await tx
+      .update(r)
+      .set({
+        status: 'running',
+        planned: engines.length * prompts.length,
+        startedAt,
+        updatedAt: sql`now()`,
+      })
+      .where(eq(r.id, id));
+    return { id, engines, prompts, settings };
+  });
+  if ('skip' in opened) return { status: 'skipped', reason: opened.skip };
+  const runId = opened.id;
 
+  /** Writes how the run ended, unless something else closed it meanwhile. */
   const finish = async (
     status: 'done' | 'stopped' | 'failed',
     error: string | null,
@@ -246,7 +340,7 @@ export async function runGeoMonitor(
     await db
       .update(r)
       .set({ status, error, ...counts, finishedAt: sql`now()`, updatedAt: sql`now()` })
-      .where(eq(r.id, runId));
+      .where(and(eq(r.id, runId), active()));
     log(status === 'done' ? 'info' : 'warn', 'citation monitoring finished', {
       run: runId,
       status,
@@ -255,135 +349,219 @@ export async function runGeoMonitor(
     });
     return { status, id: runId, error, ...counts };
   };
-  const nothing = { answered: 0, failed: 0, skipped: 0, costMicros: 0 };
+  if ('problem' in opened) {
+    return opened.problem === 'limit_reached'
+      ? finish('stopped', 'cost_limit', nothing)
+      : finish('failed', opened.problem, nothing);
+  }
 
-  try {
-    const settings = await instanceSettings(db);
-    const limit = limitMicros(settings.insights);
-    const [engines, prompts] = await Promise.all([
-      activeEngines(db, ctx.encryptionKey),
-      enabledPrompts(db),
-    ]);
-    // What was true when the run was asked for may have changed since.
-    if (engines.length === 0) return await finish('failed', 'no_engine', nothing);
-    if (prompts.length === 0) return await finish('failed', 'no_prompts', nothing);
-    if (limit === null) return await finish('failed', 'no_limit', nothing);
+  const { engines, prompts, settings } = opened;
+  const judge = {
+    brandTerms: settings.site.brandTerms,
+    competitors: settings.insights.competitors,
+    siteUrl: settings.frontend.baseUrl,
+  };
+  const country = settings.insights.defaultCountry;
+  const counts = { ...nothing };
+  /** Set once, by whatever ends the run early: every engine stops before its next question. */
+  let halt: Halt | null = null;
+  const stop = (why: Halt) => {
+    halt ??= why;
+  };
 
-    // Only one run works at a time: what is still reserved was left by one that broke off.
-    await dropReservations(db);
-    const planned = engines.length * prompts.length;
-    const claimed = await db
-      .update(r)
-      .set({ status: 'running', planned, startedAt, updatedAt: sql`now()` })
-      .where(and(eq(r.id, runId), eq(r.status, 'queued')))
-      .returning({ id: r.id });
-    // Another job took this run already.
-    if (claimed.length === 0) return { status: 'skipped', reason: 'run_pending' };
-
-    const judge = {
-      brandTerms: settings.site.brandTerms,
-      competitors: settings.insights.competitors,
-      siteUrl: settings.frontend.baseUrl,
-    };
-    const country = settings.insights.defaultCountry;
-    const counts = { ...nothing };
-    /** Set by the first reservation that does not fit: every engine stops asking. */
-    let overLimit = false;
-
-    const askOnce = async (engine: ActiveEngine, prompt: Prompt): Promise<GeoAskResult> => {
-      try {
-        return await (ctx.adapters ?? GEO_ENGINE_ADAPTERS)[engine.key].ask(
+  const askOnce = async (engine: ActiveEngine, prompt: Prompt): Promise<GeoAskResult> => {
+    try {
+      return storableResult(
+        await (ctx.adapters ?? GEO_ENGINE_ADAPTERS)[engine.key].ask(
           { apiKey: engine.apiKey, endpoint: ctx.endpoints[engine.key], fetch: ctx.fetch },
           { text: prompt.text, model: engine.model, country },
-        );
-      } catch {
-        // An adapter does not throw; should one, the question counts as answered wrongly.
-        return { ok: false, error: 'invalid_response' };
-      }
-    };
+        ),
+      );
+    } catch {
+      // An adapter does not throw; should one, the question counts as answered wrongly.
+      return { ok: false, error: 'invalid_response' };
+    }
+  };
 
-    const one = async (engine: ActiveEngine, prompt: Prompt): Promise<GeoError | null> => {
-      const month = monthOf(clock());
-      if (!(await reserve(db, month, engine.ceilingMicros, limit))) {
-        overLimit = true;
-        counts.skipped += 1;
-        return null;
-      }
-      let result: GeoAskResult;
-      let costMicros = 0;
-      try {
-        result = await askOnce(engine, prompt);
-        costMicros = costOf(engine, result);
-        if (!result.ok && GEO_RETRY_ERRORS.has(result.error)) {
-          await (ctx.wait ?? sleep)(RETRY_WAIT_MS);
-          result = await askOnce(engine, prompt);
-          costMicros += costOf(engine, result);
-        }
-      } finally {
-        // Whatever happens, the reservation goes and what was spent is counted.
-        await settle(db, month, engine.ceilingMicros, costMicros);
-      }
-      const usage = result.ok ? result.answer.usage : result.usage;
+  /**
+   * What is true right now, read before every question: the run is still this one, the
+   * module is on, a limit is set, the engine still has the key that passed its test, and
+   * the question is still in the library and enabled.
+   */
+  const allowed = async (
+    engine: ActiveEngine,
+    prompt: Prompt,
+  ): Promise<{ limit: number } | 'engine_gone' | 'prompt_gone' | null> => {
+    const [row] = await db.select({ status: r.status }).from(r).where(eq(r.id, runId));
+    if (row?.status !== 'running') return (stop('interrupted'), null);
+    if (ctx.moduleActive && !(await ctx.moduleActive())) return (stop('module_off'), null);
+    const limit = limitMicros((await instanceSettings(db)).insights);
+    if (limit === null) return (stop('limit_removed'), null);
+    const now = (await activeEngines(db, ctx.encryptionKey)).find((e) => e.key === engine.key);
+    if (!now || now.apiKey !== engine.apiKey) return 'engine_gone';
+    const [question] = await db
+      .select({ enabled: schema.geoPrompts.enabled })
+      .from(schema.geoPrompts)
+      .where(eq(schema.geoPrompts.id, prompt.id));
+    if (!question?.enabled) return 'prompt_gone';
+    return { limit };
+  };
+
+  /** One try: reserved, asked, settled. Null when the reservation was not given. */
+  const attempt = async (
+    engine: ActiveEngine,
+    prompt: Prompt,
+    limit: number,
+  ): Promise<{ result: GeoAskResult; costMicros: number } | null> => {
+    const month = monthOf(clock());
+    if (!(await reserve(db, month, engine.ceilingMicros, limit, runId))) {
+      const [row] = await db.select({ status: r.status }).from(r).where(eq(r.id, runId));
+      stop(row?.status === 'running' ? 'cost_limit' : 'interrupted');
+      return null;
+    }
+    let result: GeoAskResult = { ok: false, error: 'invalid_response' };
+    let costMicros = 0;
+    try {
+      result = await askOnce(engine, prompt);
+      costMicros = costOf(engine, result);
+    } finally {
+      // Whatever happens, the reservation goes and what was spent is counted.
+      await settle(db, month, engine.ceilingMicros, costMicros);
+    }
+    return { result, costMicros };
+  };
+
+  const store = async (
+    engine: ActiveEngine,
+    prompt: Prompt,
+    result: GeoAskResult,
+    costMicros: number,
+  ): Promise<GeoAskResult> => {
+    const usage = result.ok ? result.answer.usage : result.usage;
+    const row = {
+      runId,
+      promptId: prompt.id,
+      prompt: prompt.text,
+      engine: engine.key,
+      model: engine.model,
+      searches: usage?.searches ?? 0,
+      inputTokens: usage?.inputTokens ?? 0,
+      outputTokens: usage?.outputTokens ?? 0,
+      costMicros,
+      askedAt: clock(),
+    };
+    try {
       const verdict = result.ok
         ? judgeAnswer(result.answer.text, result.answer.citations, judge)
         : null;
       await db.insert(schema.geoResults).values({
-        runId,
-        promptId: prompt.id,
-        prompt: prompt.text,
-        engine: engine.key,
-        model: engine.model,
+        ...row,
         error: result.ok ? null : result.error,
         mentioned: verdict?.mentioned ?? false,
         cited: verdict?.cited ?? false,
         competitors: verdict?.competitors ?? [],
         citations: verdict?.citations ?? null,
-        answer: result.ok ? result.answer.text.slice(0, GEO_LIMITS.answerLength) : null,
-        searches: usage?.searches ?? 0,
-        inputTokens: usage?.inputTokens ?? 0,
-        outputTokens: usage?.outputTokens ?? 0,
-        costMicros,
-        askedAt: clock(),
+        answer: result.ok ? storable(result.answer.text, GEO_LIMITS.answerLength) : null,
       });
-      counts.costMicros += costMicros;
-      if (result.ok) counts.answered += 1;
-      else counts.failed += 1;
-      await db
-        .update(r)
-        .set({ ...counts, updatedAt: sql`now()` })
-        .where(eq(r.id, runId));
-      return result.ok ? null : result.error;
-    };
+      return result;
+    } catch (error) {
+      if (!result.ok) throw error;
+      // The answer cannot be stored as it is: the question failed, what it cost stays.
+      log('warn', 'a citation answer could not be stored', { run: runId, engine: engine.key });
+      await db.insert(schema.geoResults).values({ ...row, error: 'not_stored' });
+      return { ok: false, error: 'not_stored', usage };
+    }
+  };
 
-    await Promise.all(
-      engines.map(async (engine) => {
-        let givenUp = false;
-        for (const prompt of prompts) {
-          if (overLimit || givenUp) {
-            counts.skipped += 1;
-            continue;
-          }
+  const one = async (engine: ActiveEngine, prompt: Prompt): Promise<GeoError | 'gone' | null> => {
+    const state = await allowed(engine, prompt);
+    if (state === null || state === 'prompt_gone') {
+      counts.skipped += 1;
+      return null;
+    }
+    if (state === 'engine_gone') {
+      counts.skipped += 1;
+      return 'gone';
+    }
+    let tried = await attempt(engine, prompt, state.limit);
+    if (!tried) {
+      counts.skipped += 1;
+      return null;
+    }
+    let costMicros = tried.costMicros;
+    try {
+      if (!tried.result.ok && GEO_RETRY_ERRORS.has(tried.result.error)) {
+        await (ctx.wait ?? sleep)(RETRY_WAIT_MS);
+        // The second try reserves for itself: together they stay under the limit too.
+        const again = halt === null ? await attempt(engine, prompt, state.limit) : null;
+        if (again) {
+          tried = again;
+          costMicros += again.costMicros;
+        }
+      }
+    } finally {
+      // Counted before anything else can fail: the money is spent either way.
+      counts.costMicros += costMicros;
+    }
+    const result = await store(engine, prompt, tried.result, costMicros).catch((error: unknown) => {
+      counts.failed += 1;
+      throw error;
+    });
+    if (result.ok) counts.answered += 1;
+    else counts.failed += 1;
+    const progressed = await db
+      .update(r)
+      .set({ ...counts, updatedAt: sql`now()` })
+      .where(and(eq(r.id, runId), eq(r.status, 'running')))
+      .returning({ id: r.id });
+    if (progressed.length === 0) stop('interrupted');
+    return result.ok ? null : result.error;
+  };
+
+  // Every engine's loop ends by itself and never rejects: the run is only closed, and this
+  // function only returns, once no engine asks any more.
+  await Promise.all(
+    engines.map(async (engine) => {
+      let givenUp = false;
+      for (const prompt of prompts) {
+        if (halt !== null || givenUp) {
+          counts.skipped += 1;
+          continue;
+        }
+        try {
           const error = await one(engine, prompt);
           // The next question would meet the same refusal: leave this engine for this run.
-          if (error && GEO_FINAL_ERRORS.has(error)) givenUp = true;
+          if (error === 'gone' || (error && GEO_FINAL_ERRORS.has(error))) givenUp = true;
+        } catch (error) {
+          // The database refused something that should always work. Nothing more is asked.
+          log('error', 'citation monitoring broke off', {
+            run: runId,
+            engine: engine.key,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          stop('storage_failed');
         }
-      }),
-    );
+      }
+    }),
+  );
 
-    if (overLimit) return await finish('stopped', 'cost_limit', counts);
-    if (counts.answered === 0) return await finish('failed', 'no_answers', counts);
-    return await finish('done', null, counts);
-  } catch (error) {
-    await db
-      .update(r)
-      .set({
-        status: 'failed',
-        error: 'unexpected',
-        finishedAt: sql`now()`,
-        updatedAt: sql`now()`,
-      })
-      .where(and(eq(r.id, runId), active()));
-    throw error;
+  switch (halt as Halt | null) {
+    case 'interrupted':
+      // Closed from outside as interrupted; its row is not this function's to write any more.
+      return { status: 'failed', id: runId, error: 'interrupted', ...counts };
+    case 'cost_limit': {
+      const limit = limitMicros((await instanceSettings(db)).insights);
+      if (limit !== null) await noteCapped(db, monthOf(clock()), limit);
+      return finish('stopped', 'cost_limit', counts);
+    }
+    case 'module_off':
+    case 'limit_removed':
+      return finish('failed', halt, counts);
+    case 'storage_failed':
+      return finish('failed', 'unexpected', counts);
+    default:
+      if (counts.answered === 0) return finish('failed', 'no_answers', counts);
+      return finish('done', null, counts);
   }
 }
 

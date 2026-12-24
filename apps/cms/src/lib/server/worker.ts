@@ -15,7 +15,7 @@ import { RANGES_CHECK_MS } from './client-address.ts';
 import { instanceSettings } from './instance.ts';
 import { log } from './log.ts';
 import { runMailJob } from './mail/deliver.ts';
-import { whileModuleActive } from './module-switches.ts';
+import { inactiveModules, whileModuleActive } from './module-switches.ts';
 import { registry } from './modules.ts';
 import { cleanupMails, MAIL_RELAY_INTERVAL_MS, relayMails } from './mail/relay.ts';
 import { cleanupHoneypot } from './modules/inquiries/inquiries.ts';
@@ -326,7 +326,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   );
   // Citation monitoring (docs/adr/0060): a daily look at 07:15 UTC whether the frequency asks
   // for a run, and whenever an admin asks. Every question costs money, so a job is never
-  // retried. While the module is off a job is taken and does nothing.
+  // retried. While the module is off a job is taken and does nothing, and a run at work
+  // stops before its next question (docs/adr/0062).
   await jobs.work(
     'geo-monitor',
     whileModuleActive(db, registry, 'insights', async (job: { data: { runId?: string } }) => {
@@ -335,6 +336,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
           db,
           encryptionKey: options.encryptionKey,
           endpoints: geoEndpoints(options.geoEndpoint),
+          // Asked again before every question: switching the module off stops a run at work.
+          moduleActive: async () => !(await inactiveModules(db, registry)).has('insights'),
         },
         job.data,
       );

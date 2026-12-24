@@ -51,7 +51,8 @@ export function geoEndpoints(override?: string): GeoEndpoints {
  * may have worked on it and billed it. `unreachable`: no connection at all.
  * `invalid_request`: the engine refuses the request as it is written. `invalid_response`: an
  * answer that is not what the API documents. `no_answer`: a proper response without any text
- * (a refusal, an empty answer).
+ * (a refusal, an empty answer). `not_stored`: an answer came back and was billed, but the
+ * database would not take it (set by the run, never by an adapter).
  */
 export type GeoError =
   | 'auth_failed'
@@ -64,7 +65,8 @@ export type GeoError =
   | 'unreachable'
   | 'invalid_request'
   | 'invalid_response'
-  | 'no_answer';
+  | 'no_answer'
+  | 'not_stored';
 
 /** Errors the next question to the same engine would meet again: the run gives the engine up. */
 export const GEO_FINAL_ERRORS: ReadonlySet<GeoError> = new Set([
@@ -226,6 +228,18 @@ function failure(reply: Exclude<Reply, { kind: 'ok' }>): GeoError {
   return geoErrorOf(reply.status, reply.body);
 }
 
+/**
+ * Text as PostgreSQL takes it: without the NUL character and without half a surrogate pair
+ * (`text` and `jsonb` refuse the one, `jsonb` the other), and at most `max` UTF-16 units
+ * long without cutting a pair in two.
+ */
+export function storable(value: string, max = Number.POSITIVE_INFINITY): string {
+  const clean = value.replaceAll('\u0000', '').toWellFormed();
+  if (clean.length <= max) return clean;
+  const last = clean.charCodeAt(max - 1);
+  return clean.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
+}
+
 /** A link worth keeping: an http(s) address; anything else is dropped. */
 function link(url: unknown, title: unknown): GeoLink | null {
   if (typeof url !== 'string') return null;
@@ -235,7 +249,7 @@ function link(url: unknown, title: unknown): GeoLink | null {
   } catch {
     return null;
   }
-  return { url: url.slice(0, 2000), title: text(title).slice(0, 300) };
+  return { url: storable(url, 2000), title: storable(text(title), 300) };
 }
 
 function unique(links: (GeoLink | null)[]): GeoLink[] {
@@ -256,7 +270,7 @@ const urlCitations = (annotations: unknown): (GeoLink | null)[] =>
 
 function answered(body: string, citations: (GeoLink | null)[], usage: GeoUsage): GeoAskResult {
   if (body.trim() === '') return { ok: false, error: 'no_answer', usage };
-  return { ok: true, answer: { text: body, citations: unique(citations), usage } };
+  return { ok: true, answer: { text: storable(body), citations: unique(citations), usage } };
 }
 
 async function listModels(

@@ -54,9 +54,14 @@ export interface StoredGeo {
   engines: Partial<Record<GeoEngineKey, StoredGeoEngine>>;
   /** When an engine first passed its test: lateness in the system status counts from here. */
   configuredAt: string | null;
+  /**
+   * The month (`YYYY-MM`, UTC) in which a run last stopped at the cost limit, and the limit
+   * it stopped at: no run starts on the schedule in that month unless the limit is higher now.
+   */
+  capped?: { month: string; limitMicros: number } | null;
 }
 
-const EMPTY: StoredGeo = { engines: {}, configuredAt: null };
+const EMPTY: StoredGeo = { engines: {}, configuredAt: null, capped: null };
 
 export async function storedGeo(db: Executor): Promise<StoredGeo> {
   const [row] = await db
@@ -239,6 +244,7 @@ export async function testGeoEngine(
     if (!now || now.secret !== before.secret) throw new GeoSettingsError('no_key');
     const tested = new Date().toISOString();
     await writeGeo(tx, {
+      ...stored,
       configuredAt: answer.ok ? (stored.configuredAt ?? tested) : stored.configuredAt,
       engines: {
         ...stored.engines,
@@ -281,6 +287,21 @@ export async function activeEngines(db: Executor, encryptionKey: Buffer): Promis
     }
   });
 }
+
+/**
+ * Notes that a run stopped at the monthly cost limit (chapter 14): the schedule starts no
+ * further run that month, unless an admin raises the limit.
+ */
+export async function noteCapped(db: Database, month: string, limit: number): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lock(tx);
+    await writeGeo(tx, { ...(await storedGeo(tx)), capped: { month, limitMicros: limit } });
+  });
+}
+
+/** Whether the schedule is held back this month: a run stopped at a limit not raised since. */
+export const cappedAt = (stored: StoredGeo, month: string, limit: number): boolean =>
+  stored.capped?.month === month && limit <= stored.capped.limitMicros;
 
 /** The engines that passed their test, without touching a key. */
 export async function testedEngines(db: Executor): Promise<GeoEngineKey[]> {
