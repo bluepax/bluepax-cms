@@ -123,6 +123,7 @@ describe.skipIf(!baseUrl)('Jobs (pg-boss)', { timeout: 30_000 }, () => {
         failed: 0,
       },
       { name: 'content-scan', due: 0, oldestDueAt: null, failed: 0 },
+      { name: 'gsc-sync', due: 0, oldestDueAt: null, failed: 0 },
       { name: 'image', due: 0, oldestDueAt: null, failed: 0 },
       { name: 'inquiry-webhook', due: 0, oldestDueAt: null, failed: 0 },
       { name: 'mail', due: 0, oldestDueAt: null, failed: 0 },

@@ -15,6 +15,13 @@
       "when": 1798071625193,
       "tag": "0001_crawler_visits",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798112068375,
+      "tag": "0002_search_console",
+      "breakpoints": true
     }
   ]
 }

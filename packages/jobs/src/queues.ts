@@ -52,6 +52,11 @@ export interface JobData {
    * scan someone asked for (its row in `content_scans`), without it the daily one.
    */
   'content-scan': { scanId?: string };
+  /**
+   * A sync of Google Search Console for the insights dashboards (docs/adr/0058): the daily one
+   * or one an admin asked for; it reads the credentials and the property when it runs.
+   */
+  'gsc-sync': Record<string, never>;
 }
 
 export type QueueName = keyof JobData;
@@ -106,6 +111,15 @@ export const ORIGIN_CHECK_TIMEOUT_SECONDS = 15 * 60;
 
 /** Retries of an off-site sync after the first attempt (docs/adr/0032), from 5 minutes to an hour. */
 export const OFFSITE_RETRY_LIMIT = 4;
+
+/** Retries of a Search Console sync after the first attempt (chapter 14: three). */
+export const GSC_SYNC_RETRY_LIMIT = 3;
+
+/**
+ * How long a Search Console sync may run before pg-boss stops it: a first sync asks for 90
+ * days and inspects 200 addresses one after the other (docs/adr/0058).
+ */
+export const GSC_SYNC_TIMEOUT_SECONDS = 60 * 60;
 
 /** How long a content scan may run before pg-boss stops it; it reads local tables only. */
 export const CONTENT_SCAN_TIMEOUT_SECONDS = 15 * 60;
@@ -259,6 +273,18 @@ export const QUEUES = {
     // A failed scan is recorded; the next day's scan, or a click, starts another one.
     retryLimit: 0,
     expireInSeconds: CONTENT_SCAN_TIMEOUT_SECONDS,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  'gsc-sync': {
+    name: 'gsc-sync',
+    // Sent with the singleton key `sync`: at most one sync waits and one runs.
+    policy: 'stately',
+    // Google being unreachable or over quota is retried; the next day's sync comes anyway.
+    retryLimit: GSC_SYNC_RETRY_LIMIT,
+    retryDelay: 10 * 60,
+    retryBackoff: true,
+    retryDelayMax: 2 * 60 * 60,
+    expireInSeconds: GSC_SYNC_TIMEOUT_SECONDS,
     deleteAfterSeconds: 7 * 24 * 60 * 60,
   },
   cleanup: {

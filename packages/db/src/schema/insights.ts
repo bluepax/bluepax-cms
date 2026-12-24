@@ -2,13 +2,16 @@
 // docs/adr/0056, 0057: the scans of the live content behind the content audit and content
 // readiness panels — a scan reads local tables only; its counts stay for the trend, the
 // problems themselves are kept for the latest finished scan only — and what the frontend
-// reports through the Event API: visits of crawlers and hits of 301 entries.
+// reports through the Event API: visits of crawlers and hits of 301 entries. From
+// docs/adr/0058 on also the state of the data sources a worker reads on a schedule and what
+// it brings back from Google Search Console.
 import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
   check,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -150,4 +153,155 @@ export const redirectHitsDaily = pgTable(
     uniqueIndex('redirect_hits_daily_unique').on(t.day, t.path),
     index('redirect_hits_daily_path_idx').on(t.path),
   ],
+);
+
+export const DATA_SOURCE_SYNC_STATUSES = ['idle', 'queued', 'running'] as const;
+export type DataSourceSyncStatus = (typeof DATA_SOURCE_SYNC_STATUSES)[number];
+
+/**
+ * How the sync of one data source is doing (chapter 24, `data_source_syncs`; chapter 19,
+ * "数据源同步"): one row per source (`gsc`, later `ga4`, …), written by its worker. A row exists
+ * from the moment the source is set up; removing the credentials removes it.
+ */
+export const dataSourceSyncs = pgTable(
+  'data_source_syncs',
+  {
+    key: text('key').primaryKey(),
+    status: text('status').$type<DataSourceSyncStatus>().notNull().default('idle'),
+    /** When the source was set up or last changed: lateness counts from here until a success. */
+    configuredAt: timestamptz('configured_at').notNull().defaultNow(),
+    lastAttemptAt: timestamptz('last_attempt_at'),
+    lastSuccessAt: timestamptz('last_success_at'),
+    /** The error code of the latest attempt when it failed. */
+    error: text('error'),
+    /** What the latest success covered; each source keeps its own shape here. */
+    details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+    /** Last progress of a waiting or running sync; one without any is treated as interrupted. */
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    check('data_source_syncs_status_check', sql`${t.status} in ('idle', 'queued', 'running')`),
+  ],
+);
+
+/**
+ * Search Console's totals per day (Google's Pacific-time day), country and device (chapter 24,
+ * `gsc_daily`; chapter 14). `country` is an ISO 3166-1 alpha-2 code in capitals, `ZZ` for what
+ * Google could not place. `positionSum` is position × impressions, so an average over any
+ * selection is a weighted one.
+ */
+export const gscDaily = pgTable(
+  'gsc_daily',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    day: date('day').notNull(),
+    country: text('country').notNull(),
+    /** `desktop`, `mobile` or `tablet`. */
+    device: text('device').notNull(),
+    clicks: integer('clicks').notNull(),
+    impressions: integer('impressions').notNull(),
+    positionSum: doublePrecision('position_sum').notNull(),
+  },
+  (t) => [uniqueIndex('gsc_daily_unique').on(t.day, t.country, t.device)],
+);
+
+/**
+ * The queries with the most clicks of a day (`gsc_queries_daily`): once for all countries
+ * (`country` empty) and once more for the dashboards' default country when one is set.
+ */
+export const gscQueriesDaily = pgTable(
+  'gsc_queries_daily',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    day: date('day').notNull(),
+    country: text('country').notNull(),
+    query: text('query').notNull(),
+    clicks: integer('clicks').notNull(),
+    impressions: integer('impressions').notNull(),
+    positionSum: doublePrecision('position_sum').notNull(),
+  },
+  (t) => [uniqueIndex('gsc_queries_daily_unique').on(t.country, t.day, t.query)],
+);
+
+/**
+ * The pages with the most clicks of a day (`gsc_pages_daily`), by country like the queries.
+ * `locale` is the content language of the page when the sitemap listed its address at the
+ * time of the sync: Search Console has no language of its own.
+ */
+export const gscPagesDaily = pgTable(
+  'gsc_pages_daily',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    day: date('day').notNull(),
+    country: text('country').notNull(),
+    page: text('page').notNull(),
+    locale: text('locale'),
+    clicks: integer('clicks').notNull(),
+    impressions: integer('impressions').notNull(),
+    positionSum: doublePrecision('position_sum').notNull(),
+  },
+  (t) => [uniqueIndex('gsc_pages_daily_unique').on(t.country, t.day, t.page)],
+);
+
+/**
+ * Queries with their pages over the latest 28 days Google has final data for
+ * (`gsc_query_pages`): a snapshot every sync replaces, so the opportunities can name a page.
+ */
+export const gscQueryPages = pgTable(
+  'gsc_query_pages',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    country: text('country').notNull(),
+    query: text('query').notNull(),
+    page: text('page').notNull(),
+    clicks: integer('clicks').notNull(),
+    impressions: integer('impressions').notNull(),
+  },
+  (t) => [uniqueIndex('gsc_query_pages_unique').on(t.country, t.query, t.page)],
+);
+
+/** The sitemaps submitted for the property, as Search Console lists them (`gsc_sitemaps`). */
+export const gscSitemaps = pgTable('gsc_sitemaps', {
+  path: text('path').primaryKey(),
+  /** Google's word: `sitemap`, `rssFeed`, `atomFeed`, `urlList`, `patternSitemap`, `notSitemap`. */
+  type: text('type').notNull(),
+  isIndex: boolean('is_index').notNull(),
+  isPending: boolean('is_pending').notNull(),
+  lastSubmittedAt: timestamptz('last_submitted_at'),
+  lastDownloadedAt: timestamptz('last_downloaded_at'),
+  warnings: integer('warnings').notNull(),
+  errors: integer('errors').notNull(),
+  /** Addresses it submits, over all content types. */
+  submitted: integer('submitted').notNull(),
+  fetchedAt: timestamptz('fetched_at').notNull().defaultNow(),
+});
+
+/**
+ * The index status of the addresses the sitemap lists (`gsc_inspections`): one row per
+ * address, there from the first sync that saw it and gone once the sitemap drops it. The
+ * fields of the result are Google's enumerations as they came; `inspectedAt` is null until
+ * the address had its turn.
+ */
+export const gscInspections = pgTable(
+  'gsc_inspections',
+  {
+    url: text('url').primaryKey(),
+    path: text('path').notNull(),
+    locale: text('locale').notNull(),
+    /** A home page: inspected every day. */
+    home: boolean('home').notNull().default(false),
+    /** When the content last changed, for the order of the first round. */
+    modifiedAt: timestamptz('modified_at'),
+    verdict: text('verdict'),
+    coverageState: text('coverage_state'),
+    robotsTxtState: text('robots_txt_state'),
+    indexingState: text('indexing_state'),
+    pageFetchState: text('page_fetch_state'),
+    googleCanonical: text('google_canonical'),
+    lastCrawlAt: timestamptz('last_crawl_at'),
+    inspectedAt: timestamptz('inspected_at'),
+    /** The error code of the latest attempt when Google gave no result for this address. */
+    error: text('error'),
+  },
+  (t) => [index('gsc_inspections_inspected_idx').on(t.inspectedAt)],
 );
