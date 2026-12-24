@@ -41,9 +41,24 @@ export interface FakeGoogle {
   };
 }
 
+/** The scopes Google knows here, and the API each is good for. */
+const SCOPES: Record<string, string> = {
+  'https://www.googleapis.com/auth/webmasters.readonly': 'searchConsole',
+  'https://www.googleapis.com/auth/analytics.readonly': 'analytics',
+};
+
 /** The GA4 property the account can read, and the time zone it reports in. */
 export const FAKE_GA4_PROPERTY = '123456789';
-export const FAKE_GA4_TIME_ZONE = 'Asia/Shanghai';
+/**
+ * A zone where it is about noon right now (`Etc/GMT-8` is UTC+8): the property's day does not
+ * end during a test run, at whatever hour the run starts, so "yesterday" is the same day for
+ * the sync and for the page that shows its numbers a minute later (docs/adr/0062).
+ */
+export function middayZone(now = new Date()): string {
+  const ahead = 12 - now.getUTCHours();
+  return ahead === 0 ? 'Etc/GMT' : `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
+}
+export const FAKE_GA4_TIME_ZONE = middayZone();
 
 /** One GA4 report: the same numbers every day, numbers as strings like Google sends them. */
 function ga4Report(articlePath: string, body: Record<string, unknown>) {
@@ -229,16 +244,43 @@ export function createFakeGoogle(options: FakeGoogleOptions): FakeGoogle {
               .update(`${header}.${claims}`)
               .verify(options.publicKey, Buffer.from(signature ?? '', 'base64url')));
         if (!valid) return send(400, { error: 'invalid_grant' });
+        // Like Google: the assertion is made out to Google's token endpoint, and the token it
+        // buys is good for the scope it names and for nothing else (docs/adr/0062).
+        let asked: { aud?: unknown; scope?: unknown } = {};
+        try {
+          asked = JSON.parse(
+            Buffer.from(claims ?? '', 'base64url').toString('utf8'),
+          ) as typeof asked;
+        } catch {
+          return send(400, { error: 'invalid_grant' });
+        }
+        const api = SCOPES[String(asked.scope)];
+        if (asked.aud !== 'https://oauth2.googleapis.com/token' || !api) {
+          return send(400, { error: api ? 'invalid_grant' : 'invalid_scope' });
+        }
         return send(200, {
-          access_token: 'fake-google-token',
+          access_token: `fake-google-token-${api}`,
           token_type: 'Bearer',
           expires_in: 3599,
         });
       }
-      if (request.headers.authorization !== 'Bearer fake-google-token') {
+      const bearer = /^Bearer fake-google-token-(\w+)$/.exec(request.headers.authorization ?? '');
+      if (!bearer) {
         return send(401, { error: { code: 401, status: 'UNAUTHENTICATED' } });
       }
       const denied = () => send(403, { error: { code: 403, status: 'PERMISSION_DENIED' } });
+      // A token of the other API's scope is refused, as Google refuses it.
+      const needed = path.startsWith('/google/analyticsdata/') ? 'analytics' : 'searchConsole';
+      if (bearer[1] !== needed) return denied();
+      // A property in a path is one path segment: `https://www.example.com/` has to arrive
+      // percent-encoded, or Google looks for another resource and answers 404.
+      const rawPath = (request.url ?? '').split('?')[0]!;
+      if (
+        path.startsWith('/google/webmasters/v3/sites/') &&
+        !rawPath.startsWith(`/google/webmasters/v3/sites/${encodeURIComponent(property)}/`)
+      ) {
+        return send(404, { error: { code: 404, status: 'NOT_FOUND' } });
+      }
       if (path === '/google/webmasters/v3/sites') {
         state.requests.sites += 1;
         if (state.sitesDenied) return denied();

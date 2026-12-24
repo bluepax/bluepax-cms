@@ -70,7 +70,8 @@ TEST_S3_ENDPOINT=http://127.0.0.1:7070 pnpm test
 填一个应答方式与 Cloudflare 的 `siteverify` 相同的地址。`BLUEPAX_GOOGLE_ENDPOINT` 把看板的 Google 密钥与 Search Console、GA4
 的同步指向一个替身（`node e2e/fake-google.ts`，用法见文件开头）：开发不需要 Google 账号，测试也从不访问 Google。
 `BLUEPAX_GEO_ENDPOINT` 对引用监测的四个引擎起同样的作用（`node e2e/fake-engines.ts`）：开发不需要任何 API 密钥，
-测试从不访问引擎，也不花钱。
+测试从不访问引擎，也不花钱。`BLUEPAX_INSIGHTS_SCHEDULES=off`（由 `e2e/serve.ts` 设置）让 worker 不再自己按时启动看板的
+定时任务，端到端测试就不会撞上不是它自己发起的每日扫描、同步或监测。
 
 同一个数据库连接上还有查询在执行时又发出另一个查询，集成测试也会失败（pg 9 会拒绝这种用法）。一个事务占用一个
 连接，所以可能在事务里运行的代码要并行读取时，用 `@bluepax/db` 的 `allQueries`（在连接池上并行，在事务里逐个

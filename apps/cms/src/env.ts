@@ -106,6 +106,17 @@ export const variables = defineEnvVars({
       .optional()
       .or(z.literal('').transform(() => undefined)),
   },
+  BLUEPAX_INSIGHTS_SCHEDULES: {
+    description:
+      'Tests only: `off` keeps the worker from starting the timed jobs of the dashboards by ' +
+      'itself (the daily content scan, the Search Console and GA4 syncs, the daily look of ' +
+      'citation monitoring), so a test run cannot meet one of them; what is started by hand ' +
+      'still runs (docs/adr/0062)',
+    schema: z
+      .enum(['on', 'off'])
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+  },
   BLUEPAX_GOOGLE_ENDPOINT: {
     description:
       'Development and tests only: address asked instead of Google (the token endpoint, Search ' +

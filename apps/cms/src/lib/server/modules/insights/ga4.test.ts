@@ -61,7 +61,12 @@ import {
   testGa4,
 } from './ga4.ts';
 import { removeGoogleKey, saveGoogleKey } from './gsc.ts';
-import { forgetGoogleTokens, googleEndpoints, parseServiceAccountKey } from './google.ts';
+import {
+  forgetGoogleTokens,
+  GOOGLE_SCOPES,
+  googleEndpoints,
+  parseServiceAccountKey,
+} from './google.ts';
 import { dataSourcesCheck, syncAfterSwitchingOn } from './sources.ts';
 
 const baseUrl = process.env.TEST_DATABASE_URL;
@@ -98,12 +103,31 @@ class FakeGoogle {
   timeZone = ZONE;
   /** The path GA4 counts the post's views under. */
   post = '/en/blog/pump-guide';
+  /** The scopes tokens were asked for. */
+  scopes: string[] = [];
   /** Session sources on top of the usual ones: name, sessions, engaged sessions, key events. */
   moreSources: [string, number, number, number][] = [];
 
   fetch: typeof fetch = async (input, init) => {
     const path = decodeURIComponent(new URL(String(input)).pathname);
-    if (path === '/token') return Response.json({ access_token: 'token', expires_in: 3600 });
+    if (path === '/token') {
+      // Like Google: the token is good for the scope the assertion names (docs/adr/0062).
+      const assertion = new URLSearchParams(String(init?.body)).get('assertion') ?? '';
+      const claims = JSON.parse(
+        Buffer.from(assertion.split('.')[1] ?? '', 'base64url').toString('utf8'),
+      ) as { scope: string; aud: string };
+      if (claims.aud !== 'https://oauth2.googleapis.com/token') {
+        return Response.json({ error: 'invalid_grant' }, { status: 400 });
+      }
+      this.scopes.push(claims.scope);
+      return Response.json({ access_token: `token ${claims.scope}`, expires_in: 3600 });
+    }
+    // The GA4 Data API wants the analytics scope: Search Console's token is refused.
+    if (
+      new Headers(init?.headers).get('authorization') !== `Bearer token ${GOOGLE_SCOPES.analytics}`
+    ) {
+      return Response.json({ error: { status: 'PERMISSION_DENIED' } }, { status: 403 });
+    }
     const body = JSON.parse(String(init?.body)) as Body;
     this.calls.push({ path, body });
     for (const [suffix, failure] of this.failures) {

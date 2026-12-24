@@ -26,6 +26,7 @@ import {
   BLUEPAX_GOOGLE_ENDPOINT,
   BLUEPAX_CONFIG_FILE,
   BLUEPAX_IMAGE_CONCURRENCY,
+  BLUEPAX_INSIGHTS_SCHEDULES,
   BLUEPAX_MIGRATIONS_DIR,
   BLUEPAX_R2_ENDPOINT,
   BLUEPAX_ROLES,
@@ -352,6 +353,7 @@ export async function startup(): Promise<void> {
           refreshCrawlerRanges(getDatabase(), { endpoint: crawlerRangesEndpointOverride() }),
         googleEndpoint: googleEndpointOverride(),
         geoEndpoint: geoEndpointOverride(),
+        insightsSchedules: BLUEPAX_INSIGHTS_SCHEDULES !== 'off',
       });
     }
     stopOnShutdown();

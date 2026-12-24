@@ -99,8 +99,10 @@ const KEY_FILE = JSON.stringify({
 
 /** What stands in for Google: answers by path, counts what it was asked. */
 class FakeGoogle {
-  calls: { path: string; body: Record<string, unknown> | null }[] = [];
+  calls: { path: string; raw: string; body: Record<string, unknown> | null }[] = [];
   tokens = 0;
+  /** The scope each token was asked for, by token. */
+  scopes = new Map<string, string>();
   /** A status to answer with instead, by the start of the path. */
   failures = new Map<string, { status: number; body?: unknown }>();
   sites = [
@@ -133,16 +135,35 @@ class FakeGoogle {
         .update(`${header}.${claims}`)
         .verify(pair.publicKey, Buffer.from(signature ?? '', 'base64url'));
       if (!valid) return Response.json({ error: 'invalid_grant' }, { status: 400 });
+      const asked = JSON.parse(Buffer.from(claims ?? '', 'base64url').toString('utf8')) as {
+        scope: string;
+        aud: string;
+      };
+      // Made out to Google's token endpoint, whatever stands in for it.
+      if (asked.aud !== 'https://oauth2.googleapis.com/token') {
+        return Response.json({ error: 'invalid_grant' }, { status: 400 });
+      }
+      this.scopes.set(`token-${this.tokens}`, asked.scope);
       return Response.json({ access_token: `token-${this.tokens}`, expires_in: 3600 });
     }
-    if (
-      init?.headers &&
-      !String(new Headers(init.headers).get('authorization')).startsWith('Bearer token-')
-    ) {
+    const bearer = String(new Headers(init?.headers).get('authorization'));
+    if (init?.headers && !bearer.startsWith('Bearer token-')) {
       return Response.json({ error: { status: 'UNAUTHENTICATED' } }, { status: 401 });
     }
+    // Like Google: a token is good for the scope it was asked for, and Search Console wants
+    // its own (docs/adr/0062).
+    if (
+      init?.headers &&
+      this.scopes.get(bearer.slice('Bearer '.length)) !== GOOGLE_SCOPES.searchConsole
+    ) {
+      return Response.json({ error: { status: 'PERMISSION_DENIED' } }, { status: 403 });
+    }
+    // A property is one segment of the path: unencoded, Google answers 404.
+    if (/\/sites\/[^/]*:\/\//.test(url.pathname)) {
+      return Response.json({ error: { status: 'NOT_FOUND' } }, { status: 404 });
+    }
     const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
-    this.calls.push({ path, body });
+    this.calls.push({ path, raw: url.pathname, body });
     if (path === '/webmasters/v3/sites') return Response.json({ siteEntry: this.sites });
     if (path.endsWith('/searchAnalytics/query')) {
       this.searches += 1;
@@ -772,6 +793,14 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     expect(google.asked('/searchAnalytics/query')[0]!.path).toBe(
       '/webmasters/v3/sites/https://www.example.com//searchAnalytics/query',
     );
+    // On the wire the property is one encoded segment of the path.
+    expect(google.asked('/searchAnalytics/query')[0]!.raw).toBe(
+      '/webmasters/v3/sites/https%3A%2F%2Fwww.example.com%2F/searchAnalytics/query',
+    );
+    expect(google.asked('/sitemaps')[0]!.raw).toBe(
+      '/webmasters/v3/sites/https%3A%2F%2Fwww.example.com%2F/sitemaps',
+    );
+    expect([...google.scopes.values()]).toEqual([GOOGLE_SCOPES.searchConsole]);
     // One token serves the whole sync: the connection test already fetched it.
     expect(google.tokens).toBe(1);
     expect(await count(schema.gscDaily)).toBe(finalDays * 4);

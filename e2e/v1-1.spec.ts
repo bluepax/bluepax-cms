@@ -6,10 +6,44 @@ import { generateKeyPairSync } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { E2E } from './config.ts';
 import { createFakeEngines } from './fake-engines.ts';
-import { createFakeGoogle, FAKE_GA4_PROPERTY } from './fake-google.ts';
+import { createFakeGoogle, FAKE_GA4_PROPERTY, FAKE_GA4_TIME_ZONE } from './fake-google.ts';
 import { logIn } from './login.ts';
 
 test.describe.configure({ mode: 'serial' });
+
+// The dashboards count by days of two fixed zones — UTC (crawler visits, 404s, the month of
+// the cost limit) and Google's Pacific time (Search Console) — and a test compares what it
+// stored with what a page shows a minute later. The instance starts nothing by the clock
+// (BLUEPAX_INSIGHTS_SCHEDULES=off) and the stand-in GA4 property lives where it is noon; what
+// is left is a test that would start right before one of these two midnights: it starts right
+// after it instead (docs/adr/0062).
+const MARGIN_MS = 5 * 60_000;
+export function untilPastMidnight(now = new Date()): number {
+  let wait = 0;
+  for (const timeZone of ['UTC', 'America/Los_Angeles']) {
+    const [hour, minute, second] = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hourCycle: 'h23',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+      .format(now)
+      .split(':')
+      .map(Number) as [number, number, number];
+    const left = 86_400_000 - (hour * 3600 + minute * 60 + second) * 1000;
+    if (left <= MARGIN_MS) wait = Math.max(wait, left + 2000);
+  }
+  return wait;
+}
+// Playwright wants the fixtures as a pattern, also when none is used.
+// eslint-disable-next-line no-empty-pattern
+test.beforeEach(async ({}, testInfo) => {
+  const wait = untilPastMidnight();
+  if (wait === 0) return;
+  testInfo.setTimeout(testInfo.timeout + wait);
+  await new Promise((resolve) => setTimeout(resolve, wait));
+});
 
 const post = (page: Page, action: string, form: Record<string, string>) =>
   page.request.post(action, {
@@ -738,7 +772,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     expect(dialogs).toHaveLength(1);
     await ga4.getByRole('button', { name: 'Test connection' }).click();
     await expect(notice('The first sync has started')).toBeVisible();
-    await expect(page.getByTestId('ga4-sync-state')).toContainText('Asia/Shanghai');
+    await expect(page.getByTestId('ga4-sync-state')).toContainText(FAKE_GA4_TIME_ZONE);
     await synced();
     await expect(page.getByTestId('ga4-last-success')).not.toHaveText('None yet');
     await expect(page.getByTestId('ga4-sync-error')).toHaveCount(0);
@@ -777,7 +811,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
       'href',
       /^\/posts\/[0-9a-f-]+\?locale=en$/,
     );
-    await expect(traffic.locator('[data-ga4-standing="ok"]')).toContainText('Asia/Shanghai');
+    await expect(traffic.locator('[data-ga4-standing="ok"]')).toContainText(FAKE_GA4_TIME_ZONE);
     await page.goto('/insights?days=7');
     await expect(traffic.locator('[data-total="sessions"]')).toContainText('1,200');
 
