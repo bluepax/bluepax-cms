@@ -93,7 +93,7 @@ BluePax CMS 是开源（MIT）的通用 Headless CMS，面向企业官网与博�
 | 询盘 | 业务类型、表单字段（含内置字段的开关与必填）、提交限速、Turnstile 站点 Key、归属规则（见第 11 章）；Turnstile 密钥不进配置 |
 | 文章 | 预置分类 |
 | 区域 | 分部的关系类型选项（见第 9 章） |
-| 运营 | 追踪、看板（默认国家、另加的 AI 引荐来源域名；品牌词用“站点”一行的那一份）、AI（默认起稿语言）、日志保留天数、备份（开关、时间与保留份数） |
+| 运营 | 追踪、看板（默认国家、另加的 AI 引荐来源域名、竞品词、引用监测的频率与月度费用上限；品牌词用“站点”一行的那一份）、AI（默认起稿语言）、日志保留天数、备份（开关、时间与保留份数） |
 
 **种子分层**：企业与博客两套预设及其通用种子随代码发布（`packages/presets`）；各站点的配置文件放在各自的私有部署仓库；公司资料、目录项、文章、媒体、法律文本不进种子，上线后在后台录入。开发环境可用单独命令加载虚构测试数据，该命令不随生产部署执行。
 
@@ -125,7 +125,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 | `inquiries` | 可选 | 询盘列表与统计、状态、备注、指派、导出、删除；业务类型、字段、防护、归属、通知设置仅管理员 | ✓ |
 | `regions` | 可选 | 区域与分部；关系类型的选项 | ✗ |
 | `tracking` | 可选 | GTM、自定义代码、转化事件开关 | ✗ |
-| `insights` | 可选 | SEO / GEO 看板，能查看的账号看到全部面板；看板设置、数据源凭证与费用上限仅管理员 | ✓ |
+| `insights` | 可选 | SEO / GEO 看板，能查看的账号看到全部面板；看板设置、数据源凭证与费用上限仅管理员，引用监测的问题库由能查看的账号维护 | ✓ |
 | `ai` | 可选 | AI 写作与翻译；供应商、密钥与提示词仅管理员 | ✓ |
 
 **角色**：角色是权限点的集合，增加角色不改代码。默认管理员（全部权限）与编辑（上表“编辑”为 ✓ 的模块的内容操作，不含设置与用户管理）。账号只能由管理员创建，不提供邀请或自助注册。
@@ -314,6 +314,18 @@ AI 引荐流量面板统计会话来源属于 AI 助手的会话：来源等于�
 
 **引用监测引擎**：各家联网搜索的调用方式不同，不能只靠 OpenAI 兼容接口，因此每个引擎一个适配器（`GeoEngine`：提问，取回答文本与引用链接）；v1 内置 OpenAI、Anthropic、Perplexity、Google Gemini 四个适配器。监测引擎属于 `insights`，在看板设置中单独配置（引擎、密钥、模型），与 AI 写作、翻译的供应商分开，费用计入看板的月度上限。
 
+引用监测的问题库在“看板 → GEO”的“问题库”页维护：能查看看板的账号都可以添加、修改、停用与删除问题（写入审计），最多 50 个，每个不超过 300 个字符；问题用什么语言写就用什么语言提问，原样发给引擎，不加任何提示词。删除问题后，它已有的监测结果仍计入趋势。竞品词在看板设置里维护（仅管理员），最多 20 个、每个不超过 100 个字符，属于实例配置。
+
+监测引擎在看板设置里逐个接入（仅管理员）：填写 API 密钥与模型，密钥 AES-256-GCM 加密入库，保存后不再显示，也不进任何导出，界面只显示末四位；“测试连接”用该引擎不产生费用的接口核对密钥，通过后这个引擎才参与监测，换了密钥要重新测试，移除密钥后不再参与，已有的结果保留。模型可以改（各家的模型名会变）；每个引擎的估算单价（每百万输入 token、每百万输出 token 与每千次搜索的美元价）内置一份，管理员可以改。CMS 直接调用各家的接口：只连接各家的固定地址（`api.openai.com`、`api.anthropic.com`、`api.perplexity.ai`、`generativelanguage.googleapis.com`），不跟随跳转。设了默认国家时作为提问的地区传给支持它的引擎（Google Gemini 的搜索不支持指定地区）。
+
+监测由 worker 按设定的频率进行：每周（默认）、每两周或每月，自上一次监测开始满这么多天后，在每天的检查（UTC 7:15）时开始；管理员也可以在看板设置里立即监测（写入审计）。同一时间只运行一次；每次把每个启用的问题向每个已接入的引擎各问一遍，各引擎之间并行，同一引擎一次只问一个。没有启用的问题、没有已接入的引擎或没有设置月度费用上限时不运行。单次提问失败只记在这一条上，不重问；密钥、计费或模型类的错误出现后，这次监测不再问这个引擎。结果记入系统状态的“数据源同步”，超过一个周期又 3 天没有完成的监测算长时间没有成功。
+
+监测的费用按美元估算、按 UTC 自然月累计：每次提问后按引擎返回的用量（输入与输出 token、搜索次数）乘以单价计入，引擎自己返回费用的（Perplexity）直接采用。月度费用上限在看板设置里填（仅管理员，属于实例配置）。每次提问前先按该引擎单次提问的最高估算预留，预留后会超过上限就停止这次监测并提示，本月不再自动监测，下个月恢复。没有收到回应的提问不计费；超时的提问可能已被引擎计费，按预留额计入。估算只是近似：各家的免费额度、阶梯价与缓存折扣都不计，与各家的账单可能有出入，以各家的账单为准。
+
+每条回答记录三件事：是否提到品牌（回答正文含任一品牌词，不分大小写与全半角；词的开头或结尾是拉丁字母或数字时那一端按整词匹配，中日韩文字按包含）；是否引用本站（引擎给出的引用链接中，有主机名等于前台基础 URL 的主机名或是它的子域名的，不计 `www.`）；提到了哪些竞品（判定同品牌词）。回答原文（最多 8,000 个字符）与引用链接保留 90 天，判定结果与费用保留 16 个月（490 天）。
+
+引用监测面板给出所选范围内各次监测的提及率与引用率（占取得回答的提问的比例），每个引擎一条线；各引擎的提问数、失败数、提及率与引用率；每个问题在各引擎最近一次的结果，可以点开看回答原文与引用链接；被提到最多的竞品与被引用最多的域名（各最多 10 项）；以及最近一次监测的时间与结果，因费用上限而停止时给出提示。本月的估算费用与上限只有能管理看板设置的账号可见。面板注明这只是趋势指标。
+
 **AI 供应商**（仅管理员）：OpenAI 兼容接口（Base URL + Key + 模型）或 Anthropic 接口，可添加多个，分别指定写作与翻译的默认模型（引用监测用上文的监测引擎）；密钥 AES-256-GCM 加密入库、界面只显示末四位；记录每次调用的模型、token 与估算费用，可设月度上限。
 
 **AI 写作与翻译**
@@ -498,7 +510,7 @@ slug 修改自动写入 301；301 表保存与导入时拒绝循环、合并多�
 | media / seo / api | media、media\_objects、media\_usages、storage\_checks；redirects、not\_found\_log、crawlers；frontends、api\_tokens、webhook\_deliveries |
 | catalog | catalog\_types、categories、catalog\_items、spec\_definitions、spec\_options、catalog\_item\_specs、brands |
 | inquiries | inquiries（业务类型与表单字段的定义在实例配置中；自定义字段值存 JSONB `fields`）、inquiry\_notes、inquiry\_routing\_rules |
-| regions / insights / ai | regions、regional\_offices；data\_source\_syncs、gsc\_daily、gsc\_queries\_daily、gsc\_pages\_daily、gsc\_query\_pages、gsc\_sitemaps、gsc\_inspections、ga4\_daily、ga4\_sources\_daily、ga4\_landing\_pages\_daily、ga4\_pages\_daily、ga4\_events\_daily、crawler\_hits\_daily、crawler\_visits、redirect\_hits\_daily、content\_scans、content\_issues、geo\_prompts、geo\_runs、geo\_results；ai\_providers、ai\_prompt\_templates、ai\_jobs、brand\_facts |
+| regions / insights / ai | regions、regional\_offices；data\_source\_syncs、gsc\_daily、gsc\_queries\_daily、gsc\_pages\_daily、gsc\_query\_pages、gsc\_sitemaps、gsc\_inspections、ga4\_daily、ga4\_sources\_daily、ga4\_landing\_pages\_daily、ga4\_pages\_daily、ga4\_events\_daily、crawler\_hits\_daily、crawler\_visits、redirect\_hits\_daily、content\_scans、content\_issues、geo\_prompts、geo\_runs、geo\_results、geo\_spend；ai\_providers、ai\_prompt\_templates、ai\_jobs、brand\_facts |
 
 - 索引：外键 B-tree；列表 (locale, status, published\_at DESC)；目录 (catalog\_type\_id, category\_id, sort\_order)；`catalog_item_specs` 的 (spec\_id, num\_value) 与 (spec\_id, text\_value)；`inquiries.fields` GIN；`redirects.from_path` 唯一。
 - 全文检索：页面、文章、文章分类、标签、作者、品类与目录项的翻译表各有生成列 `search_vector` + GIN 索引。按语言主代码选 PostgreSQL 自带的检索配置（如 `en` → english、`fr` → french，做词干还原并忽略停用词），没有对应配置的语言用 simple；阿拉伯文在归一化之后按 light10 规则去掉常见的冠词、连词与词尾（与 Lucene / Elasticsearch 的阿拉伯文分析相同），不用自带的 arabic 配置；中文、日文、韩文不依赖分词扩展，连续的文字切成相邻两字的片段（“搜索引擎” → 搜索 / 索引 / 引擎），查询词同样切分并要求片段相邻出现。权重：标题与名称最高，其次是摘要、文章要点、SEO 描述与分类 / 标签 / 作者 / 品类的介绍与目录项的应用场景，最低是正文（区块文字与富文本，写入翻译行时提取为纯文本列）。生成检索列与处理查询词用同一套归一化：Unicode 兼容折叠（全角字符、阿拉伯文表现形式）、不分大小写、去重音；阿拉伯文另去音标与延长符，أ / إ / آ → ا，ى → ي，ة → ه。归一化只作用于检索列与查询词，存储和显示的原文不变。编号 / 型号不进全文检索：目录列表的 q 用 pg\_trgm 匹配，比较前去掉大小写、空格与连字符等分隔符（a100 可找到 A-100），包含即命中，另按相似度 0.3 容许少量错字；扩展与索引随目录模块的迁移建立，数据库须允许安装 pg\_trgm。
@@ -522,7 +534,7 @@ slug 修改自动写入 301；301 表保存与导入时拒绝循环、合并多�
 | 日志保留 | 404 日志 90 天、审计日志 365 天、邮件通知记录 90 天；蜜罐拦下的询盘 30 天；爬虫访问与 301 命中的按天计数 400 天、爬虫访问明细 30 天（这两项固定） |
 | 备份 | 每天 03:00（站点时区）备份一次；保留最近 7 天的每日备份，另保留最近 4 周每周日的那份，最多共 11 份；异地备份默认关闭 |
 | 限速 | Delivery Token 1200 次 / 分钟；询盘每 IP 5 次 / 10 分钟；登录每 IP 20 次 / 10 分钟；Event API 每 Token 120 次 / 分钟；站内搜索每 Token 600 次 / 分钟；Management API 每 Token 120 次 / 分钟，其中管理端搜索每 Token 30 次 / 分钟、每个 CMS 同时最多 2 个（超出返回 429 与 Retry-After） |
-| AI | 未设月度费用上限时不允许调用；引用监测每周一次 |
+| AI | 未设月度费用上限时不允许调用；引用监测默认每周一次，回答原文与引用链接保留 90 天，结果保留 490 天 |
 
 ### 26. 开源仓库（MIT）
 
