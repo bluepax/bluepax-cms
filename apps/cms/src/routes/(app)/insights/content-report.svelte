@@ -21,11 +21,33 @@
   }
   let { report, panel, scan }: Props = $props();
 
-  /** How often the page asks again while a scan runs. */
+  /** How often the page asks whether the scan is still running. */
   const REFRESH_MS = 2_000;
+  // Only the scan's state is asked for meanwhile; the page itself — every panel's queries — is
+  // read again once, when the scan has ended (docs/adr/0062).
   $effect(() => {
     if (!report.running) return;
-    const timer = setInterval(() => void invalidate('app:insights-content'), REFRESH_MS);
+    let asking = false;
+    const timer = setInterval(async () => {
+      if (asking) return;
+      asking = true;
+      try {
+        const answer = await fetch('/insights/scan-state', {
+          headers: { accept: 'application/json' },
+        });
+        const state = answer.ok ? ((await answer.json()) as { running?: boolean }) : null;
+        if (state && state.running === false) await invalidate('app:insights-content');
+        // Signed out, or the module went off meanwhile: the page says so when read again.
+        else if (!answer.ok && answer.status !== 0 && answer.status < 500) {
+          clearInterval(timer);
+          await invalidate('app:insights-content');
+        }
+      } catch {
+        // The network: asked again at the next turn.
+      } finally {
+        asking = false;
+      }
+    }, REFRESH_MS);
     return () => clearInterval(timer);
   });
 

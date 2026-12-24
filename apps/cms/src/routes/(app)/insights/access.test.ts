@@ -16,6 +16,7 @@ import { actions as geoActions, load as geoLoad } from './geo/+page.server.ts';
 import { actions as promptActions, load as promptLoad } from './geo/prompts/[id]/+page.server.ts';
 import { actions as promptsActions, load as promptsLoad } from './geo/prompts/+page.server.ts';
 import { load as visitsLoad } from './geo/visits/+page.server.ts';
+import { GET as scanState } from './scan-state/+server.ts';
 import { actions as settingsActions, load as settingsLoad } from './settings/+page.server.ts';
 
 const admin = testUser('admin', []);
@@ -55,6 +56,8 @@ const viewing = [
   // "Scan again" of the content panels (docs/adr/0056): for whoever may view.
   { name: 'SEO ?/scan', method: 'POST', run: seoActions.scan as Handler },
   { name: 'GEO ?/scan', method: 'POST', run: geoActions.scan as Handler },
+  // What a content panel asks while a scan runs (docs/adr/0062).
+  { name: 'scan state', method: 'GET', run: scanState as Handler },
   // The question library of citation monitoring (docs/adr/0060): kept by whoever may view.
   { name: 'GEO prompts', method: 'GET', run: promptsLoad as Handler },
   { name: 'GEO prompt', method: 'GET', run: promptLoad as Handler },
@@ -84,6 +87,7 @@ describe('insights access', () => {
       'GEO tab',
       'SEO ?/scan',
       'GEO ?/scan',
+      'scan state',
       'GEO prompts',
       'GEO prompt',
       'GEO prompts ?/add',

@@ -51,6 +51,7 @@ import {
   ScanRunningError,
   syncScanSchedule,
   type ReportInput,
+  scanRunning,
 } from './content-scans.ts';
 
 const baseUrl = process.env.TEST_DATABASE_URL;
@@ -904,6 +905,7 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
     });
 
     it('shows nothing before the first scan, and that one is on its way', async () => {
+      expect(await scanRunning(db)).toBe(false);
       expect(await report()).toEqual({
         scan: null,
         running: false,
@@ -918,7 +920,12 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
       const jobs = { send: async () => 'job' } as unknown as Pick<Jobs, 'send'>;
       const queued = await requestContentScan(db, jobs, actor);
       expect(await report()).toMatchObject({ scan: null, running: true, failed: false });
+      // What a panel asks meanwhile, with one small query (docs/adr/0062): the same answer.
+      expect(await scanRunning(db)).toBe(true);
+      // A scan nobody took for ten minutes no longer counts as running.
+      expect(await scanRunning(db, new Date(Date.now() + 11 * 60_000))).toBe(false);
       latest = (await runContentScan({ db, registry }, { scanId: queued }))!;
+      expect(await scanRunning(db)).toBe(false);
     });
 
     it('lists each category of its panel with its number, the first 50 of each', async () => {
