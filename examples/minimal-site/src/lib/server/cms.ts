@@ -1,13 +1,17 @@
 // The Delivery API client of this frontend. Server-only: the token comes from `$app/env/private`
 // and `$lib/server` cannot be imported by browser code (SvelteKit refuses to build that).
 import {
+  crawlerVisitEvent,
   createClientAddressResolver,
   createCmsClient,
+  createCrawlerMatcher,
   memoryCache,
+  redirectHitEvent,
   type CmsClient,
+  type CrawlerMatcher,
 } from '@bluepax/cms-client';
 import { BLUEPAX_CMS_URL, BLUEPAX_DELIVERY_TOKEN } from '$app/env/private';
-import { notFoundReporter } from './not-found-reports.ts';
+import { eventReporter, notFoundEvent } from './event-reports.ts';
 import { pathTracker } from './webhook-cache.ts';
 
 let client: CmsClient | undefined;
@@ -40,20 +44,63 @@ export function cms(fetch: typeof globalThis.fetch, path?: string): CmsClient {
 }
 
 /**
- * The 404s this frontend answered, sent to the CMS's 404 log in batches through the Event API
- * (the token needs the `events:write` scope besides `delivery:read`).
+ * What this frontend reports to the CMS, sent in batches through the Event API (the token needs
+ * the `events:write` scope besides `delivery:read`): the 404s it answered, the requests of
+ * crawlers and the hits of 301 entries.
  */
-const notFound = notFoundReporter((events) => {
+const reports = eventReporter((events) => {
   client ??= create();
   return client.reportEvents(events);
 });
 
+/** A 404 this frontend answered, for the CMS's 404 log. */
 export function reportNotFound(request: Request, url: URL): void {
-  notFound.report({
-    path: `${url.pathname}${url.search}`,
-    referrer: request.headers.get('referer'),
-    userAgent: request.headers.get('user-agent'),
-  });
+  reports.report(
+    notFoundEvent({
+      path: `${url.pathname}${url.search}`,
+      referrer: request.headers.get('referer'),
+      userAgent: request.headers.get('user-agent'),
+    }),
+  );
+}
+
+let crawlerMatcher: CrawlerMatcher | undefined;
+
+/** The crawlers the CMS counts, read from it and kept for an hour. */
+function crawlers(): CrawlerMatcher {
+  client ??= create();
+  return (crawlerMatcher ??= createCrawlerMatcher(client));
+}
+
+/**
+ * Tells the CMS about an answered request when it came from a crawler the CMS counts ("看板 →
+ * GEO → AI 爬虫访问"), and about a 301 the redirect table gave ("看板 → 技术健康 → 301 命中").
+ * Nothing is sent while the CMS does not record these (insights off, or a CMS older than 1.1).
+ * Call it without awaiting: it runs after the response and never throws.
+ */
+export async function reportVisit(visit: {
+  request: Request;
+  url: URL;
+  status: number;
+  /** The answer is a 301 from the CMS's redirect table. */
+  redirectHit: boolean;
+  getClientAddress: () => string;
+}): Promise<void> {
+  try {
+    const { request, url, status } = visit;
+    const at = new Date();
+    if (visit.redirectHit && (await crawlers().reporting())) {
+      reports.report(redirectHitEvent({ path: url.pathname, at }));
+    }
+    const userAgent = request.headers.get('user-agent');
+    if (!userAgent || !(await crawlers().match(userAgent))) return;
+    const ip = await visitorAddress(visit.getClientAddress, request);
+    reports.report(
+      crawlerVisitEvent({ path: `${url.pathname}${url.search}`, status, userAgent, ip, at }),
+    );
+  } catch (cause) {
+    console.warn(`[events] a visit was not reported: ${String(cause)}`);
+  }
 }
 
 let resolveVisitor: ReturnType<typeof createClientAddressResolver> | undefined;
