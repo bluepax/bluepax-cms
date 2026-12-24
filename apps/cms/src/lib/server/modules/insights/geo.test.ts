@@ -14,7 +14,7 @@ import {
   type Database,
 } from '@bluepax/db';
 import { freshTestDatabase } from '@bluepax/db/testing';
-import { configFromPreset } from '@bluepax/presets';
+import { configFromPreset, parseConfigYaml, stringifyConfig } from '@bluepax/presets';
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -27,7 +27,7 @@ import {
   geoCostMicros,
   type GeoEngineKey,
 } from '#lib/insights.ts';
-import { initializeInstance, updateInstanceConfig } from '../../instance.ts';
+import { exportInstanceConfig, initializeInstance, updateInstanceConfig } from '../../instance.ts';
 import { migrationSetNames, registry } from '../../modules.ts';
 import { parseEncryptionKey } from '../../security/crypto.ts';
 import { InvalidInputError } from '../site/values.ts';
@@ -1331,5 +1331,42 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
     // Without a limit monitoring is off, by choice: not listed.
     await limit('');
     expect(await source()).toBeUndefined();
+  });
+
+  it('exports the dashboards’ five settings, nothing secret, and rebuilds them on an empty database', async () => {
+    // Everything the dashboards can be set up with (chapter 3, "运营"; docs/adr/0061).
+    await engine('openai');
+    await prompts('Who makes good pumps?');
+    await limit('12.5', 'monthly');
+    await saveCompetitors(db, 'Globex\nInitech', admin);
+    await updateInstanceConfig(db, (config) => ({
+      ...config,
+      insights: { ...config.insights, defaultCountry: 'DE', aiSources: ['chat.example.com'] },
+    }));
+    const exported = await exportInstanceConfig(db);
+    expect(exported.insights).toEqual({
+      defaultCountry: 'DE',
+      aiSources: ['chat.example.com'],
+      competitors: ['Globex', 'Initech'],
+      monitoring: { frequency: 'monthly', monthlyLimit: 12.5 },
+    });
+    // Keys, models, prices and the question library are not configuration.
+    const yaml = stringifyConfig(exported);
+    for (const absent of ['secret-openai-0001', 'apiKey', 'openai', 'Who makes good pumps']) {
+      expect(yaml).not.toContain(absent);
+    }
+
+    const targetPool = createPool(await freshTestDatabase(baseUrl!, 'insights_geo_export'), 2);
+    try {
+      await runMigrations(targetPool, migrationSets(migrations, migrationSetNames()));
+      const target = createDatabase(targetPool);
+      await initializeInstance(target, parseConfigYaml(yaml), { registry, source: 'config-file' });
+      expect((await exportInstanceConfig(target)).insights).toEqual(exported.insights);
+      // The new instance starts without engines and without questions.
+      expect(await activeEngines(target, encryptionKey)).toEqual([]);
+      expect(await listPrompts(target)).toEqual([]);
+    } finally {
+      await targetPool.end();
+    }
   });
 });

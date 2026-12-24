@@ -449,6 +449,47 @@ system status, and can be sent again from the push record (kept 30 days). Disabl
 address stops its pushes still waiting. A push sent again carries the inquiry as it is then; a
 deleted inquiry is not sent again.
 
+## Insights
+
+The dashboards (module `insights`, from 1.1) give the admin interface three tabs, SEO, GEO and technical health, and
+three cards on the admin home: a search summary, a conversion summary and the popular posts. The module is optional:
+
+- **An instance installed with 1.1** has it on where the preset says so. **An instance upgraded from 1.0 has it off**:
+  an upgrade changes neither the interface nor the permissions. An admin switches it on under "Settings → Modules";
+  the first time, the editor role is given the permission to view the dashboards. Their settings stay with admins.
+- It works without any outside data source: the content audit, content readiness, technical health, AI crawler visits
+  and 301 hits use the instance's own data only. Each of the other panels needs a data source, described in the next
+  three sections; a panel without one says so and the others are not affected.
+- The dashboards read only what is already in the instance. The worker brings outside data back once a day, and
+  opening a dashboard never asks Google or an engine; without a running worker the numbers do not move.
+- Switching the module off stops the menu entry, the cards on the home, the daily syncs and monitoring, and the
+  recording of crawler visits. The data stays and is used again when the module is switched back on.
+- Of the settings, the default country, the AI referral sources, the competitor terms, the monitoring frequency and
+  the monthly limit belong to the instance configuration and are exported with it; no key is.
+
+The content audit scans all online content every day at 03:00 in the site's time zone, and "Scan again now" on the
+panel does it at once; it reads the database only and never requests the frontend.
+
+The numbers of **AI crawler visits** come from the frontend: it recognizes crawler requests with the SDK and reports
+them, and the CMS checks whether each one really came from that operator (see the
+[frontend integration guide](../docs/frontend-integration.md)). For a deployment this means:
+
+- The gateway has to hand the visitor's real address to the frontend as described under
+  [The visitor's address and Cloudflare](#the-visitors-address-and-cloudflare); otherwise the frontend sees the gateway's
+  address and every visit counts as unverified.
+- A visit is verified against the address ranges the operator publishes, or by reverse DNS. Ranges ship with each
+  version, and the worker reads them again from the operators' sites once a day (`openai.com`, `claude.com`,
+  `www.perplexity.ai`, `developers.google.com`, `search.developer.apple.com`, `duckduckgo.com`, `mistral.ai`,
+  `index.commoncrawl.org`, `amzndevresources.com`, all on port 443). When a file cannot be read, the previous ranges
+  or the shipped ones stay in use and the statistics go on; "SEO → Crawlers" shows where each crawler's ranges came
+  from and why the latest read failed, and has a "Read address ranges now" button.
+- Reverse DNS (Bingbot, for example) needs a server that can do reverse lookups; a visit that cannot be looked up
+  counts as unverified.
+- Visit counts are kept for 400 days, the detail for 30 days.
+
+A server in mainland China usually cannot reach Google or the four engines: those panels stay without data and the
+others work as usual. The dashboards do not support a separate proxy for these requests.
+
 ## Data source of the dashboards: Google Search Console
 
 The search performance, opportunity and indexing panels of the dashboards (module `insights`) read data from Google
@@ -464,7 +505,20 @@ Preparation, on Google's side (about ten minutes):
    that is the key. It can be downloaded only this once, so keep it safe.
 5. Open [Search Console](https://search.google.com/search-console), choose the property of the site, "Settings → Users
    and permissions → Add user", and enter the service account's e-mail address
-   (`name@project.iam.gserviceaccount.com`). The permission "Restricted" is enough.
+   (`name@project.iam.gserviceaccount.com`) with the permission "Restricted" (read-only). Only an owner of the
+   property can add users.
+
+Google's pages and menu names change; its own documentation decides:
+[Create and delete service account keys](https://docs.cloud.google.com/iam/docs/keys-create-delete) and
+[Managing owners, users, and permissions](https://support.google.com/webmasters/answer/7687615) in Search Console.
+Two things to know:
+
+- A project that belongs to a Google Cloud **organization** may be barred from creating service account keys by an
+  organization policy (`iam.disableServiceAccountKeyCreation`, enforced by default in organizations created on or
+  after 2024-05-03). Step 4 is then refused: an organization admin has to lift it for the project, or use a project
+  outside that organization.
+- Google's documentation does not say whether "Restricted" is enough to read the index status. If the connection test
+  passes and the indexing panel stays empty, change the permission to "Full" and try again.
 
 Then in the CMS (Insights → Settings, admins only):
 
@@ -503,12 +557,19 @@ Preparation, on Google's side:
 
 1. In the Google Cloud project of the service account, "APIs & Services → Library", search for **Google Analytics
    Data API** and enable it.
-2. Open [Google Analytics](https://analytics.google.com/), "Admin → Property → Property access management → +",
-   and add the service account's e-mail address. The role "Viewer" is enough.
-3. Note the **property ID** under "Admin → Property → Property details": a number such as `123456789`. It is not the
-   measurement ID that starts with `G-`.
-4. Mark the events that count as conversions as **key events** ("Admin → Data display → Events"): an inquiry sent,
-   a click on the chat button, and so on. The panel counts exactly these.
+2. Open [Google Analytics](https://analytics.google.com/), "Access Management" in the Property column of "Admin",
+   click "+ → Add users" and add the service account's e-mail address with the role "Viewer". Whoever does this
+   needs the Administrator role for the property.
+3. Note the **property ID**: a number such as `123456789`, found in the details of the property in "Admin". It is
+   not the measurement ID that starts with `G-`.
+4. Mark the events that count as conversions as **key events** ("Admin → Data display → Events", the star next to
+   the event; this needs the Editor role or above): an inquiry sent, a click on the chat button, and so on. The
+   panel counts exactly these.
+
+Google's documentation decides where the menus are and what they are called:
+[Add, edit, and delete users](https://support.google.com/analytics/answer/9305788),
+[key events](https://support.google.com/analytics/answer/13128484) and the
+[Data API quickstart](https://developers.google.com/analytics/devguides/reporting/data/v1/quickstart).
 
 Then in the CMS (Insights → Settings, admins only):
 
@@ -551,7 +612,8 @@ Preparation (at each engine you want to use):
 | Perplexity    | The API settings of your [perplexity.ai](https://www.perplexity.ai/) account | The account needs credit                                                               |
 | Google Gemini | [Google AI Studio](https://aistudio.google.com/)                             | Check that the key's project may use the Google Search tool (usually: billing enabled) |
 
-These keys have nothing to do with the Google service account, and they are separate from the "AI providers"
+Each provider's own documentation decides where its key page is and how billing and tools are enabled. These keys
+have nothing to do with the Google service account, and they are separate from the "AI providers"
 used for writing and translation. Make a key of its own for monitoring and give it a spending limit at the
 engine.
 

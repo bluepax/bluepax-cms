@@ -114,7 +114,8 @@ pnpm workspace，一个仓库放下全部代码：
 | `offsite`         | 把每日备份加密后同步到异地的 R2 桶                                 |
 | `cleanup`         | 每天清理过了保留期的日志                                           |
 
-失败的任务按指数退避重试，次数与间隔按队列设定。worker 另外每天从 Cloudflare 官方接口读一次它的地址段（见“访客地址”）。
+失败的任务按指数退避重试，次数与间隔按队列设定。worker 另外每天从 Cloudflare 官方接口读一次它的地址段（见“访客地址”）；
+`insights` 开启时，还每天读一次各爬虫运营方公布的地址段（见“看板”）。
 
 **发件箱（outbox）**：Webhook、邮件与询盘推送都不在请求里直接发出。业务改动在同一个数据库事务里写下“要发什么”的一行，
 提交后由 worker 交给队列去发。这样改动成功就一定会发、改动回滚就一定不发，CMS 重启也不丢（ADR
@@ -125,15 +126,16 @@ pnpm workspace，一个仓库放下全部代码：
 功能按模块划分，每个模块用清单（manifest）登记自己的数据表与迁移、权限点、菜单、接口、区块、任务与 Webhook 事件，
 核心只依赖清单（`packages/core`）。
 
-| 类型 | 模块                                                                                    |
-| ---- | --------------------------------------------------------------------------------------- |
-| 核心 | `dashboard`、`site`、`pages`、`posts`、`media`、`seo`、`api`、`users`                   |
-| 可选 | `catalog`（目录）、`inquiries`（询盘）、`regions`（区域与分部）、`tracking`（追踪代码） |
-| 规划 | `insights`（SEO / GEO 看板）、`ai`（AI 写作与翻译）：已在模块表登记，1.0 尚未提供       |
+| 类型 | 模块                                                                                                                          |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------- |
+| 核心 | `dashboard`、`site`、`pages`、`posts`、`media`、`seo`、`api`、`users`                                                         |
+| 可选 | `catalog`（目录）、`inquiries`（询盘）、`regions`（区域与分部）、`tracking`（追踪代码）、`insights`（SEO / GEO 看板，1.1 起） |
+| 规划 | `ai`（AI 写作与翻译）：已在模块表登记，随 1.2 提供                                                                            |
 
 管理员在“设置 → 模块”开关可选模块。关闭只改一张开关表，不删表、不清设置：菜单隐藏、权限点不生效、接口返回 404、任务与
 区块停用，数据都留着，重新打开就恢复（ADR [0035](adr/0035-module-switches-and-tracking.md)）。每个模块有自己的一组
-迁移，关闭的模块也照常迁移。
+迁移，关闭的模块也照常迁移。随新版本才提供的模块（1.1 的 `insights`）在升级上来的实例上默认是关的，由管理员开启；
+新初始化的实例按预设开启（ADR [0055](adr/0055-insights-base.md)）。
 
 企业与博客两种**预设**是同一套代码的两份默认值（启用哪些模块、默认路由模板、仪表盘布局），不是两个分支。
 
@@ -214,9 +216,42 @@ OpenAPI 文档、SDK 的类型和契约测试都从它来，三者不会各说�
   （ADR [0019](adr/0019-jobs-and-daily-backups.md)、[0032](adr/0032-offsite-backup.md)）。媒体文件不进备份，
   需要冗余就接 R2 镜像。
 - **系统状态**：`GET /api/manage/v1/system/status` 与后台“关于”页给出同一份检查结果：数据库、worker 心跳、队列、
-  备份与异地同步、磁盘、Webhook 与邮件的成败、存储同步、最近一次源站检查、模块、访客地址
+  备份与异地同步、磁盘、Webhook 与邮件的成败、存储同步、最近一次源站检查、模块、访客地址，`insights` 开启时另有
+  数据源同步
   （ADR [0025](adr/0025-management-api-and-system-status.md)）。系统不主动推送告警，由外部监控来读。
 - **日志**：结构化 JSON，带请求 ID；审计日志记录登录、权限、设置、发布、删除、Token 与存储切换。
+
+## 看板
+
+可选模块 `insights`（1.1 起）把站点在搜索与 AI 引擎里的表现放进后台：SEO 页签六个面板（搜索表现、机会词、收录状态、
+流量与转化、内容体检、技术健康），GEO 页签四个面板（AI 爬虫访问、AI 引荐流量、引用监测、内容就绪度），后台首页另有
+搜索摘要、转化摘要、热门文章三张卡片。一条规则贯穿全部：**页面只读本地库**。外部数据由 worker 定时取回存表，
+对方的接口不可用时，面板照常显示已经取回的历史，系统状态的“数据源同步”给出警告（ADR
+[0055](adr/0055-insights-base.md)）。
+
+| 数据                    | 怎么来                                                                 | 存在哪里（`insights` 的表）                                   |
+| ----------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 内容体检、内容就绪度    | worker 每天扫描一次线上内容（站点时区 3:00），也可手动扫描             | `content_scans`、`content_issues`                             |
+| 404 排行、近期发布      | 已有的 404 日志与版本记录                                              | 核心的表，不另存                                              |
+| AI 爬虫访问、301 命中   | 前台经 Event API 上报（`crawler_visit`、`redirect_hit`），CMS 核验来源 | `crawler_hits_daily`、`crawler_visits`、`redirect_hits_daily` |
+| 搜索表现、机会词、收录  | 每天从 Google Search Console 取回（服务账号，只读）                    | `gsc_*`                                                       |
+| 流量与转化、AI 引荐流量 | 每天从 Google Analytics 4 取回（同一个服务账号，只读）                 | `ga4_*`                                                       |
+| 引用监测                | 按设定的频率拿问题库去问各监测引擎（联网搜索），有月度费用上限         | `geo_prompts`、`geo_runs`、`geo_results`、`geo_spend`         |
+
+- **爬虫的识别与核验**：爬虫列表属于核心的 `seo`（与 robots 的名单是同一份）。前台用 SDK 按列表识别 UA 并上报，CMS
+  再用运营方公布的地址段或反向 DNS 核验来源 IP，伪造 UA 的请求计入“未核验”（ADR
+  [0057](adr/0057-crawlers-and-redirect-hits.md)）。
+- **凭证**：Google 服务账号的密钥与各引擎的 API 密钥用 `ENCRYPTION_KEY` 加密存库，界面只显示末四位，不进配置导出
+  （ADR [0058](adr/0058-google-credentials-and-search-console.md)、[0060](adr/0060-citation-monitoring.md)）。
+- **出站请求只发往固定地址**：Google（`oauth2.googleapis.com`、`www.googleapis.com`、`searchconsole.googleapis.com`、
+  `analyticsdata.googleapis.com`）、所接入的监测引擎（`api.openai.com`、`api.anthropic.com`、`api.perplexity.ai`、
+  `generativelanguage.googleapis.com`），以及爬虫运营方公布地址段的文件。服务器连不到它们时，对应的面板没有新数据，
+  其余照常。
+- **图表**由后台自己画（SVG），没有引入图表库；每个数值都能经悬停、键盘或图下的数据表读到。
+- **关闭模块**时菜单、权限、定时任务、首页卡片与爬虫事件的记录全部停用，数据保留。
+- 看板的数据不经 Delivery 或 Management API 输出（系统状态里的“数据源同步”除外）。
+
+各数据源怎么接，见[部署说明](../deploy/README.zh-CN.md)。
 
 ## 访客地址
 
@@ -236,10 +271,11 @@ SDK 里的 `resolveClientAddress()` 就是 CMS 自己用的那条规则。
 - **账号**：密码用 Argon2id，至少 12 位；可选 TOTP 两步验证；登录限速与锁定；会话存库，可强制下线。
 - **会话与请求**：Cookie 是 `HttpOnly`、`Secure`、`SameSite=Lax`；管理端的写操作做 CSRF 校验；响应带 CSP、HSTS 等
   安全头。
-- **密钥**：只放环境变量。第三方凭据（SMTP 密码、R2 密钥等）用 `ENCRYPTION_KEY` 加密后存库。
+- **密钥**：只放环境变量。第三方凭据（SMTP 密码、R2 密钥、Google 服务账号密钥、监测引擎的 API 密钥等）用
+  `ENCRYPTION_KEY` 加密后存库。
 - **上传**：按文件内容判断类型，SVG 先净化（去掉脚本、事件与外部引用）。
 - **对外请求**：Webhook、询盘推送、源站检查这些发往管理员所填地址的请求，只允许 http / https、不跟随重定向，默认拒绝
-  本机与内网地址，连接只用检查过的地址。
+  本机与内网地址，连接只用检查过的地址。看板的数据源只连各家固定的地址（见“看板”）。
 - **CMS 域名整体不收录**（`noindex`），包括媒体文件；公开页面只在前台。
 
 漏洞请按 [SECURITY.md](../SECURITY.md) 报告。
@@ -262,5 +298,5 @@ SDK 里的 `resolveClientAddress()` 就是 CMS 自己用的那条规则。
 - [架构决策记录](adr/README.md)：按编号列出每个决定。ADR 写于设计规范重排之前的，里面的章节号是旧的，新旧对照见规范
   末尾的附录。
 - [前台接入指南](frontend-integration.zh-CN.md)与 [`examples/minimal-site`](../examples/minimal-site/README.zh-CN.md)。
-- [部署说明](../deploy/README.zh-CN.md)：网关、升级、备份与恢复、R2、邮件、询盘。
+- [部署说明](../deploy/README.zh-CN.md)：网关、升级、备份与恢复、R2、邮件、询盘、看板的数据源。
 - [贡献指南](../CONTRIBUTING.md)（英文）：开发环境、分支与提交规范。

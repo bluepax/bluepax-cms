@@ -210,6 +210,62 @@ export async function trafficReport(db: Database, input: Ga4ReportInput): Promis
   };
 }
 
+export interface Ga4Summary {
+  standing: Ga4Standing;
+  /** Some day of the range has data: what the panel asks before it shows numbers. */
+  hasData: boolean;
+  sessions: number;
+  keyEvents: number;
+  /** The key events with the most occurrences, the most first. */
+  events: { event: string; keyEvents: number }[];
+  posts: PopularPost[];
+}
+
+export interface Ga4SummaryInput extends Ga4ReportInput {
+  /** How many key events and posts to list. */
+  events: number;
+  posts: number;
+}
+
+/**
+ * What the dashboard's conversion and popular posts cards show (chapter 14, "仪表盘上的看板
+ * 卡片"; docs/adr/0061): the sessions, key events, top key events and top posts of the
+ * traffic panel for the same range, without the rest of the panel.
+ */
+export async function ga4Summary(db: Database, input: Ga4SummaryInput): Promise<Ga4Summary> {
+  const now = input.now ?? new Date();
+  const standing = await ga4Standing(db, now);
+  const { first } = rangeOf(input.days, now, standing.timeZone);
+  const d = schema.ga4Daily;
+  const e = schema.ga4EventsDaily;
+  const [[sums], events, posts] = await Promise.all([
+    db
+      .select({
+        sessions: total(d.sessions),
+        keyEvents: total(d.keyEvents),
+        days: sql<number>`count(*)::int`,
+      })
+      .from(d)
+      .where(and(gte(d.day, first), eq(d.channel, ''))),
+    db
+      .select({ event: e.event, keyEvents: total(e.keyEvents) })
+      .from(e)
+      .where(gte(e.day, first))
+      .groupBy(e.event)
+      .orderBy(desc(sql`sum(${e.keyEvents})`), e.event)
+      .limit(input.events),
+    popularPostsSince(db, first, input.posts),
+  ]);
+  return {
+    standing,
+    hasData: (sums?.days ?? 0) > 0,
+    sessions: sums?.sessions ?? 0,
+    keyEvents: sums?.keyEvents ?? 0,
+    events,
+    posts,
+  };
+}
+
 export interface AiReferralReport {
   standing: Ga4Standing;
   totals: SessionMetrics & {

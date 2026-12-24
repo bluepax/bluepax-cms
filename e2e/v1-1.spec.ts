@@ -3,7 +3,7 @@
 // `insights` is on from the start. Each later 1.1 feature adds its tests here.
 import { spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { E2E } from './config.ts';
 import { createFakeEngines } from './fake-engines.ts';
 import { createFakeGoogle, FAKE_GA4_PROPERTY } from './fake-google.ts';
@@ -16,6 +16,29 @@ const post = (page: Page, action: string, form: Record<string, string>) =>
     headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
     form,
   });
+
+/** The insights cards on the admin home, in the order shown (docs/adr/0061). */
+const INSIGHTS_CARDS = ['popular-posts', 'search-summary', 'conversion-summary'];
+const insightsCards = (page: Page) =>
+  page
+    .locator('[data-card]')
+    .evaluateAll(
+      (nodes, wanted) =>
+        nodes.map((node) => node.getAttribute('data-card')!).filter((key) => wanted.includes(key)),
+      INSIGHTS_CARDS,
+    );
+/** The headline numbers of a panel or a card, by their keys. */
+const totalsOf = (scope: Locator) =>
+  scope
+    .locator('[data-total]')
+    .evaluateAll((nodes) =>
+      Object.fromEntries(
+        nodes.map((node) => [
+          node.getAttribute('data-total')!,
+          node.querySelector('dd')?.textContent?.trim() ?? '',
+        ]),
+      ),
+    );
 
 const panels = (page: Page) =>
   page
@@ -197,6 +220,18 @@ test('the settings of the dashboards are for admins; editors see the panels only
   await page.goto('/about');
   const sources = page.getByTestId('system-status').locator('li', { hasText: 'Data source sync' });
   await expect(sources).toContainText('No data source is configured yet');
+  // The home shows the dashboards' three cards in the blog order; nothing is set up yet, so
+  // each says so and points admins to the settings (docs/adr/0061).
+  await page.goto('/');
+  expect(await insightsCards(page)).toEqual(INSIGHTS_CARDS);
+  await expect(page.locator('[data-card="search-summary"] [data-gsc-empty="off"]')).toBeVisible();
+  for (const card of ['conversion-summary', 'popular-posts']) {
+    await expect(page.locator(`[data-card="${card}"] [data-ga4-empty="off"]`)).toBeVisible();
+  }
+  await expect(
+    page.locator('[data-card="search-summary"]').getByRole('link', { name: /settings/i }),
+  ).toHaveAttribute('href', '/insights/settings');
+  await expect(page.locator('[data-card="search-summary"] [data-country="DE"]')).toBeVisible();
   // The configuration export carries the section.
   const exported = await page.request.get('/settings/config/download');
   expect(exported.status()).toBe(200);
@@ -205,6 +240,10 @@ test('the settings of the dashboards are for admins; editors see the panels only
   await page.context().clearCookies();
   await logIn(page, E2E.editor);
   await expect(page.locator('aside nav a[href="/insights"]')).toBeVisible();
+  // Editors get the cards too, without the way to the settings.
+  expect(await insightsCards(page)).toEqual(INSIGHTS_CARDS);
+  await expect(page.locator('[data-card="popular-posts"] [data-ga4-empty="off"]')).toBeVisible();
+  await expect(page.locator('[data-card] a[href="/insights/settings"]')).toHaveCount(0);
   await page.goto('/insights');
   expect((await panels(page)).length).toBe(6);
   await expect(page.getByRole('link', { name: 'Settings', exact: true })).toHaveCount(0);
@@ -836,6 +875,77 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
   }
 });
 
+// docs/acceptance/1.1.md, K7 (docs/adr/0061): the three cards on the home show what their
+// panels show for the range the dashboards open with. The data is what the two tests above
+// brought back from the stand-in; its sources are removed again, so the cards say so too.
+test('the home shows the search, conversion and popular post cards with their panels’ numbers', async ({
+  page,
+}) => {
+  await logIn(page, E2E.admin);
+  const search = page.locator('[data-panel="search-performance"]');
+  const traffic = page.locator('[data-panel="traffic"]');
+  const card = (key: string) => page.locator(`[data-card="${key}"]`);
+
+  await page.goto('/insights');
+  await expect(search.locator('[data-total="clicks"]')).toBeVisible();
+  const searched = await totalsOf(search);
+  const visited = await totalsOf(traffic);
+  const popular = traffic.locator('[data-ga4-list="posts"] tbody tr');
+  await expect(popular).toHaveCount(1);
+  const title = (await popular.getByRole('link').textContent())!.trim();
+  const editor = (await popular.getByRole('link').getAttribute('href'))!;
+
+  await page.goto('/');
+  expect(await insightsCards(page)).toEqual(INSIGHTS_CARDS);
+  expect(await totalsOf(card('search-summary'))).toEqual(searched);
+  expect(await totalsOf(card('conversion-summary'))).toEqual({
+    'key-events': visited['key-events'],
+    sessions: visited['sessions'],
+  });
+  expect(visited['sessions']).toBe('5,400');
+  await expect(card('conversion-summary').locator('[data-events] li').first()).toBeVisible();
+  const posts = card('popular-posts').locator('[data-posts] li');
+  await expect(posts).toHaveCount(1);
+  await expect(posts.getByRole('link')).toHaveText(title);
+  await expect(posts.getByRole('link')).toHaveAttribute('href', editor);
+  await expect(posts.locator('[data-views]')).toHaveText('4,320');
+  // The sources were removed: the cards keep the numbers and say that nothing new arrives.
+  await expect(card('search-summary').locator('[data-gsc-standing="off"]')).toBeVisible();
+  await expect(card('popular-posts').locator('[data-ga4-standing="off"]')).toBeVisible();
+  await expect(card('search-summary')).toContainText('Last 28 days');
+  // A card leads to its panel.
+  await card('search-summary').getByRole('link', { name: 'Open search performance' }).click();
+  await expect(page).toHaveURL(/\/insights#panel-search-performance$/);
+  await expect(search).toBeInViewport();
+
+  // With a default country the card counts that country, as the panel does when it opens.
+  await page.goto('/insights/settings');
+  await page.locator('select[name=defaultCountry]').selectOption('DE');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toBeVisible();
+  try {
+    await page.goto('/insights');
+    await expect(search.locator('select[name=country]')).toHaveValue('DE');
+    const german = await totalsOf(search);
+    expect(german).not.toEqual(searched);
+    await page.goto('/');
+    await expect(card('search-summary').locator('[data-country="DE"]')).toContainText('Germany');
+    expect(await totalsOf(card('search-summary'))).toEqual(german);
+  } finally {
+    await page.goto('/insights/settings');
+    await page.locator('select[name=defaultCountry]').selectOption('');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('status')).toBeVisible();
+  }
+
+  // Editors see the same numbers.
+  await page.context().clearCookies();
+  await logIn(page, E2E.editor);
+  expect(await totalsOf(card('search-summary'))).toEqual(searched);
+  await expect(card('popular-posts').locator('[data-posts] li')).toHaveCount(1);
+  await page.context().clearCookies();
+});
+
 // docs/acceptance/1.1.md, K7 (docs/adr/0060): the monitoring engines, the question library, a
 // run, the panel, an engine that fails and the monthly cost limit. The four engines are the
 // stand-in of e2e/fake-engines.ts; nothing leaves the machine and nothing is spent.
@@ -1157,6 +1267,10 @@ test('switching insights off removes the dashboards for everyone, and on brings 
   await expect(page.getByRole('status')).toHaveText('The module is off. Its data is kept.');
   try {
     await expect(page.locator('aside nav a[href="/insights"]')).toHaveCount(0);
+    // The home loses the dashboards' cards and keeps the others (docs/adr/0061).
+    await page.goto('/');
+    await expect(page.locator('[data-card="pending-drafts"]')).toBeVisible();
+    expect(await insightsCards(page)).toEqual([]);
     for (const address of [
       '/insights',
       '/insights/geo',
@@ -1222,6 +1336,8 @@ test('switching insights off removes the dashboards for everyone, and on brings 
   await expect(page.getByTestId('crawler-summary')).toContainText('2 verified and 1 unverified');
   await page.goto('/insights');
   expect((await panels(page)).length).toBe(6);
+  await page.goto('/');
+  expect(await insightsCards(page)).toEqual(INSIGHTS_CARDS);
   await page.goto('/users/roles');
   await expect(page.locator('input[name=permission][value="insights.view"]').first()).toBeVisible();
 });

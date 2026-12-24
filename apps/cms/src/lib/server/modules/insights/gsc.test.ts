@@ -17,7 +17,7 @@ import {
   schema,
   type Database,
 } from '@bluepax/db';
-import { freshTestDatabase } from '@bluepax/db/testing';
+import { freshTestDatabase, recordQueries } from '@bluepax/db/testing';
 import { configFromPreset, COUNTRY_CODES } from '@bluepax/presets';
 import { createLocalDriver, type StorageDriver } from '@bluepax/storage';
 import { eq, sql } from 'drizzle-orm';
@@ -40,6 +40,7 @@ import {
   namesBrand,
   opportunities,
   searchPerformance,
+  searchSummary,
 } from './gsc-report.ts';
 import { cleanupGscData, GscSyncFailed, inspectionOrder, runGscSync } from './gsc-sync.ts';
 import {
@@ -817,6 +818,40 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     expect(
       (await opportunities(db, { days: 7, country: 'DE', brandTerms: [], now: NOW })).available,
     ).toBe(false);
+  });
+
+  it('gives the dashboard card the totals of the panel, for all countries and for one', async () => {
+    // Nothing set up: no numbers, and the card says why (docs/adr/0061).
+    const off = await searchSummary(db, { days: 28, country: '', now: NOW });
+    expect(off).toMatchObject({ hasData: false, standing: { configured: false } });
+    expect(off.totals).toEqual({ clicks: 0, impressions: 0, ctr: null, position: null });
+    await setUp();
+    // Set up and waiting for the first sync.
+    expect(await searchSummary(db, { days: 28, country: '', now: NOW })).toMatchObject({
+      hasData: false,
+      standing: { configured: true, lastSuccessAt: null },
+    });
+    await sync();
+    for (const days of [7, 28, 90] as const) {
+      for (const country of ['', 'US', 'DE', 'JP']) {
+        const panel = await searchPerformance(db, { days, country, now: NOW });
+        const card = await searchSummary(db, { days, country, now: NOW });
+        expect(card.totals).toEqual(panel.totals);
+        expect(card.standing).toEqual(panel.standing);
+        expect(card.country).toBe(country);
+        expect(card.hasData).toBe(panel.daily.some((day) => day.clicks !== null));
+      }
+    }
+    // A country without rows has nothing to show, like its panel.
+    expect((await searchSummary(db, { days: 28, country: 'JP', now: NOW })).hasData).toBe(false);
+    expect((await searchSummary(db, { days: 28, country: '', now: NOW })).totals.clicks).toBe(
+      25 * 18,
+    );
+    // One statement for the sums beside those of the standing, whatever is stored.
+    const queries = await recordQueries(() =>
+      searchSummary(db, { days: 28, country: 'US', now: NOW }),
+    );
+    expect(queries.length).toBeLessThanOrEqual(5);
   });
 
   it('lists opportunities by the fixed rule, without brand terms, with their page', async () => {

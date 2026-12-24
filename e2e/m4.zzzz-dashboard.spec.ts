@@ -49,6 +49,10 @@ test('the admin and the editor see different home pages, with numbers that match
       'pending-drafts',
       'recent-published',
       'new-inquiries',
+      // The dashboards are on in an instance installed with this version (docs/adr/0061).
+      'popular-posts',
+      'search-summary',
+      'conversion-summary',
     ]);
     const push = page.locator('[data-reminder="push_failed"]');
     await expect(push).toContainText('Inquiry pushes failed in the last 24 hours:');
@@ -75,6 +79,10 @@ test('the admin and the editor see different home pages, with numbers that match
       'pending-drafts',
       'recent-published',
       'new-inquiries',
+      // The dashboards are on in an instance installed with this version (docs/adr/0061).
+      'popular-posts',
+      'search-summary',
+      'conversion-summary',
     ]);
     await expect(page.locator('[data-card="new-inquiries"]')).toBeVisible();
     await expect(page.locator('[data-reminder]')).toHaveCount(0);

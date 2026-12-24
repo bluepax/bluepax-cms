@@ -27,6 +27,10 @@ typed SDK.
 - SEO data for the frontend: `seo` objects with JSON-LD, sitemaps, robots.txt, llms.txt, RSS,
   automatic 301s and 410s, a 404 log; site search built on PostgreSQL.
 - Webhooks that name the affected frontend paths, so a frontend refreshes exactly those.
+- Optional insights dashboards (from 1.1) in three tabs, SEO, GEO and technical health: content
+  audit, search performance and index status from Search Console, traffic and conversions from
+  GA4, AI crawler visits, AI referral traffic, and citation monitoring in AI search. The data is
+  synced to the instance once a day; the dashboards read local data only.
 - Local storage by default, with optional Cloudflare R2 mirroring and delivery.
 - Daily database backups, optionally encrypted and copied to a private R2 bucket.
 - SvelteKit + Node.js + PostgreSQL, shipped as one container image with docker compose. No Redis.
@@ -34,16 +38,19 @@ typed SDK.
 ## Screenshots
 
 The admin interface with the corporate preset, and the example frontend. Everything shown is
-fictional demo content.
+fictional demo content; the numbers of the dashboards come from local stand-ins, not from Google
+or an AI engine.
 
-|                                                                                                                      |                                                                                                                  |
-| -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| ![The admin home: content in review, new inquiries, scheduled and recent publications](docs/images/en/dashboard.png) | ![The page editor: the blocks of a page on the left, its SEO panel on the right](docs/images/en/page-editor.png) |
-| **Dashboard**: what is in review, new inquiries, scheduled and recent publications.                                  | **Block pages**: a page is a list of blocks, edited per language, with an SEO panel.                             |
-| ![The catalog: items with model numbers, status, category and languages](docs/images/en/catalog.png)                 | ![The list of inquiries with business type, status and assignee](docs/images/en/inquiries.png)                   |
-| **Catalog** (optional module): items, categories, specs and filters.                                                 | **Inquiries** (optional module): form submissions, routing, statistics and CSV export.                           |
-| ![The media library: upload, folders and the images of the demo site](docs/images/en/media-library.png)              | ![The home page of the example frontend, rendered from the content above](docs/images/en/frontend.png)           |
-| **Media library**: folders, AVIF and WebP versions made automatically, optional R2.                                  | **Your frontend**: here the [minimal example](examples/minimal-site/README.md), rendering that content.          |
+|                                                                                                                                                               |                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| ![The admin home: scheduled and recent publications, and the search, conversion and popular post cards](docs/images/en/dashboard.png)                         | ![The page editor: the blocks of a page on the left, its SEO panel on the right](docs/images/en/page-editor.png)                 |
+| **Dashboard**: what is in review, new inquiries, scheduled and recent publications, and the search, conversion and popular post cards of the insights module. | **Block pages**: a page is a list of blocks, edited per language, with an SEO panel.                                             |
+| ![The catalog: items with model numbers, status, category and languages](docs/images/en/catalog.png)                                                          | ![The list of inquiries with business type, status and assignee](docs/images/en/inquiries.png)                                   |
+| **Catalog** (optional module): items, categories, specs and filters.                                                                                          | **Inquiries** (optional module): form submissions, routing, statistics and CSV export.                                           |
+| ![The SEO tab of the insights dashboards: clicks, impressions, click-through rate and average position](docs/images/en/insights-seo.png)                      | ![The GEO tab of the insights dashboards: visits of AI crawlers, verified and unverified apart](docs/images/en/insights-geo.png) |
+| **Insights · SEO** (optional module): search performance, opportunities, index status, traffic and conversions, content audit, technical health.              | **Insights · GEO**: AI crawler visits, AI referral traffic, citation monitoring, content readiness.                              |
+| ![The media library: upload, folders and the images of the demo site](docs/images/en/media-library.png)                                                       | ![The home page of the example frontend, rendered from the content above](docs/images/en/frontend.png)                           |
+| **Media library**: folders, AVIF and WebP versions made automatically, optional R2.                                                                           | **Your frontend**: here the [minimal example](examples/minimal-site/README.md), rendering that content.                          |
 
 ## How it fits together
 
@@ -65,8 +72,8 @@ flowchart LR
   and APIs) and `worker` (background jobs from queues that live in PostgreSQL).
 - The **frontend** is yours. It calls the CMS from its server only, asks it what each requested
   path is, and renders the content. The CMS tells it by webhook what changed.
-- **APIs:** Delivery (published content), Preview (working copies), Event (404 reports), Inquiry
-  (form submissions) and Management (system status and read-only content for internal systems),
+- **APIs:** Delivery (published content), Preview (working copies), Event (404 reports, crawler visits and
+  301 hits), Inquiry (form submissions) and Management (system status and read-only content for internal systems),
   all described in OpenAPI 3.1.
 
 The [architecture overview](docs/architecture.md) explains each part.
@@ -145,7 +152,8 @@ Other stacks generate a client from the OpenAPI document (`GET /api/delivery/v1/
 
 - [Architecture overview](docs/architecture.md): the parts of the system and how they work together.
 - [Frontend integration guide](docs/frontend-integration.md): connecting a site, step by step.
-- [Deployment guide](deploy/README.md): gateway, upgrades, backups, R2, mail, inquiries.
+- [Deployment guide](deploy/README.md): gateway, upgrades, backups, R2, mail, inquiries, the data
+  sources of the dashboards.
 - SDK: [`@bluepax/cms-client`](packages/cms-client/README.md) and
   [`@bluepax/cms-blocks`](packages/cms-blocks/README.md).
 - [Specification](docs/spec/README.md) (Chinese): the single source of truth for the implementation.
