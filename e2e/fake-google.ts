@@ -1,9 +1,10 @@
 // Stands in for Google in the end-to-end tests and in local walk-throughs (docs/adr/0058): the
-// token endpoint and the parts of the Search Console API the CMS uses, under `/google`. The CMS
-// is pointed at it with BLUEPAX_GOOGLE_ENDPOINT; no request leaves the machine.
+// token endpoint and the parts of the Search Console API and of the GA4 Data API (docs/adr/0059)
+// the CMS uses, under `/google`. The CMS is pointed at it with BLUEPAX_GOOGLE_ENDPOINT; no
+// request leaves the machine. The GA4 property the account can read is 123456789.
 //   node e2e/fake-google.ts [port] [site] [path…]   # on its own, for a dev server
 // The paths are addresses Google has not indexed; FAKE_GOOGLE_ARTICLE names the page most
-// searches lead to; SIGUSR2 takes the account off the property and puts it back.
+// searches lead to; SIGUSR2 takes the account off the properties and puts it back.
 import { createVerify, type KeyObject } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
@@ -26,7 +27,88 @@ export interface FakeGoogle {
     /** Addresses Google has not indexed, with the fields of their index status. */
     notIndexed: Map<string, Record<string, string>>;
     /** How often each kind of request was made. */
-    requests: { token: number; sites: number; query: number; sitemaps: number; inspect: number };
+    requests: {
+      token: number;
+      sites: number;
+      query: number;
+      sitemaps: number;
+      inspect: number;
+      /** Calls of the GA4 Data API: `runReport` and `batchRunReports`, one each. */
+      ga4: number;
+    };
+  };
+}
+
+/** The GA4 property the account can read, and the time zone it reports in. */
+export const FAKE_GA4_PROPERTY = '123456789';
+export const FAKE_GA4_TIME_ZONE = 'Asia/Shanghai';
+
+/** One GA4 report: the same numbers every day, numbers as strings like Google sends them. */
+function ga4Report(articlePath: string, body: Record<string, unknown>) {
+  const names = (list: unknown) =>
+    Array.isArray(list) ? (list as { name: string }[]).map((entry) => entry.name) : [];
+  const dimension = names(body.dimensions)[0] ?? '';
+  const metrics = names(body.metrics);
+  const line = (key: string | null, values: Record<string, number>) => ({
+    dimensionValues: key === null ? [] : [{ value: key }],
+    metricValues: metrics.map((name) => ({ value: String(values[name] ?? 0) })),
+  });
+  const s = (
+    sessions: number,
+    engagedSessions: number,
+    keyEvents: number,
+    totalUsers = 0,
+    screenPageViews = 0,
+  ) => ({ sessions, engagedSessions, keyEvents, totalUsers, screenPageViews });
+  const views = (screenPageViews: number, totalUsers: number) => ({ screenPageViews, totalUsers });
+  const table: Record<string, ReturnType<typeof line>[]> = {
+    '': [line(null, s(200, 124, 9, 160, 520))],
+    sessionDefaultChannelGroup: [
+      line('Organic Search', s(90, 60, 4, 75, 240)),
+      line('Direct', s(50, 28, 2, 42, 120)),
+      line('Referral', s(26, 14, 1, 20, 70)),
+      line('AI Assistant', s(20, 15, 2, 14, 60)),
+      line('Organic Social', s(10, 5, 0, 7, 22)),
+      line('Unassigned', s(4, 2, 0, 2, 8)),
+    ],
+    sessionSource: [
+      line('google', s(84, 56, 4)),
+      line('(direct)', s(50, 28, 2)),
+      line('chatgpt.com', s(12, 9, 1)),
+      line('perplexity.ai', s(5, 4, 1)),
+      line('gemini.google.com', s(2, 1, 0)),
+      line('chat.deepseek.com', s(1, 1, 0)),
+      line('assistant.example', s(3, 2, 0)),
+      line('news.example.org', s(26, 14, 1)),
+      line('bing', s(6, 4, 0)),
+    ],
+    landingPage: [
+      line('/en', s(80, 52, 3)),
+      line(articlePath, s(64, 44, 5)),
+      line('/en/blog', s(30, 18, 1)),
+      line('(not set)', s(6, 0, 0)),
+    ],
+    pagePath: [
+      line('/en', views(190, 120)),
+      line(articlePath, views(150, 96)),
+      line(`${articlePath}/`, views(10, 8)),
+      line('/en/blog', views(90, 60)),
+      line('/en/blog/removed-long-ago', views(40, 30)),
+    ],
+    eventName: [
+      line('inquiry_submit', { keyEvents: 6 }),
+      line('im_click', { keyEvents: 3 }),
+      line('page_view', { keyEvents: 0 }),
+    ],
+  };
+  const rows = table[dimension] ?? [];
+  return {
+    dimensionHeaders: dimension ? [{ name: dimension }] : [],
+    metricHeaders: metrics.map((name) => ({ name, type: 'TYPE_INTEGER' })),
+    rows,
+    rowCount: rows.length,
+    metadata: { currencyCode: 'USD', timeZone: FAKE_GA4_TIME_ZONE },
+    kind: 'analyticsData#runReport',
   };
 }
 
@@ -120,7 +202,7 @@ export function createFakeGoogle(options: FakeGoogleOptions): FakeGoogle {
   const state: FakeGoogle['state'] = {
     denied: false,
     notIndexed: new Map(),
-    requests: { token: 0, sites: 0, query: 0, sitemaps: 0, inspect: 0 },
+    requests: { token: 0, sites: 0, query: 0, sitemaps: 0, inspect: 0, ga4: 0 },
   };
   const server = createServer((request, response) => {
     let raw = '';
@@ -184,6 +266,26 @@ export function createFakeGoogle(options: FakeGoogleOptions): FakeGoogle {
             },
           },
         });
+      }
+      // The GA4 Data API: one property, read with `runReport` and `batchRunReports`.
+      const ga4 = /^\/google\/analyticsdata\/v1beta\/properties\/([^/:]+):(\w+)$/.exec(path);
+      if (ga4) {
+        state.requests.ga4 += 1;
+        if (state.denied || ga4[1] !== FAKE_GA4_PROPERTY) return denied();
+        const article = options.article ?? '/en/blog/hello-world';
+        if (ga4[2] === 'runReport') return send(200, ga4Report(article, body));
+        if (ga4[2] === 'batchRunReports' && Array.isArray(body.requests)) {
+          if (body.requests.length > 5) {
+            return send(400, { error: { code: 400, status: 'INVALID_ARGUMENT' } });
+          }
+          return send(200, {
+            kind: 'analyticsData#batchRunReports',
+            reports: (body.requests as Record<string, unknown>[]).map((one) =>
+              ga4Report(article, one),
+            ),
+          });
+        }
+        return send(404, { error: { code: 404, status: 'NOT_FOUND' } });
       }
       const prefix = `/google/webmasters/v3/sites/${property}`;
       if (!path.startsWith(prefix)) return send(404, { error: { code: 404, status: 'NOT_FOUND' } });

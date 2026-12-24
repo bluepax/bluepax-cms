@@ -12,7 +12,7 @@ import type { Database } from '@bluepax/db';
 import { audit } from '../../audit.ts';
 import { instanceSettings, updateInstanceConfig } from '../../instance.ts';
 import type { Actor } from '../site/settings.ts';
-import { configInputError } from '../site/values.ts';
+import { configInputError, InvalidInputError } from '../site/values.ts';
 
 /** See every panel of the dashboards: content, so the editor role gets it. */
 export const INSIGHTS_VIEW = 'insights.view';
@@ -79,5 +79,45 @@ export async function saveInsights(
       });
     }
     return after.insights;
+  });
+}
+
+/**
+ * Saves the host names an admin adds to the built-in AI assistants (chapter 14, "AI 引荐流量";
+ * docs/adr/0059), one per line of `text`. A line that is no host name, or too many lines,
+ * throws an InvalidInputError for `aiSources`. A change is audited.
+ */
+export async function saveAiSources(db: Database, text: string, actor: Actor): Promise<string[]> {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+  return db.transaction(async (tx) => {
+    let result: Awaited<ReturnType<typeof updateInstanceConfig>>;
+    try {
+      result = await updateInstanceConfig(tx, (config) => ({
+        ...config,
+        insights: { ...config.insights, aiSources: lines },
+      }));
+    } catch (error) {
+      try {
+        configInputError(error, 'insights');
+      } catch (invalid) {
+        if (!(invalid instanceof InvalidInputError)) throw invalid;
+        throw new InvalidInputError(['aiSources'], invalid.message);
+      }
+    }
+    const { before, after } = result;
+    if (JSON.stringify(before.insights.aiSources) !== JSON.stringify(after.insights.aiSources)) {
+      await audit(tx, {
+        action: 'insights.update',
+        actorId: actor.id,
+        targetType: 'settings',
+        targetId: 'insights',
+        details: { changed: ['aiSources'], aiSources: after.insights.aiSources },
+        ip: actor.ip,
+      });
+    }
+    return after.insights.aiSources;
   });
 }

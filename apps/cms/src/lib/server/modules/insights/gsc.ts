@@ -9,6 +9,7 @@ import { eq, sql } from 'drizzle-orm';
 import { GSC_LIMITS } from '#lib/insights.ts';
 import { audit } from '../../audit.ts';
 import type { Actor } from '../site/settings.ts';
+import { forgetGa4Test } from './ga4.ts';
 import { listSites, type GscSite } from './gsc-api.ts';
 import {
   deleteGoogle,
@@ -108,6 +109,7 @@ export async function saveGoogleKey(
     const saved = await writeGoogle(tx, parsed.key, encryptionKey);
     const before = await storedGsc(tx);
     await writeGsc(tx, { ...before, properties: [], testedAt: null, testError: null });
+    await forgetGa4Test(tx, false);
     await audit(tx, {
       action: 'insights.google_save',
       actorId: actor.id,
@@ -135,6 +137,7 @@ export async function removeGoogleKey(db: Database, actor: Actor): Promise<void>
     const before = await storedGsc(tx);
     await writeGsc(tx, { ...before, properties: [], testedAt: null, testError: null });
     await tx.delete(schema.dataSourceSyncs).where(eq(schema.dataSourceSyncs.key, GSC_SOURCE));
+    await forgetGa4Test(tx, true);
     await audit(tx, {
       action: 'insights.google_remove',
       actorId: actor.id,

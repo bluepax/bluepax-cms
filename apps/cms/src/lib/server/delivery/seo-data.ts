@@ -369,6 +369,9 @@ async function sitemapEntries(ctx: DeliveryContext, type: SitemapType) {
 
 /** An address the sitemap lists. */
 export interface SitemapAddress {
+  /** What the address shows, and the ID of that content. */
+  type: SitemapType;
+  id: string;
   path: string;
   url: string;
   locale: string;
@@ -386,6 +389,8 @@ export async function sitemapAddresses(ctx: DeliveryContext): Promise<SitemapAdd
   for (const type of SITEMAP_TYPES) {
     for (const entry of await indexable(ctx, type)) {
       addresses.push({
+        type,
+        id: entry.id,
         path: entry.path,
         url: entry.loc,
         locale: entry.locale,

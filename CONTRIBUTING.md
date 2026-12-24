@@ -75,7 +75,7 @@ The dev server sends R2 requests to the emulator when `.env` has `BLUEPAX_R2_END
 `BLUEPAX_R2_ENDPOINT` in production: it also allows http and private addresses for the public
 domain. No real Cloudflare account is needed for development. `BLUEPAX_TURNSTILE_ENDPOINT` does the same
 for the Turnstile check of inquiries: an address that answers like Cloudflare's `siteverify`.
-`BLUEPAX_GOOGLE_ENDPOINT` points the Google key and the Search Console sync of the dashboards at a
+`BLUEPAX_GOOGLE_ENDPOINT` points the Google key and the Search Console and GA4 syncs of the dashboards at a
 stand-in (`node e2e/fake-google.ts`, see the file's first lines): no Google account is needed for
 development, and the tests never ask Google.
 

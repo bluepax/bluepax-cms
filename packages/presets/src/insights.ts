@@ -33,6 +33,25 @@ export const INSIGHTS_RANGES = [7, 28, 90] as const;
 export type InsightsRange = (typeof INSIGHTS_RANGES)[number];
 export const DEFAULT_INSIGHTS_RANGE: InsightsRange = 28;
 
+/** Host names an admin may add to the built-in list of AI assistants (chapter 14). */
+export const AI_SOURCES_MAX = 50;
+
+/**
+ * A host name as the AI referral panel compares it with GA4's session source: lower case,
+ * without a scheme, a path or a leading `www.`; null if it is not a host name.
+ */
+export function aiSourceHost(value: string): string | null {
+  const host = value
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/[/?#].*$/, '')
+    .replace(/^www\./, '');
+  return /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)
+    ? host
+    : null;
+}
+
 export const insightsConfigSchema = z
   .strictObject({
     /**
@@ -54,6 +73,30 @@ export const insightsConfigSchema = z
         return code;
       })
       .default(''),
+    /**
+     * Host names of AI assistants the AI referral panel counts on top of the built-in list
+     * (docs/adr/0059): a session whose source is one of them, or a subdomain of one.
+     */
+    aiSources: z
+      .array(z.string())
+      .max(AI_SOURCES_MAX)
+      .transform((values, ctx) => {
+        const hosts: string[] = [];
+        for (const [index, value] of values.entries()) {
+          const host = aiSourceHost(value);
+          if (host === null) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [index],
+              message: 'must be a host name such as chat.example.com',
+            });
+            return z.NEVER;
+          }
+          if (!hosts.includes(host)) hosts.push(host);
+        }
+        return hosts;
+      })
+      .default([]),
   })
   .prefault({});
 

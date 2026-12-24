@@ -44,6 +44,7 @@ import {
   INSIGHTS_VIEW,
   insightsRange,
   readInsights,
+  saveAiSources,
   saveInsights,
 } from './settings.ts';
 import {
@@ -98,9 +99,10 @@ describe('insights manifest', () => {
   });
 
   // Each data source of 1.1 joins this list with its feature (docs/adr/0058: Search Console).
-  it('ships with Search Console as its data source', () => {
+  it('ships with Search Console and GA4 as its data sources', () => {
     expect(DATA_SOURCES.map((source) => [source.key, source.lateAfterMs])).toEqual([
       ['gsc', 60 * 3600_000],
+      ['ga4', 60 * 3600_000],
     ]);
     // The system status names each of them.
     for (const source of DATA_SOURCES) expect(DATA_SOURCE_NAMES[source.key]).toBeTruthy();
@@ -138,7 +140,10 @@ describe.skipIf(!baseUrl)('insights', { timeout: 60_000 }, () => {
       expect((await activeModules(db, registry)).has('insights')).toBe(true);
       expect(await editorPermissions(db)).toContain(INSIGHTS_VIEW);
       expect(await editorPermissions(db)).not.toContain(INSIGHTS_MANAGE);
-      expect((await exportInstanceConfig(db)).insights).toEqual({ defaultCountry: '' });
+      expect((await exportInstanceConfig(db)).insights).toEqual({
+        defaultCountry: '',
+        aiSources: [],
+      });
       // The upgrade's audit entry is not written on an instance that never upgraded.
       const audits = await listAudit(db, { limit: 100 });
       expect(audits.filter((entry) => entry.action === 'site.module_disable')).toEqual([]);
@@ -149,10 +154,11 @@ describe.skipIf(!baseUrl)('insights', { timeout: 60_000 }, () => {
     const { db, actor } = await instance('insights_settings', 'corporate');
     const audits = async () =>
       (await listAudit(db, { limit: 50 })).filter((entry) => entry.action === 'insights.update');
-    expect(await readInsights(db)).toEqual({ defaultCountry: '', brandTerms: [] });
+    expect(await readInsights(db)).toEqual({ defaultCountry: '', aiSources: [], brandTerms: [] });
 
     expect(await saveInsights(db, { defaultCountry: 'de' }, actor)).toEqual({
       defaultCountry: 'DE',
+      aiSources: [],
     });
     expect((await readInsights(db)).defaultCountry).toBe('DE');
     expect(await audits()).toMatchObject([
@@ -177,23 +183,58 @@ describe.skipIf(!baseUrl)('insights', { timeout: 60_000 }, () => {
       expect((error as InvalidInputError).fields).toEqual(['defaultCountry']);
     }
     expect((await readInsights(db)).defaultCountry).toBe('DE');
-    expect(await saveInsights(db, { defaultCountry: '' }, actor)).toEqual({ defaultCountry: '' });
+    expect(await saveInsights(db, { defaultCountry: '' }, actor)).toEqual({
+      defaultCountry: '',
+      aiSources: [],
+    });
     expect(await audits()).toHaveLength(2);
 
     // The brand terms are the site's; the settings stay while the module is off.
     await updateInstanceConfig(db, (config) => ({
       ...config,
       site: { ...config.site, brandTerms: ['Example', 'Example Corp'] },
-      insights: { defaultCountry: 'SG' },
+      insights: { ...config.insights, defaultCountry: 'SG' },
     }));
     expect(await readInsights(db)).toEqual({
       defaultCountry: 'SG',
+      aiSources: [],
       brandTerms: ['Example', 'Example Corp'],
     });
     await switchModule(db, registry, { id: 'insights', enabled: false }, actor);
     expect((await activeModules(db, registry)).has('insights')).toBe(false);
-    expect((await instanceSettings(db)).insights).toEqual({ defaultCountry: 'SG' });
-    expect((await exportInstanceConfig(db)).insights).toEqual({ defaultCountry: 'SG' });
+    const kept = { defaultCountry: 'SG', aiSources: [] };
+    expect((await instanceSettings(db)).insights).toEqual(kept);
+    expect((await exportInstanceConfig(db)).insights).toEqual(kept);
+  });
+
+  it('stores the added AI sources line by line, audits a change, refuses what is no host', async () => {
+    const { db, actor } = await instance('insights_ai_sources', 'corporate');
+    const audits = async () =>
+      (await listAudit(db, { limit: 50 })).filter((entry) => entry.action === 'insights.update');
+    expect(
+      await saveAiSources(db, 'Chat.Example.com\r\n\n https://ai.example.org/ask \n', actor),
+    ).toEqual(['chat.example.com', 'ai.example.org']);
+    expect((await readInsights(db)).aiSources).toEqual(['chat.example.com', 'ai.example.org']);
+    expect(await audits()).toMatchObject([
+      { details: { changed: ['aiSources'], aiSources: ['chat.example.com', 'ai.example.org'] } },
+    ]);
+    await saveAiSources(db, 'chat.example.com\nai.example.org', actor);
+    expect(await audits()).toHaveLength(1);
+    // The default country is saved on its own and leaves the list alone.
+    await saveInsights(db, { defaultCountry: 'DE' }, actor);
+    expect((await readInsights(db)).aiSources).toEqual(['chat.example.com', 'ai.example.org']);
+
+    const many = Array.from({ length: 51 }, (_, i) => `a${i}.example.com`).join('\n');
+    for (const bad of ['not a host', 'chat.example.com\nlocalhost', many]) {
+      const error = await saveAiSources(db, bad, actor).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(InvalidInputError);
+      expect((error as InvalidInputError).fields).toEqual(['aiSources']);
+    }
+    expect((await readInsights(db)).aiSources).toHaveLength(2);
+    expect(await saveAiSources(db, '', actor)).toEqual([]);
   });
 
   it('ranks the 404 addresses of the range and counts them per UTC day', async () => {

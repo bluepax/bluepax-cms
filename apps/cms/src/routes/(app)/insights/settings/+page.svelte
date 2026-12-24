@@ -5,8 +5,10 @@
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { getLocale } from '#lib/paraglide/runtime.js';
-  import { failedFields, keepValues, selectClass } from '#lib/ui.ts';
+  import { AI_ASSISTANTS } from '#lib/insights.ts';
+  import { failedFields, keepValues, selectClass, textareaClass } from '#lib/ui.ts';
   import Notice from '../../settings/notice.svelte';
+  import Ga4Source from './ga4-source.svelte';
   import GoogleSource from './google-source.svelte';
   import type { PageProps } from './$types';
 
@@ -33,14 +35,33 @@
     google_invalid_response: m.insights_google_error_response,
     google_credentials_unreadable: m.insights_google_error_unreadable,
     google_unexpected: m.insights_google_error_unexpected,
+    // GA4 (docs/adr/0059): its own refusals, and Google's where the wording differs.
+    ga4_no_key: m.insights_ga4_needs_key,
+    ga4_key_unreadable: m.insights_google_error_unreadable,
+    ga4_invalid_property: m.insights_ga4_error_invalid_property,
+    ga4_no_property: m.insights_ga4_error_no_property,
+    ga4_not_configured: m.insights_ga4_error_not_configured,
+    ga4_sync_pending: m.insights_gsc_error_sync_pending,
+    google_ga4_permission_denied: m.insights_ga4_error_permission,
+    google_ga4_not_found: m.insights_ga4_error_permission,
   };
-  const errorText = (code: string) => errors[code]?.() ?? m.settings_invalid();
+  // A GA4 refusal of Google without wording of its own reads like Search Console's.
+  const errorText = (code: string) =>
+    (errors[code] ?? errors[code.replace(/^google_ga4_/, 'google_')])?.() ?? m.settings_invalid();
+  const badSources = $derived(failedFields(form, 'ai-sources'));
   const texts = $derived({
     google: m.insights_google_saved(),
     'google-removed': m.insights_google_removed(),
     'gsc-test': m.insights_gsc_test_passed(),
     'gsc-property': m.insights_gsc_property_saved(),
     'gsc-sync': m.insights_gsc_sync_started(),
+    'ga4-property': m.insights_ga4_property_saved(),
+    'ga4-property-unchanged': m.insights_ga4_property_unchanged(),
+    'ga4-test': m.insights_ga4_test_passed(),
+    'ga4-started': m.insights_ga4_test_started(),
+    'ga4-sync': m.insights_gsc_sync_started(),
+    'ga4-removed': m.insights_ga4_removed(),
+    'ai-sources': m.insights_ai_sources_saved(),
   });
 
   // Names in the admin's language, sorted the way that language sorts; the code stays visible.
@@ -121,6 +142,41 @@
   </Card.Root>
 
   <GoogleSource google={data.google} {errorText} />
+  <Ga4Source ga4={data.ga4} hasKey={data.google.account !== null} {errorText} />
+
+  <form method="POST" action="?/aiSources" use:enhance={keepValues} id="ai-sources">
+    <Card.Root data-testid="insights-ai-sources">
+      <Card.Header>
+        <Card.Title>{m.insights_ai_sources()}</Card.Title>
+        <Card.Description>
+          {m.insights_ai_sources_hint({ max: String(data.aiSourcesMax) })}
+        </Card.Description>
+      </Card.Header>
+      <Card.Content class="grid gap-3 text-sm">
+        <p class="text-muted-foreground text-xs" data-testid="ai-sources-builtin">
+          {m.insights_ai_sources_builtin()}
+          {AI_ASSISTANTS.map((a) => `${a.name} (${a.hosts.join(', ')})`).join('; ')}
+        </p>
+        <Label for="aiSources">{m.insights_ai_sources_label()}</Label>
+        <textarea
+          id="aiSources"
+          name="aiSources"
+          rows="4"
+          spellcheck="false"
+          autocomplete="off"
+          class="{textareaClass} max-w-lg font-mono text-xs"
+          placeholder="chat.example.com"
+          aria-invalid={badSources('aiSources')}
+          value={data.insights.aiSources.join('\n')}></textarea>
+        {#if badSources('aiSources')}
+          <p class="text-destructive text-sm" role="alert">
+            {m.insights_ai_sources_invalid({ max: String(data.aiSourcesMax) })}
+          </p>
+        {/if}
+        <div><Button type="submit">{m.insights_ai_sources_save()}</Button></div>
+      </Card.Content>
+    </Card.Root>
+  </form>
 
   <Card.Root>
     <Card.Header>

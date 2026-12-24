@@ -8,6 +8,8 @@ import {
   stringifyConfig,
 } from './index.ts';
 import {
+  AI_SOURCES_MAX,
+  aiSourceHost,
   COUNTRY_CODES,
   countryCode,
   DEFAULT_INSIGHTS_RANGE,
@@ -43,8 +45,8 @@ describe('insights configuration', () => {
   });
 
   it('defaults to all countries, accepts a code in any case, refuses anything else', () => {
-    expect(insightsConfigSchema.parse(undefined)).toEqual({ defaultCountry: '' });
-    expect(insightsConfigSchema.parse({ defaultCountry: 'de' })).toEqual({ defaultCountry: 'DE' });
+    expect(insightsConfigSchema.parse(undefined)).toEqual({ defaultCountry: '', aiSources: [] });
+    expect(insightsConfigSchema.parse({ defaultCountry: 'de' }).defaultCountry).toBe('DE');
     expect(insightsConfigSchema.safeParse({ defaultCountry: 'Germany' }).success).toBe(false);
     expect(insightsConfigSchema.safeParse({ defaultCountry: 'XX' }).success).toBe(false);
     expect(insightsConfigSchema.safeParse({ defaultCountry: 'DE', extra: 1 }).success).toBe(false);
@@ -52,13 +54,38 @@ describe('insights configuration', () => {
 
   it('is part of every preset and survives export and import', () => {
     const config = configFromPreset(answers);
-    expect(config.insights).toEqual({ defaultCountry: '' });
-    const changed = { ...config, insights: { defaultCountry: 'SG' } };
-    expect(parseConfigYaml(stringifyConfig(changed)).insights).toEqual({ defaultCountry: 'SG' });
+    expect(config.insights).toEqual({ defaultCountry: '', aiSources: [] });
+    const insights = { defaultCountry: 'SG', aiSources: ['chat.example.com'] };
+    const changed = { ...config, insights };
+    expect(parseConfigYaml(stringifyConfig(changed)).insights).toEqual(insights);
     // A file from 1.0 has no such section.
     const old: Record<string, unknown> = { ...config };
     delete old.insights;
-    expect(instanceConfigSchema.parse(old).insights).toEqual({ defaultCountry: '' });
+    expect(instanceConfigSchema.parse(old).insights).toEqual({ defaultCountry: '', aiSources: [] });
+  });
+
+  it('keeps added AI sources as bare host names, at most 50, and refuses what is none', () => {
+    const parse = (aiSources: string[]) => insightsConfigSchema.safeParse({ aiSources });
+    expect(
+      parse([' https://WWW.Chat.Example.com/path?q=1 ', 'chat.example.com', 'ai.example.org']).data
+        ?.aiSources,
+    ).toEqual(['chat.example.com', 'ai.example.org']);
+    expect(aiSourceHost('assistant.example')).toBe('assistant.example');
+    for (const bad of [
+      '',
+      'localhost',
+      'not a host',
+      'exa_mple.com',
+      '-a.com',
+      'a..com',
+      '*.a.com',
+    ]) {
+      expect(aiSourceHost(bad), bad).toBeNull();
+      expect(parse([bad]).success, bad).toBe(false);
+    }
+    const many = Array.from({ length: AI_SOURCES_MAX + 1 }, (_, i) => `a${i}.example.com`);
+    expect(parse(many.slice(0, AI_SOURCES_MAX)).success).toBe(true);
+    expect(parse(many).success).toBe(false);
   });
 
   it('caps the brand terms the dashboards read at 20', () => {

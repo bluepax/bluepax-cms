@@ -491,7 +491,47 @@ After that:
   Paste it again after changing `ENCRYPTION_KEY` or rebuilding the instance from a configuration.
 - After replacing the key, test the connection again. Choosing another property clears the data brought back so far
   (it belongs to another site). Removing the key stops the sync; the data stays until it expires.
-- The same service account will also serve Google Analytics 4 (a later part of 1.1); no second one is needed.
+- The same service account also serves Google Analytics 4 (next section); no second one is needed.
+
+## Data source of the dashboards: Google Analytics 4
+
+The traffic and conversions panel and the AI referral panel of the dashboards read data from Google Analytics 4,
+with the same service account as Search Console and read-only access. Without this data source the two panels say
+that GA4 is not connected; the other panels are not affected.
+
+Preparation, on Google's side:
+
+1. In the Google Cloud project of the service account, "APIs & Services → Library", search for **Google Analytics
+   Data API** and enable it.
+2. Open [Google Analytics](https://analytics.google.com/), "Admin → Property → Property access management → +",
+   and add the service account's e-mail address. The role "Viewer" is enough.
+3. Note the **property ID** under "Admin → Property → Property details": a number such as `123456789`. It is not the
+   measurement ID that starts with `G-`.
+4. Mark the events that count as conversions as **key events** ("Admin → Data display → Events"): an inquiry sent,
+   a click on the chat button, and so on. The panel counts exactly these.
+
+Then in the CMS (Insights → Settings, admins only):
+
+1. With the service account key saved (see above), enter the property ID under "Google Analytics 4" and save.
+2. Click "Test connection". When it passes, the first sync starts at once and brings back the latest 90 days.
+
+After that:
+
+- The worker syncs once a day (06:15 UTC); "Sync now" does it at once. Days are counted in the property's own
+  reporting time zone, up to yesterday; the latest three days are fetched again each time, because GA4 keeps
+  adjusting its numbers for a day or two. What was brought back is kept for 16 months.
+- Conversions are GA4's key events. Users cannot be added up over days, so the panel shows the daily average.
+- AI referrals are sessions whose source is the host name of an AI assistant: a list that ships with the CMS
+  (ChatGPT, Perplexity, Gemini, Copilot, Claude and others), plus host names of your own under "AI referral
+  sources" on the same page. A change of the list re-sorts the data already brought back. AI Overviews and AI Mode
+  in Google Search count as organic search at Google and cannot be told apart.
+- The popular posts are the page paths GA4 reports that match the address of a live post; the frontend therefore
+  has to send page views under the addresses the CMS gives it.
+- The server of the CMS has to reach port 443 of `oauth2.googleapis.com` and `analyticsdata.googleapis.com`. Where
+  it cannot, the sync fails, the panels keep showing what was brought back before, and "Data source sync" in the
+  system status warns. A failed sync is retried three times; 60 hours without a success warn as well.
+- After replacing the key, test the connection again. Another property ID clears the GA4 data brought back so far
+  (it belongs to another site). Removing the property or the key stops the sync; the data stays until it expires.
 
 ## Cloudflare R2
 

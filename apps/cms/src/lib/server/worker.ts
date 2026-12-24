@@ -36,6 +36,8 @@ import { r2Driver } from './modules/media/r2.ts';
 import { runVerification } from './modules/media/verification.ts';
 import { runContentScan, syncScanSchedule } from './modules/insights/content-scans.ts';
 import { cleanupCrawlerData } from './modules/insights/crawler-stats.ts';
+import { GA4_SCHEDULE, GA4_SYNC } from './modules/insights/ga4.ts';
+import { cleanupGa4Data, runGa4Sync } from './modules/insights/ga4-sync.ts';
 import { GSC_SCHEDULE, GSC_SYNC } from './modules/insights/gsc.ts';
 import { cleanupGscData, runGscSync } from './modules/insights/gsc-sync.ts';
 import { googleEndpoints } from './modules/insights/google.ts';
@@ -122,6 +124,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     'origin-check',
     'content-scan',
     'gsc-sync',
+    'ga4-sync',
     'cleanup',
   ];
 
@@ -242,6 +245,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     const crawlerData = await cleanupCrawlerData(db);
     // The same for Search Console's daily rows: 490 days (docs/adr/0058).
     const gscData = await cleanupGscData(db);
+    // And for GA4's daily rows, 490 days as well (docs/adr/0059).
+    const ga4Data = await cleanupGa4Data(db);
     log('info', 'cleaned up', {
       webhookDeliveries,
       inquiryPushes,
@@ -253,6 +258,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       mirrorRetried: retried.objects + retried.deletions,
       ...crawlerData,
       ...gscData,
+      ...ga4Data,
     });
   });
   // The content scan of the insights dashboards (docs/adr/0056): daily at 03:00 of the site's
@@ -288,6 +294,27 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     GSC_SCHEDULE.cron,
     {},
     { key: GSC_SCHEDULE.key, tz: GSC_SCHEDULE.tz, singletonKey: GSC_SYNC, missed: 'once' },
+  );
+  // The sync of GA4 (docs/adr/0059): daily at 06:15 UTC and whenever an admin asks, under the
+  // same rules as Search Console's.
+  await jobs.work(
+    'ga4-sync',
+    whileModuleActive(db, registry, 'insights', async () => {
+      await runGa4Sync({
+        db,
+        encryptionKey: options.encryptionKey,
+        endpoints: googleEndpoints(options.googleEndpoint),
+        registry,
+        storage: options.storage,
+        origin: options.mail.origin,
+      });
+    }),
+  );
+  await jobs.schedule(
+    'ga4-sync',
+    GA4_SCHEDULE.cron,
+    {},
+    { key: GA4_SCHEDULE.key, tz: GA4_SCHEDULE.tz, singletonKey: GA4_SYNC, missed: 'once' },
   );
   await jobs.schedule(
     'cleanup',

@@ -301,11 +301,13 @@ describe('the service account key', () => {
       token: 'https://oauth2.googleapis.com/token',
       webmasters: 'https://www.googleapis.com/webmasters/v3',
       searchConsole: 'https://searchconsole.googleapis.com/v1',
+      analyticsData: 'https://analyticsdata.googleapis.com/v1beta',
     });
     expect(googleEndpoints('http://127.0.0.1:4177/google/')).toEqual({
       token: 'http://127.0.0.1:4177/google/token',
       webmasters: 'http://127.0.0.1:4177/google/webmasters/v3',
       searchConsole: 'http://127.0.0.1:4177/google/v1',
+      analyticsData: 'http://127.0.0.1:4177/google/analyticsdata/v1beta',
     });
   });
 

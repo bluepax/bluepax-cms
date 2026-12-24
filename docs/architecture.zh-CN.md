@@ -96,21 +96,22 @@ pnpm workspace，一个仓库放下全部代码：
 
 所有后台任务都是 pg-boss 的任务，队列就在 PostgreSQL 里（`packages/jobs/src/queues.ts`）：
 
-| 队列              | 做什么                                                        |
-| ----------------- | ------------------------------------------------------------- |
-| `publish`         | 定时发布                                                      |
-| `webhook`         | 向前台投递 Webhook                                            |
-| `inquiry-webhook` | 把新询盘推送到飞书 / 钉钉 / 企业微信 / Slack 或通用 JSON 地址 |
-| `mail`            | 发邮件（重置密码、询盘通知等）                                |
-| `image`           | 生成衍生图（AVIF / WebP 各尺寸、OG 图、站点图标）             |
-| `mirror`          | 把媒体对象同步到 R2（上传、改响应头、删除）                   |
-| `verify`          | 本地与 R2 的全量校验                                          |
-| `origin-check`    | 前台源站检查：读前台页面，核对里面的媒体地址                  |
-| `content-scan`    | 扫描线上内容，供看板的内容体检与内容就绪度使用                |
-| `gsc-sync`        | 每天同步 Google Search Console 的数据，供看板的搜索面板使用   |
-| `backup`          | 每日与手动的数据库备份                                        |
-| `offsite`         | 把每日备份加密后同步到异地的 R2 桶                            |
-| `cleanup`         | 每天清理过了保留期的日志                                      |
+| 队列              | 做什么                                                             |
+| ----------------- | ------------------------------------------------------------------ |
+| `publish`         | 定时发布                                                           |
+| `webhook`         | 向前台投递 Webhook                                                 |
+| `inquiry-webhook` | 把新询盘推送到飞书 / 钉钉 / 企业微信 / Slack 或通用 JSON 地址      |
+| `mail`            | 发邮件（重置密码、询盘通知等）                                     |
+| `image`           | 生成衍生图（AVIF / WebP 各尺寸、OG 图、站点图标）                  |
+| `mirror`          | 把媒体对象同步到 R2（上传、改响应头、删除）                        |
+| `verify`          | 本地与 R2 的全量校验                                               |
+| `origin-check`    | 前台源站检查：读前台页面，核对里面的媒体地址                       |
+| `content-scan`    | 扫描线上内容，供看板的内容体检与内容就绪度使用                     |
+| `gsc-sync`        | 每天同步 Google Search Console 的数据，供看板的搜索面板使用        |
+| `ga4-sync`        | 每天同步 Google Analytics 4 的数据，供看板的流量与 AI 引荐面板使用 |
+| `backup`          | 每日与手动的数据库备份                                             |
+| `offsite`         | 把每日备份加密后同步到异地的 R2 桶                                 |
+| `cleanup`         | 每天清理过了保留期的日志                                           |
 
 失败的任务按指数退避重试，次数与间隔按队列设定。worker 另外每天从 Cloudflare 官方接口读一次它的地址段（见“访客地址”）。
 

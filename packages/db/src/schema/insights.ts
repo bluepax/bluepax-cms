@@ -4,7 +4,7 @@
 // problems themselves are kept for the latest finished scan only — and what the frontend
 // reports through the Event API: visits of crawlers and hits of 301 entries. From
 // docs/adr/0058 on also the state of the data sources a worker reads on a schedule and what
-// it brings back from Google Search Console.
+// it brings back from Google Search Console, and from docs/adr/0059 on from GA4.
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -304,4 +304,91 @@ export const gscInspections = pgTable(
     error: text('error'),
   },
   (t) => [index('gsc_inspections_inspected_idx').on(t.inspectedAt)],
+);
+
+/**
+ * GA4's totals per day (the day of the property's reporting time zone) and channel (chapter
+ * 24, `ga4_daily`; chapter 14; docs/adr/0059). `channel` is GA4's default channel group as
+ * Google names it ("Organic Search", "Direct", …); the row with an empty channel is the whole
+ * site, asked for on its own because users do not add up over channels.
+ */
+export const ga4Daily = pgTable(
+  'ga4_daily',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    day: date('day').notNull(),
+    channel: text('channel').notNull(),
+    sessions: integer('sessions').notNull(),
+    engagedSessions: integer('engaged_sessions').notNull(),
+    users: integer('users').notNull(),
+    views: integer('views').notNull(),
+    keyEvents: integer('key_events').notNull(),
+  },
+  (t) => [uniqueIndex('ga4_daily_unique').on(t.day, t.channel)],
+);
+
+/**
+ * The session sources with the most sessions of a day (`ga4_sources_daily`): what GA4 calls
+ * the session source, mostly a host name (`chatgpt.com`, `google`). The AI referral panel
+ * sorts them into assistants when it is shown, so a changed list also re-sorts the past.
+ */
+export const ga4SourcesDaily = pgTable(
+  'ga4_sources_daily',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    day: date('day').notNull(),
+    source: text('source').notNull(),
+    sessions: integer('sessions').notNull(),
+    engagedSessions: integer('engaged_sessions').notNull(),
+    keyEvents: integer('key_events').notNull(),
+  },
+  (t) => [uniqueIndex('ga4_sources_daily_unique').on(t.day, t.source)],
+);
+
+/** The landing pages (paths) with the most sessions of a day (`ga4_landing_pages_daily`). */
+export const ga4LandingPagesDaily = pgTable(
+  'ga4_landing_pages_daily',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    day: date('day').notNull(),
+    page: text('page').notNull(),
+    sessions: integer('sessions').notNull(),
+    engagedSessions: integer('engaged_sessions').notNull(),
+    keyEvents: integer('key_events').notNull(),
+  },
+  (t) => [uniqueIndex('ga4_landing_pages_daily_unique').on(t.day, t.page)],
+);
+
+/**
+ * The page paths with the most views of a day (`ga4_pages_daily`). `postId` and `locale` name
+ * the post whose address the path was when the sync ran (as the sitemap lists it): the
+ * popular posts are read from these rows.
+ */
+export const ga4PagesDaily = pgTable(
+  'ga4_pages_daily',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    day: date('day').notNull(),
+    page: text('page').notNull(),
+    postId: uuid('post_id'),
+    locale: text('locale'),
+    views: integer('views').notNull(),
+    users: integer('users').notNull(),
+  },
+  (t) => [
+    uniqueIndex('ga4_pages_daily_unique').on(t.day, t.page),
+    index('ga4_pages_daily_post_idx').on(t.postId, t.day),
+  ],
+);
+
+/** How often each key event happened on a day (`ga4_events_daily`). */
+export const ga4EventsDaily = pgTable(
+  'ga4_events_daily',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    day: date('day').notNull(),
+    event: text('event').notNull(),
+    keyEvents: integer('key_events').notNull(),
+  },
+  (t) => [uniqueIndex('ga4_events_daily_unique').on(t.day, t.event)],
 );

@@ -35,6 +35,8 @@ export interface GoogleEndpoints {
   webmasters: string;
   /** Search Console: URL inspection. */
   searchConsole: string;
+  /** The GA4 Data API: reports of a property (docs/adr/0059). */
+  analyticsData: string;
 }
 
 /**
@@ -48,12 +50,14 @@ export function googleEndpoints(override?: string): GoogleEndpoints {
       token: `${base}/token`,
       webmasters: `${base}/webmasters/v3`,
       searchConsole: `${base}/v1`,
+      analyticsData: `${base}/analyticsdata/v1beta`,
     };
   }
   return {
     token: 'https://oauth2.googleapis.com/token',
     webmasters: 'https://www.googleapis.com/webmasters/v3',
     searchConsole: 'https://searchconsole.googleapis.com/v1',
+    analyticsData: 'https://analyticsdata.googleapis.com/v1beta',
   };
 }
 

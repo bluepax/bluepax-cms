@@ -9,6 +9,7 @@
   import Opportunities from './opportunities.svelte';
   import Panel from './panel.svelte';
   import SearchPerformance from './search-performance.svelte';
+  import Traffic from './traffic.svelte';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
@@ -49,6 +50,16 @@
       <Panel {panel}>
         <Indexing report={data.indexing} settings={data.sourceSettings} />
       </Panel>
+    {:else if panel.key === 'traffic'}
+      <div class="xl:col-span-2">
+        <Panel {panel}>
+          <Traffic
+            report={data.traffic}
+            settings={data.sourceSettings}
+            editable={data.postsEditable}
+          />
+        </Panel>
+      </div>
     {:else if panel.key === 'technical-health'}
       <div class="xl:col-span-2">
         <Panel {panel}>
