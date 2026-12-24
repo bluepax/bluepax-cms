@@ -367,6 +367,9 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
     // GPTBot's User-Agent from somebody else's address.
     expect(await visit('/en', { 'user-agent': GPTBOT, 'x-real-ip': '198.51.100.99' })).toBe(200);
     expect(await visit('/old-insights', browser)).toBe(301);
+    // A link clicked inside the site asks for the page's data: SvelteKit answers the redirect
+    // inside a 200, and the hit counts all the same (docs/adr/0062).
+    expect(await visit('/old-insights/__data.json', browser)).toBe(200);
 
     // The frontend sends its events in batches every ten seconds.
     await expect
@@ -412,7 +415,7 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
   // The hit of the 301 entry, in the technical health panel.
   await page.goto('/insights?days=7');
   const hits = page.locator('[data-health="redirect-hits"]');
-  await expect(hits.getByTestId('redirect-hits-summary')).toContainText('1 hits in this range');
+  await expect(hits.getByTestId('redirect-hits-summary')).toContainText('2 hits in this range');
   await expect(hits.locator('tbody tr').filter({ hasText: '/old-insights' })).toContainText(
     '→ /en',
   );

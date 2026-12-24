@@ -133,7 +133,11 @@ export const crawlerVisits = pgTable(
     /** Why: `ip_range`, `reverse_dns`, `not_in_ranges`, `dns_mismatch`, `dns_timeout`, … */
     reason: text('reason').notNull(),
   },
-  (t) => [index('crawler_visits_at_idx').on(t.at.desc())],
+  (t) => [
+    index('crawler_visits_at_idx').on(t.at.desc()),
+    // The list of visits filtered by crawler, newest first (docs/adr/0062).
+    index('crawler_visits_crawler_at_idx').on(t.crawler, t.at.desc()),
+  ],
 );
 
 /**

@@ -26,6 +26,8 @@ import {
   crawlerReport,
   eventTime,
   listCrawlerVisits,
+  VISITS_LISTED,
+  VISITS_PAGES,
   MAX_COMBINATIONS_PER_DAY,
   MAX_VISITS_PER_DAY,
   OVERFLOW_PATH,
@@ -196,6 +198,8 @@ describe.skipIf(!baseUrl)('insights: crawler visits and 301 hits', { timeout: 12
     expect(
       kept.map((entry) => `${entry.crawler} ${entry.ip} ${entry.verified} ${entry.reason}`),
     ).toEqual([
+      // The earlier day is written first: days go in their order (docs/adr/0062).
+      `GPTBot ${OPENAI_IP} true ip_range`,
       `GPTBot ${OPENAI_IP} true ip_range`,
       `GPTBot ${OPENAI_IP} true ip_range`,
       'GPTBot 198.51.100.99 false not_in_ranges',
@@ -204,10 +208,10 @@ describe.skipIf(!baseUrl)('insights: crawler visits and 301 hits', { timeout: 12
       `Bingbot ${BING_IP} true reverse_dns`,
       'Bingbot 203.0.113.99 false dns_mismatch',
       'Meta-ExternalAgent 198.51.100.5 false no_method',
-      `GPTBot ${OPENAI_IP} true ip_range`,
     ]);
-    expect(kept[0]).toMatchObject({ path: '/en/about', status: 200, userAgent: GPTBOT });
-    expect(kept[0]!.at.toISOString()).toBe('2026-12-24T09:00:00.000Z');
+    expect(kept[0]!.at.toISOString()).toBe('2026-12-23T23:59:00.000Z');
+    expect(kept[1]).toMatchObject({ path: '/en/about', status: 200, userAgent: GPTBOT });
+    expect(kept[1]!.at.toISOString()).toBe('2026-12-24T09:00:00.000Z');
 
     // Another request adds to the same rows.
     expect(await record([visit(), visit({ status: 500 })])).toBe(2);
@@ -407,6 +411,37 @@ describe.skipIf(!baseUrl)('insights: crawler visits and 301 hits', { timeout: 12
       crawlers: ['ClaudeBot', 'GPTBot'],
     });
     expect((await listCrawlerVisits(db, { crawler: 'Nobody' })).total).toBe(0);
+
+    // A full table is never read as a whole: the list goes to the latest 10,000 that match,
+    // and the count stops there.
+    await db.execute(sql`
+      insert into crawler_visits (at, crawler, path, status, ip, user_agent, verified, reason)
+      select ${NOW.toISOString()}::timestamptz - (g || ' seconds')::interval, 'Bingbot',
+             '/bulk/' || g, 200, null, 'bingbot', false, 'no_address'
+      from generate_series(1, ${VISITS_LISTED + 500}) g`);
+    const bulk = await listCrawlerVisits(db, { crawler: 'Bingbot' });
+    expect(bulk).toMatchObject({ total: VISITS_LISTED, more: true });
+    expect(bulk.crawlers).toEqual(['Bingbot', 'ClaudeBot', 'GPTBot']);
+    expect((await listCrawlerVisits(db, { crawler: 'GPTBot' })).more).toBe(false);
+    const last = await listCrawlerVisits(db, { crawler: 'Bingbot', page: 99_999 });
+    expect(last.page).toBe(VISITS_PAGES);
+    expect(last.items).toHaveLength(VISITS_PAGE_SIZE);
+    expect(last.items.at(-1)!.path).toBe(`/bulk/${VISITS_LISTED}`);
+    // The plans use the indexes: no pass over the whole table.
+    await db.execute(sql`analyze crawler_visits`);
+    const plan = async (query: ReturnType<typeof sql>) =>
+      (await db.execute<{ 'QUERY PLAN': string }>(sql`explain ${query}`)).rows
+        .map((row) => row['QUERY PLAN'])
+        .join('\n');
+    const newest = await plan(
+      sql`select * from crawler_visits order by at desc nulls last, id desc limit 50`,
+    );
+    expect(newest).toContain('crawler_visits_at_idx');
+    expect(newest).not.toContain('Seq Scan');
+    const byCrawler = await plan(
+      sql`select count(*) from (select 1 from crawler_visits where crawler = 'GPTBot' limit 10001) m`,
+    );
+    expect(byCrawler).toContain('crawler_visits_crawler_at_idx');
   });
 
   it('counts the hits of 301 entries, and of nothing else', async () => {
@@ -519,5 +554,40 @@ describe.skipIf(!baseUrl)('insights: crawler visits and 301 hits', { timeout: 12
       crawlerVisits: 0,
       redirectHits: 0,
     });
+  });
+  it('takes batches that name the same pages in another order side by side', async () => {
+    // Two frontend instances report the same pages at the same moment, in their own order:
+    // unsorted, each upsert locks a row the other waits for and PostgreSQL ends one of them.
+    const paths = Array.from({ length: 3000 }, (_, i) => `/order/${i}`);
+    const batch = (list: string[]) => list.map((path) => visit({ path }));
+    await record(batch(paths));
+    for (let round = 0; round < 6; round += 1) {
+      await Promise.all([record(batch(paths)), record(batch([...paths].reverse()))]);
+    }
+    const [sum] = await db.select({ hits: sql<number>`sum(${h.hits})::int` }).from(h);
+    expect(sum!.hits).toBe(3000 * 13);
+
+    await db
+      .insert(schema.redirects)
+      .values(
+        paths.map((path) => ({
+          fromPath: path,
+          toPath: '/en',
+          status: 301 as const,
+          source: 'manual' as const,
+          createdBy: admin.id,
+        })),
+      );
+    const hits = (list: string[]) => list.map((path) => ({ path }));
+    await recordRedirectHits(db, hits(paths), NOW);
+    for (let round = 0; round < 6; round += 1) {
+      await Promise.all([
+        recordRedirectHits(db, hits(paths), NOW),
+        recordRedirectHits(db, hits([...paths].reverse()), NOW),
+      ]);
+    }
+    const [total] = await db.select({ hits: sql<number>`sum(${d.hits})::int` }).from(d);
+    expect(total!.hits).toBe(3000 * 13);
+    await db.delete(schema.redirects).where(sql`${schema.redirects.fromPath} like '/order/%'`);
   });
 });

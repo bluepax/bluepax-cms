@@ -382,6 +382,8 @@ if (await crawlers.reporting()) queue(redirectHitEvent({ path: url.pathname }));
   地址只保留 30 天、只有管理员能看；按天的计数里没有地址。
 - 统计的是到达前台服务器的请求。CDN 若缓存了 HTML，命中缓存的抓取不计入。
 - 只统计 CMS 重定向表里的条目的命中，别的路径忽略。
+- 按 `resolveRoute()` 的结果上报命中，不要按自己响应的状态码判断。站内跳转时单独取数据的框架（SvelteKit 的
+  `__data.json`）会把跳转放在一个 200 的回答里交给浏览器，而访客点到站内旧链接恰恰是最该统计的那种命中。
 
 > 示例前台：`src/routes/sitemap.xml/`、`src/routes/sitemaps/[file]/`、`src/routes/robots.txt/`、`src/routes/llms.txt/`、
 > `src/routes/[locale]/feed.xml/`、`src/lib/server/event-reports.ts`（攒批）、`src/lib/server/cms.ts`（`reportVisit`）、

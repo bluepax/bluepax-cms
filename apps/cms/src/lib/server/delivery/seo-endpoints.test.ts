@@ -33,6 +33,7 @@ import {
 import { freshTestDatabase } from '@bluepax/db/testing';
 import { configFromPreset } from '@bluepax/presets';
 import { createLocalDriver } from '@bluepax/storage';
+import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
@@ -639,10 +640,43 @@ describe.skipIf(!baseUrl)('delivery api: seo data and events', { timeout: 60_000
     expect(await db.select().from(schema.redirectHitsDaily)).toMatchObject([
       { path: '/old-about', hits: 1 },
     ]);
-    // The body is checked for these events too.
-    expect(
-      (await send([{ type: 'crawler_visit', path: '/en/about', status: 'ok' }])).body.error.code,
-    ).toBe('invalid_body');
+    // One event the CMS cannot use is skipped alone (docs/adr/0062): the request is not
+    // refused for a status code out of range or of the wrong kind, a whole X-Forwarded-For
+    // chain as the address, or a time that is none — and the 404 of the same batch is stored.
+    const visits = await db.$count(schema.crawlerVisits);
+    const odd = await send([
+      { type: 'crawler_visit', path: '/en/about', status: 0, userAgent: gptbot },
+      { type: 'crawler_visit', path: '/en/about', status: 'ok', userAgent: gptbot },
+      { type: 'crawler_visit', path: '/en/about', status: 200.5, userAgent: gptbot },
+      {
+        type: 'crawler_visit',
+        path: '/en/odd',
+        status: 200,
+        userAgent: gptbot,
+        ip: Array.from({ length: 40 }, (_, i) => `203.0.113.${i}`).join(', '),
+        at: 20261224,
+      },
+      { type: 'redirect_hit', path: '/old-about', at: 'yesterday' },
+      { type: 'not_found', path: '/nowhere-at-all', status: 'gone', ip: 7 },
+    ]);
+    expect(odd.status).toBe(202);
+    expect(odd.body).toEqual({ accepted: 6, recorded: 3 });
+    expect(await db.$count(schema.crawlerVisits)).toBe(visits + 1);
+    const [kept] = await db
+      .select()
+      .from(schema.crawlerVisits)
+      .where(eq(schema.crawlerVisits.path, '/en/odd'));
+    expect(kept).toMatchObject({ ip: null, verified: false, reason: 'no_address' });
+    await db.delete(schema.crawlerVisits).where(eq(schema.crawlerVisits.path, '/en/odd'));
+    await db.delete(schema.crawlerHitsDaily).where(eq(schema.crawlerHitsDaily.path, '/en/odd'));
+    await db
+      .update(schema.redirectHitsDaily)
+      .set({ hits: 1 })
+      .where(eq(schema.redirectHitsDaily.path, '/old-about'));
+    // The body is still checked: a path is needed.
+    expect((await send([{ type: 'crawler_visit', status: 200 }])).body.error.code).toBe(
+      'invalid_body',
+    );
     expect((await send(events, tokens.read)).status).toBe(403);
 
     // While the module is off the frontend is told not to report, and what still arrives is
