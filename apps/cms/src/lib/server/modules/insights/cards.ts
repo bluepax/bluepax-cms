@@ -17,7 +17,7 @@ export const CARD_POSTS = 5;
 
 /** Where each card's panel is. */
 export const CARD_PANELS = {
-  search: '/insights#panel-search',
+  search: '/insights#panel-search-performance',
   traffic: '/insights#panel-traffic',
 } as const;
 

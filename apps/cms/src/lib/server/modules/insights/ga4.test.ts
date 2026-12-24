@@ -22,7 +22,13 @@ import { createLocalDriver, type StorageDriver } from '@bluepax/storage';
 import { eq, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { AI_ASSISTANTS, aiAssistantOf, DATA_SOURCE_NAMES, GA4_LIMITS } from '#lib/insights.ts';
+import {
+  AI_ASSISTANTS,
+  aiAssistantOf,
+  DATA_SOURCE_NAMES,
+  GA4_LIMITS,
+  INSIGHTS_PANELS,
+} from '#lib/insights.ts';
 import { daysBefore } from '../../dashboard.ts';
 import { deliveryContext } from '../../delivery/context.ts';
 import { sitemapAddresses } from '../../delivery/seo-data.ts';
@@ -665,8 +671,15 @@ describe.skipIf(!baseUrl)('insights: GA4', { timeout: 120_000 }, () => {
     expect(off.search).toMatchObject({
       hasData: false,
       standing: { configured: false },
-      href: '/insights#panel-search',
+      href: '/insights#panel-search-performance',
     });
+    // The links lead to panels that exist (panel.svelte gives each the id `panel-<key>`).
+    for (const href of [off.search.href, off.conversions.href, off.popular.href]) {
+      const key = href.replace('/insights#panel-', '');
+      expect(INSIGHTS_PANELS.some((panel) => panel.key === key && panel.group === 'seo')).toBe(
+        true,
+      );
+    }
     await setUp();
     const waiting = await insightsCards(db, { country: '', manage: false, now: NOW });
     expect(waiting.settings).toBeNull();
