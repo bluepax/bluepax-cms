@@ -48,7 +48,6 @@ describe('insights panels', () => {
       'opportunities',
       'indexing',
       'traffic',
-      'ai-crawlers',
       'ai-referrals',
       'citations',
     ]);

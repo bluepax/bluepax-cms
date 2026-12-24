@@ -20,7 +20,7 @@ export const INSIGHTS_PANELS = [
   { key: 'traffic', group: 'seo', ready: false },
   { key: 'content-audit', group: 'seo', ready: true },
   { key: 'technical-health', group: 'seo', ready: true },
-  { key: 'ai-crawlers', group: 'geo', ready: false },
+  { key: 'ai-crawlers', group: 'geo', ready: true },
   { key: 'ai-referrals', group: 'geo', ready: false },
   { key: 'citations', group: 'geo', ready: false },
   { key: 'content-readiness', group: 'geo', ready: true },

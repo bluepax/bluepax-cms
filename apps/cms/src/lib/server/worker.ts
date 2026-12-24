@@ -35,6 +35,8 @@ import { runOriginCheck } from './modules/media/origin-check.ts';
 import { r2Driver } from './modules/media/r2.ts';
 import { runVerification } from './modules/media/verification.ts';
 import { runContentScan, syncScanSchedule } from './modules/insights/content-scans.ts';
+import { cleanupCrawlerData } from './modules/insights/crawler-stats.ts';
+import { CRAWLER_RANGES_CHECK_MS } from './modules/seo/crawlers.ts';
 import { cleanupLogs } from './modules/seo/not-found.ts';
 import { cleanupResets } from './modules/users/password-reset.ts';
 import { offsiteDriver, offsiteSyncAllowed, requestOffsiteSync } from './offsite.ts';
@@ -90,6 +92,11 @@ export interface WorkerOptions {
    * out, the worker reads none.
    */
   refreshRanges?: () => Promise<unknown>;
+  /**
+   * Reads the address ranges of the crawlers that are due (docs/adr/0057); it never throws.
+   * Left out, the worker reads none.
+   */
+  refreshCrawlerRanges?: () => Promise<unknown>;
 }
 
 export interface Worker {
@@ -213,7 +220,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   // Daily: webhook deliveries and inquiry pushes (30 days), mails (90 days), old reset links,
   // inquiries the honeypot stopped (30 days), the 404 log and the
   // audit log (the `logs` section of the configuration, chapter 25: 90 and 365 days;
-  // docs/adr/0023); failed mirror objects are tried once more (docs/adr/0029).
+  // docs/adr/0023); failed mirror objects are tried once more (docs/adr/0029); the counts of
+  // crawler visits and 301 hits (400 days) and the single visits (30 days, docs/adr/0057).
   await jobs.work('cleanup', async () => {
     const webhookDeliveries = await cleanupWebhookDeliveries(db);
     const inquiryPushes = await cleanupInquiryWebhooks(db);
@@ -224,6 +232,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     const { logs } = await instanceSettings(db);
     const removed = await cleanupLogs(db, logs);
     const retried = await retryMirrorFailures(db, { daily: true });
+    // Also while the module is off: counts stay 400 days, single visits 30 (docs/adr/0057).
+    const crawlerData = await cleanupCrawlerData(db);
     log('info', 'cleaned up', {
       webhookDeliveries,
       inquiryPushes,
@@ -233,6 +243,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       notFoundLog: removed.notFound,
       auditLog: removed.audit,
       mirrorRetried: retried.objects + retried.deletions,
+      ...crawlerData,
     });
   });
   // The content scan of the insights dashboards (docs/adr/0056): daily at 03:00 of the site's
@@ -338,6 +349,25 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     const refresh = options.refreshRanges;
     void refresh();
     const timer = setInterval(() => void refresh(), RANGES_CHECK_MS);
+    timer.unref();
+    timers.push(timer);
+  }
+
+  // The address ranges the crawlers' operators publish (docs/adr/0057): once a day per file,
+  // looked at every hour, only while the dashboards are on (chapter 4, "任务停用"). Not awaited,
+  // like Cloudflare's ranges above.
+  if (options.refreshCrawlerRanges) {
+    const refresh = whileModuleActive(db, registry, 'insights', async () => {
+      await options.refreshCrawlerRanges?.();
+    });
+    const run = () =>
+      void refresh().catch((error: unknown) => {
+        log('error', 'could not look at the address ranges of the crawlers', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    run();
+    const timer = setInterval(run, CRAWLER_RANGES_CHECK_MS);
     timer.unref();
     timers.push(timer);
   }

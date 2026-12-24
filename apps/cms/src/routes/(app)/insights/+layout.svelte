@@ -38,8 +38,8 @@
   {/each}
 </nav>
 
-{#if current?.ranged}
-  <!-- One range for every panel below it (chapter 14). -->
+{#if current?.ranged && page.url.pathname === current.href}
+  <!-- One range for every panel below it (chapter 14); pages under a tab have none. -->
   <div class="mb-6 flex flex-wrap items-center gap-2 text-sm" data-range>
     <span class="text-muted-foreground" id="insights-range">{m.insights_range()}</span>
     <div class="inline-flex rounded-md border p-0.5" role="group" aria-labelledby="insights-range">

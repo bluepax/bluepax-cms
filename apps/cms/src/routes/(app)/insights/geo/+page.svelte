@@ -2,6 +2,7 @@
   import { panelsOf } from '#lib/insights.ts';
   import { m } from '#lib/paraglide/messages.js';
   import ContentReport from '../content-report.svelte';
+  import CrawlerReport from '../crawler-report.svelte';
   import Panel from '../panel.svelte';
   import type { PageProps } from './$types';
 
@@ -18,6 +19,12 @@
       <div class="xl:col-span-2">
         <Panel {panel}>
           <ContentReport report={data.content} panel="readiness" scan={form?.scan} />
+        </Panel>
+      </div>
+    {:else if panel.key === 'ai-crawlers'}
+      <div class="xl:col-span-2">
+        <Panel {panel}>
+          <CrawlerReport report={data.crawlers} visits={data.visits} list={data.crawlerList} />
         </Panel>
       </div>
     {:else}
