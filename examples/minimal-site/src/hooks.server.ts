@@ -110,7 +110,10 @@ export const handle: Handle = async ({ event, resolve }) => {
       request: event.request,
       url: event.url,
       status: response.status,
-      redirectHit: response.status === 301 && event.locals.redirectHit === true,
+      // Not by the response's status: for a link clicked inside the site SvelteKit asks for
+      // the page's data and the 301 travels in a 200 — the old internal link the dashboard
+      // is there to find (docs/adr/0062).
+      redirectHit: event.locals.redirectHit === true,
       getClientAddress: event.getClientAddress,
     });
   }

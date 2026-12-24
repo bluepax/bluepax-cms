@@ -996,23 +996,28 @@ export const eventSchema = z
       .max(1000)
       .nullish()
       .describe('`not_found`, `crawler_visit`: the `User-Agent` of the request'),
+    // The three fields 1.1 added are read leniently (docs/adr/0062): a value of the wrong kind
+    // counts as none, and each event is judged alone when it is recorded. A request is never
+    // refused for them, so one odd `crawler_visit` cannot take the 404 reports of its batch
+    // along, and a frontend written for 1.0 that sends fields of these names is still taken.
     status: z
-      .int()
-      .min(100)
-      .max(599)
+      .number()
       .nullish()
-      .describe('`crawler_visit`: the status code the frontend answered with'),
+      .catch(null)
+      .describe(
+        '`crawler_visit`: the status code the frontend answered with, an integer from 100 to 599; an event with another value is skipped',
+      ),
     ip: z
       .string()
-      .max(100)
       .nullish()
+      .catch(null)
       .describe(
-        '`crawler_visit`: the address the request came from, taken by the rule of `GET /network`; the CMS verifies the crawler with it',
+        '`crawler_visit`: the address the request came from, taken by the rule of `GET /network`; the CMS verifies the crawler with it. One address: anything else counts as none',
       ),
     at: z
       .string()
-      .max(40)
       .nullish()
+      .catch(null)
       .describe(
         '`crawler_visit`, `redirect_hit`: when it happened (ISO 8601); used when within the last 24 hours, else the time of the report',
       ),

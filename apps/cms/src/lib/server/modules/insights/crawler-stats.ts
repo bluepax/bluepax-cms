@@ -14,7 +14,7 @@ import { and, desc, eq, gte, lt, ne, sql, type SQL } from 'drizzle-orm';
 import { countedCrawlers, type CountedCrawler } from '../seo/crawlers.ts';
 import { crawlerVerifier, type CrawlerVerifier, type VerifyReason } from '../seo/crawler-verify.ts';
 import { utcDay } from '../seo/not-found.ts';
-import { normalizeRequestPath, normalizeSource } from '../seo/paths.ts';
+import { countablePath, normalizeRequestPath, normalizeSource } from '../seo/paths.ts';
 
 /** Days the daily counts of crawler visits and of 301 hits are kept (chapter 25; fixed). */
 export const COUNTS_KEEP_DAYS = 400;
@@ -61,6 +61,16 @@ function userAgentOf(value: string): string {
     .replace(/\p{Cc}/gu, ' ')
     .trim()
     .slice(0, MAX_USER_AGENT);
+}
+
+/**
+ * The rows of a many-row upsert in the order of their keys (docs/adr/0062). Two requests that
+ * report the same pages at the same moment each lock the rows they update; in the order the
+ * events arrived, one can hold `/a` and wait for `/b` while the other holds `/b` and waits
+ * for `/a`, and PostgreSQL ends one of them. In one order for everybody, they queue.
+ */
+function inKeyOrder<T>(rows: Map<string, T>): T[] {
+  return [...rows.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, row]) => row);
 }
 
 interface Visit {
@@ -129,7 +139,8 @@ export async function recordCrawlerVisits(
   const h = schema.crawlerHitsDaily;
   const v = schema.crawlerVisits;
   await db.transaction(async (tx) => {
-    for (const day of new Set(visits.map((visit) => visit.day))) {
+    // Days and rows in a fixed order: see `inKeyOrder`.
+    for (const day of [...new Set(visits.map((visit) => visit.day))].sort()) {
       const ofDay = visits.filter((visit) => visit.day === day);
       await countVisits(tx, day, ofDay);
       const start = new Date(`${day}T00:00:00Z`);
@@ -214,7 +225,7 @@ export async function recordCrawlerVisits(
     await tx
       .insert(h)
       .values(
-        [...counts.values()].map((entry) => ({
+        inKeyOrder(counts).map((entry) => ({
           day,
           crawler: entry.crawler,
           path: entry.path,
@@ -247,7 +258,7 @@ export async function recordRedirectHits(
   const hits: { day: string; path: string; at: Date }[] = [];
   for (const event of events) {
     const cut = event.path.search(/[?#]/);
-    const path = normalizeSource(cut === -1 ? event.path : event.path.slice(0, cut));
+    const path = countablePath(normalizeSource(cut === -1 ? event.path : event.path.slice(0, cut)));
     if (path === null) continue;
     const at = eventTime(event.at, now);
     hits.push({ day: utcDay(at), path, at });
@@ -281,7 +292,7 @@ export async function recordRedirectHits(
     await tx
       .insert(d)
       .values(
-        [...counts.values()].map((entry) => ({
+        inKeyOrder(counts).map((entry) => ({
           day: entry.day,
           path: entry.path,
           hits: entry.hits,
@@ -542,6 +553,9 @@ export async function redirectHitsHealth(
 }
 
 export const VISITS_PAGE_SIZE = 50;
+/** Pages of the list of visits, and the visits they hold: the latest 10,000 that match. */
+export const VISITS_PAGES = 200;
+export const VISITS_LISTED = VISITS_PAGES * VISITS_PAGE_SIZE;
 
 export interface CrawlerVisitRow {
   id: number;
@@ -564,36 +578,52 @@ export async function listCrawlerVisits(
   options: { page?: number; crawler?: string | null; verified?: boolean | null } = {},
 ): Promise<{
   items: CrawlerVisitRow[];
+  /** How many match, counted up to `VISITS_LISTED`. */
   total: number;
+  /** More match than the list goes to. */
+  more: boolean;
   page: number;
   pageSize: number;
   /** The crawlers that have visits, for the filter. */
   crawlers: string[];
 }> {
   const v = schema.crawlerVisits;
-  const page = Math.min(Math.max(Math.trunc(options.page ?? 1) || 1, 1), 10_000);
+  const page = Math.min(Math.max(Math.trunc(options.page ?? 1) || 1, 1), VISITS_PAGES);
   const where: SQL | undefined = and(
     options.crawler ? eq(v.crawler, options.crawler) : undefined,
     typeof options.verified === 'boolean' ? eq(v.verified, options.verified) : undefined,
   );
-  const [counted] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(v)
-    .where(where);
+  // The table holds up to 1.5 million rows (docs/adr/0062): nothing here reads all of them.
+  // The count stops one past what the list goes to.
+  const counted = await db.execute<{ n: number }>(
+    sql`select count(*)::int as n from (select 1 from ${v} ${where ? sql`where ${where}` : sql``} limit ${VISITS_LISTED + 1}) matched`,
+  );
+  const matched = counted.rows[0]?.n ?? 0;
   const items = await db
     .select()
     .from(v)
     .where(where)
-    .orderBy(desc(v.at), desc(v.id))
+    // As the indexes are sorted: `desc` alone means nulls first, which they cannot serve.
+    .orderBy(sql`${v.at} desc nulls last`, desc(v.id))
     .limit(VISITS_PAGE_SIZE)
     .offset((page - 1) * VISITS_PAGE_SIZE);
-  const crawlers = await db.selectDistinct({ crawler: v.crawler }).from(v).orderBy(v.crawler);
+  // The different names by hopping along the index, one look-up per name.
+  const crawlers = await db.execute<{ crawler: string }>(sql`
+    with recursive names as (
+      (select ${v.crawler} as crawler from ${v} order by ${v.crawler} limit 1)
+      union all
+      select (select ${v.crawler} from ${v} where ${v.crawler} > names.crawler
+              order by ${v.crawler} limit 1)
+      from names where names.crawler is not null
+    )
+    select crawler from names where crawler is not null`);
   return {
     items,
-    total: counted?.n ?? 0,
+    total: Math.min(matched, VISITS_LISTED),
+    more: matched > VISITS_LISTED,
     page,
     pageSize: VISITS_PAGE_SIZE,
-    crawlers: crawlers.map((row) => row.crawler),
+    crawlers: crawlers.rows.map((row) => row.crawler),
   };
 }
 

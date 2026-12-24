@@ -62,6 +62,20 @@ export interface Ranked {
   answers: number;
 }
 
+/**
+ * A run as the panel shows it: without what it cost. Whoever may view the dashboards reads
+ * this, and the money is for those who manage them (chapter 14) — they find a run's cost on
+ * the settings page.
+ */
+export type RunView = Omit<GeoRunState, 'costMicros'>;
+
+function runView(run: GeoRunState | null): RunView | null {
+  if (!run) return null;
+  const view: Partial<GeoRunState> = { ...run };
+  delete view.costMicros;
+  return view as RunView;
+}
+
 export interface CitationReport {
   days: InsightsRange;
   /** Engines that passed their test. */
@@ -71,8 +85,8 @@ export interface CitationReport {
   frequency: MonitoringFrequency;
   /** What keeps monitoring from running; null when it can. */
   problem: Readiness['problem'];
-  running: GeoRunState | null;
-  latest: GeoRunState | null;
+  running: RunView | null;
+  latest: RunView | null;
   trend: RunPoint[];
   totals: EngineTotals[];
   prompts: PromptStanding[];
@@ -216,8 +230,8 @@ export async function citationReport(
     seen,
     frequency: settings.insights.monitoring.frequency,
     problem: ready.problem,
-    running,
-    latest,
+    running: runView(running),
+    latest: runView(latest),
     trend: [...points.values()].slice(-GEO_LIMITS.chartRuns),
     totals: seen.map((engine) => {
       const sum = totals.get(engine)!;

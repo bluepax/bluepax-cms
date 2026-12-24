@@ -34,6 +34,9 @@
   function confirmRemove(event: MouseEvent) {
     if (!confirm(m.insights_google_remove_confirm())) event.preventDefault();
   }
+  function confirmBackfill(event: MouseEvent) {
+    if (!confirm(m.insights_sync_backfill_confirm())) event.preventDefault();
+  }
   function confirmProperty(event: MouseEvent) {
     const select = document.getElementById('gscProperty') as HTMLSelectElement | null;
     if (google.property && select && select.value !== google.property) {
@@ -165,12 +168,28 @@
               {m.insights_gsc_sync_running()}
             </p>
           {/if}
-          <form method="POST" action="?/gscSync" use:enhance={keepValues}>
-            <Button type="submit" variant="outline" disabled={!google.testedAt}>
-              {m.insights_gsc_sync_now()}
-            </Button>
-          </form>
-          <p class="text-muted-foreground text-xs">{m.insights_gsc_sync_hint()}</p>
+          <div class="flex flex-wrap gap-2">
+            <form method="POST" action="?/gscSync" use:enhance={keepValues}>
+              <Button type="submit" variant="outline" disabled={!google.testedAt}>
+                {m.insights_gsc_sync_now()}
+              </Button>
+            </form>
+            <form method="POST" action="?/gscBackfill" use:enhance={keepValues}>
+              <Button
+                type="submit"
+                variant="outline"
+                disabled={!google.testedAt}
+                onclick={confirmBackfill}
+                data-testid="gsc-backfill"
+              >
+                {m.insights_sync_backfill()}
+              </Button>
+            </form>
+          </div>
+          <p class="text-muted-foreground text-xs">
+            {m.insights_gsc_sync_hint()}
+            {m.insights_sync_backfill_hint()}
+          </p>
         </div>
       {/if}
     {/if}

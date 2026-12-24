@@ -73,6 +73,13 @@ async function writeGsc(db: Executor, value: StoredGsc): Promise<void> {
 const lock = (tx: Executor) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${SETTINGS_LOCK}))`);
 
+/**
+ * The lock every change of the Google settings takes. A sync takes it around each of its
+ * writes and looks at the property again under it, so what it writes never lands after
+ * another property was chosen (docs/adr/0062).
+ */
+export const holdGoogleSettings = (tx: Executor) => lock(tx);
+
 export type GscProblem =
   | `key_${KeyFileError}`
   | 'no_key'
@@ -262,9 +269,18 @@ export async function gscProperty(db: Executor): Promise<string | null> {
   return gsc.testedAt !== null ? gsc.property : null;
 }
 
+/** What a sync job carries: `backfill` asks for the full 90 days again. */
+export interface SyncJobData {
+  backfill?: boolean;
+}
+
 /** Hands a sync to the queue; false when one waits already. */
-export async function sendGscSync(db: Database, jobs: Pick<Jobs, 'send'>): Promise<boolean> {
-  const sent = (await jobs.send('gsc-sync', {}, { singletonKey: GSC_SYNC })) !== null;
+export async function sendGscSync(
+  db: Database,
+  jobs: Pick<Jobs, 'send'>,
+  data: SyncJobData = {},
+): Promise<boolean> {
+  const sent = (await jobs.send('gsc-sync', { ...data }, { singletonKey: GSC_SYNC })) !== null;
   if (sent) {
     const s = schema.dataSourceSyncs;
     await db
@@ -294,6 +310,28 @@ export async function requestGscSync(
   });
 }
 
+/**
+ * "Fetch the latest 90 days again" of the settings page (docs/adr/0062): a sync that asks for
+ * the whole backfill, for days an earlier sync left out. Audited; refused while a sync waits.
+ */
+export async function requestGscBackfill(
+  db: Database,
+  jobs: Pick<Jobs, 'send'>,
+  actor: Actor,
+): Promise<void> {
+  const property = await gscProperty(db);
+  if (!property) throw new GscError('not_configured');
+  if (!(await sendGscSync(db, jobs, { backfill: true }))) throw new GscError('sync_pending');
+  await audit(db, {
+    action: 'insights.gsc_backfill',
+    actorId: actor.id,
+    targetType: 'settings',
+    targetId: GSC_KEY,
+    details: { property, days: GSC_LIMITS.backfillDays },
+    ip: actor.ip,
+  });
+}
+
 /** What the latest successful sync covered (`data_source_syncs.details`). */
 export interface GscSyncDetails {
   property?: string;
@@ -301,6 +339,8 @@ export interface GscSyncDetails {
   country?: string;
   /** The latest day Google had final data for, `YYYY-MM-DD` in Pacific time. */
   dataThrough?: string | null;
+  /** The Pacific day this sync ran on: the next one asks for the days since. */
+  syncedDay?: string;
   /** Days whose rows this sync wrote. */
   days?: number;
   sitemaps?: number;

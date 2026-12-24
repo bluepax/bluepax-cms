@@ -5,6 +5,7 @@ import { DEFAULT_ROUTE_TEMPLATES } from '@bluepax/presets';
 import { describe, expect, it } from 'vitest';
 import {
   blockRefs,
+  isInnerLink,
   isShort,
   linkTarget,
   richTextRefs,
@@ -256,6 +257,53 @@ describe('linkTarget', () => {
     ]) {
       expect(kind(url), url).toBe('frontend');
     }
+  });
+
+  it('takes a file for the frontend’s whatever its name is written like', () => {
+    // A space, written `%20`, is in no address content answers at: still a file, not a 404.
+    for (const url of [
+      '/downloads/Product%20Sheet.pdf',
+      '/downloads/Product Sheet.pdf',
+      'https://www.example.com/files/a%09b.zip?v=2',
+    ]) {
+      expect(kind(url), url).toBe('frontend');
+    }
+    // Without an extension it stays what it was.
+    expect(kind('/en/no%20such%20page')).toBe('broken');
+    expect(kind('/en/%zz')).toBe('broken');
+  });
+
+  it('counts as an internal link only what leads to other content of the site', () => {
+    const linked = { ...map, home: '/en' };
+    const inner = (url: string, own: string) => isInnerLink(linkTarget(url, linked), own, linked);
+    expect(inner('/en/about', '/en/blog/guide')).toBe(true);
+    expect(inner('/en/blog', '/en/blog/guide')).toBe(true);
+    // Itself: directly, by an old address of its own, and the home page by `/`.
+    expect(inner('/en/about#team', '/en/about')).toBe(false);
+    expect(inner('/en/old', '/en/about')).toBe(false);
+    expect(inner('/en/old', '/en/blog/guide')).toBe(true);
+    expect(inner('/', '/en')).toBe(false);
+    expect(inner('/', '/en/about')).toBe(true);
+    // Files, broken links, other sites, and old addresses that leave the site.
+    expect(inner('/sitemap.xml', '/en/about')).toBe(false);
+    expect(inner('/uploads/2026/12/file.pdf', '/en/about')).toBe(false);
+    expect(inner('/en/nope', '/en/about')).toBe(false);
+    expect(inner('https://other.example/', '/en/about')).toBe(false);
+    const away = {
+      ...linked,
+      redirects: new Map([
+        ['/en/partner', { status: 301, to: 'https://other.example/x' }],
+        ['/en/old', { status: 301, to: '/en/about' }],
+        ['/en/older', { status: 301, to: '/en/old?x=1' }],
+        ['/en/file', { status: 301, to: '/downloads/sheet.pdf' }],
+      ]),
+    };
+    const from = (url: string) => isInnerLink(linkTarget(url, away), '/en/about', away);
+    expect(from('/en/partner')).toBe(false);
+    expect(from('/en/file')).toBe(false);
+    // An old address that leads to another old one is followed on: back to the page itself.
+    expect(from('/en/older')).toBe(false);
+    expect(isInnerLink(linkTarget('/en/older', away), '/en/blog/guide', away)).toBe(true);
   });
 
   it('reads a base URL with a path', () => {

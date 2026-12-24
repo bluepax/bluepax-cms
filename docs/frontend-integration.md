@@ -416,6 +416,9 @@ if (await crawlers.reporting()) queue(redirectHitEvent({ path: url.pathname }));
   addresses are kept for 30 days and shown to admins only; the daily counts carry none.
 - Count requests that reach your server. If a CDN caches HTML, cached answers are not counted.
 - Only hits of entries of the CMS's redirect table are counted; other paths are ignored.
+- Report a hit by what `resolveRoute()` answered, not by the status of your response. Frameworks
+  that load data for in-site navigation (SvelteKit's `__data.json`) hand the redirect to the browser
+  inside a 200, and a visitor following an old internal link is the hit most worth counting.
 
 > In the example: `src/routes/sitemap.xml/`, `src/routes/sitemaps/[file]/`,
 > `src/routes/robots.txt/`, `src/routes/llms.txt/`, `src/routes/[locale]/feed.xml/`,

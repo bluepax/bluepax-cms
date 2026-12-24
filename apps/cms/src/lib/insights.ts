@@ -101,13 +101,31 @@ export const GSC_LIMITS = {
   keepDays: 490,
   /** Rows a list of the search performance panel shows. */
   listed: 10,
-  /** Addresses inspected per sync. */
-  inspectionsPerSync: 200,
+  /** Addresses inspected per day of Google's Pacific time, however many syncs run. */
+  inspectionsPerDay: 200,
   /** Addresses that are not indexed, as listed on the panel. */
   notIndexedListed: 50,
   /** Hours without a successful sync after which the system status warns. */
   lateAfterHours: 60,
 } as const;
+
+/**
+ * How many days a sync asks for (docs/adr/0062): the days asked for again every time, and
+ * when the sync before this one is longer ago — the worker was down, the module was off, the
+ * credentials had gone — the days since, so that no day is left out; never more than the
+ * backfill. `covered` is the last day the sync before reached, null when there was none;
+ * `last` the last day of this one. A sync a day after the last asks for `refreshDays`.
+ */
+export function syncSpan(
+  covered: string | null | undefined,
+  last: string,
+  limits: { refreshDays: number; backfillDays: number },
+): number {
+  if (!covered) return limits.backfillDays;
+  const gap = Math.round((Date.parse(last) - Date.parse(covered)) / 86_400_000);
+  if (!Number.isFinite(gap)) return limits.backfillDays;
+  return Math.min(limits.backfillDays, Math.max(limits.refreshDays, gap + limits.refreshDays - 1));
+}
 
 /** What makes a query an opportunity (chapter 14, "机会词"). */
 export const OPPORTUNITY_RULES = {

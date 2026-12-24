@@ -6,10 +6,44 @@ import { generateKeyPairSync } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { E2E } from './config.ts';
 import { createFakeEngines } from './fake-engines.ts';
-import { createFakeGoogle, FAKE_GA4_PROPERTY } from './fake-google.ts';
+import { createFakeGoogle, FAKE_GA4_PROPERTY, FAKE_GA4_TIME_ZONE } from './fake-google.ts';
 import { logIn } from './login.ts';
 
 test.describe.configure({ mode: 'serial' });
+
+// The dashboards count by days of two fixed zones — UTC (crawler visits, 404s, the month of
+// the cost limit) and Google's Pacific time (Search Console) — and a test compares what it
+// stored with what a page shows a minute later. The instance starts nothing by the clock
+// (BLUEPAX_INSIGHTS_SCHEDULES=off) and the stand-in GA4 property lives where it is noon; what
+// is left is a test that would start right before one of these two midnights: it starts right
+// after it instead (docs/adr/0062).
+const MARGIN_MS = 5 * 60_000;
+export function untilPastMidnight(now = new Date()): number {
+  let wait = 0;
+  for (const timeZone of ['UTC', 'America/Los_Angeles']) {
+    const [hour, minute, second] = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hourCycle: 'h23',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+      .format(now)
+      .split(':')
+      .map(Number) as [number, number, number];
+    const left = 86_400_000 - (hour * 3600 + minute * 60 + second) * 1000;
+    if (left <= MARGIN_MS) wait = Math.max(wait, left + 2000);
+  }
+  return wait;
+}
+// Playwright wants the fixtures as a pattern, also when none is used.
+// eslint-disable-next-line no-empty-pattern
+test.beforeEach(async ({}, testInfo) => {
+  const wait = untilPastMidnight();
+  if (wait === 0) return;
+  testInfo.setTimeout(testInfo.timeout + wait);
+  await new Promise((resolve) => setTimeout(resolve, wait));
+});
 
 const post = (page: Page, action: string, form: Record<string, string>) =>
   page.request.post(action, {
@@ -367,6 +401,9 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
     // GPTBot's User-Agent from somebody else's address.
     expect(await visit('/en', { 'user-agent': GPTBOT, 'x-real-ip': '198.51.100.99' })).toBe(200);
     expect(await visit('/old-insights', browser)).toBe(301);
+    // A link clicked inside the site asks for the page's data: SvelteKit answers the redirect
+    // inside a 200, and the hit counts all the same (docs/adr/0062).
+    expect(await visit('/old-insights/__data.json', browser)).toBe(200);
 
     // The frontend sends its events in batches every ten seconds.
     await expect
@@ -412,7 +449,7 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
   // The hit of the 301 entry, in the technical health panel.
   await page.goto('/insights?days=7');
   const hits = page.locator('[data-health="redirect-hits"]');
-  await expect(hits.getByTestId('redirect-hits-summary')).toContainText('1 hits in this range');
+  await expect(hits.getByTestId('redirect-hits-summary')).toContainText('2 hits in this range');
   await expect(hits.locator('tbody tr').filter({ hasText: '/old-insights' })).toContainText(
     '→ /en',
   );
@@ -451,6 +488,15 @@ test('Search Console: the key, a property, a sync and the three panels', async (
   test.setTimeout(180_000);
   const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const google = createFakeGoogle({ site: E2E.site, publicKey: pair.publicKey });
+  // One address Google does not index, from the first check on: an address is inspected once
+  // a day, so a later sync of the same day would not find out (docs/adr/0062).
+  google.state.notIndexed.set(`${E2E.site}/en`, {
+    verdict: 'NEUTRAL',
+    coverageState: 'Excluded by ‘noindex’ tag',
+    robotsTxtState: 'ALLOWED',
+    indexingState: 'BLOCKED_BY_META_TAG',
+    pageFetchState: 'SUCCESSFUL',
+  });
   await new Promise<void>((resolve) =>
     google.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
   );
@@ -570,7 +616,9 @@ test('Search Console: the key, a property, a sync and the three panels', async (
     );
     const indexing = page.locator('[data-panel="indexing"]');
     await expect(indexing.locator('[data-count="indexed"]')).not.toContainText(/^\s*\D*0\s*$/);
-    await expect(indexing.locator('[data-count="not-indexed"]')).toContainText('0');
+    await expect(indexing.locator('[data-count="not-indexed"]')).toContainText('1');
+    await expect(indexing.locator('tr[data-reason="noindex"]')).toContainText('1');
+    await expect(indexing.locator('[data-not-indexed="/en"]')).toBeVisible();
     await expect(indexing.locator('[data-count="unchecked"]')).toContainText('0');
     await expect(indexing.locator('[data-sitemap]')).toHaveCount(1);
     await expect(indexing.locator('[data-sitemap]')).toContainText(`${E2E.site}/sitemap.xml`);
@@ -609,14 +657,9 @@ test('Search Console: the key, a property, a sync and the three panels', async (
     await expect(search.locator('[data-gsc-standing="failed"]')).toBeVisible();
     await expect(search.locator('[data-gsc-list="queries"] tbody tr').first()).toBeVisible();
 
+    // The next sync of the same day succeeds again, and inspects no address a second time.
     google.state.denied = false;
-    google.state.notIndexed.set(`${E2E.site}/en`, {
-      verdict: 'NEUTRAL',
-      coverageState: 'Excluded by ‘noindex’ tag',
-      robotsTxtState: 'ALLOWED',
-      indexingState: 'BLOCKED_BY_META_TAG',
-      pageFetchState: 'SUCCESSFUL',
-    });
+    const inspected = google.state.requests.inspect;
     await page.goto('/insights/settings');
     await gsc.getByRole('button', { name: 'Sync now' }).click();
     await expect(page.getByRole('status').first()).toBeVisible();
@@ -624,9 +667,9 @@ test('Search Console: the key, a property, a sync and the three panels', async (
     await expect(page.getByTestId('gsc-sync-error')).toHaveCount(0);
     await page.goto('/about');
     await expect(sources).not.toContainText('failed');
+    expect(google.state.requests.inspect).toBe(inspected);
     await page.goto('/insights');
     await expect(indexing.locator('[data-count="not-indexed"]')).toContainText('1');
-    await expect(indexing.locator('tr[data-reason="noindex"]')).toContainText('1');
     await expect(indexing.locator('[data-not-indexed="/en"]')).toBeVisible();
 
     // Both steps are in the audit log, without the key.
@@ -735,7 +778,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     expect(dialogs).toHaveLength(1);
     await ga4.getByRole('button', { name: 'Test connection' }).click();
     await expect(notice('The first sync has started')).toBeVisible();
-    await expect(page.getByTestId('ga4-sync-state')).toContainText('Asia/Shanghai');
+    await expect(page.getByTestId('ga4-sync-state')).toContainText(FAKE_GA4_TIME_ZONE);
     await synced();
     await expect(page.getByTestId('ga4-last-success')).not.toHaveText('None yet');
     await expect(page.getByTestId('ga4-sync-error')).toHaveCount(0);
@@ -774,7 +817,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
       'href',
       /^\/posts\/[0-9a-f-]+\?locale=en$/,
     );
-    await expect(traffic.locator('[data-ga4-standing="ok"]')).toContainText('Asia/Shanghai');
+    await expect(traffic.locator('[data-ga4-standing="ok"]')).toContainText(FAKE_GA4_TIME_ZONE);
     await page.goto('/insights?days=7');
     await expect(traffic.locator('[data-total="sessions"]')).toContainText('1,200');
 

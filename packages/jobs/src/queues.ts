@@ -56,12 +56,13 @@ export interface JobData {
    * A sync of Google Search Console for the insights dashboards (docs/adr/0058): the daily one
    * or one an admin asked for; it reads the credentials and the property when it runs.
    */
-  'gsc-sync': Record<string, never>;
+  /** `backfill` asks for the full 90 days again (docs/adr/0062). */
+  'gsc-sync': { backfill?: boolean };
   /**
    * A sync of GA4 for the insights dashboards (docs/adr/0059): the daily one or one an admin
    * asked for; it reads the credentials and the property when it runs.
    */
-  'ga4-sync': Record<string, never>;
+  'ga4-sync': { backfill?: boolean };
   /**
    * Citation monitoring of the insights dashboards (docs/adr/0060): the run an admin asked
    * for (`runId`), or — the daily job, which names none — a look whether one is due.

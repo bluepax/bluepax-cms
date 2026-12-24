@@ -36,6 +36,11 @@ TO_ALPHA2.set('XKK', 'XK');
 
 /** What a country Search Console could not place is stored as. */
 export const UNKNOWN_COUNTRY = 'ZZ';
+/**
+ * Codes a row can carry that are not in the list of countries: the unknown one, and Kosovo's
+ * user-assigned code. A panel can be asked for them too.
+ */
+export const OTHER_COUNTRIES: readonly string[] = [UNKNOWN_COUNTRY, 'XK'];
 
 /** The alpha-3 code Search Console filters by, in lower case; null for a code it has none for. */
 export function googleCountry(alpha2: string): string | null {

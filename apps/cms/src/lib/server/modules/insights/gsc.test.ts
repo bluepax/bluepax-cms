@@ -23,7 +23,7 @@ import { createLocalDriver, type StorageDriver } from '@bluepax/storage';
 import { eq, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { GSC_LIMITS } from '#lib/insights.ts';
+import { GSC_LIMITS, syncSpan } from '#lib/insights.ts';
 import { daysBefore } from '../../dashboard.ts';
 import { deliveryContext } from '../../delivery/context.ts';
 import { sitemapAddresses } from '../../delivery/seo-data.ts';
@@ -42,13 +42,20 @@ import {
   searchPerformance,
   searchSummary,
 } from './gsc-report.ts';
-import { cleanupGscData, GscSyncFailed, inspectionOrder, runGscSync } from './gsc-sync.ts';
+import {
+  cleanupGscData,
+  dueInspections,
+  GscSyncFailed,
+  inspectionOrder,
+  runGscSync,
+} from './gsc-sync.ts';
 import {
   chooseGscProperty,
   GSC_SOURCE,
   GscError,
   gscSettings,
   removeGoogleKey,
+  requestGscBackfill,
   requestGscSync,
   saveGoogleKey,
   testGsc,
@@ -62,7 +69,7 @@ import {
   parseServiceAccountKey,
   signedAssertion,
 } from './google.ts';
-import { dataSourcesCheck } from './sources.ts';
+import { dataSourcesCheck, syncAfterSwitchingOn } from './sources.ts';
 
 const baseUrl = process.env.TEST_DATABASE_URL;
 const migrations = fileURLToPath(
@@ -92,8 +99,10 @@ const KEY_FILE = JSON.stringify({
 
 /** What stands in for Google: answers by path, counts what it was asked. */
 class FakeGoogle {
-  calls: { path: string; body: Record<string, unknown> | null }[] = [];
+  calls: { path: string; raw: string; body: Record<string, unknown> | null }[] = [];
   tokens = 0;
+  /** The scope each token was asked for, by token. */
+  scopes = new Map<string, string>();
   /** A status to answer with instead, by the start of the path. */
   failures = new Map<string, { status: number; body?: unknown }>();
   sites = [
@@ -105,6 +114,11 @@ class FakeGoogle {
   page = 'https://www.example.com/en/about';
   inspections = new Map<string, Record<string, unknown>>();
   inspected: string[] = [];
+  /** The latest day Google has final data for. */
+  final = FINAL;
+  /** Called before every answer about search data: a test changes settings mid-sync here. */
+  beforeSearch: ((call: number) => Promise<void>) | null = null;
+  searches = 0;
 
   fetch: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -121,18 +135,41 @@ class FakeGoogle {
         .update(`${header}.${claims}`)
         .verify(pair.publicKey, Buffer.from(signature ?? '', 'base64url'));
       if (!valid) return Response.json({ error: 'invalid_grant' }, { status: 400 });
+      const asked = JSON.parse(Buffer.from(claims ?? '', 'base64url').toString('utf8')) as {
+        scope: string;
+        aud: string;
+      };
+      // Made out to Google's token endpoint, whatever stands in for it.
+      if (asked.aud !== 'https://oauth2.googleapis.com/token') {
+        return Response.json({ error: 'invalid_grant' }, { status: 400 });
+      }
+      this.scopes.set(`token-${this.tokens}`, asked.scope);
       return Response.json({ access_token: `token-${this.tokens}`, expires_in: 3600 });
     }
-    if (
-      init?.headers &&
-      !String(new Headers(init.headers).get('authorization')).startsWith('Bearer token-')
-    ) {
+    const bearer = String(new Headers(init?.headers).get('authorization'));
+    if (init?.headers && !bearer.startsWith('Bearer token-')) {
       return Response.json({ error: { status: 'UNAUTHENTICATED' } }, { status: 401 });
     }
+    // Like Google: a token is good for the scope it was asked for, and Search Console wants
+    // its own (docs/adr/0062).
+    if (
+      init?.headers &&
+      this.scopes.get(bearer.slice('Bearer '.length)) !== GOOGLE_SCOPES.searchConsole
+    ) {
+      return Response.json({ error: { status: 'PERMISSION_DENIED' } }, { status: 403 });
+    }
+    // A property is one segment of the path: unencoded, Google answers 404.
+    if (/\/sites\/[^/]*:\/\//.test(url.pathname)) {
+      return Response.json({ error: { status: 'NOT_FOUND' } }, { status: 404 });
+    }
     const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
-    this.calls.push({ path, body });
+    this.calls.push({ path, raw: url.pathname, body });
     if (path === '/webmasters/v3/sites') return Response.json({ siteEntry: this.sites });
-    if (path.endsWith('/searchAnalytics/query')) return Response.json({ rows: this.rows(body!) });
+    if (path.endsWith('/searchAnalytics/query')) {
+      this.searches += 1;
+      await this.beforeSearch?.(this.searches);
+      return Response.json({ rows: this.rows(body!) });
+    }
     if (path.endsWith('/sitemaps')) {
       return Response.json({
         sitemap: [
@@ -186,7 +223,7 @@ class FakeGoogle {
     const key = dimensions.join(',');
     if (key === 'date') {
       const days: string[] = [];
-      for (let day = end > FINAL ? FINAL : end; day >= start; day = daysBefore(day, 1)) {
+      for (let day = end > this.final ? this.final : end; day >= start; day = daysBefore(day, 1)) {
         days.unshift(day);
       }
       return days.map((day) => row([day], 18, 360, 6));
@@ -199,7 +236,7 @@ class FakeGoogle {
       ];
     }
     // A single day past the final data has nothing.
-    if (start > FINAL) return [];
+    if (start > this.final) return [];
     if (key === 'country,device') {
       return [
         row(['usa', 'DESKTOP'], 10, 200, 4),
@@ -437,11 +474,61 @@ describe('what the panels work out', () => {
     ).toEqual(['/home', '/new-fresh', '/new-old', '/checked-long-ago', '/checked-recently']);
   });
 
+  it('asks for the days since the sync before, between the refresh and the backfill', () => {
+    const limits = { refreshDays: 10, backfillDays: 90 };
+    // No sync before: everything.
+    expect(syncSpan(null, '2026-12-24', limits)).toBe(90);
+    // The same day again, the next day: the usual ten.
+    expect(syncSpan('2026-12-24', '2026-12-24', limits)).toBe(10);
+    expect(syncSpan('2026-12-23', '2026-12-24', limits)).toBe(10);
+    // A long weekend, three weeks: the days missed and the ones to refresh.
+    expect(syncSpan('2026-12-20', '2026-12-24', limits)).toBe(13);
+    expect(syncSpan('2026-12-03', '2026-12-24', limits)).toBe(30);
+    // Half a year: no more than the backfill.
+    expect(syncSpan('2026-06-01', '2026-12-24', limits)).toBe(90);
+    // A clock that went backwards, a day that is none.
+    expect(syncSpan('2026-12-30', '2026-12-24', limits)).toBe(10);
+    expect(syncSpan('never', '2026-12-24', limits)).toBe(90);
+    expect(syncSpan('2026-12-22', '2026-12-24', { refreshDays: 3, backfillDays: 90 })).toBe(4);
+  });
+
+  it('inspects at most 200 addresses a Pacific day, however many syncs run', () => {
+    const today = '2026-12-24';
+    // 03:00 Pacific on the 24th, and 23:00 Pacific on the 23rd.
+    const thisMorning = new Date('2026-12-24T11:00:00Z');
+    const lastNight = new Date('2026-12-24T07:00:00Z');
+    const row = (n: number, inspectedAt: Date | null) => ({
+      url: `https://www.example.com/p${String(n).padStart(3, '0')}`,
+      home: false,
+      inspectedAt,
+      modifiedAt: null,
+    });
+    const fresh = Array.from({ length: 250 }, (_, n) => row(n, null));
+    expect(dueInspections(fresh, today)).toHaveLength(GSC_LIMITS.inspectionsPerDay);
+    // A second sync of the day gets what the first left of the 200.
+    const afterFirst = fresh.map((entry, n) => (n < 150 ? row(n, thisMorning) : entry));
+    const second = dueInspections(afterFirst, today);
+    expect(second).toHaveLength(50);
+    expect(second.every((entry) => entry.inspectedAt === null)).toBe(true);
+    // The day's 200 are used up: nothing more, the home page included.
+    const usedUp = fresh.map((entry, n) => (n < 200 ? row(n, thisMorning) : entry));
+    expect(dueInspections([...usedUp, { ...row(999, thisMorning), home: true }], today)).toEqual(
+      [],
+    );
+    // What was inspected yesterday evening (Pacific) is due again today.
+    expect(dueInspections([row(1, lastNight), row(2, thisMorning)], today)).toEqual([
+      row(1, lastNight),
+    ]);
+  });
+
   it('recognises a brand term in a query whatever the case', () => {
     expect(namesBrand('ACME pumps price', ['Acme'])).toBe(true);
     expect(namesBrand('艾克米水泵', ['艾克米'])).toBe(true);
     expect(namesBrand('industrial valve', ['Acme', ' '])).toBe(false);
     expect(namesBrand('industrial valve', [])).toBe(false);
+    // A whole word, as in citation monitoring: another word that starts alike is not the brand.
+    expect(namesBrand('acmeology course', ['Acme'])).toBe(false);
+    expect(namesBrand('ａｃｍｅ pumps', ['Acme'])).toBe(true);
   });
 });
 
@@ -709,6 +796,14 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     expect(google.asked('/searchAnalytics/query')[0]!.path).toBe(
       '/webmasters/v3/sites/https://www.example.com//searchAnalytics/query',
     );
+    // On the wire the property is one encoded segment of the path.
+    expect(google.asked('/searchAnalytics/query')[0]!.raw).toBe(
+      '/webmasters/v3/sites/https%3A%2F%2Fwww.example.com%2F/searchAnalytics/query',
+    );
+    expect(google.asked('/sitemaps')[0]!.raw).toBe(
+      '/webmasters/v3/sites/https%3A%2F%2Fwww.example.com%2F/sitemaps',
+    );
+    expect([...google.scopes.values()]).toEqual([GOOGLE_SCOPES.searchConsole]);
     // One token serves the whole sync: the connection test already fetched it.
     expect(google.tokens).toBe(1);
     expect(await count(schema.gscDaily)).toBe(finalDays * 4);
@@ -1045,6 +1140,8 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     const kept = await searchPerformance(db, { days: 28, country: '', now: NOW });
     expect(kept.totals.clicks).toBe(25 * 18);
     expect(kept.standing.configured).toBe(false);
+    // The sync's record is gone; the data itself says how far it reaches.
+    expect(kept.standing.dataThrough).toBe(FINAL);
     expect(await sync()).toEqual({ status: 'skipped' });
 
     // Another property is another site: its data starts empty.
@@ -1103,5 +1200,194 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
       expect(await count(table)).toBe(1);
     }
     expect(GSC_SOURCE).toBe('gsc');
+  });
+  it('picks up where the sync before stopped, up to 90 days back', async () => {
+    await setUp();
+    await sync();
+    const asked = async (now: Date, final: string, backfill = false) => {
+      google.calls = [];
+      google.final = final;
+      const result = await runGscSync({
+        db,
+        encryptionKey,
+        endpoints,
+        registry,
+        storage,
+        origin: 'https://cms.example.com',
+        fetch: google.fetch,
+        now,
+        backfill,
+      });
+      expect(result.status).toBe('done');
+      return google.asked('/searchAnalytics/query')[0]!.body as { startDate: string };
+    };
+    // The worker was down for three weeks: the days in between are asked for, not just ten.
+    const later = new Date(NOW.getTime() + 21 * 24 * 3600_000);
+    const laterDay = daysBefore(TODAY, -21);
+    const first = await asked(later, daysBefore(laterDay, 3));
+    expect(first).toMatchObject({ startDate: daysBefore(laterDay, 29), endDate: laterDay });
+    expect(first.startDate <= TODAY).toBe(true);
+    // No day between the two syncs is missing.
+    const days = (
+      await db
+        .selectDistinct({ day: schema.gscDaily.day })
+        .from(schema.gscDaily)
+        .orderBy(schema.gscDaily.day)
+    ).map((row) => row.day);
+    expect(days.at(-1)).toBe(daysBefore(laterDay, 3));
+    for (let i = 1; i < days.length; i += 1) expect(daysBefore(days[i]!, 1)).toBe(days[i - 1]);
+    // The day after: ten days again.
+    const next = daysBefore(laterDay, -1);
+    expect(
+      await asked(new Date(later.getTime() + 24 * 3600_000), daysBefore(next, 3)),
+    ).toMatchObject({ startDate: daysBefore(next, GSC_LIMITS.refreshDays - 1) });
+    // Half a year without a sync: no more than the backfill.
+    const muchLater = new Date(NOW.getTime() + 200 * 24 * 3600_000);
+    const muchLaterDay = daysBefore(TODAY, -200);
+    expect(await asked(muchLater, daysBefore(muchLaterDay, 3))).toMatchObject({
+      startDate: daysBefore(muchLaterDay, GSC_LIMITS.backfillDays - 1),
+    });
+    // "Fetch the latest 90 days again" does so whatever the sync before covered.
+    expect(await asked(muchLater, daysBefore(muchLaterDay, 3))).toMatchObject({
+      startDate: daysBefore(muchLaterDay, GSC_LIMITS.refreshDays - 1),
+    });
+    expect(await asked(muchLater, daysBefore(muchLaterDay, 3), true)).toMatchObject({
+      startDate: daysBefore(muchLaterDay, GSC_LIMITS.backfillDays - 1),
+    });
+  });
+
+  it('hands the backfill to the queue for admins, audited, and not twice', async () => {
+    const sent: unknown[] = [];
+    const queue = {
+      refuse: false,
+      send: async (_name: string, data: unknown) => {
+        if (queue.refuse) return null;
+        sent.push(data);
+        return 'job';
+      },
+    };
+    await expect(requestGscBackfill(db, queue, admin)).rejects.toMatchObject({
+      code: 'not_configured',
+    });
+    await setUp();
+    await db.delete(schema.auditLog);
+    await requestGscBackfill(db, queue, admin);
+    expect(sent).toEqual([{ backfill: true }]);
+    expect(await audits()).toEqual(['insights.gsc_backfill']);
+    queue.refuse = true;
+    await expect(requestGscBackfill(db, queue, admin)).rejects.toMatchObject({
+      code: 'sync_pending',
+    });
+    expect(await audits()).toEqual(['insights.gsc_backfill']);
+    // Switching the dashboards on again syncs what is set up, and only that.
+    queue.refuse = false;
+    sent.length = 0;
+    expect(await syncAfterSwitchingOn(db, queue)).toEqual({ gsc: true, ga4: false });
+    expect(sent).toEqual([{}]);
+    await removeGoogleKey(db, admin);
+    expect(await syncAfterSwitchingOn(db, queue)).toEqual({ gsc: false, ga4: false });
+    expect(sent).toEqual([{}]);
+  });
+
+  it('writes nothing more once another property is chosen during the sync', async () => {
+    await setUp();
+    const other = 'sc-domain:example.org';
+    // Ten days are stored when the admin finds the mistake and chooses the other property.
+    google.beforeSearch = async (call) => {
+      if (call === 1 + 10 * 3 + 1) await chooseGscProperty(db, other, admin);
+    };
+    const result = await sync();
+    expect(result).toEqual({ status: 'superseded' });
+    // Nothing of the first property is left, and the state is the new choice's own.
+    for (const table of [
+      schema.gscDaily,
+      schema.gscQueriesDaily,
+      schema.gscPagesDaily,
+      schema.gscQueryPages,
+      schema.gscSitemaps,
+      schema.gscInspections,
+    ]) {
+      expect(await count(table)).toBe(0);
+    }
+    const [state] = await db.select().from(s);
+    expect(state).toMatchObject({
+      status: 'idle',
+      lastSuccessAt: null,
+      lastAttemptAt: null,
+      error: null,
+      details: {},
+    });
+    // It stopped asking soon after, too.
+    expect(google.searches).toBeLessThan(1 + 12 * 3);
+
+    // The same while addresses are inspected: the old property's verdicts are not written.
+    google.beforeSearch = null;
+    await chooseGscProperty(db, PROPERTY, admin);
+    const inspect = google.fetch;
+    let inspections = 0;
+    const result2 = await runGscSync({
+      db,
+      encryptionKey,
+      endpoints,
+      registry,
+      storage,
+      origin: 'https://cms.example.com',
+      now: NOW,
+      fetch: async (input, init) => {
+        if (String(input).includes('index:inspect')) {
+          inspections += 1;
+          if (inspections === 1) await chooseGscProperty(db, other, admin);
+        }
+        return inspect(input, init);
+      },
+    });
+    expect(result2).toEqual({ status: 'superseded' });
+    expect(inspections).toBe(1);
+    expect(await count(schema.gscInspections)).toBe(0);
+    expect(await count(schema.gscDaily)).toBe(0);
+    expect((await db.select().from(s))[0]).toMatchObject({ lastSuccessAt: null, details: {} });
+
+    // A failure of the sync nobody wants any more is not the new property's failure.
+    await chooseGscProperty(db, PROPERTY, admin);
+    google.searches = 0;
+    google.beforeSearch = async (call) => {
+      if (call === 5) {
+        await chooseGscProperty(db, other, admin);
+        google.failures.set('/webmasters/v3/sites/', { status: 500 });
+      }
+    };
+    expect(await sync()).toEqual({ status: 'superseded' });
+    google.failures.clear();
+    expect((await db.select().from(s))[0]).toMatchObject({ error: null, lastAttemptAt: null });
+  });
+
+  it('starts over when the default country changes during the sync', async () => {
+    await setUp();
+    google.beforeSearch = async (call) => {
+      if (call === 1 + 5 * 3 + 1) await setCountry('US');
+    };
+    const result = await sync();
+    const finalDays = GSC_LIMITS.backfillDays - 3;
+    expect(result).toMatchObject({ status: 'done', details: { country: 'US', days: finalDays } });
+    // Every day has the country's rows: none is left from the first attempt.
+    expect(await count(schema.gscQueriesDaily)).toBe(finalDays * 6);
+    expect(await count(schema.gscPagesDaily)).toBe(finalDays * 3);
+  });
+
+  it('does not inspect an address twice a day, whatever the number of syncs', async () => {
+    await setUp();
+    await sync();
+    const first = google.inspected.length;
+    expect(first).toBeGreaterThan(0);
+    // "Sync now" again the same day, and a retry: nothing is inspected again.
+    expect(await sync()).toMatchObject({ status: 'done', details: { inspected: 0 } });
+    expect(await sync(new Date(NOW.getTime() + 3 * 3600_000))).toMatchObject({
+      details: { inspected: 0, inspection: 'ok' },
+    });
+    expect(google.inspected).toHaveLength(first);
+    // The next Pacific day they have their turn again.
+    expect(await sync(new Date(NOW.getTime() + 24 * 3600_000))).toMatchObject({
+      details: { inspected: first },
+    });
   });
 });

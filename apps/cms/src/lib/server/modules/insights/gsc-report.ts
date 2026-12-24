@@ -6,6 +6,7 @@ import type { InsightsRange } from '@bluepax/presets';
 import { and, asc, desc, eq, gte, sql, type SQL } from 'drizzle-orm';
 import { GSC_LIMITS, INDEX_REASONS, OPPORTUNITY_RULES, type IndexReason } from '#lib/insights.ts';
 import { daysBefore, zonedDay } from '../../dashboard.ts';
+import { mentionedTerms } from './geo-judge.ts';
 import { GSC_TIME_ZONE, gscProperty, gscSyncState, type GscSyncState } from './gsc.ts';
 
 /** Where a panel's data stands, for the note under it and for the empty state. */
@@ -21,13 +22,26 @@ export interface GscStanding {
 
 export async function gscStanding(db: Database, now = new Date()): Promise<GscStanding> {
   const [property, state] = await Promise.all([gscProperty(db), gscSyncState(db, now)]);
-  return standingOf(property !== null, state);
+  return standingOf(db, property !== null, state);
 }
 
-function standingOf(configured: boolean, state: GscSyncState | null): GscStanding {
+async function standingOf(
+  db: Database,
+  configured: boolean,
+  state: GscSyncState | null,
+): Promise<GscStanding> {
+  // Once the key or the property is gone, the sync's own record is too: the data says how far
+  // it reaches, as with GA4 (docs/adr/0062).
+  let dataThrough = state?.details.dataThrough ?? null;
+  if (dataThrough === null) {
+    const [last] = await db
+      .select({ day: sql<string | null>`max(${schema.gscDaily.day})` })
+      .from(schema.gscDaily);
+    dataThrough = last?.day ?? null;
+  }
   return {
     configured,
-    dataThrough: state?.details.dataThrough ?? null,
+    dataThrough,
     lastSuccessAt: state?.lastSuccessAt ?? null,
     error: state?.error ?? null,
   };
@@ -176,7 +190,7 @@ export async function searchPerformance(
     languages = foundLanguages.map((row) => ({ locale: row.locale, ...metricsOf(row) }));
   }
   return {
-    standing: standingOf(property !== null, state),
+    standing: await standingOf(db, property !== null, state),
     country: input.country,
     countries: byCountry.map((row) => row.country).sort(),
     totals: metricsOf(total),
@@ -223,7 +237,7 @@ export async function searchSummary(db: Database, input: SearchInput): Promise<S
   ]);
   const found = row ?? { clicks: 0, impressions: 0, positionSum: 0, days: 0 };
   return {
-    standing: standingOf(property !== null, state),
+    standing: await standingOf(db, property !== null, state),
     country: input.country,
     hasData: found.days > 0,
     totals: metricsOf(found),
@@ -246,13 +260,13 @@ export interface Opportunities {
   listed: Opportunity[];
 }
 
-/** Whether a query names the brand: it contains a brand term, whatever the case. */
+/**
+ * Whether a query names the brand: by the rule citation monitoring finds a brand term in an
+ * answer with — whatever the case or width, as a whole word where the script has spaces, so
+ * "Acme" is not found in "acmeology" (docs/adr/0062).
+ */
 export function namesBrand(query: string, brandTerms: readonly string[]): boolean {
-  const text = query.toLocaleLowerCase();
-  return brandTerms.some((term) => {
-    const needle = term.trim().toLocaleLowerCase();
-    return needle !== '' && text.includes(needle);
-  });
+  return mentionedTerms(query, brandTerms).length > 0;
 }
 
 /**
@@ -266,7 +280,7 @@ export async function opportunities(
   const now = input.now ?? new Date();
   const { first } = rangeOf(input.days, now);
   const [property, state] = await Promise.all([gscProperty(db), gscSyncState(db, now)]);
-  const standing = standingOf(property !== null, state);
+  const standing = await standingOf(db, property !== null, state);
   const minImpressions =
     input.days === 7 ? OPPORTUNITY_RULES.minImpressionsWeek : OPPORTUNITY_RULES.minImpressions;
   const scope = scopeOf(input.country, state);
@@ -432,7 +446,7 @@ export async function indexingReport(db: Database, now = new Date()): Promise<In
   const judged = others.map((row) => ({ row, reason: indexReason(row) ?? 'other' }));
   const inspection = state?.details.inspection;
   return {
-    standing: standingOf(property !== null, state),
+    standing: await standingOf(db, property !== null, state),
     sitemaps,
     addresses: counts?.addresses ?? 0,
     indexed: counts?.indexed ?? 0,

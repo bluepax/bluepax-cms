@@ -45,7 +45,7 @@
         {/each}
       </dl>
       <p class="text-muted-foreground text-xs">
-        {m.insights_gsc_index_about({ perDay: String(GSC_LIMITS.inspectionsPerSync) })}
+        {m.insights_gsc_index_about({ perDay: String(GSC_LIMITS.inspectionsPerDay) })}
       </p>
       {#if report.inspection && problems[report.inspection]}
         <p class="text-sm" role="status" data-testid="inspection-problem">

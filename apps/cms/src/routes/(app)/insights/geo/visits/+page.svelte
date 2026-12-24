@@ -120,7 +120,9 @@
       </div>
       <div class="flex flex-wrap items-center justify-between gap-3 text-sm">
         <span class="text-muted-foreground">
-          {m.insights_visits_count({ count: String(data.list.total) })}
+          {m.insights_visits_count({
+            count: `${data.list.total}${data.list.more ? '+' : ''}`,
+          })}
         </span>
         {#if lastPage > 1}
           <div class="flex items-center gap-2">

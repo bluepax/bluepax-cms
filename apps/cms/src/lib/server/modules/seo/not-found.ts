@@ -6,7 +6,7 @@
 import { schema, type Database, type Executor } from '@bluepax/db';
 import { and, desc, eq, gte, lt, ne, sql, type SQL } from 'drizzle-orm';
 import { escapeLike } from '../../content/status.ts';
-import { normalizeSource } from './paths.ts';
+import { countablePath, normalizeSource } from './paths.ts';
 
 export const MAX_PATHS_PER_DAY = 10_000;
 /** The row of a day that counts the reports past its limit of paths. */
@@ -45,7 +45,7 @@ function userAgentOf(value: string | null | undefined): string | null {
 /** A reported path in the normal form of the redirect table, without query or fragment. */
 export function notFoundPath(value: string): string | null {
   const cut = value.search(/[?#]/);
-  return normalizeSource(cut === -1 ? value : value.slice(0, cut));
+  return countablePath(normalizeSource(cut === -1 ? value : value.slice(0, cut)));
 }
 
 /**

@@ -208,6 +208,24 @@ export async function syncScanSchedule(
 // ---------------------------------------------------------------------------------------------
 // Reading
 
+/**
+ * Whether a scan is waiting or running now, by the newest scan alone: what a panel asks while
+ * it waits for one, so the whole dashboard is not read again every two seconds
+ * (docs/adr/0062). The same rule as `contentReport`'s `running`.
+ */
+export async function scanRunning(db: Database, now = new Date()): Promise<boolean> {
+  const [newest] = await db
+    .select({ status: s.status, updatedAt: s.updatedAt })
+    .from(s)
+    .orderBy(desc(s.createdAt), desc(s.id))
+    .limit(1);
+  return (
+    !!newest &&
+    (newest.status === 'queued' || newest.status === 'running') &&
+    now.getTime() - newest.updatedAt.getTime() <= SCAN_STALE_MS
+  );
+}
+
 export type ContentPanel = 'audit' | 'readiness';
 
 const PANEL_CATEGORIES: Record<ContentPanel, readonly ContentCategory[]> = {

@@ -56,7 +56,7 @@ import {
   requestGeoRun,
   runGeoMonitor,
 } from './geo-run.ts';
-import { dropReservations, fits, monthOf, monthSpend, reserve, settle } from './geo-spend.ts';
+import { closeReservations, fits, monthOf, monthSpend, reserve, settle } from './geo-spend.ts';
 import {
   activeEngines,
   GEO_KEY,
@@ -578,9 +578,19 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
     gemini: standIn('gemini'),
   };
   const services = { encryptionKey, endpoints, adapters };
+  /** What the run is told about the module switch. */
+  let moduleOn: boolean;
   const run = (data: { runId?: string } = {}, now = new Date()) =>
     runGeoMonitor(
-      { db, encryptionKey, endpoints, adapters, now: () => now, wait: async () => {} },
+      {
+        db,
+        encryptionKey,
+        endpoints,
+        adapters,
+        now: () => now,
+        wait: async () => {},
+        moduleActive: async () => moduleOn,
+      },
       data,
     );
   const engine = async (key: GeoEngineKey, prices: Partial<Record<string, string>> = {}) => {
@@ -666,7 +676,9 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
   beforeEach(async () => {
     calls = { openai: 0, anthropic: 0, perplexity: 0, gemini: 0 };
     scripts = {};
+    moduleOn = true;
     jobs.sent = [];
+    await db.execute(sql`drop trigger if exists refuse_results on geo_results`);
     await db.delete(schema.geoRuns);
     await db.delete(schema.geoPrompts);
     await db.delete(schema.geoSpend);
@@ -846,13 +858,28 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
     await settle(db, month, 10, 4);
     await settle(db, month, 10, 0);
     expect(await monthSpend(db, month)).toMatchObject({ spentMicros: 4, reservedMicros: 30 });
-    // What a broken run left reserved goes when the next one starts.
-    await dropReservations(db);
-    expect(await monthSpend(db, month)).toMatchObject({ spentMicros: 4, reservedMicros: 0 });
+    // What a broken run left reserved counts as spent before the next one starts: the
+    // engines may have billed it (docs/adr/0062). Never past the limit.
+    await closeReservations(db);
+    expect(await monthSpend(db, month)).toMatchObject({ spentMicros: 34, reservedMicros: 0 });
+    // A question of the broken run that answers after all: its cost takes the place of
+    // the amount counted for it, it is not added on top.
+    await settle(db, month, 10, 4);
+    expect(await monthSpend(db, month)).toMatchObject({ spentMicros: 28, reservedMicros: 0 });
     // Another month starts at nothing.
     expect(await reserve(db, '2027-01', 55, 55)).toBe(true);
-    expect(await reserve(db, month, 52, 55)).toBe(false);
-    expect(await reserve(db, month, 51, 55)).toBe(true);
+    expect(await reserve(db, month, 28, 55)).toBe(false);
+    expect(await reserve(db, month, 27, 55)).toBe(true);
+    // A reservation in a run's name is only given while that run is at work.
+    const [queued] = await db
+      .insert(schema.geoRuns)
+      .values({ source: 'manual' })
+      .returning({ id: schema.geoRuns.id });
+    expect(await reserve(db, '2027-02', 10, 55, queued!.id)).toBe(false);
+    await db.update(schema.geoRuns).set({ status: 'running' });
+    expect(await reserve(db, '2027-02', 10, 55, queued!.id)).toBe(true);
+    await db.update(schema.geoRuns).set({ status: 'failed' });
+    expect(await reserve(db, '2027-02', 10, 55, queued!.id)).toBe(false);
   });
 
   it('does not run without an engine, a question and a limit', async () => {
@@ -1145,7 +1172,435 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
     expect(await run({ runId: id })).toMatchObject({ status: 'done', answered: 1 });
     const [closed] = await db.select().from(schema.geoRuns).where(eq(schema.geoRuns.id, stuck!.id));
     expect(closed).toMatchObject({ status: 'failed', error: 'interrupted' });
-    expect((await monthSpend(db, monthOf(new Date()))).reservedMicros).toBe(0);
+    // What the broken run had reserved counts as spent, next to the one new answer.
+    expect(await monthSpend(db, monthOf(new Date()))).toMatchObject({
+      spentMicros: OPENAI_CEILING + 10_200,
+      reservedMicros: 0,
+    });
+  });
+
+  // The review of 1.1 (docs/adr/0062), A1: an answer the database cannot take as it came.
+  it('stores an answer with half an emoji or a NUL character instead of failing the run', async () => {
+    await engine('openai');
+    await engine('gemini');
+    await limit('5');
+    await prompts('Q1', 'Q2');
+    // 299 letters and an emoji: a cut after 300 UTF-16 units leaves half of the pair.
+    const title = `${'t'.repeat(299)}😀 and more`;
+    const cut = title.slice(0, 300);
+    expect(cut.isWellFormed()).toBe(false);
+    scripts.openai = () => ({
+      ok: true,
+      answer: {
+        text: `Acme\u0000 makes ${'x'.repeat(GEO_LIMITS.answerLength - 12)}😀 pumps`,
+        citations: [{ url: 'https://www.acme.example/a\u0000b', title: cut }],
+        usage: USAGE,
+      },
+    });
+    scripts.gemini = () => says('Acme.');
+    expect(await run()).toMatchObject({ status: 'done', answered: 4, failed: 0, error: null });
+    const rows = (await results()).filter((row) => row.engine === 'openai');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.error).toBeNull();
+    expect(rows[0]!.answer!.startsWith('Acme makes x')).toBe(true);
+    expect(rows[0]!.answer!.isWellFormed()).toBe(true);
+    expect(rows[0]!.answer!.length).toBeLessThanOrEqual(GEO_LIMITS.answerLength);
+    expect(rows[0]!.citations).toEqual([
+      {
+        url: 'https://www.acme.example/ab',
+        title: `${'t'.repeat(299)}\ufffd`,
+        host: 'acme.example',
+      },
+    ]);
+    // The adapters cut the same way: a title of 299 letters and an emoji keeps no half pair.
+    const { result } = await ask('openai', {
+      output: [
+        {
+          type: 'message',
+          content: [
+            {
+              type: 'output_text',
+              text: 'Acme.\u0000',
+              annotations: [{ type: 'url_citation', url: 'https://a.example/', title }],
+            },
+          ],
+        },
+      ],
+    });
+    if (!result.ok) throw new Error('no answer');
+    expect(result.answer.text).toBe('Acme.');
+    expect(result.answer.citations[0]!.title).toBe('t'.repeat(299));
+  });
+
+  /** Makes the database refuse result rows: all of one engine, or only those with an answer. */
+  const refuseResults = async (condition: string) => {
+    await db.execute(
+      sql.raw(`create or replace function refuse_results() returns trigger language plpgsql as $$
+        begin
+          if ${condition} then raise exception 'refused by the test'; end if;
+          return new;
+        end $$`),
+    );
+    await db.execute(
+      sql`create trigger refuse_results before insert on geo_results for each row execute function refuse_results()`,
+    );
+  };
+
+  it('counts an answer that cannot be stored as failed and goes on', async () => {
+    await engine('openai');
+    await limit('5');
+    await prompts('Q1', 'Q2', 'Q3');
+    scripts.openai = () => says('Acme.');
+    await refuseResults(`new.prompt = 'Q2' and new.answer is not null`);
+    const now = new Date();
+    expect(await run({}, now)).toMatchObject({
+      status: 'done',
+      answered: 2,
+      failed: 1,
+      skipped: 0,
+      costMicros: 3 * 10_200,
+    });
+    expect((await results()).map((row) => [row.prompt, row.error, row.costMicros])).toEqual([
+      ['Q1', null, 10_200],
+      ['Q2', 'not_stored', 10_200],
+      ['Q3', null, 10_200],
+    ]);
+    expect(await monthSpend(db, monthOf(now))).toMatchObject({
+      spentMicros: 30_600,
+      reservedMicros: 0,
+    });
+  });
+
+  it('stops every engine and waits for them when the database refuses results', async () => {
+    for (const key of GEO_ENGINES) await engine(key);
+    await limit('5');
+    await prompts('Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6');
+    for (const key of GEO_ENGINES) {
+      scripts[key] = async () => {
+        await new Promise((resolve) => setTimeout(resolve, key === 'openai' ? 5 : 40));
+        return says('Acme.');
+      };
+    }
+    // OpenAI's rows are refused whatever they hold: nothing about this run can be trusted.
+    await refuseResults(`new.engine = 'openai'`);
+    const now = new Date();
+    const result = await run({}, now);
+    if (result.status === 'skipped') throw new Error('the run was skipped');
+    expect(result).toMatchObject({ status: 'failed', error: 'unexpected' });
+    const asked = { ...calls };
+    // OpenAI was asked once; the others finished the question they were at and stopped.
+    expect(asked.openai).toBe(1);
+    for (const key of ['anthropic', 'perplexity', 'gemini'] as const) {
+      expect(asked[key]).toBeLessThanOrEqual(2);
+    }
+    expect(result.answered + result.failed + result.skipped).toBe(24);
+    // Nothing goes on behind the closed run: no engine is asked later, nothing stays
+    // reserved, and what was spent is what the run says, the lost answer included.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(calls).toEqual(asked);
+    const spend = await monthSpend(db, monthOf(now));
+    expect(spend.reservedMicros).toBe(0);
+    expect(spend.spentMicros).toBe(result.costMicros);
+    expect(result.costMicros).toBeGreaterThanOrEqual(10_200);
+    expect(await currentGeoRun(db)).toBeNull();
+    expect(await latestGeoRun(db)).toMatchObject({
+      status: 'failed',
+      error: 'unexpected',
+      costMicros: result.costMicros,
+    });
+  });
+
+  // B1: reservations a broken run left behind.
+  it('counts what a broken run left reserved before it judges the month', async () => {
+    await engine('openai');
+    await prompts('Q1');
+    scripts.openai = () => says('Acme.');
+    const now = new Date();
+    const month = monthOf(now);
+    // 0.20 dollars: two reservations were left (116,096); a third question (58,048) fits.
+    await limit('0.2');
+    await reserve(db, month, OPENAI_CEILING, 200_000);
+    await reserve(db, month, OPENAI_CEILING, 200_000);
+    const id = await requestGeoRun(db, jobs, admin, now);
+    expect(await monthSpend(db, month)).toMatchObject({
+      spentMicros: 2 * OPENAI_CEILING,
+      reservedMicros: 0,
+    });
+    expect(await run({ runId: id }, now)).toMatchObject({ status: 'done', answered: 1 });
+    // With 20,000 more left behind, 146,296 are spent: another question does not fit, and the refusal leaves the
+    // amounts as they are shown — nothing is hidden in a reservation.
+    await reserve(db, month, 20_000, 200_000);
+    expect(await refusal(requestGeoRun(db, jobs, admin, now))).toBe('limit_reached');
+    const spend = await monthSpend(db, month);
+    expect(spend).toMatchObject({
+      spentMicros: 2 * OPENAI_CEILING + 10_200 + 20_000,
+      reservedMicros: 0,
+    });
+    expect(spend.spentMicros).toBeLessThanOrEqual(200_000);
+    // The daily look closes them too, although it starts nothing.
+    await reserve(db, month, 5000, 200_000);
+    expect(await run({}, now)).toEqual({ status: 'skipped', reason: 'limit_reached' });
+    expect((await monthSpend(db, month)).reservedMicros).toBe(0);
+  });
+
+  // B2: nothing more on the schedule in a month in which a run stopped at the limit.
+  it('starts no further run on the schedule in a month that reached the limit', async () => {
+    // Gemini reserves 91,192 a question, Perplexity 21,144: 0.05 dollars hold only the latter.
+    await engine('perplexity');
+    await engine('gemini');
+    await prompts('Q1');
+    scripts.perplexity = () => says('Acme.', [], { ...USAGE, costUsd: 0.001 });
+    await limit('0.05');
+    const now = new Date(Date.UTC(2027, 2, 3, 7, 15));
+    const first = await run({}, now);
+    expect(first).toMatchObject({ status: 'stopped', error: 'cost_limit' });
+    expect(calls.gemini).toBe(0);
+    const rowsAfter = (await db.select().from(schema.geoRuns)).length;
+    // The next days of the same month: no run, no row, no question — whether or not the
+    // stopped run had asked anything.
+    for (const days of [1, 2, 8, 20]) {
+      const later = new Date(now.getTime() + days * DAY);
+      expect(await run({}, later)).toEqual({ status: 'skipped', reason: 'limit_reached' });
+    }
+    expect(await db.select().from(schema.geoRuns)).toHaveLength(rowsAfter);
+    const asked = { ...calls };
+    // "Monitor now" is the admin's own decision and still works while a question fits.
+    const id = await requestGeoRun(db, jobs, admin, now);
+    await run({ runId: id }, now);
+    // A lower or equal limit changes nothing; a higher one lets the schedule go on.
+    await limit('0.04');
+    const due = new Date(now.getTime() + 9 * DAY);
+    expect(await run({}, due)).toEqual({ status: 'skipped', reason: 'limit_reached' });
+    await limit('1');
+    expect(await run({}, due)).toMatchObject({ status: 'done' });
+    expect(calls.gemini).toBe(1);
+    expect(calls.perplexity).toBeGreaterThan(asked.perplexity);
+    // And the next month starts free again.
+    await limit('0.05');
+    await db.delete(schema.geoRuns);
+    const stopped = await run({}, new Date(Date.UTC(2027, 3, 10, 7, 15)));
+    expect(stopped).toMatchObject({ status: 'stopped', error: 'cost_limit' });
+    expect(await run({}, new Date(Date.UTC(2027, 3, 20, 7, 15)))).toEqual({
+      status: 'skipped',
+      reason: 'limit_reached',
+    });
+    expect(await run({}, new Date(Date.UTC(2027, 4, 1, 7, 15)))).toMatchObject({
+      status: 'stopped',
+    });
+  });
+
+  // B7: what changes while a run works counts from the next question on.
+  it('stops asking when the module is switched off or the limit goes while it runs', async () => {
+    await engine('openai');
+    await engine('gemini');
+    await prompts('Q1', 'Q2', 'Q3', 'Q4');
+    await limit('5');
+    scripts.gemini = () => says('Acme.');
+    scripts.openai = (_q, call) => {
+      if (call === 2) moduleOn = false;
+      return says('Acme.');
+    };
+    const off = await run();
+    expect(off).toMatchObject({ status: 'failed', error: 'module_off' });
+    expect(calls.openai).toBe(2);
+    expect(calls.gemini).toBeLessThanOrEqual(3);
+    if (off.status === 'skipped') throw new Error('the run was skipped');
+    expect(off.answered).toBe(calls.openai + calls.gemini);
+    expect(off.answered + off.skipped).toBe(8);
+
+    // The limit is lowered below what is spent: the next reservation does not fit.
+    moduleOn = true;
+    await removeGeoEngine(db, 'gemini', admin);
+    calls.openai = 0;
+    scripts.openai = async (_q, call) => {
+      if (call === 2) await limit('0.03');
+      return says('Acme.');
+    };
+    let id = await requestGeoRun(db, jobs, admin);
+    expect(await run({ runId: id })).toMatchObject({
+      status: 'stopped',
+      error: 'cost_limit',
+      answered: 2,
+      skipped: 2,
+    });
+    expect(calls.openai).toBe(2);
+
+    // The limit is taken away altogether: no question without a limit (chapter 25).
+    await limit('5');
+    calls.openai = 0;
+    scripts.openai = async (_q, call) => {
+      if (call === 1) await limit('');
+      return says('Acme.');
+    };
+    id = await requestGeoRun(db, jobs, admin);
+    expect(await run({ runId: id })).toMatchObject({
+      status: 'failed',
+      error: 'limit_removed',
+      answered: 1,
+      skipped: 3,
+    });
+    expect(calls.openai).toBe(1);
+  });
+
+  it('leaves an engine whose key was removed or changed, and a question that was paused', async () => {
+    await engine('openai');
+    await engine('perplexity');
+    await limit('5');
+    await prompts('Q1', 'Q2', 'Q3');
+    const [, second, third] = await listPrompts(db);
+    scripts.perplexity = async (_q, call) => {
+      // After its first answer Perplexity is taken out; OpenAI gets another key.
+      if (call === 1) {
+        await removeGeoEngine(db, 'perplexity', admin);
+        await updatePrompt(db, third!.id, { enabled: false }, admin);
+      }
+      return says('Acme.');
+    };
+    scripts.openai = async (q) => {
+      // Slower than Perplexity, so its second question sees the paused third one.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      if (q.text === 'Q2') {
+        await saveGeoEngine(
+          db,
+          {
+            engine: 'openai',
+            apiKey: 'another-key-0002',
+            model: '',
+            input: '',
+            output: '',
+            search: '',
+          },
+          admin,
+          encryptionKey,
+        );
+      }
+      return says('Acme.');
+    };
+    expect(second!.text).toBe('Q2');
+    expect(await run()).toMatchObject({ status: 'done', answered: 3, failed: 0, skipped: 3 });
+    // Perplexity: Q1 only. OpenAI: Q1 and Q2; Q3 was paused (and the key had changed).
+    expect(calls).toMatchObject({ perplexity: 1, openai: 2 });
+  });
+
+  // B8: a run nobody took in time is shown as interrupted, and stays that.
+  it('never starts a run the page has shown as interrupted', async () => {
+    await engine('openai');
+    await limit('5');
+    await prompts('Q1');
+    scripts.openai = () => says('Acme.');
+    const id = await requestGeoRun(db, jobs, admin);
+    // No worker for a quarter of an hour.
+    await db
+      .update(schema.geoRuns)
+      .set({ updatedAt: new Date(Date.now() - GEO_RUN_STALE_MS - 1000) });
+    expect(await latestGeoRun(db)).toMatchObject({ id, status: 'failed', error: 'interrupted' });
+    expect(await run({ runId: id })).toEqual({ status: 'skipped', reason: 'expired' });
+    expect(calls.openai).toBe(0);
+    const [row] = await db.select().from(schema.geoRuns).where(eq(schema.geoRuns.id, id));
+    expect(row).toMatchObject({ status: 'failed', error: 'interrupted', costMicros: 0 });
+    expect(await monthSpend(db, monthOf(new Date()))).toMatchObject({ spentMicros: 0 });
+    // The same when a later request closed it first.
+    const again = await requestGeoRun(db, jobs, admin);
+    await db
+      .update(schema.geoRuns)
+      .set({ updatedAt: new Date(Date.now() - GEO_RUN_STALE_MS - 1000) })
+      .where(eq(schema.geoRuns.id, again));
+    const third = await requestGeoRun(db, jobs, admin);
+    expect(await run({ runId: again })).toEqual({ status: 'skipped', reason: 'run_pending' });
+    expect(await run({ runId: third })).toMatchObject({ status: 'done', answered: 1 });
+    expect(calls.openai).toBe(1);
+  });
+
+  it('never lets two runs ask at the same time', async () => {
+    await engine('openai');
+    await limit('5');
+    await prompts('Q1', 'Q2', 'Q3');
+    let atOnce = 0;
+    let most = 0;
+    scripts.openai = async () => {
+      atOnce += 1;
+      most = Math.max(most, atOnce);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      atOnce -= 1;
+      return says('Acme.');
+    };
+    // The daily job delivered three times at once: one run, the others have nothing to do.
+    const daily = await Promise.all([run(), run(), run()]);
+    expect(daily.filter((result) => result.status === 'done')).toHaveLength(1);
+    expect(daily.filter((result) => result.status === 'skipped')).toHaveLength(2);
+    expect(calls.openai).toBe(3);
+    // A manual run's job delivered twice at once, next to the daily one.
+    const id = await requestGeoRun(db, jobs, admin);
+    const manual = await Promise.all([run({ runId: id }), run({ runId: id }), run()]);
+    expect(manual.filter((result) => result.status === 'done')).toHaveLength(1);
+    expect(calls.openai).toBe(6);
+    expect(most).toBe(1);
+    expect(await db.select().from(schema.geoRuns)).toHaveLength(2);
+  });
+
+  it('keeps a run that was closed as interrupted from spending when it comes back', async () => {
+    await engine('openai');
+    await limit('0.12');
+    await prompts('Q1', 'Q2', 'Q3', 'Q4');
+    const now = new Date();
+    const month = monthOf(now);
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    scripts.openai = async (_q, call) => {
+      // The first run hangs in its first question (a frozen process, a lost connection).
+      if (call === 1) await held;
+      return says('Acme.');
+    };
+    const first = run({}, now);
+    await expect.poll(() => calls.openai).toBe(1);
+    // Ten minutes without progress: the page calls it interrupted, an admin starts another.
+    await db
+      .update(schema.geoRuns)
+      .set({ updatedAt: new Date(Date.now() - GEO_RUN_STALE_MS - 1000) });
+    const id = await requestGeoRun(db, jobs, admin, now);
+    // The hanging question was counted in full when the old run was closed.
+    expect(await monthSpend(db, month)).toMatchObject({ spentMicros: OPENAI_CEILING });
+    const second = await run({ runId: id }, now);
+    // 58,048 + 10,200 are spent after its first answer: a second reservation passes 120,000.
+    expect(second).toMatchObject({ status: 'stopped', error: 'cost_limit', answered: 1 });
+    // The first run wakes up: its answer is counted at its real cost, it asks nothing more
+    // and does not touch its row, which already says interrupted.
+    release();
+    expect(await first).toMatchObject({ status: 'failed', error: 'interrupted', answered: 1 });
+    expect(calls.openai).toBe(2);
+    const spend = await monthSpend(db, month);
+    expect(spend).toMatchObject({ spentMicros: 2 * 10_200, reservedMicros: 0 });
+    expect(spend.spentMicros).toBeLessThanOrEqual(120_000);
+    const rows = await db.select().from(schema.geoRuns).orderBy(asc(schema.geoRuns.createdAt));
+    expect(rows.map((row) => [row.status, row.error])).toEqual([
+      ['failed', 'interrupted'],
+      ['stopped', 'cost_limit'],
+    ]);
+  });
+
+  it('reserves again before the second try of a question', async () => {
+    await engine('openai');
+    await prompts('Q1', 'Q2');
+    // An unavailable engine that billed the first try: 40,000 by its usage.
+    const billed: GeoUsage = { inputTokens: 0, outputTokens: 0, searches: 4, costUsd: null };
+    scripts.openai = (_q, call) =>
+      call === 1 ? { ok: false, error: 'unavailable', usage: billed } : says('Acme.');
+    // 0.09 dollars: the first try fits (58,048); after it cost 40,000 a second does not.
+    await limit('0.09');
+    const now = new Date();
+    expect(await run({}, now)).toMatchObject({
+      status: 'stopped',
+      error: 'cost_limit',
+      answered: 0,
+      failed: 1,
+      skipped: 1,
+      costMicros: 40_000,
+    });
+    expect(calls.openai).toBe(1);
+    expect(await monthSpend(db, monthOf(now))).toMatchObject({
+      spentMicros: 40_000,
+      reservedMicros: 0,
+    });
   });
 
   it('reports rates per engine and run, the competitors and the cited domains', async () => {

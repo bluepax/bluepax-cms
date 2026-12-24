@@ -8,9 +8,10 @@
 // (docs/adr/0060).
 import type { DataSourcesCheck, DataSourceStatus } from '@bluepax/cms-client/manage';
 import type { Database } from '@bluepax/db';
-import { ga4Source } from './ga4.ts';
+import type { Jobs } from '@bluepax/jobs';
+import { ga4Property, ga4Source, sendGa4Sync } from './ga4.ts';
 import { citationsSource } from './geo-run.ts';
-import { gscSource } from './gsc.ts';
+import { gscProperty, gscSource, sendGscSync } from './gsc.ts';
 
 /** How a configured data source is doing, as its own tables tell. */
 export interface DataSourceState {
@@ -79,4 +80,18 @@ export async function dataSourcesCheck(
     configured.some((source) => source.reasons.includes(reason)),
   );
   return { status: reasons.length > 0 ? 'warn' : 'ok', reasons, sources: configured };
+}
+
+/**
+ * After the insights module was switched on again (docs/adr/0062): the sources that are set
+ * up sync right away instead of at their next daily time, and catch up on the days the module
+ * was off. Citation monitoring is not started here: it costs money and keeps its own rhythm.
+ */
+export async function syncAfterSwitchingOn(
+  db: Database,
+  jobs: Pick<Jobs, 'send'>,
+): Promise<{ gsc: boolean; ga4: boolean }> {
+  const gsc = (await gscProperty(db)) !== null && (await sendGscSync(db, jobs));
+  const ga4 = (await ga4Property(db)) !== null && (await sendGa4Sync(db, jobs));
+  return { gsc, ga4 };
 }

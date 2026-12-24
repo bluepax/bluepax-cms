@@ -15,7 +15,7 @@ import { RANGES_CHECK_MS } from './client-address.ts';
 import { instanceSettings } from './instance.ts';
 import { log } from './log.ts';
 import { runMailJob } from './mail/deliver.ts';
-import { whileModuleActive } from './module-switches.ts';
+import { inactiveModules, whileModuleActive } from './module-switches.ts';
 import { registry } from './modules.ts';
 import { cleanupMails, MAIL_RELAY_INTERVAL_MS, relayMails } from './mail/relay.ts';
 import { cleanupHoneypot } from './modules/inquiries/inquiries.ts';
@@ -34,7 +34,11 @@ import {
 import { runOriginCheck } from './modules/media/origin-check.ts';
 import { r2Driver } from './modules/media/r2.ts';
 import { runVerification } from './modules/media/verification.ts';
-import { runContentScan, syncScanSchedule } from './modules/insights/content-scans.ts';
+import {
+  runContentScan,
+  SCAN_SCHEDULE,
+  syncScanSchedule,
+} from './modules/insights/content-scans.ts';
 import { cleanupCrawlerData } from './modules/insights/crawler-stats.ts';
 import { GA4_SCHEDULE, GA4_SYNC } from './modules/insights/ga4.ts';
 import { cleanupGa4Data, runGa4Sync } from './modules/insights/ga4-sync.ts';
@@ -108,6 +112,12 @@ export interface WorkerOptions {
   googleEndpoint?: string | undefined;
   /** BLUEPAX_GEO_ENDPOINT (development and tests): what is asked instead of the engines. */
   geoEndpoint?: string | undefined;
+  /**
+   * BLUEPAX_INSIGHTS_SCHEDULES (tests): false keeps the timed jobs of the dashboards from
+   * being started by the clock — the daily content scan, the two Google syncs, the daily
+   * look of citation monitoring. Jobs somebody asks for run as ever (docs/adr/0062).
+   */
+  insightsSchedules?: boolean | undefined;
 }
 
 export interface Worker {
@@ -278,16 +288,28 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       await runContentScan({ db, registry }, job.data);
     }),
   );
-  await every(SYNC_INTERVAL_MS, 'could not update the content scan schedule', () =>
-    syncScanSchedule(db, jobs),
-  );
+  const timed = options.insightsSchedules !== false;
+  if (timed) {
+    await every(SYNC_INTERVAL_MS, 'could not update the content scan schedule', () =>
+      syncScanSchedule(db, jobs),
+    );
+  } else {
+    // An end-to-end run is on its own clock: nothing of the dashboards starts by itself, and
+    // schedules an earlier start left in the database go.
+    await jobs.unschedule('content-scan', SCAN_SCHEDULE.key);
+    await jobs.unschedule('gsc-sync', GSC_SCHEDULE.key);
+    await jobs.unschedule('ga4-sync', GA4_SCHEDULE.key);
+    await jobs.unschedule('geo-monitor', GEO_SCHEDULE.key);
+    log('warn', 'the timed jobs of the dashboards are off (BLUEPAX_INSIGHTS_SCHEDULES=off)');
+  }
   // The sync of Google Search Console (docs/adr/0058): daily at 05:15 UTC and whenever an admin
   // asks; it does nothing while the source is not set up. While the module is off a job is
   // taken and does nothing.
   await jobs.work(
     'gsc-sync',
-    whileModuleActive(db, registry, 'insights', async () => {
+    whileModuleActive(db, registry, 'insights', async (job: { data: { backfill?: boolean } }) => {
       await runGscSync({
+        backfill: job.data?.backfill === true,
         db,
         encryptionKey: options.encryptionKey,
         endpoints: googleEndpoints(options.googleEndpoint),
@@ -297,18 +319,21 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       });
     }),
   );
-  await jobs.schedule(
-    'gsc-sync',
-    GSC_SCHEDULE.cron,
-    {},
-    { key: GSC_SCHEDULE.key, tz: GSC_SCHEDULE.tz, singletonKey: GSC_SYNC, missed: 'once' },
-  );
+  if (timed) {
+    await jobs.schedule(
+      'gsc-sync',
+      GSC_SCHEDULE.cron,
+      {},
+      { key: GSC_SCHEDULE.key, tz: GSC_SCHEDULE.tz, singletonKey: GSC_SYNC, missed: 'once' },
+    );
+  }
   // The sync of GA4 (docs/adr/0059): daily at 06:15 UTC and whenever an admin asks, under the
   // same rules as Search Console's.
   await jobs.work(
     'ga4-sync',
-    whileModuleActive(db, registry, 'insights', async () => {
+    whileModuleActive(db, registry, 'insights', async (job: { data: { backfill?: boolean } }) => {
       await runGa4Sync({
+        backfill: job.data?.backfill === true,
         db,
         encryptionKey: options.encryptionKey,
         endpoints: googleEndpoints(options.googleEndpoint),
@@ -318,15 +343,18 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       });
     }),
   );
-  await jobs.schedule(
-    'ga4-sync',
-    GA4_SCHEDULE.cron,
-    {},
-    { key: GA4_SCHEDULE.key, tz: GA4_SCHEDULE.tz, singletonKey: GA4_SYNC, missed: 'once' },
-  );
+  if (timed) {
+    await jobs.schedule(
+      'ga4-sync',
+      GA4_SCHEDULE.cron,
+      {},
+      { key: GA4_SCHEDULE.key, tz: GA4_SCHEDULE.tz, singletonKey: GA4_SYNC, missed: 'once' },
+    );
+  }
   // Citation monitoring (docs/adr/0060): a daily look at 07:15 UTC whether the frequency asks
   // for a run, and whenever an admin asks. Every question costs money, so a job is never
-  // retried. While the module is off a job is taken and does nothing.
+  // retried. While the module is off a job is taken and does nothing, and a run at work
+  // stops before its next question (docs/adr/0062).
   await jobs.work(
     'geo-monitor',
     whileModuleActive(db, registry, 'insights', async (job: { data: { runId?: string } }) => {
@@ -335,17 +363,26 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
           db,
           encryptionKey: options.encryptionKey,
           endpoints: geoEndpoints(options.geoEndpoint),
+          // Asked again before every question: switching the module off stops a run at work.
+          moduleActive: async () => !(await inactiveModules(db, registry)).has('insights'),
         },
         job.data,
       );
     }),
   );
-  await jobs.schedule(
-    'geo-monitor',
-    GEO_SCHEDULE.cron,
-    {},
-    { key: GEO_SCHEDULE.key, tz: GEO_SCHEDULE.tz, singletonKey: GEO_SCHEDULE.key, missed: 'once' },
-  );
+  if (timed) {
+    await jobs.schedule(
+      'geo-monitor',
+      GEO_SCHEDULE.cron,
+      {},
+      {
+        key: GEO_SCHEDULE.key,
+        tz: GEO_SCHEDULE.tz,
+        singletonKey: GEO_SCHEDULE.key,
+        missed: 'once',
+      },
+    );
+  }
   await jobs.schedule(
     'cleanup',
     CLEANUP_SCHEDULE.cron,
