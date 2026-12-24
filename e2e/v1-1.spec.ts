@@ -471,6 +471,13 @@ test('Search Console: the key, a property, a sync and the three panels', async (
     expect((await post(page, '/insights/settings?/gscSync', {})).status()).toBe(400);
     await gsc.getByRole('button', { name: 'Test connection' }).click();
     await expect(page.getByTestId('gsc-test-state')).toContainText('Test passed');
+    // A test Google refuses shows its reason right away, without a reload.
+    google.state.sitesDenied = true;
+    await gsc.getByRole('button', { name: 'Test connection' }).click();
+    await expect(page.getByTestId('gsc-test-state')).toContainText('did not pass');
+    google.state.sitesDenied = false;
+    await gsc.getByRole('button', { name: 'Test connection' }).click();
+    await expect(page.getByTestId('gsc-test-state')).toContainText('Test passed');
     // The properties the account can read; the unverified one is left out.
     const options = gsc.locator('select[name=property] option:not([disabled])');
     await expect(options).toHaveCount(2);

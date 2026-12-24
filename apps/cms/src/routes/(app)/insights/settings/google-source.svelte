@@ -2,7 +2,8 @@
   // The Google service account and Search Console on the dashboards' settings (chapter 14,
   // "看板"; docs/adr/0058). The key is pasted once and never shown again: the page knows the
   // account's address and the last four characters of the key's ID only.
-  import { enhance } from '$app/forms';
+  import { enhance, type SubmitFunction } from '$app/forms';
+  import { invalidateAll } from '$app/navigation';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
@@ -20,6 +21,15 @@
     siteRestrictedUser: m.insights_gsc_level_restricted,
   };
   let chosen = $derived(google.property ?? '');
+
+  // A test that fails stored its reason: the page has to read it again, which SvelteKit does
+  // by itself only after a success (the same as the GA4 card).
+  const afterTest: SubmitFunction =
+    () =>
+    async ({ update, result }) => {
+      await update({ reset: false });
+      if (result.type === 'failure') await invalidateAll();
+    };
 
   function confirmRemove(event: MouseEvent) {
     if (!confirm(m.insights_google_remove_confirm())) event.preventDefault();
@@ -88,7 +98,7 @@
     {#if !google.account}
       <p class="text-muted-foreground" data-testid="gsc-needs-key">{m.insights_gsc_needs_key()}</p>
     {:else}
-      <form method="POST" action="?/gscTest" use:enhance={keepValues} class="grid gap-2">
+      <form method="POST" action="?/gscTest" use:enhance={afterTest} class="grid gap-2">
         <div><Button type="submit" variant="outline">{m.insights_gsc_test()}</Button></div>
         <p class="text-muted-foreground text-xs" data-testid="gsc-test-state">
           {#if google.testError}
