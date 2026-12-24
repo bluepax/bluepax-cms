@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { eventSchema } from './contract.ts';
 import {
   CmsError,
   catalogListQuery,
+  crawlerVisitEvent,
   createCmsClient,
   isCmsError,
   memoryCache,
   parseRetryAfter,
+  redirectHitEvent,
   type CmsClientOptions,
   type FetchLike,
 } from './index.ts';
@@ -155,7 +158,7 @@ describe('requests', () => {
   });
 
   it('builds the paths of the SEO data', async () => {
-    const { fn, calls } = mockFetch(...Array.from({ length: 6 }, () => json({})));
+    const { fn, calls } = mockFetch(...Array.from({ length: 7 }, () => json({})));
     const cms = client(fn);
     await cms.getSitemapIndex();
     await cms.getSitemapSegment('postCategory', { page: 2 });
@@ -163,6 +166,7 @@ describe('requests', () => {
     await cms.getLlms();
     await cms.listRedirects({ page: 2, pageSize: 500 });
     await cms.getFeed({ locale: 'zh-CN' });
+    await cms.getCrawlers();
     expect(calls.map((c) => c.url.slice(API.length))).toEqual([
       '/seo/sitemap',
       '/seo/sitemap/postCategory?page=2',
@@ -170,6 +174,7 @@ describe('requests', () => {
       '/seo/llms',
       '/seo/redirects?page=2&pageSize=500',
       '/feed?locale=zh-CN',
+      '/seo/crawlers',
     ]);
   });
 
@@ -294,6 +299,70 @@ describe('requests', () => {
         },
       ],
     });
+  });
+
+  it("reports a crawler's visit and the hit of a 301 entry", async () => {
+    const result = { accepted: 1, recorded: 1 };
+    const { fn, calls } = mockFetch(json(result, { status: 202 }), json(result, { status: 202 }));
+    const cms = client(fn);
+    await expect(
+      cms.reportCrawlerVisit({
+        path: '/en/about?x=1',
+        status: 200,
+        userAgent: 'Mozilla/5.0 (compatible; GPTBot/1.3)',
+        ip: '198.51.100.7',
+        at: new Date('2026-12-24T08:00:00Z'),
+      }),
+    ).resolves.toEqual(result);
+    await cms.reportRedirectHit({ path: '/old-about', at: '2026-12-24T08:00:00+08:00' });
+    expect(calls.map((c) => [c.url, c.init.method])).toEqual([
+      [`${API}/events`, 'POST'],
+      [`${API}/events`, 'POST'],
+    ]);
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
+      events: [
+        {
+          type: 'crawler_visit',
+          path: '/en/about?x=1',
+          status: 200,
+          userAgent: 'Mozilla/5.0 (compatible; GPTBot/1.3)',
+          ip: '198.51.100.7',
+          at: '2026-12-24T08:00:00.000Z',
+        },
+      ],
+    });
+    expect(JSON.parse(calls[1]!.init.body as string)).toEqual({
+      events: [{ type: 'redirect_hit', path: '/old-about', at: '2026-12-24T00:00:00.000Z' }],
+    });
+  });
+
+  it('writes events the Event API takes, whatever their length', () => {
+    vi.useFakeTimers({ now: new Date('2026-12-24T09:00:00Z') });
+    try {
+      const visit = crawlerVisitEvent({
+        path: `/${'a'.repeat(3000)}`,
+        status: 404,
+        userAgent: 'u'.repeat(1500),
+      });
+      expect(visit.path).toHaveLength(2000);
+      expect(visit.userAgent).toHaveLength(1000);
+      expect(visit).toMatchObject({
+        type: 'crawler_visit',
+        status: 404,
+        ip: null,
+        at: '2026-12-24T09:00:00.000Z',
+      });
+      expect(eventSchema.safeParse(visit).success).toBe(true);
+      const hit = redirectHitEvent({ path: `/${'b'.repeat(3000)}` });
+      expect(hit).toEqual({
+        type: 'redirect_hit',
+        path: `/${'b'.repeat(1999)}`,
+        at: '2026-12-24T09:00:00.000Z',
+      });
+      expect(eventSchema.safeParse(hit).success).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('ignores query values the endpoint does not take', async () => {

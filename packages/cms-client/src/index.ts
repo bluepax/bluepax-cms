@@ -17,6 +17,7 @@ export * from './blocks.ts';
 export * from './seo-constants.ts';
 export * from './search.ts';
 export * from './seo.ts';
+export * from './crawlers.ts';
 export type {
   Author,
   AuthorList,
@@ -35,6 +36,8 @@ export type {
   CatalogSelector,
   CatalogSpecValue,
   CatalogTypeRef,
+  CrawlerList,
+  CrawlerRule,
   DeliveredBlock,
   DeliveryEvent,
   ErrorBody,

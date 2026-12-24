@@ -24,6 +24,7 @@ import type {
   RegionList,
   Resolution,
   SearchResults,
+  CrawlerList,
   Robots,
   Site,
   SitemapIndex,
@@ -198,6 +199,49 @@ export interface NotFoundReport {
   referrer?: string | null | undefined;
   /** The visitor's `User-Agent`, if any. */
   userAgent?: string | null | undefined;
+}
+
+/** A request of a crawler the frontend answered, for `reportCrawlerVisit`. */
+export interface CrawlerVisitReport {
+  /** The requested path, with its query if any. */
+  path: string;
+  /** The status code of the answer. */
+  status: number;
+  /** The request's `User-Agent`. */
+  userAgent: string;
+  /** The address the request came from (`createClientAddressResolver`), if known. */
+  ip?: string | null | undefined;
+  /** When it happened; now unless given. */
+  at?: Date | string | undefined;
+}
+
+/** A request the frontend answered with a 301 from the redirect table, for `reportRedirectHit`. */
+export interface RedirectHitReport {
+  /** The requested path (the entry's `from`). */
+  path: string;
+  /** When it happened; now unless given. */
+  at?: Date | string | undefined;
+}
+
+/** The event of a crawler's request, for batches sent with `reportEvents`. */
+export function crawlerVisitEvent(report: CrawlerVisitReport): DeliveryEvent {
+  return {
+    type: 'crawler_visit',
+    path: report.path.slice(0, 2000),
+    status: report.status,
+    userAgent: report.userAgent.slice(0, 1000),
+    ip: report.ip ?? null,
+    at: new Date(report.at ?? Date.now()).toISOString(),
+  };
+}
+
+/** The event of a hit of a 301 entry, for batches sent with `reportEvents`. */
+export function redirectHitEvent(report: RedirectHitReport): DeliveryEvent {
+  return {
+    type: 'redirect_hit',
+    path: report.path.slice(0, 2000),
+    at: new Date(report.at ?? Date.now()).toISOString(),
+  };
 }
 
 type Query = Record<string, string | number | undefined>;
@@ -421,6 +465,14 @@ export class CmsClient {
     return this.#call('getRobots', {}, {}, options);
   }
 
+  /**
+   * `GET /seo/crawlers`: the crawlers whose visits the CMS counts, and whether it records
+   * `crawler_visit` and `redirect_hit` events now. `createCrawlerMatcher` reads it for you.
+   */
+  getCrawlers(options?: RequestOptions): Promise<CrawlerList> {
+    return this.#call('getCrawlers', {}, {}, options);
+  }
+
   /** `GET /seo/llms`: what llms.txt lists, and the finished file in `text`. */
   getLlms(options?: RequestOptions): Promise<Llms> {
     return this.#call('getLlms', {}, {}, options);
@@ -478,6 +530,19 @@ export class CmsClient {
       ],
       options,
     );
+  }
+
+  /**
+   * Reports one request of a crawler (`reportEvents` with a `crawler_visit` event). Find out
+   * whether a request is a crawler's with `createCrawlerMatcher`.
+   */
+  reportCrawlerVisit(report: CrawlerVisitReport, options?: RequestOptions): Promise<EventsResult> {
+    return this.reportEvents([crawlerVisitEvent(report)], options);
+  }
+
+  /** Reports one hit of a 301 entry (`reportEvents` with a `redirect_hit` event). */
+  reportRedirectHit(report: RedirectHitReport, options?: RequestOptions): Promise<EventsResult> {
+    return this.reportEvents([redirectHitEvent(report)], options);
   }
 
   /** `GET /openapi.json`: the OpenAPI 3.1 document of the Delivery API (no token needed). */
