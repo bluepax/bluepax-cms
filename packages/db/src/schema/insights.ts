@@ -1,9 +1,23 @@
 // Tables of the insights module, see docs/spec/README.md chapters 14 ("看板") and 24 and
-// docs/adr/0056: the scans of the live content behind the content audit and content readiness
-// panels. A scan reads local tables only. Its counts stay for the trend; the problems
-// themselves are kept for the latest finished scan only.
+// docs/adr/0056, 0057: the scans of the live content behind the content audit and content
+// readiness panels — a scan reads local tables only; its counts stay for the trend, the
+// problems themselves are kept for the latest finished scan only — and what the frontend
+// reports through the Event API: visits of crawlers and hits of 301 entries.
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { users } from './core.ts';
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
@@ -70,4 +84,70 @@ export const contentIssues = pgTable(
     position: integer('position').notNull(),
   },
   (t) => [index('content_issues_scan_idx').on(t.scanId, t.category, t.position)],
+);
+
+/**
+ * Visits of crawlers per UTC day (chapter 24, `crawler_hits_daily`; chapter 14, "AI 爬虫统计"):
+ * one row per crawler, path, status code and verification result, without any address.
+ * `crawler` is the crawler's token, not a key: the counts outlive an entry an admin deletes.
+ * A day keeps a limited number of rows; visits past it add to the rows of the path `*`.
+ */
+export const crawlerHitsDaily = pgTable(
+  'crawler_hits_daily',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    day: date('day').notNull(),
+    crawler: text('crawler').notNull(),
+    path: text('path').notNull(),
+    status: integer('status').notNull(),
+    verified: boolean('verified').notNull(),
+    hits: integer('hits').notNull().default(0),
+    lastSeenAt: timestamptz('last_seen_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('crawler_hits_daily_unique').on(t.day, t.crawler, t.path, t.status, t.verified),
+  ],
+);
+
+/**
+ * Recent visits of crawlers one by one, with the address the frontend reported (chapter 24,
+ * `crawler_visits`): what an admin looks at to see why a visit counts as unverified. Kept 30
+ * days, at most a fixed number per UTC day.
+ */
+export const crawlerVisits = pgTable(
+  'crawler_visits',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    at: timestamptz('at').notNull(),
+    crawler: text('crawler').notNull(),
+    path: text('path').notNull(),
+    status: integer('status').notNull(),
+    /** Normal form; null when the event carried none or something that is no address. */
+    ip: text('ip'),
+    userAgent: text('user_agent').notNull(),
+    verified: boolean('verified').notNull(),
+    /** Why: `ip_range`, `reverse_dns`, `not_in_ranges`, `dns_mismatch`, `dns_timeout`, … */
+    reason: text('reason').notNull(),
+  },
+  (t) => [index('crawler_visits_at_idx').on(t.at.desc())],
+);
+
+/**
+ * Hits of 301 entries per UTC day (chapter 24, `redirect_hits_daily`; chapter 14, the
+ * technical health panel): one row per requested path, which was the `from_path` of a 301
+ * entry when the hit was reported.
+ */
+export const redirectHitsDaily = pgTable(
+  'redirect_hits_daily',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    day: date('day').notNull(),
+    path: text('path').notNull(),
+    hits: integer('hits').notNull().default(0),
+    lastHitAt: timestamptz('last_hit_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('redirect_hits_daily_unique').on(t.day, t.path),
+    index('redirect_hits_daily_path_idx').on(t.path),
+  ],
 );
