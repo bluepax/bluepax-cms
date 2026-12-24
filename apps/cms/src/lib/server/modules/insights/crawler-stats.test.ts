@@ -239,6 +239,17 @@ describe.skipIf(!baseUrl)('insights: crawler visits and 301 hits', { timeout: 12
     expect(long!.userAgent).toMatch(/^GPTBot {2}x+$/);
   });
 
+  it('leaves out a path too long for an index, and counts the rest of the batch', async () => {
+    // 999 different Han characters: under the limit of 1,000 characters, but 3,000 bytes that
+    // do not compress - more than a row of an index holds (docs/adr/0062, D5 of the review).
+    const han = Array.from({ length: 999 }, (_, n) => String.fromCodePoint(0x4e00 + n * 17)).join(
+      '',
+    );
+    expect(await record([visit({ path: `/${han}` }), visit()])).toBe(1);
+    expect(await counts()).toEqual(['2026-12-24 GPTBot /en/about 200 true 1']);
+    expect(await recordRedirectHits(db, [{ path: `/${han}` }], NOW)).toBe(0);
+  });
+
   it('stops adding rows past the limits of a day and still counts', async () => {
     // A day that already holds as many rows of counts as it may.
     await db.execute(sql`

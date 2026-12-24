@@ -639,6 +639,10 @@ describe.skipIf(!baseUrl)('seo: redirects and the 404 log', { timeout: 60_000 },
           { path: '/missing', referrer: 'https://search.example/\u0000' },
           { path: 'nope' },
           { path: '/other' },
+          // Too long for an index (3,000 bytes): left out, the rest of the batch is kept.
+          {
+            path: `/${Array.from({ length: 999 }, (_, n) => String.fromCodePoint(0x4e00 + n * 17)).join('')}`,
+          },
         ],
         day1,
       ),

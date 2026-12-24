@@ -14,7 +14,7 @@ import { and, desc, eq, gte, lt, ne, sql, type SQL } from 'drizzle-orm';
 import { countedCrawlers, type CountedCrawler } from '../seo/crawlers.ts';
 import { crawlerVerifier, type CrawlerVerifier, type VerifyReason } from '../seo/crawler-verify.ts';
 import { utcDay } from '../seo/not-found.ts';
-import { normalizeRequestPath, normalizeSource } from '../seo/paths.ts';
+import { countablePath, normalizeRequestPath, normalizeSource } from '../seo/paths.ts';
 
 /** Days the daily counts of crawler visits and of 301 hits are kept (chapter 25; fixed). */
 export const COUNTS_KEEP_DAYS = 400;
@@ -258,7 +258,7 @@ export async function recordRedirectHits(
   const hits: { day: string; path: string; at: Date }[] = [];
   for (const event of events) {
     const cut = event.path.search(/[?#]/);
-    const path = normalizeSource(cut === -1 ? event.path : event.path.slice(0, cut));
+    const path = countablePath(normalizeSource(cut === -1 ? event.path : event.path.slice(0, cut)));
     if (path === null) continue;
     const at = eventTime(event.at, now);
     hits.push({ day: utcDay(at), path, at });

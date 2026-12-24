@@ -9,6 +9,18 @@ export const MAX_REDIRECT_PATH = 1000;
 /** Absolute URLs of targets. */
 export const MAX_REDIRECT_URL = 2000;
 
+/**
+ * A path that is counted (the 404 log, crawler visits, 301 hits) is part of an index, and an
+ * index row holds about 2,700 bytes: a thousand Han characters are 3,000, and the insert that
+ * fails takes the whole batch of events with it. Longer paths are not counted
+ * (docs/adr/0062).
+ */
+export const MAX_COUNTED_PATH_BYTES = 2000;
+/** The path if it is short enough to be counted, else null. */
+export function countablePath(path: string | null): string | null {
+  return path !== null && Buffer.byteLength(path, 'utf8') <= MAX_COUNTED_PATH_BYTES ? path : null;
+}
+
 // Whitespace and control characters are never part of a path that is looked up.
 const FORBIDDEN = /[\s\p{Cc}]/u;
 
@@ -64,7 +76,7 @@ export function normalizeSource(value: string): string | null {
 export function normalizeRequestPath(value: string): string | null {
   const trimmed = value.trim();
   const cut = trimmed.search(/[?#]/);
-  return normalPathPart(cut === -1 ? trimmed : trimmed.slice(0, cut), true);
+  return countablePath(normalPathPart(cut === -1 ? trimmed : trimmed.slice(0, cut), true));
 }
 
 /** Whether a stored target is an absolute URL (another site) rather than a frontend path. */
