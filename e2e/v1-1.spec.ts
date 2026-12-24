@@ -488,6 +488,15 @@ test('Search Console: the key, a property, a sync and the three panels', async (
   test.setTimeout(180_000);
   const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const google = createFakeGoogle({ site: E2E.site, publicKey: pair.publicKey });
+  // One address Google does not index, from the first check on: an address is inspected once
+  // a day, so a later sync of the same day would not find out (docs/adr/0062).
+  google.state.notIndexed.set(`${E2E.site}/en`, {
+    verdict: 'NEUTRAL',
+    coverageState: 'Excluded by ‘noindex’ tag',
+    robotsTxtState: 'ALLOWED',
+    indexingState: 'BLOCKED_BY_META_TAG',
+    pageFetchState: 'SUCCESSFUL',
+  });
   await new Promise<void>((resolve) =>
     google.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
   );
@@ -607,7 +616,9 @@ test('Search Console: the key, a property, a sync and the three panels', async (
     );
     const indexing = page.locator('[data-panel="indexing"]');
     await expect(indexing.locator('[data-count="indexed"]')).not.toContainText(/^\s*\D*0\s*$/);
-    await expect(indexing.locator('[data-count="not-indexed"]')).toContainText('0');
+    await expect(indexing.locator('[data-count="not-indexed"]')).toContainText('1');
+    await expect(indexing.locator('tr[data-reason="noindex"]')).toContainText('1');
+    await expect(indexing.locator('[data-not-indexed="/en"]')).toBeVisible();
     await expect(indexing.locator('[data-count="unchecked"]')).toContainText('0');
     await expect(indexing.locator('[data-sitemap]')).toHaveCount(1);
     await expect(indexing.locator('[data-sitemap]')).toContainText(`${E2E.site}/sitemap.xml`);
@@ -646,14 +657,9 @@ test('Search Console: the key, a property, a sync and the three panels', async (
     await expect(search.locator('[data-gsc-standing="failed"]')).toBeVisible();
     await expect(search.locator('[data-gsc-list="queries"] tbody tr').first()).toBeVisible();
 
+    // The next sync of the same day succeeds again, and inspects no address a second time.
     google.state.denied = false;
-    google.state.notIndexed.set(`${E2E.site}/en`, {
-      verdict: 'NEUTRAL',
-      coverageState: 'Excluded by ‘noindex’ tag',
-      robotsTxtState: 'ALLOWED',
-      indexingState: 'BLOCKED_BY_META_TAG',
-      pageFetchState: 'SUCCESSFUL',
-    });
+    const inspected = google.state.requests.inspect;
     await page.goto('/insights/settings');
     await gsc.getByRole('button', { name: 'Sync now' }).click();
     await expect(page.getByRole('status').first()).toBeVisible();
@@ -661,9 +667,9 @@ test('Search Console: the key, a property, a sync and the three panels', async (
     await expect(page.getByTestId('gsc-sync-error')).toHaveCount(0);
     await page.goto('/about');
     await expect(sources).not.toContainText('failed');
+    expect(google.state.requests.inspect).toBe(inspected);
     await page.goto('/insights');
     await expect(indexing.locator('[data-count="not-indexed"]')).toContainText('1');
-    await expect(indexing.locator('tr[data-reason="noindex"]')).toContainText('1');
     await expect(indexing.locator('[data-not-indexed="/en"]')).toBeVisible();
 
     // Both steps are in the audit log, without the key.
