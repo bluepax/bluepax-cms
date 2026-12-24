@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { E2E } from './config.ts';
-import { createFakeGoogle } from './fake-google.ts';
+import { createFakeGoogle, FAKE_GA4_PROPERTY } from './fake-google.ts';
 import { logIn } from './login.ts';
 
 test.describe.configure({ mode: 'serial' });
@@ -89,7 +89,7 @@ test('the dashboards show every panel, with the technical health from this insta
     'citations',
     'content-readiness',
   ]);
-  await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(2);
+  await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(1);
 });
 
 // docs/acceptance/1.1.md, K4: what the scan lists is what the content is like, and a problem
@@ -442,7 +442,7 @@ test('Search Console: the key, a property, a sync and the three panels', async (
       'href',
       '/insights/settings',
     );
-    await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(1);
+    await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(0);
 
     await page.goto('/insights/settings');
     await expect(page.getByTestId('gsc-needs-key')).toBeVisible();
@@ -598,6 +598,228 @@ test('Search Console: the key, a property, a sync and the three panels', async (
     await page.goto('/insights');
     await expect(search.locator('[data-gsc-standing="off"]')).toBeVisible();
     await expect(search.locator('[data-gsc-list="queries"] tbody tr').first()).toBeVisible();
+  } finally {
+    google.server.closeAllConnections();
+    await new Promise((resolve) => google.server.close(resolve));
+  }
+});
+
+// docs/acceptance/1.1.md, K5 and K6 (docs/adr/0059): the GA4 property, its test, a sync and the
+// two panels it fills. Google is the stand-in of e2e/fake-google.ts; nothing leaves the machine.
+test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => {
+  test.setTimeout(180_000);
+  const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const google = createFakeGoogle({ site: E2E.site, publicKey: pair.publicKey });
+  await new Promise<void>((resolve) =>
+    google.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
+  );
+  const keyFile = JSON.stringify({
+    type: 'service_account',
+    project_id: 'e2e-project',
+    private_key_id: 'e2e0000000000000000000000000000000002c3d',
+    private_key: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    client_email: 'dashboards@e2e-project.iam.gserviceaccount.com',
+  });
+  const dialogs: string[] = [];
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message());
+    void dialog.accept();
+  });
+  const key = page.getByTestId('insights-google');
+  const ga4 = page.getByTestId('insights-ga4');
+  const ai = page.getByTestId('insights-ai-sources');
+  const notice = (text: string | RegExp) => page.getByRole('status').filter({ hasText: text });
+  /** Reloads the settings until the latest sync has ended. */
+  const synced = async () => {
+    await expect(async () => {
+      await page.goto('/insights/settings');
+      await expect(page.getByTestId('ga4-sync-running')).toHaveCount(0, { timeout: 500 });
+    }).toPass({ timeout: 90_000 });
+  };
+
+  try {
+    await logIn(page, E2E.admin);
+    // Before anything is set up both panels say so and lead to the settings.
+    await page.goto('/insights');
+    const traffic = page.locator('[data-panel="traffic"]');
+    await expect(traffic.locator('[data-ga4-empty="off"]')).toBeVisible();
+    await expect(traffic.getByRole('link', { name: /settings/i })).toHaveAttribute(
+      'href',
+      '/insights/settings',
+    );
+    await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(0);
+    await page.goto('/insights/geo');
+    const referrals = page.locator('[data-panel="ai-referrals"]');
+    await expect(referrals.locator('[data-ga4-empty="off"]')).toBeVisible();
+    await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(1);
+
+    // GA4 shares the service account key of Search Console.
+    await page.goto('/insights/settings');
+    await expect(page.getByTestId('ga4-needs-key')).toBeVisible();
+    expect(
+      (
+        await post(page, '/insights/settings?/ga4Property', { property: FAKE_GA4_PROPERTY })
+      ).status(),
+    ).toBe(400);
+    await key.locator('textarea[name=key]').fill(keyFile);
+    await key.getByRole('button', { name: 'Save key' }).click();
+    await expect(page.getByTestId('google-email')).toBeVisible();
+
+    // A measurement ID is no property ID; nothing is synced before a test passes.
+    expect(
+      (await post(page, '/insights/settings?/ga4Property', { property: 'G-ABC1234567' })).status(),
+    ).toBe(400);
+    expect((await post(page, '/insights/settings?/ga4Sync', {})).status()).toBe(400);
+    // A property the account is no user of: the test says why.
+    await ga4.locator('input[name=property]').fill('999999999');
+    await ga4.getByRole('button', { name: 'Save property' }).click();
+    await expect(notice('The property is saved')).toBeVisible();
+    await expect(page.getByTestId('ga4-test-state')).toContainText('Not tested yet');
+    await ga4.getByRole('button', { name: 'Test connection' }).click();
+    await expect(notice('Google refused the request')).toBeVisible();
+    await expect(page.getByTestId('ga4-test-state')).toContainText('did not pass');
+    await expect(page.getByTestId('ga4-sync-state')).toHaveCount(0);
+
+    // Another property is confirmed first; its test starts the first sync, 90 days.
+    expect(dialogs).toEqual([]);
+    await ga4.locator('input[name=property]').fill(FAKE_GA4_PROPERTY);
+    await ga4.getByRole('button', { name: 'Save property' }).click();
+    await expect(notice('The property is saved')).toBeVisible();
+    expect(dialogs).toHaveLength(1);
+    await ga4.getByRole('button', { name: 'Test connection' }).click();
+    await expect(notice('The first sync has started')).toBeVisible();
+    await expect(page.getByTestId('ga4-sync-state')).toContainText('Asia/Shanghai');
+    await synced();
+    await expect(page.getByTestId('ga4-last-success')).not.toHaveText('None yet');
+    await expect(page.getByTestId('ga4-sync-error')).toHaveCount(0);
+    // Two tests, then two calls for each of the 90 days.
+    expect(google.state.requests.ga4).toBe(182);
+    expect(google.state.requests.token).toBe(1);
+    await page.goto('/about');
+    const sources = page
+      .getByTestId('system-status')
+      .locator('li', { hasText: 'Data source sync' });
+    await expect(sources).toContainText('Google Analytics 4: last synced');
+
+    // Traffic and conversions: 28 days, 27 of them with data (today has none yet).
+    await page.goto('/insights');
+    await expect(traffic.locator('[data-total="sessions"]')).toContainText('5,400');
+    await expect(traffic.locator('[data-total="engagement"]')).toContainText('62.0%');
+    await expect(traffic.locator('[data-total="key-events"]')).toContainText('243');
+    await expect(traffic.locator('[data-total="users"]')).toContainText('160');
+    await expect(traffic.getByRole('img', { name: 'Sessions per day' })).toBeVisible();
+    await expect(traffic.getByRole('img', { name: 'Key events per day' })).toBeVisible();
+    await expect(traffic.locator('[data-ga4-list="channels"] tbody tr')).toHaveCount(6);
+    await expect(traffic.locator('[data-ga4-list="channels"] tbody tr').first()).toContainText(
+      'Organic Search',
+    );
+    await expect(traffic.locator('[data-ga4-list="landing-pages"] tbody tr').first()).toContainText(
+      '/en',
+    );
+    await expect(traffic.locator('[data-ga4-list="events"] tbody tr').first()).toContainText(
+      'inquiry_submit',
+    );
+    // The one path that is a live post, both spellings of it counted: 160 views a day.
+    const popular = traffic.locator('[data-ga4-list="posts"] tbody tr');
+    await expect(popular).toHaveCount(1);
+    await expect(popular).toContainText('4,320');
+    await expect(popular.getByRole('link')).toHaveAttribute(
+      'href',
+      /^\/posts\/[0-9a-f-]+\?locale=en$/,
+    );
+    await expect(traffic.locator('[data-ga4-standing="ok"]')).toContainText('Asia/Shanghai');
+    await page.goto('/insights?days=7');
+    await expect(traffic.locator('[data-total="sessions"]')).toContainText('1,200');
+
+    // AI referrals: 20 of 200 sessions a day come from the built-in assistants.
+    await page.goto('/insights/geo');
+    await expect(referrals.locator('[data-total="sessions"]')).toContainText('540');
+    await expect(referrals.locator('[data-total="share"]')).toContainText('10.0%');
+    await expect(referrals.getByRole('img', { name: /AI assistants per day/ })).toBeVisible();
+    const assistants = referrals.locator('[data-ai-list="assistants"] tbody tr');
+    await expect(assistants).toHaveCount(4);
+    await expect(assistants.first()).toContainText('ChatGPT');
+    await expect(referrals.locator('[data-ai-list="sources"] tbody tr').first()).toContainText(
+      'chatgpt.com',
+    );
+    await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(1);
+
+    // A host name of the admin's own re-sorts what was brought back; a bad line is refused.
+    await referrals.getByRole('link', { name: 'Edit the list of sources' }).click();
+    await expect(page).toHaveURL(/\/insights\/settings#ai-sources$/);
+    await expect(page.getByTestId('ai-sources-builtin')).toContainText('ChatGPT (chatgpt.com');
+    await ai.locator('textarea[name=aiSources]').fill('not a host');
+    await ai.getByRole('button', { name: 'Save sources' }).click();
+    await expect(ai.getByRole('alert')).toContainText('host name');
+    await ai.locator('textarea[name=aiSources]').fill('https://Assistant.Example/chat\n');
+    await ai.getByRole('button', { name: 'Save sources' }).click();
+    await expect(notice('The AI referral sources are saved')).toBeVisible();
+    await page.reload();
+    await expect(ai.locator('textarea[name=aiSources]')).toHaveValue('assistant.example');
+    await page.goto('/insights/geo');
+    await expect(assistants).toHaveCount(5);
+    await expect(referrals.locator('[data-total="share"]')).toContainText('11.5%');
+
+    // Editors see both panels and cannot touch the property, the sync or the list.
+    await page.context().clearCookies();
+    await logIn(page, E2E.editor);
+    await page.goto('/insights/geo');
+    await expect(referrals.locator('[data-total="sessions"]')).toBeVisible();
+    await expect(referrals.getByRole('link', { name: 'Edit the list of sources' })).toHaveCount(0);
+    await page.goto('/insights');
+    await expect(traffic.locator('[data-total="sessions"]')).toBeVisible();
+    for (const action of ['ga4Property', 'ga4Test', 'ga4Sync', 'ga4Remove', 'aiSources']) {
+      expect((await post(page, `/insights/settings?/${action}`, {})).status(), action).toBe(403);
+    }
+    await page.context().clearCookies();
+    await logIn(page, E2E.admin);
+
+    // The account is taken off the property: the sync fails, the system status warns and the
+    // panels keep what they had. Back on, the next sync clears the failure.
+    google.state.denied = true;
+    await page.goto('/insights/settings');
+    await ga4.getByRole('button', { name: 'Sync now' }).click();
+    await expect(notice('The sync has started')).toBeVisible();
+    await synced();
+    await expect(page.getByTestId('ga4-sync-error')).toContainText('Google refused the request');
+    await page.goto('/about');
+    await expect(sources).toContainText('The latest sync of a data source failed');
+    await page.goto('/insights');
+    await expect(traffic.locator('[data-ga4-standing="failed"]')).toBeVisible();
+    await expect(traffic.locator('[data-total="sessions"]')).toContainText('5,400');
+    google.state.denied = false;
+    await page.goto('/insights/settings');
+    await ga4.getByRole('button', { name: 'Sync now' }).click();
+    await synced();
+    await expect(page.getByTestId('ga4-sync-error')).toHaveCount(0);
+    await page.goto('/about');
+    await expect(sources).not.toContainText('failed');
+
+    await page.goto('/users/audit');
+    for (const action of ['insights.ga4_property', 'insights.ga4_sync', 'insights.update']) {
+      await expect(page.getByText(action).first()).toBeVisible();
+    }
+
+    // Removing the property is confirmed; it stops the sync and keeps what was brought back.
+    await page.goto('/insights/settings');
+    await ga4.getByRole('button', { name: 'Remove property' }).click();
+    await expect(notice('The property is removed')).toBeVisible();
+    expect(dialogs).toHaveLength(2);
+    await expect(ga4.locator('input[name=property]')).toHaveValue('');
+    await expect(page.getByTestId('ga4-sync-state')).toHaveCount(0);
+    await page.goto('/about');
+    await expect(sources).toContainText('No data source is configured yet');
+    await page.goto('/insights');
+    await expect(traffic.locator('[data-ga4-standing="off"]')).toBeVisible();
+    await expect(traffic.locator('[data-total="sessions"]')).toContainText('5,400');
+
+    // Left as the other tests expect it: no key, no host names of its own.
+    await page.goto('/insights/settings');
+    await ai.locator('textarea[name=aiSources]').fill('');
+    await ai.getByRole('button', { name: 'Save sources' }).click();
+    await expect(notice('The AI referral sources are saved')).toBeVisible();
+    await key.getByRole('button', { name: 'Remove key' }).click();
+    await expect(page.getByTestId('ga4-needs-key')).toBeVisible();
   } finally {
     google.server.closeAllConnections();
     await new Promise((resolve) => google.server.close(resolve));
