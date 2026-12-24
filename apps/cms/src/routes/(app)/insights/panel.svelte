@@ -13,7 +13,7 @@
     messages[`insights_panel_${panel.key.replaceAll('-', '_')}_${kind}`]?.() ?? panel.key;
 </script>
 
-<Card.Root class="min-w-0" data-panel={panel.key}>
+<Card.Root class="min-w-0 scroll-mt-4" id="panel-{panel.key}" data-panel={panel.key}>
   <Card.Header>
     <Card.Title>{text('title')}</Card.Title>
     <Card.Description>

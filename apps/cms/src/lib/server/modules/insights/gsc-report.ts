@@ -194,6 +194,42 @@ export async function searchPerformance(
   };
 }
 
+export interface SearchSummary {
+  standing: GscStanding;
+  /** The country the numbers are for (alpha-2), or empty for all countries. */
+  country: string;
+  /** Some day of the range has data: what the panel asks before it shows numbers. */
+  hasData: boolean;
+  totals: SearchMetrics;
+}
+
+/**
+ * The totals of the search performance panel alone, for the dashboard's card (chapter 14,
+ * "仪表盘上的看板卡片"; docs/adr/0061): the same rows and the same range as
+ * `searchPerformance`, in one statement beside the two of the standing.
+ */
+export async function searchSummary(db: Database, input: SearchInput): Promise<SearchSummary> {
+  const now = input.now ?? new Date();
+  const { first } = rangeOf(input.days, now);
+  const d = schema.gscDaily;
+  const inRange = gte(d.day, first);
+  const [[row], property, state] = await Promise.all([
+    db
+      .select({ ...sums(d), days: sql<number>`count(distinct ${d.day})::int` })
+      .from(d)
+      .where(input.country ? and(inRange, eq(d.country, input.country)) : inRange),
+    gscProperty(db),
+    gscSyncState(db, now),
+  ]);
+  const found = row ?? { clicks: 0, impressions: 0, positionSum: 0, days: 0 };
+  return {
+    standing: standingOf(property !== null, state),
+    country: input.country,
+    hasData: found.days > 0,
+    totals: metricsOf(found),
+  };
+}
+
 export interface Opportunity extends SearchMetrics {
   query: string;
   /** The page with the most clicks for the query (the most impressions on a tie), if known. */

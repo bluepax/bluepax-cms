@@ -16,7 +16,7 @@ import {
   schema,
   type Database,
 } from '@bluepax/db';
-import { freshTestDatabase } from '@bluepax/db/testing';
+import { freshTestDatabase, recordQueries } from '@bluepax/db/testing';
 import { configFromPreset } from '@bluepax/presets';
 import { createLocalDriver, type StorageDriver } from '@bluepax/storage';
 import { eq, sql } from 'drizzle-orm';
@@ -33,7 +33,8 @@ import { parseEncryptionKey } from '../../security/crypto.ts';
 import { changePostStatus, createPost, savePost, type PostInput } from '../posts/posts.ts';
 import { createTerm } from '../posts/terms.ts';
 import { batchRunReports, ga4PropertyId, runReport } from './ga4-api.ts';
-import { aiReferralReport, popularPosts, trafficReport } from './ga4-report.ts';
+import { insightsCards } from './cards.ts';
+import { aiReferralReport, ga4Summary, popularPosts, trafficReport } from './ga4-report.ts';
 import { barePath, cleanupGa4Data, Ga4SyncFailed, reportsOf, runGa4Sync } from './ga4-sync.ts';
 import {
   GA4_SOURCE,
@@ -645,6 +646,64 @@ describe.skipIf(!baseUrl)('insights: GA4', { timeout: 120_000 }, () => {
     expect(report.posts).toEqual([
       { postId, locale: 'en', title: 'Pump guide', path: google.post, views: 480 },
     ]);
+  });
+
+  it('gives the dashboard cards the numbers of the traffic panel', async () => {
+    // Nothing set up: the cards explain instead of showing zeros (docs/adr/0061).
+    const off = await insightsCards(db, { country: '', manage: true, now: NOW });
+    expect(off.days).toBe(28);
+    expect(off.settings).toBe('/insights/settings');
+    expect(off.conversions).toMatchObject({
+      hasData: false,
+      standing: { configured: false },
+      keyEvents: 0,
+      sessions: 0,
+      events: [],
+      href: '/insights#panel-traffic',
+    });
+    expect(off.popular).toMatchObject({ hasData: false, posts: [] });
+    expect(off.search).toMatchObject({
+      hasData: false,
+      standing: { configured: false },
+      href: '/insights#panel-search',
+    });
+    await setUp();
+    const waiting = await insightsCards(db, { country: '', manage: false, now: NOW });
+    expect(waiting.settings).toBeNull();
+    expect(waiting.conversions).toMatchObject({
+      hasData: false,
+      standing: { configured: true, lastSuccessAt: null },
+    });
+    await sync();
+    for (const days of [7, 28, 90] as const) {
+      const panel = await trafficReport(db, { days, now: NOW });
+      const summary = await ga4Summary(db, { days, events: 3, posts: 5, now: NOW });
+      expect(summary.sessions).toBe(panel.totals.sessions);
+      expect(summary.keyEvents).toBe(panel.totals.keyEvents);
+      expect(summary.events).toEqual(panel.events.slice(0, 3));
+      expect(summary.posts).toEqual(panel.posts.slice(0, 5));
+      expect(summary.standing).toEqual(panel.standing);
+      expect(summary.hasData).toBe(panel.daily.some((day) => day.sessions !== null));
+    }
+    // The cards are the summary of the range the dashboards open with.
+    const cards = await insightsCards(db, { country: '', manage: true, now: NOW });
+    const panel = await trafficReport(db, { days: 28, now: NOW });
+    expect(cards.conversions).toMatchObject({
+      hasData: true,
+      keyEvents: panel.totals.keyEvents,
+      sessions: panel.totals.sessions,
+      events: panel.events.slice(0, 3),
+    });
+    expect(cards.popular.posts).toEqual(await popularPosts(db, { days: 28, limit: 5, now: NOW }));
+    expect(cards.popular.posts[0]).toMatchObject({ postId, title: 'Pump guide' });
+    // A fixed number of statements, and nothing but reading.
+    google.calls = [];
+    const queries = await recordQueries(() =>
+      insightsCards(db, { country: 'US', manage: true, now: NOW }),
+    );
+    expect(google.calls).toEqual([]);
+    expect(queries.length).toBeLessThanOrEqual(12);
+    for (const query of queries) expect(query.trimStart()).toMatch(/^select/i);
   });
 
   it('lists popular posts under their present title, and only while they are live', async () => {
