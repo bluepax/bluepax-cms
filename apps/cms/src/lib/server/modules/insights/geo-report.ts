@@ -71,8 +71,9 @@ export type RunView = Omit<GeoRunState, 'costMicros'>;
 
 function runView(run: GeoRunState | null): RunView | null {
   if (!run) return null;
-  const { costMicros: _cost, ...view } = run;
-  return view;
+  const view: Partial<GeoRunState> = { ...run };
+  delete view.costMicros;
+  return view as RunView;
 }
 
 export interface CitationReport {

@@ -419,7 +419,7 @@ export async function runGeoMonitor(
       stop(row?.status === 'running' ? 'cost_limit' : 'interrupted');
       return null;
     }
-    let result: GeoAskResult = { ok: false, error: 'invalid_response' };
+    let result: GeoAskResult;
     let costMicros = 0;
     try {
       result = await askOnce(engine, prompt);

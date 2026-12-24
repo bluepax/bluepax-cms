@@ -213,7 +213,9 @@ export async function scanContent(db: Database, input: ScanInput): Promise<ScanO
     reserved: new Set(settings.frontend.reservedSlugs),
     home:
       addresses
-        .find((address) => address.home && address.locale === settings.languages.primary)
+        .find(
+          (address) => address.route === 'home' && address.locale === settings.languages.primary,
+        )
         ?.path.toLowerCase() ?? null,
   };
 

@@ -567,17 +567,15 @@ describe.skipIf(!baseUrl)('insights: crawler visits and 301 hits', { timeout: 12
     const [sum] = await db.select({ hits: sql<number>`sum(${h.hits})::int` }).from(h);
     expect(sum!.hits).toBe(3000 * 13);
 
-    await db
-      .insert(schema.redirects)
-      .values(
-        paths.map((path) => ({
-          fromPath: path,
-          toPath: '/en',
-          status: 301 as const,
-          source: 'manual' as const,
-          createdBy: admin.id,
-        })),
-      );
+    await db.insert(schema.redirects).values(
+      paths.map((path) => ({
+        fromPath: path,
+        toPath: '/en',
+        status: 301 as const,
+        source: 'manual' as const,
+        createdBy: admin.id,
+      })),
+    );
     const hits = (list: string[]) => list.map((path) => ({ path }));
     await recordRedirectHits(db, hits(paths), NOW);
     for (let round = 0; round < 6; round += 1) {
