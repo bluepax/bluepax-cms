@@ -487,7 +487,7 @@ them, and the CMS checks whether each one really came from that operator (see th
   counts as unverified.
 - Visit counts are kept for 400 days, the detail for 30 days.
 
-A server in mainland China usually cannot reach Google or the four engines: those panels stay without data and the
+A server in mainland China usually cannot reach Google or the engines other than DeepSeek: those panels stay without data and the
 others work as usual. The dashboards do not support a separate proxy for these requests.
 
 ## Data source of the dashboards: Google Search Console
@@ -594,23 +594,24 @@ After that:
 - After replacing the key, test the connection again. Another property ID clears the GA4 data brought back so far
   (it belongs to another site). Removing the property or the key stops the sync; the data stays until it expires.
 
-## Data source of the dashboards: the four engines of citation monitoring
+## Data source of the dashboards: the five engines of citation monitoring
 
 The "Citation monitoring" panel of the GEO tab puts the questions of the question library to AI engines at
 regular intervals, with web search on, and records whether each answer mentions the brand, cites this site,
-and which competitors it mentions. Four engines are built in: OpenAI, Anthropic, Perplexity and Google
-Gemini. Connect one or several; with none the panel says that no monitoring engine is set up, and the other
+and which competitors it mentions. Five engines are built in: OpenAI, Anthropic, Perplexity, Google
+Gemini and DeepSeek. Connect one or several; with none the panel says that no monitoring engine is set up, and the other
 panels are not affected. **This feature costs money**: every question is billed by the engine by usage, to
 the account you hold with it.
 
 Preparation (at each engine you want to use):
 
-| Engine        | Where the key is made                                                        | Mind                                                                                   |
-| ------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| OpenAI        | [platform.openai.com](https://platform.openai.com/)                          | The account needs credit; a restricted key has to be allowed to call the Responses API |
-| Anthropic     | [platform.claude.com](https://platform.claude.com/)                          | The account needs credit; an organisation admin has to allow the web search tool       |
-| Perplexity    | The API settings of your [perplexity.ai](https://www.perplexity.ai/) account | The account needs credit                                                               |
-| Google Gemini | [Google AI Studio](https://aistudio.google.com/)                             | Check that the key's project may use the Google Search tool (usually: billing enabled) |
+| Engine        | Where the key is made                                                        | Mind                                                                                            |
+| ------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| OpenAI        | [platform.openai.com](https://platform.openai.com/)                          | The account needs credit; a restricted key has to be allowed to call the Responses API          |
+| Anthropic     | [platform.claude.com](https://platform.claude.com/)                          | The account needs credit; an organisation admin has to allow the web search tool                |
+| Perplexity    | The API settings of your [perplexity.ai](https://www.perplexity.ai/) account | The account needs credit                                                                        |
+| Google Gemini | [Google AI Studio](https://aistudio.google.com/)                             | Check that the key's project may use the Google Search tool (usually: billing enabled)          |
+| DeepSeek      | [platform.deepseek.com](https://platform.deepseek.com/)                      | The account needs credit; keep the built-in model `deepseek-flash` (the only one that searches) |
 
 Each provider's own documentation decides where its key page is and how billing and tools are enabled. These keys
 have nothing to do with the Google service account, and they are separate from the "AI providers"
@@ -635,11 +636,14 @@ Then in the CMS (Insights → Settings, admins only):
 After that:
 
 - The worker looks once a day (07:15 UTC) whether a run is due: once a full interval (7, 14 or 30 days) has
-  passed since the last run, every active question is put to every engine that passed its test. The four
-  engines are asked side by side, one question at a time each. A run of 50 questions and four engines usually
+  passed since the last run, every active question is put to every engine that passed its test. The
+  engines are asked side by side, one question at a time each. A run of 50 questions and four or five engines usually
   takes twenty to thirty minutes.
 - **Costs are estimates**, computed from the token and search counts each engine reports and the prices on
-  the settings page (Perplexity reports the cost of each call, which is used as it is). Models and prices
+  the settings page (Perplexity reports the cost of each call, which is used as it is). DeepSeek does not
+  bill its web searches; what they find counts as input tokens. Its prices depend on the hour: the built-in
+  ones are the peak-hour prices (Monday to Friday, 01:00–04:00 and 06:00–10:00 UTC), and other hours cost
+  half, so the estimate tends to be high, not low. Models and prices
   change; the built-in model names and prices are those found on 2026-12-24, so check them against each
   engine's price list and correct them on the settings page. **The engines' invoices are what counts**, and
   they may differ from the estimate.
@@ -658,8 +662,9 @@ After that:
   search. Twenty questions, four engines, once a week come to about US$5–10 a month; a limit of US$15 is a
   sensible start. This is an estimate from the price lists of 2026-12-24; the invoices are what counts.
 - The server of the CMS has to reach port 443 of the engines you use: `api.openai.com`, `api.anthropic.com`,
-  `api.perplexity.ai`, `generativelanguage.googleapis.com`. Where it cannot (a server in mainland China
-  usually reaches none of them), the questions fail: the panel keeps showing what it has, and "Data source
+  `api.perplexity.ai`, `generativelanguage.googleapis.com`, `api.deepseek.com`. Where it cannot (a server in
+  mainland China usually reaches none of the first four; DeepSeek is a service from mainland China and is
+  usually reachable there), the questions fail: the panel keeps showing what it has, and "Data source
   sync" in the system status warns. The CMS has no proxy setting of its own for these requests.
 - "Data source sync" warns when the latest run failed or stopped at the limit, and when no run has finished
   for one interval and three days more. Without an engine that passed its test, or without a limit, the item
@@ -667,8 +672,9 @@ After that:
 - The text of the answers and their links are kept for 90 days, the verdicts and costs for 490. A deleted
   question's results keep counting in the trend.
 - This is a trend indicator only: what an engine's API answers is not exactly what people see in its app, and
-  the answer to one question differs from one asking to the next. Gemini's search takes no country; the
-  other three are asked from the default country of the dashboard settings.
+  the answer to one question differs from one asking to the next. The searches of Gemini and DeepSeek take no country; the
+  other three are asked from the default country of the dashboard settings. DeepSeek cannot be made to search:
+  its model decides for itself, and the pages it finds may lean towards Chinese sites.
 - Keys are stored encrypted with `ENCRYPTION_KEY`, never shown again and not part of the exported
   configuration; the pages show their last four characters. After changing `ENCRYPTION_KEY`, or after
   rebuilding the instance from its configuration, paste and test them again. The frequency, the limit and
