@@ -38,16 +38,19 @@ typed SDK.
 ## Screenshots
 
 The admin interface with the corporate preset, and the example frontend. Everything shown is
-fictional demo content.
+fictional demo content; the numbers of the dashboards come from local stand-ins, not from Google
+or an AI engine.
 
-|                                                                                                                      |                                                                                                                  |
-| -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| ![The admin home: content in review, new inquiries, scheduled and recent publications](docs/images/en/dashboard.png) | ![The page editor: the blocks of a page on the left, its SEO panel on the right](docs/images/en/page-editor.png) |
-| **Dashboard**: what is in review, new inquiries, scheduled and recent publications.                                  | **Block pages**: a page is a list of blocks, edited per language, with an SEO panel.                             |
-| ![The catalog: items with model numbers, status, category and languages](docs/images/en/catalog.png)                 | ![The list of inquiries with business type, status and assignee](docs/images/en/inquiries.png)                   |
-| **Catalog** (optional module): items, categories, specs and filters.                                                 | **Inquiries** (optional module): form submissions, routing, statistics and CSV export.                           |
-| ![The media library: upload, folders and the images of the demo site](docs/images/en/media-library.png)              | ![The home page of the example frontend, rendered from the content above](docs/images/en/frontend.png)           |
-| **Media library**: folders, AVIF and WebP versions made automatically, optional R2.                                  | **Your frontend**: here the [minimal example](examples/minimal-site/README.md), rendering that content.          |
+|                                                                                                                                                               |                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| ![The admin home: scheduled and recent publications, and the search, conversion and popular post cards](docs/images/en/dashboard.png)                         | ![The page editor: the blocks of a page on the left, its SEO panel on the right](docs/images/en/page-editor.png)                 |
+| **Dashboard**: what is in review, new inquiries, scheduled and recent publications, and the search, conversion and popular post cards of the insights module. | **Block pages**: a page is a list of blocks, edited per language, with an SEO panel.                                             |
+| ![The catalog: items with model numbers, status, category and languages](docs/images/en/catalog.png)                                                          | ![The list of inquiries with business type, status and assignee](docs/images/en/inquiries.png)                                   |
+| **Catalog** (optional module): items, categories, specs and filters.                                                                                          | **Inquiries** (optional module): form submissions, routing, statistics and CSV export.                                           |
+| ![The SEO tab of the insights dashboards: clicks, impressions, click-through rate and average position](docs/images/en/insights-seo.png)                      | ![The GEO tab of the insights dashboards: visits of AI crawlers, verified and unverified apart](docs/images/en/insights-geo.png) |
+| **Insights · SEO** (optional module): search performance, opportunities, index status, traffic and conversions, content audit, technical health.              | **Insights · GEO**: AI crawler visits, AI referral traffic, citation monitoring, content readiness.                              |
+| ![The media library: upload, folders and the images of the demo site](docs/images/en/media-library.png)                                                       | ![The home page of the example frontend, rendered from the content above](docs/images/en/frontend.png)                           |
+| **Media library**: folders, AVIF and WebP versions made automatically, optional R2.                                                                           | **Your frontend**: here the [minimal example](examples/minimal-site/README.md), rendering that content.                          |
 
 ## How it fits together
 
