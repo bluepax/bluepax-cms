@@ -201,7 +201,7 @@ documents, the SDK's types and the contract tests all come from them, so the thr
 | API        | Path                                   | Caller and credential                                      | What                                                                 |
 | ---------- | -------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------- |
 | Delivery   | `GET /api/delivery/v1/…`               | Frontend server; Delivery Token (`delivery:read`)          | Published content, site settings, path resolution, SEO data, search  |
-| Event      | `POST /api/delivery/v1/events`         | Frontend server; Delivery Token (`events:write`)           | Events the frontend reports (404s)                                   |
+| Event      | `POST /api/delivery/v1/events`         | Frontend server; Delivery Token (`events:write`)           | Events the frontend reports (404s, crawler visits, 301 hits)         |
 | Preview    | `GET /api/delivery/v1/preview/{token}` | Frontend server; short-lived signed preview token          | Working copies                                                       |
 | Inquiry    | `POST /api/inquiry/v1/inquiries`       | Frontend server; form key                                  | Submits an inquiry (rate limit, honeypot, optional Turnstile)        |
 | Webhook    | CMS → frontend                         | HMAC-SHA256 signature with a timestamp and a delivery ID   | Changes of content and settings, so the frontend refreshes its cache |

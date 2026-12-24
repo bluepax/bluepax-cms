@@ -64,8 +64,8 @@ if (route.status === 200 && route.type === 'post') {
 `getPage`、`listPosts`（可按 `category` / `tag` / `author` 过滤）、`getPost`、`listPostCategories`、`listTags`、
 `listAuthors`、`getAuthor`、`listRegions`（regions 模块，关闭时 404）、`listCatalogCategories` / `listCatalogItems` /
 `getCatalogItem`（catalog 模块，关闭时 404）、`getBlockSchemas`、`getNetwork`（Cloudflare 地址段，见“访客地址”）、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
-`getRobots`、`getLlms`、`listRedirects`、`getFeed`、`search`（站内搜索，不进响应缓存）、`reportEvents` / `reportNotFound`
-（Event API，需要 `events:write`，从不缓存或重试）、`getOpenApi`（不需要 Token）。
+`getRobots`、`getLlms`、`getCrawlers`（要上报的爬虫，见“爬虫访问与 301 命中”）、`listRedirects`、`getFeed`、`search`（站内搜索，不进响应缓存）、
+`reportEvents` / `reportNotFound` / `reportCrawlerVisit` / `reportRedirectHit`（Event API，需要 `events:write`，从不缓存或重试）、`getOpenApi`（不需要 Token）。
 
 每个方法最后一个参数可传 `{ signal }`。`cms.withFetch(fetch)` 返回改用另一个 `fetch`（如 SvelteKit 的
 `event.fetch`）、设置与缓存不变的客户端。
@@ -102,6 +102,36 @@ CMS 提供数据，前台输出文件（`docs/adr/0023`）：
   `bodyCode`（管理员填的自定义代码，原样输出，CMS 不清洗）、`events`（开着的转化事件，如 `im_click`、`phone_click`、
   `email_click`、`search`）、`cspDomains`（前台内容安全策略要放行的 `https://host` 来源；设置了容器 ID 时含 GTM
   自己的域名）。这些只由前台输出。
+
+### 爬虫访问与 301 命中
+
+CMS 1.1 起，看板会显示哪些 AI 爬虫与搜索引擎在抓取站点、哪些 301 规则还在被命中（`docs/adr/0057`）。CMS 看不到
+前台收到的请求，所以由前台经 Event API 上报：
+
+```ts
+import { crawlerVisitEvent, createCrawlerMatcher, redirectHitEvent } from '@bluepax/cms-client';
+
+const crawlers = createCrawlerMatcher(cms); // 每个进程建一次
+
+// 答完一个页面请求之后（不要让响应等它）：
+if (await crawlers.match(request.headers.get('user-agent'))) {
+  queue(crawlerVisitEvent({ path, status, userAgent, ip })); // ip 的取法见“访客地址”
+}
+// 按 resolveRoute 的结果回了 301 之后：
+if (await crawlers.reporting()) queue(redirectHitEvent({ path }));
+
+// 每隔几秒：await cms.reportEvents(batch)，一次最多 100 个事件。
+```
+
+- `createCrawlerMatcher` 读 `GET /seo/crawlers`（管理员要统计的爬虫，以及 CMS 现在是否记录这类事件），结果保留
+  1 小时，CMS 连不上时沿用上一份。`match` 返回这个 UA 属于哪个爬虫，或 `null`——`insights` 模块关闭时、CMS 早于
+  1.1 时也是 `null`，所以“命中”就等于“该上报”。它不会抛错。`matchCrawler(userAgent, crawlers)` 只做比对：UA 不分
+  大小写地包含爬虫的关键字即命中，同时命中几个取最长的。
+- 带上请求的来源地址（`createClientAddressResolver`）。CMS 用它核验每次访问（官方公布的地址段或反向 DNS），伪造
+  UA 的请求计入“未核验”；不带地址的一律算未核验。
+- 事件自带时间（`at`，不给就是现在），攒批不会把它们记到另一天。`reportCrawlerVisit` 与 `reportRedirectHit` 各发
+  一个事件。
+- 只统计 CMS 重定向表里的条目的命中，别的忽略。`insights` 关闭时这些事件照常返回成功（`recorded: 0`），不记录。
 
 ### 目录
 

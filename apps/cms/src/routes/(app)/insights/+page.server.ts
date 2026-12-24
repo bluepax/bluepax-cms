@@ -7,6 +7,7 @@ import {
   panelReport,
   scanAction,
 } from '#lib/server/modules/insights/content-actions.ts';
+import { redirectHitsHealth } from '#lib/server/modules/insights/crawler-stats.ts';
 import { notFoundHealth, publishingHealth } from '#lib/server/modules/insights/health.ts';
 import { INSIGHTS_VIEW, insightsRange } from '#lib/server/modules/insights/settings.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
@@ -21,8 +22,9 @@ export const load: PageServerLoad = async ({ locals, url, depends }) => {
   const db = getDatabase();
   const days = insightsRange(url);
   const [settings, active] = await Promise.all([instanceSettings(db), activeModules(db, registry)]);
-  const [notFound, publishing] = await Promise.all([
+  const [notFound, redirectHits, publishing] = await Promise.all([
     notFoundHealth(db, days),
+    redirectHitsHealth(db, days),
     publishingHealth({
       db,
       active,
@@ -38,6 +40,9 @@ export const load: PageServerLoad = async ({ locals, url, depends }) => {
     publishing,
     // The 404 log itself is on the SEO pages, for those who may open them.
     notFoundLog: can(user, SEO_EDIT) ? `/seo/not-found?days=${days}` : null,
+    redirectHits,
+    // The redirect table too.
+    redirectTable: can(user, SEO_EDIT) ? '/seo/redirects?status=301' : null,
   };
 };
 

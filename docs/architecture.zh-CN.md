@@ -169,7 +169,7 @@ OpenAPI 文档、SDK 的类型和契约测试都从它来，三者不会各说�
 | 接口       | 路径                                   | 谁调用 · 凭证                                   | 内容                                           |
 | ---------- | -------------------------------------- | ----------------------------------------------- | ---------------------------------------------- |
 | Delivery   | `GET /api/delivery/v1/…`               | 前台服务端 · Delivery Token（`delivery:read`）  | 已发布内容、站点设置、路径解析、SEO 数据、搜索 |
-| Event      | `POST /api/delivery/v1/events`         | 前台服务端 · Delivery Token（`events:write`）   | 前台上报的事件（404）                          |
+| Event      | `POST /api/delivery/v1/events`         | 前台服务端 · Delivery Token（`events:write`）   | 前台上报的事件（404、爬虫访问、301 命中）      |
 | Preview    | `GET /api/delivery/v1/preview/{token}` | 前台服务端 · 短时签名的预览 Token               | 工作副本                                       |
 | Inquiry    | `POST /api/inquiry/v1/inquiries`       | 前台服务端 · 表单 Key                           | 提交询盘（限速、蜜罐、可选 Turnstile）         |
 | Webhook    | CMS → 前台                             | HMAC-SHA256 签名，带时间戳与投递 ID             | 内容与设置的变更，前台据此刷新缓存             |

@@ -57,6 +57,16 @@ export function normalizeSource(value: string): string | null {
   return normalPathPart(trimmed, false);
 }
 
+/**
+ * A requested path in the same normal form, the root included and a query or fragment cut off:
+ * what the crawler statistics count by (docs/adr/0057). Null if it is not a usable path.
+ */
+export function normalizeRequestPath(value: string): string | null {
+  const trimmed = value.trim();
+  const cut = trimmed.search(/[?#]/);
+  return normalPathPart(cut === -1 ? trimmed : trimmed.slice(0, cut), true);
+}
+
 /** Whether a stored target is an absolute URL (another site) rather than a frontend path. */
 export function isExternalTarget(target: string): boolean {
   return /^https?:\/\//i.test(target);

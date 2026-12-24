@@ -8,6 +8,13 @@
       "when": 1798063887073,
       "tag": "0000_content_scans",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798071625193,
+      "tag": "0001_crawler_visits",
+      "breakpoints": true
     }
   ]
 }

@@ -14,6 +14,7 @@ import {
   catalogCategoryListSchema,
   catalogItemListSchema,
   catalogItemSchema,
+  crawlerListSchema,
   eventsRequestSchema,
   eventsResultSchema,
   feedSchema,
@@ -40,6 +41,7 @@ import {
   SITEMAP_TYPES,
 } from '@bluepax/cms-client/contract';
 import type { DeliveryScope } from '@bluepax/db';
+import { recordCrawlerVisits, recordRedirectHits } from '../modules/insights/crawler-stats.ts';
 import { recordNotFound } from '../modules/seo/not-found.ts';
 import {
   catalogItemForPreview,
@@ -53,7 +55,15 @@ import { getAuthor, getPost, listAuthors, listPosts, listTerms, postForPreview }
 import { getRegions } from './regions.ts';
 import { networkBody } from '../client-address.ts';
 import { search } from './search.ts';
-import { feed, llms, redirectList, robots, sitemapIndex, sitemapSegment } from './seo-data.ts';
+import {
+  crawlers,
+  feed,
+  llms,
+  redirectList,
+  robots,
+  sitemapIndex,
+  sitemapSegment,
+} from './seo-data.ts';
 import { getSite } from './site.ts';
 
 export interface ParamSpec {
@@ -202,7 +212,12 @@ async function preview(ctx: DeliveryContext, token: string): Promise<HandlerResu
   return { body };
 }
 
-/** `POST /events`: stores the `not_found` events, ignores the types v1 does not know. */
+/**
+ * `POST /events`: stores the `not_found` events and, while the insights module is on, the
+ * `crawler_visit` and `redirect_hit` events (chapter 17; docs/adr/0057). While it is off those
+ * two are answered like any other event and dropped, as are the types this version does not
+ * know: `accepted` counts every event, `recorded` the stored ones.
+ */
 async function events(ctx: DeliveryContext, body: unknown): Promise<HandlerResult> {
   const parsed = eventsRequestSchema.safeParse(body);
   if (!parsed.success) {
@@ -215,11 +230,12 @@ async function events(ctx: DeliveryContext, body: unknown): Promise<HandlerResul
     });
   }
   const list = parsed.data.events;
-  const recorded = await recordNotFound(
-    ctx.db,
-    list.filter((event) => event.type === 'not_found'),
-    ctx.now,
-  );
+  const of = (type: string) => list.filter((event) => event.type === type);
+  let recorded = await recordNotFound(ctx.db, of('not_found'), ctx.now);
+  if (ctx.active.has('insights')) {
+    recorded += await recordCrawlerVisits(ctx.db, of('crawler_visit'), { now: ctx.now });
+    recorded += await recordRedirectHits(ctx.db, of('redirect_hit'), ctx.now);
+  }
   return { body: { accepted: list.length, recorded } };
 }
 
@@ -531,6 +547,17 @@ export const OPERATIONS: readonly Operation[] = [
     handler: (ctx) => robots(ctx),
   },
   {
+    operationId: 'getCrawlers',
+    method: 'GET',
+    path: '/seo/crawlers',
+    module: 'seo',
+    summary: 'The crawlers whose visits are counted, and whether to report them now',
+    params: [],
+    response: crawlerListSchema,
+    cache: 'revalidate',
+    handler: (ctx) => crawlers(ctx),
+  },
+  {
     operationId: 'getLlms',
     method: 'GET',
     path: '/seo/llms',
@@ -612,7 +639,8 @@ export const OPERATIONS: readonly Operation[] = [
     method: 'POST',
     path: '/events',
     module: 'seo',
-    summary: 'Event API: frontend events such as 404s (at most 100 per request)',
+    summary:
+      'Event API: frontend events — 404s, visits of crawlers, hits of 301 entries (at most 100 per request)',
     params: [],
     requestBody: eventsRequestSchema,
     response: eventsResultSchema,

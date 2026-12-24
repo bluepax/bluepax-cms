@@ -18,6 +18,7 @@
   // Every day of the range has its count already; the labels are the days themselves.
   const notFoundDays = $derived(data.notFound.daily.map((day) => day.day));
   const publishingDays = $derived(data.publishing.daily.map((day) => day.day));
+  const redirectDays = $derived(data.redirectHits.daily.map((day) => day.day));
 </script>
 
 <svelte:head>
@@ -153,9 +154,94 @@
               {/if}
             </section>
           </div>
-          <p class="text-muted-foreground text-sm" data-pending="redirect-hits">
-            {m.insights_health_redirect_hits_pending()}
-          </p>
+          <section
+            class="grid min-w-0 grid-cols-1 content-start gap-3 border-t pt-6"
+            data-health="redirect-hits"
+          >
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 class="font-medium">{m.insights_health_redirect_hits()}</h3>
+              {#if data.redirectTable}
+                <a href={data.redirectTable} class="text-sm underline underline-offset-4">
+                  {m.insights_health_redirect_table()}
+                </a>
+              {/if}
+            </div>
+            <p class="text-muted-foreground text-sm" data-testid="redirect-hits-summary">
+              {m.insights_health_redirect_hits_summary({
+                hits: String(data.redirectHits.hits),
+                rules: String(data.redirectHits.rules),
+                never: String(data.redirectHits.neverHit),
+              })}
+            </p>
+            <div class="grid grid-cols-1 gap-8 lg:grid-cols-2">
+              <div class="min-w-0">
+                <ColumnChart
+                  title={m.insights_health_redirect_hits_chart()}
+                  labels={redirectDays}
+                  tick={shortDay}
+                  labelHeading={m.insights_day_utc()}
+                  series={[
+                    {
+                      name: m.insights_health_hits(),
+                      values:
+                        data.redirectHits.hits > 0
+                          ? data.redirectHits.daily.map((d) => d.count)
+                          : [],
+                    },
+                  ]}
+                  empty={m.insights_health_redirect_hits_empty()}
+                />
+              </div>
+              {#if data.redirectHits.top.length > 0}
+                <table class="w-full self-start text-left text-sm">
+                  <thead>
+                    <tr class="text-muted-foreground border-b">
+                      <th scope="col" class="w-full py-1.5 pr-3 font-normal">
+                        {m.insights_health_rule()}
+                      </th>
+                      <th scope="col" class="py-1.5 pr-3 text-right font-normal whitespace-nowrap">
+                        {m.insights_health_hits()}
+                      </th>
+                      <th
+                        scope="col"
+                        class="hidden py-1.5 font-normal whitespace-nowrap sm:table-cell"
+                      >
+                        {m.insights_health_last_seen()}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each data.redirectHits.top as row (row.path)}
+                      <tr class="border-b last:border-0">
+                        <td class="max-w-0 py-1.5 pr-3">
+                          <span class="block truncate font-mono text-xs" dir="ltr" title={row.path}>
+                            {row.path}
+                          </span>
+                          <span
+                            class="text-muted-foreground block truncate font-mono text-xs"
+                            dir="ltr"
+                            title={row.redirect?.to ?? ''}
+                          >
+                            {#if row.redirect}
+                              → {row.redirect.to}
+                            {:else}
+                              {m.insights_health_rule_gone()}
+                            {/if}
+                          </span>
+                        </td>
+                        <td class="py-1.5 pr-3 text-right tabular-nums">{row.hits}</td>
+                        <td
+                          class="text-muted-foreground hidden py-1.5 text-xs whitespace-nowrap sm:table-cell"
+                        >
+                          {formatDate(row.lastHitAt)}
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              {/if}
+            </div>
+          </section>
         </Panel>
       </div>
     {:else if panel.key === 'content-audit'}

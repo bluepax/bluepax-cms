@@ -12,6 +12,7 @@ import {
   type Feed,
   type Llms,
   type RedirectList,
+  type CrawlerList,
   type Robots,
   type SitemapIndex,
   type SitemapSegment,
@@ -23,7 +24,8 @@ import { and, asc, count, eq, max, sql } from 'drizzle-orm';
 import { entryPath } from '../content/routes.ts';
 import { emptySeo } from '../content/seo.ts';
 import { locationOf } from '../modules/seo/paths.ts';
-import { readSeoData } from '../modules/seo/settings.ts';
+import { crawlerRules } from '../modules/seo/crawlers.ts';
+import { readRobots, readSeoData } from '../modules/seo/settings.ts';
 import { DeliveryError, iso, requestLocale, type DeliveryContext } from './context.ts';
 import type { HandlerResult } from './operations.ts';
 import { listPosts } from './posts.ts';
@@ -365,6 +367,22 @@ async function sitemapEntries(ctx: DeliveryContext, type: SitemapType) {
     .sort((a, b) => (a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : 0));
 }
 
+/**
+ * Every address the sitemap lists, with its frontend path: what the crawler statistics compare
+ * the visits with (docs/adr/0057).
+ */
+export async function sitemapAddresses(
+  ctx: DeliveryContext,
+): Promise<{ path: string; url: string }[]> {
+  const addresses: { path: string; url: string }[] = [];
+  for (const type of SITEMAP_TYPES) {
+    for (const entry of await indexable(ctx, type)) {
+      addresses.push({ path: entry.path, url: entry.loc });
+    }
+  }
+  return addresses;
+}
+
 export async function sitemapIndex(ctx: DeliveryContext): Promise<HandlerResult> {
   const segments: SitemapIndex['segments'] = [];
   let latest: Date | null = null;
@@ -435,9 +453,22 @@ export function robotsText(
 }
 
 export async function robots(ctx: DeliveryContext): Promise<HandlerResult> {
-  const value = await readSeoData(ctx.db, 'seo.robots');
+  const value = await readRobots(ctx.db);
   const sitemap = value.index ? sitemapUrl(ctx) : null;
   const body: Robots = { ...value, sitemap, text: robotsText(value, sitemap) };
+  return { body };
+}
+
+/**
+ * `GET /seo/crawlers`: the crawlers whose visits are counted, for the frontend to compare each
+ * request's User-Agent with, and whether such events are stored now — they are while the
+ * insights module is on (chapter 14, "AI 爬虫统计"; docs/adr/0057).
+ */
+export async function crawlers(ctx: DeliveryContext): Promise<HandlerResult> {
+  const body: CrawlerList = {
+    reporting: ctx.active.has('insights'),
+    crawlers: await crawlerRules(ctx.db),
+  };
   return { body };
 }
 

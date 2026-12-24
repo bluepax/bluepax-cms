@@ -118,7 +118,7 @@ CMS 由 8 个核心模块和 6 个可选模块组成，所有实例沿用同一�
 | `pages` | 核心 | 区块页编排、版本、预览、发布 | ✓ |
 | `posts` | 核心 | 文章、分类、标签、作者资料、定时发布 | ✓ |
 | `media` | 核心 | 上传、文件夹、多语言 alt、衍生图、引用关系；存储设置仅管理员 | ✓ |
-| `seo` | 核心 | 全局默认（各内容语言的默认描述、默认分享图）、逐条字段、301（含 CSV 导入）、404 日志、robots、sitemap 状态、llms.txt 预览、站点验证标签；robots 与站点验证标签仅管理员；内容体检见第 14 章 insights 看板 | ✓ |
+| `seo` | 核心 | 全局默认（各内容语言的默认描述、默认分享图）、逐条字段、301（含 CSV 导入）、404 日志、robots、爬虫列表、sitemap 状态、llms.txt 预览、站点验证标签；robots、爬虫列表与站点验证标签仅管理员；内容体检见第 14 章 insights 看板 | ✓ |
 | `api` | 核心 | 前台（基础 URL）及其密钥、Management Token、OpenAPI 文档 | ✗ |
 | `users` | 核心 | 账号、角色、权限点、两步验证、操作日志 | ✗ |
 | `catalog` | 可选 | 目录类型、品类、目录项、规格字典、品牌字典；类型与字典定义仅管理员 | ✓ |
@@ -263,7 +263,7 @@ CMS 提供前台输出 SEO 与 GEO 所需的全部数据（`seo` 对象与 `/seo
 
 看板在后台菜单的“看板”一项（`insights` 开启时出现，排在 SEO 之后），分 SEO、GEO、设置三个页签：前两个放下表的面板，能查看看板的账号看到全部面板；设置页签只有管理员可见，放默认国家、数据源凭证、监测引擎与费用上限。页面顶部统一选择统计范围：最近 7、28、90 天（含今天），默认 28 天，各面板一起变；各数据按自己的日界统计（404 日志按 UTC 日，发布按站点的显示时区）。默认国家是一个国家或地区（ISO 3166-1 两位代码），可留空表示全部国家，用作搜索表现的默认筛选与引用监测提问的地区；品牌词用“设置 → 站点”的那一份，看板不另存。图表由后台自绘（折线与柱状），不引入图表库：每个数值都能经悬停、键盘或图下的数据表读到。数据源尚未配置或还没有数据的面板显示说明，而不是报错或空白。
 
-技术健康面板：404 排行取所选范围内上报次数最多的 10 个地址并给出每天的次数，链到 404 日志；近期发布列出范围内的发布（同一语言版本只取最近一次，只列仍在线的，最多 10 条）与每天的发布次数；301 命中由前台经 Event API 上报、按天聚合。
+技术健康面板：404 排行取所选范围内上报次数最多的 10 个地址并给出每天的次数，链到 404 日志；近期发布列出范围内的发布（同一语言版本只取最近一次，只列仍在线的，最多 10 条）与每天的发布次数；301 命中由前台经 Event API 上报、按路径与日期（UTC）聚合，只记上报时 301 表里确有的 301 条目，保留 400 天；面板给出所选范围内的命中总数与每天的次数、命中最多的 10 条规则，以及 301 表中在保留期内从未命中过的规则数（链到 301 表）。
 
 内容体检与内容就绪度来自同一次内容扫描：worker 每天按站点的显示时区 3:00 扫描一次，能查看看板的账号也可以随时重新扫描（同一时间只运行一次，手动扫描写入审计）；页面只显示最近一次完成的扫描，并给出所选范围内每天的问题总数，扫描记录保留 90 天。只扫描页面、文章与目录项（需 `catalog`）已上线的语言版本，不看草稿与工作副本，也不看已不在内容语言中的语言。每条问题给出内容的标题、类型与语言，有该类型编辑权限的账号另有去编辑页的链接；每类问题在页面上最多列 50 条，并给出总数。
 
@@ -279,14 +279,20 @@ CMS 提供前台输出 SEO 与 GEO 所需的全部数据（`seo` 对象与 `/seo
 | SEO | 流量与转化 | 会话、渠道、着陆页、热门文章、转化事件数 | GA4 |
 | SEO | 内容体检 | 缺语言版本、缺 meta、标题过长或重复、缺 alt、正文过短、无内链、坏链 | 本地扫描 |
 | SEO | 技术健康 | 404 排行、301 命中、近期发布 | 本地日志 |
-| GEO | AI 爬虫抓取 | GPTBot、OAI-SearchBot、ClaudeBot、PerplexityBot、Google-Extended、Bingbot 等的抓取次数、页面、状态码，从未被抓取的页面 | 前台经 Event API 上报 |
+| GEO | AI 爬虫抓取 | GPTBot、OAI-SearchBot、ClaudeBot、PerplexityBot、Googlebot、Bingbot 等的抓取次数（分已核验与未核验）、页面、状态码，范围内未被抓取的页面 | 前台经 Event API 上报 |
 | GEO | AI 引荐流量 | 来自 chatgpt.com、perplexity.ai、gemini.google.com、copilot.microsoft.com、claude.ai 等的会话与转化 | GA4 |
 | GEO | AI 引用监测 | 问题库定期询问各引擎，记录是否提及品牌词、是否引用本站、被提及的竞品，输出趋势 | 各引擎的监测适配器（联网搜索） |
 | GEO | 内容就绪度 | 一句话结论、schema、更新日期、表格化参数 | 本地扫描 |
 
 引用监测只是趋势指标：API 回答与用户在客户端看到的不完全一致；每次监测有费用，后台设频率（默认每周）与月度费用上限；问题库由使用者录入，不进种子。
 
-**AI 爬虫统计**：前台中间件把 UA 命中爬虫列表的请求经 Event API 批量上报（路径、状态码、UA、IP、时间），CMS 不读取网关日志，同机与异机部署做法相同。爬虫列表在后台维护，每个爬虫配置 UA 规则与核验方式（官方公布的 IP 段地址或反向 DNS 域名），看板分别显示“已核验”与“未核验”的访问。统计口径是到达前台源站的请求：Cloudflare 默认不缓存 HTML，若对 HTML 开启了边缘缓存，命中缓存的抓取不计入。
+**AI 爬虫统计**：前台中间件把 UA 命中爬虫列表的请求经 Event API 批量上报（路径、状态码、UA、IP、时间），CMS 不读取网关日志，同机与异机部署做法相同。爬虫列表在后台维护，每个爬虫配置 UA 规则与核验方式（官方公布的 IP 段地址或反向 DNS 域名），看板分别显示“已核验”与“未核验”的访问，细则见下面三段。统计口径是到达前台源站的请求：Cloudflare 默认不缓存 HTML，若对 HTML 开启了边缘缓存，命中缓存的抓取不计入。
+
+爬虫列表属于 `seo`，在“SEO → 爬虫”维护（仅管理员），与 robots 的名单是同一份。每个爬虫有名称（即 robots 里的 User-agent）、UA 关键字（请求的 UA 不分大小写地包含它即命中，同时命中几个时取关键字最长的）与核验方式；只在 robots 里起作用、不会出现在请求里的名称（如 Google-Extended、Applebot-Extended）没有关键字，不统计。内置的爬虫随版本更新，管理员不能改它们的规则，只能逐个决定是否统计、是否在 robots 中禁止；搜索引擎自己的爬虫（Googlebot、Bingbot、Applebot）只统计，不提供禁止，收录由“允许搜索引擎收录”总开关决定。管理员可以另外添加、修改与删除自己的爬虫，最多 50 个。前台经 `GET /seo/crawlers` 取要统计的爬虫及“现在是否需要上报”，SDK 把结果保留 1 小时。
+
+核验方式三选一：官方公布的 IP 段（填地址段文件的地址；内置爬虫随版本带一份，`insights` 开启时 worker 每天从该地址更新一次，取不到或内容不像一份地址段时沿用已有的，不产生警告，列表页显示各自的更新时间与最近一次失败的原因，管理员也可以在那里立即更新一次）、反向 DNS（填官方的主机名后缀：先反查 IP 的主机名，后缀相符再正向解析，确认它指回这个 IP）、无法核验。核验在收到事件时进行：CMS 自己再按列表比对一次 UA，不认识的不记；IP 在地址段内或反向 DNS 通过的记为“已核验”，其余——官方没有公布核验办法的爬虫、没有带 IP 或 IP 不合法的事件、2 秒内查不出结果的反向 DNS——一律记为“未核验”，所以伪造 UA 的请求计入未核验。IP 由前台给出（按第 21 章“网关要求”的规则取得），CMS 无从验证前台报的地址是否属实：“已核验”的意思是前台报来的地址属于该爬虫的运营方。
+
+访问按爬虫、路径、状态码、是否核验与日期（UTC）聚合计数，不含 IP，保留 400 天；每天最多记录 20,000 个不同的组合，超出的只计总数。另存一份近期明细（时间、爬虫、路径、状态码、UA、IP、核验结果与原因），供管理员排查某次访问为什么算未核验：保留 30 天、每天最多 50,000 条，超出的不存明细；明细只有能管理看板设置的账号可见，不经任何 API 输出。面板显示所选范围内已核验与未核验的次数及每天的走势，各爬虫的次数、抓取的页面数与最近一次访问，被已核验的爬虫抓取最多的 10 个页面，状态码分布（2xx / 3xx / 4xx / 5xx），以及 sitemap 列出的地址中范围内没有被任何已核验的爬虫抓取过的（最多列 20 条并给出总数）。`insights` 关闭时，爬虫访问与 301 命中事件照常返回成功但不记录，`GET /seo/crawlers` 同时告诉前台不必上报；爬虫列表与 robots 不受影响。
 
 **引用监测引擎**：各家联网搜索的调用方式不同，不能只靠 OpenAI 兼容接口，因此每个引擎一个适配器（`GeoEngine`：提问，取回答文本与引用链接）；v1 内置 OpenAI、Anthropic、Perplexity、Google Gemini 四个适配器。监测引擎属于 `insights`，在看板设置中单独配置（引擎、密钥、模型），与 AI 写作、翻译的供应商分开，费用计入看板的月度上限。
 
@@ -309,7 +315,7 @@ CMS 提供前台输出 SEO 与 GEO 所需的全部数据（`seo` 对象与 `/seo
 | 接口 | 方向 · 鉴权 | 内容 |
 | --- | --- | --- |
 | Delivery `GET /api/delivery/v1/…` | 前台 → CMS；Delivery Token（范围 `delivery:read`） | 已发布内容与站点配置 |
-| Event `POST /api/delivery/v1/events` | 前台 → CMS；Delivery Token（范围 `events:write`） | 404、AI 爬虫访问等前台事件 |
+| Event `POST /api/delivery/v1/events` | 前台 → CMS；Delivery Token（范围 `events:write`） | 404、AI 爬虫访问、301 命中等前台事件 |
 | Preview `GET /api/delivery/v1/preview/{token}` | 前台 → CMS；短时签名 Token | 草稿内容 |
 | Inquiry `POST /api/inquiry/v1/inquiries` | 仅启用 `inquiries`；表单 Key + 限速 + 可选 Turnstile | 提交询盘；201 / 422（逐字段错误）/ 429 |
 | Webhook | CMS → 前台；HMAC-SHA256 签名，带时间戳与投递 ID 防重放 | 见第 18 章事件表 |
@@ -381,10 +387,10 @@ slug 修改自动写入 301；301 表保存与导入时拒绝循环、合并多�
 **SEO 数据与事件**
 
 - sitemap：每条为一个语言版本的地址，带最近修改时间与各语言的 hreflang（含 `x-default`），设为 noindex 或 canonical 指向别处的内容不列入；按内容类型分片（启用目录模块时另有目录类型、品类与目录项三类），每片最多 5,000 条；前台把索引放在 `{前台基础 URL}/sitemap.xml`。
-- robots：“允许搜索引擎收录”总开关、逐个允许或禁止的常见 AI 爬虫与附加规则（仅管理员），`Sitemap:` 行指向上述地址。
+- robots：“允许搜索引擎收录”总开关、逐个允许或禁止的 AI 爬虫（取自爬虫列表，见第 14 章“AI 爬虫统计”）与附加规则（仅管理员），`Sitemap:` 行指向上述地址。
 - llms.txt：按 llmstxt.org 格式，以站点名与主语言的默认描述开头，按内容语言分节列出首页、已发布页面、最新 50 篇文章与文章分类，启用目录模块时另列目录类型、品类与最新 50 个目录项（均不含 noindex）。robots 与 llms.txt 同时返回拼好的文本；sitemap 与 RSS（各语言最新 20 篇文章）的 XML 由 SDK 生成。
 - 全局默认：各内容语言的默认描述与一张默认分享图，是 `seo` 对象中描述与 OG 的最后一级回退。
-- Event API：一次请求最多 100 个事件，每个 Token 每分钟 120 次请求；v1 记录 `not_found`（路径、来源页、UA），不认识的事件类型忽略。404 日志按路径与日期（UTC）聚合：每天每个路径一行，记次数、首次与最近时间、最近一次的来源页与 UA，不记访客 IP；每天最多记录 10,000 个不同路径，超出的只计数。
+- Event API：一次请求最多 100 个事件，每个 Token 每分钟 120 次请求；v1 记录 `not_found`（路径、来源页、UA），1.1 起另记录 `crawler_visit`（路径、状态码、UA、访客 IP、时间）与 `redirect_hit`（被 301 的路径、时间），这两种只在 `insights` 开启时记录（见第 14 章）；不认识的事件类型忽略。事件自带的时间在过去 24 小时之内才采用，否则按收到的时间计。404 日志按路径与日期（UTC）聚合：每天每个路径一行，记次数、首次与最近时间、最近一次的来源页与 UA，不记访客 IP；每天最多记录 10,000 个不同路径，超出的只计数。
 
 **站内搜索**（`GET /search?q=`）
 
@@ -430,7 +436,7 @@ slug 修改自动写入 301；301 表保存与导入时拒绝循环、合并多�
 3. 为可用的每种区块实现渲染组件。
 4. 按 `seo` 对象输出 `<head>` 与 JSON-LD，按 `/seo/*` 数据生成 sitemap、robots、llms.txt、RSS。
 5. 实现 Webhook 接收端点（用 `verifyWebhook()` 验签、校验时间戳并按投递 ID 去重，再按路径刷新缓存）与预览路由（noindex、不缓存）。
-6. 404 经 Event API 上报；启用 `inquiries` 时按表单 schema 渲染表单并经服务端转发提交；追踪代码按 `/site` 输出。
+6. 404 经 Event API 上报，`insights` 开启时另上报爬虫访问与 301 命中（SDK 提供识别爬虫的函数）；启用 `inquiries` 时按表单 schema 渲染表单并经服务端转发提交；追踪代码按 `/site` 输出。
 7. CMS 不可达时用缓存渲染已缓存页面，其余返回 503（带 `Retry-After`）。
 
 ## 第四部分 运行与工程
@@ -471,10 +477,10 @@ slug 修改自动写入 301；301 表保存与导入时拒绝循环、合并多�
 | --- | --- |
 | 核心 | users、roles、role\_permissions、sessions、audit\_log、drafts、revisions、instance\_modules、settings、password\_resets、notification\_log、任务队列表 |
 | site / pages / posts | legal\_entities、entity\_locations、nav\_items；pages、page\_blocks；posts、post\_categories、tags、authors |
-| media / seo / api | media、media\_objects、media\_usages、storage\_checks；redirects、not\_found\_log；frontends、api\_tokens、webhook\_deliveries |
+| media / seo / api | media、media\_objects、media\_usages、storage\_checks；redirects、not\_found\_log、crawlers；frontends、api\_tokens、webhook\_deliveries |
 | catalog | catalog\_types、categories、catalog\_items、spec\_definitions、spec\_options、catalog\_item\_specs、brands |
 | inquiries | inquiries（业务类型与表单字段的定义在实例配置中；自定义字段值存 JSONB `fields`）、inquiry\_notes、inquiry\_routing\_rules |
-| regions / insights / ai | regions、regional\_offices；gsc\_daily、ga4\_daily、crawler\_hits\_daily、content\_scans、content\_issues、geo\_prompts、geo\_runs、geo\_results；ai\_providers、ai\_prompt\_templates、ai\_jobs、brand\_facts |
+| regions / insights / ai | regions、regional\_offices；gsc\_daily、ga4\_daily、crawler\_hits\_daily、crawler\_visits、redirect\_hits\_daily、content\_scans、content\_issues、geo\_prompts、geo\_runs、geo\_results；ai\_providers、ai\_prompt\_templates、ai\_jobs、brand\_facts |
 
 - 索引：外键 B-tree；列表 (locale, status, published\_at DESC)；目录 (catalog\_type\_id, category\_id, sort\_order)；`catalog_item_specs` 的 (spec\_id, num\_value) 与 (spec\_id, text\_value)；`inquiries.fields` GIN；`redirects.from_path` 唯一。
 - 全文检索：页面、文章、文章分类、标签、作者、品类与目录项的翻译表各有生成列 `search_vector` + GIN 索引。按语言主代码选 PostgreSQL 自带的检索配置（如 `en` → english、`fr` → french，做词干还原并忽略停用词），没有对应配置的语言用 simple；阿拉伯文在归一化之后按 light10 规则去掉常见的冠词、连词与词尾（与 Lucene / Elasticsearch 的阿拉伯文分析相同），不用自带的 arabic 配置；中文、日文、韩文不依赖分词扩展，连续的文字切成相邻两字的片段（“搜索引擎” → 搜索 / 索引 / 引擎），查询词同样切分并要求片段相邻出现。权重：标题与名称最高，其次是摘要、文章要点、SEO 描述与分类 / 标签 / 作者 / 品类的介绍与目录项的应用场景，最低是正文（区块文字与富文本，写入翻译行时提取为纯文本列）。生成检索列与处理查询词用同一套归一化：Unicode 兼容折叠（全角字符、阿拉伯文表现形式）、不分大小写、去重音；阿拉伯文另去音标与延长符，أ / إ / آ → ا，ى → ي，ة → ه。归一化只作用于检索列与查询词，存储和显示的原文不变。编号 / 型号不进全文检索：目录列表的 q 用 pg\_trgm 匹配，比较前去掉大小写、空格与连字符等分隔符（a100 可找到 A-100），包含即命中，另按相似度 0.3 容许少量错字；扩展与索引随目录模块的迁移建立，数据库须允许安装 pg\_trgm。
@@ -495,7 +501,7 @@ slug 修改自动写入 301；301 表保存与导入时拒绝循环、合并多�
 | 版本历史 | 每条内容每种语言保留最近 50 个版本 |
 | Webhook | 超时 10 秒，指数退避最多 8 次，投递记录保留 30 天；接收端时间戳容差 5 分钟，投递 ID 去重 24 小时 |
 | 邮件 | 暂时失败时指数退避最多重试 8 次（约 2–4 小时）；重置密码的邮件在链接过期后不再发送 |
-| 日志保留 | 404 日志 90 天、审计日志 365 天、邮件通知记录 90 天；蜜罐拦下的询盘 30 天 |
+| 日志保留 | 404 日志 90 天、审计日志 365 天、邮件通知记录 90 天；蜜罐拦下的询盘 30 天；爬虫访问与 301 命中的按天计数 400 天、爬虫访问明细 30 天（这两项固定） |
 | 备份 | 每天 03:00（站点时区）备份一次；保留最近 7 天的每日备份，另保留最近 4 周每周日的那份，最多共 11 份；异地备份默认关闭 |
 | 限速 | Delivery Token 1200 次 / 分钟；询盘每 IP 5 次 / 10 分钟；登录每 IP 20 次 / 10 分钟；Event API 每 Token 120 次 / 分钟；站内搜索每 Token 600 次 / 分钟；Management API 每 Token 120 次 / 分钟，其中管理端搜索每 Token 30 次 / 分钟、每个 CMS 同时最多 2 个（超出返回 429 与 Retry-After） |
 | AI | 未设月度费用上限时不允许调用；引用监测每周一次 |

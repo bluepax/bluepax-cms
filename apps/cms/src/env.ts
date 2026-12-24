@@ -85,6 +85,16 @@ export const variables = defineEnvVars({
       .optional()
       .or(z.literal('').transform(() => undefined)),
   },
+  BLUEPAX_CRAWLER_RANGES_ENDPOINT: {
+    description:
+      "Development and tests only: address asked instead of the crawlers' operators for their " +
+      'address ranges, with the official address as `?source=` (docs/adr/0057)',
+    schema: z
+      .string()
+      .regex(/^https?:\/\/[^\s]+$/, 'must be an http(s) URL')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+  },
   BLUEPAX_TURNSTILE_ENDPOINT: {
     description:
       'Development and tests only: address asked instead of ' +

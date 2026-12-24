@@ -981,12 +981,63 @@ export const feedSchema = z
 
 export const eventSchema = z
   .object({
-    type: z.string().describe('`not_found`; other types are ignored'),
-    path: z.string().max(2000).describe('The frontend path (and query) that was answered 404'),
-    referrer: z.string().max(2000).nullish(),
-    userAgent: z.string().max(1000).nullish(),
+    type: z
+      .string()
+      .describe('`not_found`, `crawler_visit` or `redirect_hit`; other types are ignored'),
+    path: z
+      .string()
+      .max(2000)
+      .describe(
+        'The requested frontend path (and query): answered 404 (`not_found`), requested by a crawler (`crawler_visit`) or answered with a 301 from the redirect table (`redirect_hit`)',
+      ),
+    referrer: z.string().max(2000).nullish().describe("`not_found`: the visitor's `Referer`"),
+    userAgent: z
+      .string()
+      .max(1000)
+      .nullish()
+      .describe('`not_found`, `crawler_visit`: the `User-Agent` of the request'),
+    status: z
+      .int()
+      .min(100)
+      .max(599)
+      .nullish()
+      .describe('`crawler_visit`: the status code the frontend answered with'),
+    ip: z
+      .string()
+      .max(100)
+      .nullish()
+      .describe(
+        '`crawler_visit`: the address the request came from, taken by the rule of `GET /network`; the CMS verifies the crawler with it',
+      ),
+    at: z
+      .string()
+      .max(40)
+      .nullish()
+      .describe(
+        '`crawler_visit`, `redirect_hit`: when it happened (ISO 8601); used when within the last 24 hours, else the time of the report',
+      ),
   })
   .meta({ id: 'Event' });
+
+export const crawlerRuleSchema = z
+  .object({
+    token: z.string().describe('The name of the crawler, e.g. `GPTBot`'),
+    match: z
+      .string()
+      .describe("A request is the crawler's when its User-Agent contains this, ignoring case"),
+  })
+  .meta({ id: 'CrawlerRule' });
+
+export const crawlerListSchema = z
+  .object({
+    reporting: z
+      .boolean()
+      .describe(
+        'Whether the CMS records `crawler_visit` and `redirect_hit` events now (its insights module is on); when false, do not send them',
+      ),
+    crawlers: z.array(crawlerRuleSchema).describe('The crawlers whose visits are counted'),
+  })
+  .meta({ id: 'CrawlerList' });
 
 export const eventsRequestSchema = z
   .object({ events: z.array(eventSchema).min(1).max(MAX_EVENTS_PER_REQUEST) })
@@ -1079,6 +1130,8 @@ export type SearchResults = z.infer<typeof searchResultsSchema>;
 export type SitemapIndex = z.infer<typeof sitemapIndexSchema>;
 export type SitemapSegment = z.infer<typeof sitemapSegmentSchema>;
 export type Robots = z.infer<typeof robotsSchema>;
+export type CrawlerRule = z.infer<typeof crawlerRuleSchema>;
+export type CrawlerList = z.infer<typeof crawlerListSchema>;
 export type Llms = z.infer<typeof llmsSchema>;
 export type RedirectList = z.infer<typeof redirectListSchema>;
 export type Feed = z.infer<typeof feedSchema>;

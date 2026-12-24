@@ -1,6 +1,7 @@
 // End-to-end tests of 1.1 (chapter 28, "看板"; docs/adr/0054 and 0055), against the same
 // instance as the earlier spec files: set up by this version from the blog preset, so
 // `insights` is on from the start. Each later 1.1 feature adds its tests here.
+import { spawn } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
@@ -43,7 +44,8 @@ test('the dashboards show every panel, with the technical health from this insta
 
   // The technical health is real: the earlier specs published content and reported 404s.
   const health = page.locator('[data-panel="technical-health"]');
-  await expect(health.locator('[data-pending]')).toHaveCount(1); // the redirect hits, later
+  await expect(health.locator('[data-pending]')).toHaveCount(0);
+  await expect(health.locator('[data-health="redirect-hits"]')).toBeVisible();
   const publishing = health.locator('[data-health="publishing"]');
   await expect(publishing.getByTestId('publishing-summary')).not.toHaveText(
     'Publications in this period: 0.',
@@ -76,7 +78,7 @@ test('the dashboards show every panel, with the technical health from this insta
     '/seo/not-found?days=7',
   );
 
-  // The GEO tab keeps the range and shows its four panels; three are still to come.
+  // The GEO tab keeps the range and shows its four panels; two are still to come.
   await page.getByRole('link', { name: 'GEO', exact: true }).click();
   await expect(page).toHaveURL(/\/insights\/geo\?days=7$/);
   expect(await panels(page)).toEqual([
@@ -85,7 +87,7 @@ test('the dashboards show every panel, with the technical health from this insta
     'citations',
     'content-readiness',
   ]);
-  await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(3);
+  await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(2);
 });
 
 // docs/acceptance/1.1.md, K4: what the scan lists is what the content is like, and a problem
@@ -217,6 +219,189 @@ test('the settings of the dashboards are for admins; editors see the panels only
   await expect(page.getByRole('status')).toBeVisible();
 });
 
+let eventsToken = '';
+const GPTBOT =
+  'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.3; +https://openai.com/gptbot)';
+/** Inside the ranges shipped for GPTBot; the frontend reads it from the header named below. */
+const OPENAI_ADDRESS = '20.171.206.5';
+
+// docs/acceptance/1.1.md, K5 and K8 (docs/adr/0057): the example frontend, with nothing but the
+// public SDK, reports the requests of crawlers and the hits of 301 entries; the dashboards count
+// verified and unverified visits apart, and a forged User-Agent is unverified.
+test('crawler visits and 301 hits reach the dashboards from the example frontend', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  page.on('dialog', (dialog) => void dialog.accept());
+  await logIn(page, E2E.admin);
+
+  // The list of crawlers: the built-in ones, with the tick the robots form set earlier (m2).
+  await page.goto('/seo/crawlers');
+  const list = page.getByTestId('crawlers');
+  const row = (name: string) => list.locator(`tr[data-crawler="${name}"]`);
+  await expect(list.locator('tbody tr')).toHaveCount(20);
+  await expect(row('GPTBot').locator('input[name=blocked]')).toBeChecked();
+  await expect(row('GPTBot').locator('[data-ranges="builtin"]')).toBeVisible();
+  // A search engine's crawler is counted only; a robots-only name cannot be counted.
+  await expect(row('Googlebot').locator('input[name=tracked]')).toBeChecked();
+  await expect(row('Googlebot').locator('input[name=blocked]')).toHaveCount(0);
+  await expect(row('Google-Extended').locator('input[name=tracked]')).toHaveCount(0);
+  await expect(page.getByTestId('crawlers-not-counting')).toHaveCount(0);
+
+  // No request leaves the machine here: the files cannot be read, the shipped ranges stay.
+  await page.getByRole('button', { name: 'Read address ranges now' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    /Address ranges read: 0 files updated, \d+ failed/,
+  );
+  await expect(row('GPTBot').locator('[data-ranges="builtin"]')).toBeVisible();
+  await expect(row('GPTBot').locator('[data-ranges-error]')).toBeVisible();
+
+  // A crawler of the admin's own, turned away in robots.txt.
+  await page.getByRole('link', { name: 'Add a crawler' }).click();
+  await page.locator('input[name=token]').fill('E2EBot');
+  await page.locator('input[name=operator]').fill('E2E Corp');
+  await page.locator('input[name=blocked]').check();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page).toHaveURL(`${E2E.cms}/seo/crawlers?saved`);
+  await expect(page.getByRole('status')).toHaveText('Crawler saved.');
+  await expect(list.locator('tbody tr')).toHaveCount(21);
+  await page.goto('/seo/robots');
+  await expect(page.locator('input[name=blockedAiCrawlers][value=E2EBot]')).toBeChecked();
+  await expect(page.locator('main pre')).toContainText(/User-agent: E2EBot\s+Disallow: \//);
+  // The same name again is refused, whatever its case.
+  await page.goto('/seo/crawlers/new');
+  await page.locator('input[name=token]').fill('e2ebot');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('alert')).toHaveText('The list already has a crawler of this name.');
+
+  // A 301 entry, and a token for the frontend.
+  await page.goto('/seo/redirects/new');
+  await page.locator('input[name=from]').fill('/old-insights');
+  await page.locator('input[name=to]').fill('/en');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page).toHaveURL(`${E2E.cms}/seo/redirects?saved`);
+  await page.goto('/integration');
+  // The specs before this one issued the Delivery Tokens an instance allows: theirs are done.
+  await page
+    .getByRole('row')
+    .filter({ hasText: 'e2e working copies' })
+    .getByRole('button', { name: 'Revoke' })
+    .click();
+  await expect(page.getByText('Token revoked.')).toBeVisible();
+  const issue = page.locator('main form[action="?/issue"]');
+  await issue.locator('input[name=name]').fill('e2e crawlers');
+  await issue.getByRole('button', { name: 'Issue token' }).click();
+  eventsToken = ((await page.getByTestId('issued-token').textContent()) ?? '').trim();
+  expect(eventsToken).toMatch(/^bpxd_/);
+
+  // The example frontend behind a gateway that names the visitor in X-Real-IP.
+  const site = spawn(process.execPath, ['examples/minimal-site/build/index.js'], {
+    env: {
+      ...process.env,
+      HOST: '127.0.0.1',
+      PORT: String(E2E.sitePort),
+      ORIGIN: E2E.site,
+      ADDRESS_HEADER: 'x-real-ip',
+      BLUEPAX_CMS_URL: E2E.cms,
+      BLUEPAX_DELIVERY_TOKEN: eventsToken,
+    },
+    stdio: 'ignore',
+  });
+  try {
+    const visit = (path: string, headers: Record<string, string>) =>
+      fetch(`${E2E.site}${path}`, { headers, redirect: 'manual' }).then((r) => r.status);
+    const browser = {
+      'user-agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/140.0',
+      'x-real-ip': '198.51.100.20',
+    };
+    await expect.poll(() => visit('/en', browser).catch(() => 0), { timeout: 20_000 }).toBe(200);
+    expect(await visit('/en', { 'user-agent': GPTBOT, 'x-real-ip': OPENAI_ADDRESS })).toBe(200);
+    expect(
+      await visit('/en/nothing-for-gptbot?x=1', {
+        'user-agent': GPTBOT,
+        'x-real-ip': OPENAI_ADDRESS,
+      }),
+    ).toBe(404);
+    // GPTBot's User-Agent from somebody else's address.
+    expect(await visit('/en', { 'user-agent': GPTBOT, 'x-real-ip': '198.51.100.99' })).toBe(200);
+    expect(await visit('/old-insights', browser)).toBe(301);
+
+    // The frontend sends its events in batches every ten seconds.
+    await expect
+      .poll(
+        async () => {
+          await page.goto('/insights/geo?days=7');
+          return page.getByTestId('crawler-summary').textContent();
+        },
+        { timeout: 40_000, intervals: [2000] },
+      )
+      .toContain('2 verified and 1 unverified visits');
+  } finally {
+    site.kill();
+  }
+
+  const panel = page.locator('[data-panel="ai-crawlers"]');
+  await expect(panel.locator('[data-pending]')).toHaveCount(0);
+  const cells = panel.locator('tr[data-crawler="GPTBot"] td');
+  await expect(cells.nth(1)).toHaveText('2');
+  await expect(cells.nth(2)).toHaveText('1');
+  await expect(cells.nth(3)).toHaveText('2');
+  await expect(panel.locator('tr[data-status="2xx"] td').nth(1)).toHaveText('2');
+  await expect(panel.locator('tr[data-status="4xx"] td').nth(1)).toHaveText('1');
+  await expect(panel.locator('[data-crawlers="top-pages"]')).toContainText('/en');
+  await expect(panel.getByRole('img', { name: 'Visits of crawlers per day' })).toBeVisible();
+  await expect(panel.getByTestId('uncrawled-summary')).toContainText('addresses the sitemap lists');
+
+  // The visits one by one, with the address and the reason: for admins.
+  await panel.getByRole('link', { name: 'Recent visits' }).click();
+  await expect(page).toHaveURL(`${E2E.cms}/insights/geo/visits`);
+  const visits = page.getByTestId('visits');
+  await expect(visits.locator('tbody tr')).toHaveCount(3);
+  await page.locator('select[name=verified]').selectOption('no');
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await expect(visits.locator('tbody tr')).toHaveCount(1);
+  await expect(visits.locator('tbody tr')).toContainText('198.51.100.99');
+  await expect(visits.locator('td[data-reason="not_in_ranges"]')).toContainText('Unverified');
+  await page.locator('select[name=verified]').selectOption('yes');
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await expect(visits.locator('td[data-reason="ip_range"]')).toHaveCount(2);
+  await expect(visits.locator('tbody')).toContainText('/en/nothing-for-gptbot');
+
+  // The hit of the 301 entry, in the technical health panel.
+  await page.goto('/insights?days=7');
+  const hits = page.locator('[data-health="redirect-hits"]');
+  await expect(hits.getByTestId('redirect-hits-summary')).toContainText('1 hits in this range');
+  await expect(hits.locator('tbody tr').filter({ hasText: '/old-insights' })).toContainText(
+    '→ /en',
+  );
+  await expect(hits.getByRole('link', { name: 'Open the redirect table' })).toBeVisible();
+
+  // Editors see the numbers; the addresses and the list of crawlers are not theirs.
+  await page.context().clearCookies();
+  await logIn(page, E2E.editor);
+  await page.goto('/insights/geo?days=7');
+  await expect(page.getByTestId('crawler-summary')).toContainText('2 verified and 1 unverified');
+  await expect(page.getByRole('link', { name: 'Recent visits' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'List of crawlers' })).toHaveCount(0);
+  expect((await page.goto('/insights/geo/visits'))?.status()).toBe(403);
+  expect((await page.goto('/seo/crawlers'))?.status()).toBe(403);
+  expect((await post(page, '/seo/crawlers?/save', {})).status()).toBe(403);
+  expect((await post(page, '/seo/crawlers?/refresh', {})).status()).toBe(403);
+  expect((await post(page, '/seo/crawlers/new?/save', { token: 'EditorBot' })).status()).toBe(403);
+
+  // The admin removes the crawler again; robots.txt lets it in.
+  await page.context().clearCookies();
+  await logIn(page, E2E.admin);
+  await page.goto('/seo/crawlers');
+  await row('E2EBot').getByRole('link', { name: 'E2EBot' }).click();
+  await page.getByRole('button', { name: 'Delete this crawler' }).click();
+  await expect(page).toHaveURL(`${E2E.cms}/seo/crawlers?deleted`);
+  await expect(page.getByRole('status')).toHaveText('Crawler deleted; its counts stay.');
+  await expect(list.locator('tbody tr')).toHaveCount(20);
+  await page.goto('/seo/robots');
+  await expect(page.locator('main pre')).not.toContainText('E2EBot');
+});
+
 test('switching insights off removes the dashboards for everyone, and on brings them back', async ({
   page,
 }) => {
@@ -229,9 +414,41 @@ test('switching insights off removes the dashboards for everyone, and on brings 
   await expect(page.getByRole('status')).toHaveText('The module is off. Its data is kept.');
   try {
     await expect(page.locator('aside nav a[href="/insights"]')).toHaveCount(0);
-    for (const address of ['/insights', '/insights/geo', '/insights/settings']) {
+    for (const address of [
+      '/insights',
+      '/insights/geo',
+      '/insights/geo/visits',
+      '/insights/settings',
+    ]) {
       expect((await page.goto(address))?.status(), address).toBe(404);
     }
+    // The frontend is told not to report, and what it still sends is answered and dropped
+    // (docs/adr/0057); the list of crawlers stays, it belongs to SEO.
+    const api = (path: string, init: RequestInit = {}) =>
+      fetch(`${E2E.cms}/api/delivery/v1${path}`, {
+        ...init,
+        headers: { authorization: `Bearer ${eventsToken}`, 'content-type': 'application/json' },
+      });
+    expect(await (await api('/seo/crawlers')).json()).toMatchObject({ reporting: false });
+    const dropped = await api('/events', {
+      method: 'POST',
+      body: JSON.stringify({
+        events: [
+          {
+            type: 'crawler_visit',
+            path: '/en',
+            status: 200,
+            userAgent: GPTBOT,
+            ip: OPENAI_ADDRESS,
+          },
+          { type: 'redirect_hit', path: '/old-insights' },
+        ],
+      }),
+    });
+    expect(dropped.status).toBe(202);
+    expect(await dropped.json()).toEqual({ accepted: 2, recorded: 0 });
+    await page.goto('/seo/crawlers');
+    await expect(page.getByTestId('crawlers-not-counting')).toBeVisible();
     expect((await post(page, '/insights/settings?/save', { defaultCountry: 'DE' })).status()).toBe(
       404,
     );
@@ -249,6 +466,16 @@ test('switching insights off removes the dashboards for everyone, and on brings 
     await row.getByRole('button', { name: 'Switch on Insights' }).click();
     await expect(page.getByRole('status')).toHaveText('The module is on.');
   }
+  expect(
+    await (
+      await fetch(`${E2E.cms}/api/delivery/v1/seo/crawlers`, {
+        headers: { authorization: `Bearer ${eventsToken}` },
+      })
+    ).json(),
+  ).toMatchObject({ reporting: true });
+  // Nothing was stored while the module was off.
+  await page.goto('/insights/geo?days=7');
+  await expect(page.getByTestId('crawler-summary')).toContainText('2 verified and 1 unverified');
   await page.goto('/insights');
   expect((await panels(page)).length).toBe(6);
   await page.goto('/users/roles');

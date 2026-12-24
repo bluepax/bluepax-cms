@@ -44,7 +44,7 @@ sequenceDiagram
 - [ ] 站点信息、语言与导航（第 3 节）
 - [ ] 解析路径并渲染页面、文章、目录（第 4、5 节）
 - [ ] 输出 `<head>` 与 JSON-LD（第 6 节）
-- [ ] sitemap、robots.txt、llms.txt、RSS 与 404 上报（第 7 节）
+- [ ] sitemap、robots.txt、llms.txt、RSS、404 上报、爬虫访问与 301 命中（第 7 节）
 - [ ] 缓存与 Webhook（第 8 节）
 - [ ] 预览（第 9 节）
 - [ ] 站内搜索（第 10 节）
@@ -66,7 +66,7 @@ sequenceDiagram
 
 另外还要一个 `BLUEPAX_CMS_URL`：CMS 的公开地址（不是前台的）。
 
-- Delivery Token 默认带两个范围：`delivery:read`（读内容）与 `events:write`（上报 404）。
+- Delivery Token 默认带两个范围：`delivery:read`（读内容）与 `events:write`（上报 404、爬虫访问与 301 命中）。
 - 一个实例只对接一个前台。轮换 Token 的做法是先签发新的、前台换上、再吊销旧的；表单 Key 换新后旧的立即失效。
 - 前台与 CMS 在同一台机器或同一内网时，Webhook 地址是内网地址，需要在这一页打开“允许内网地址”。
 
@@ -358,10 +358,34 @@ await cms.reportEvents([
 ]);
 ```
 
-上报是尽力而为的事：失败了就丢掉，不要影响页面。CMS 不保存 IP。
+上报是尽力而为的事：失败了就丢掉，不要影响页面。404 不保存 IP。
+
+**上报爬虫访问与 301 命中（CMS 1.1 起）**：`insights` 模块开启时，看板会显示哪些 AI 爬虫与搜索引擎在抓取站点、哪些
+301 规则还在被命中。CMS 看不到前台收到的请求，所以由前台随同一批事件上报：
+
+```ts
+import { crawlerVisitEvent, createCrawlerMatcher, redirectHitEvent } from '@bluepax/cms-client';
+
+const crawlers = createCrawlerMatcher(cms); // 每个进程建一次；每小时读一次 GET /seo/crawlers
+
+// 答完一个页面请求之后，不要让响应等它：
+const userAgent = request.headers.get('user-agent');
+if (userAgent && (await crawlers.match(userAgent))) {
+  queue(crawlerVisitEvent({ path: url.pathname + url.search, status, userAgent, ip }));
+}
+// 按 resolveRoute() 的结果回了 301 之后：
+if (await crawlers.reporting()) queue(redirectHitEvent({ path: url.pathname }));
+```
+
+- 普通访客、模块关闭时、CMS 早于 1.1 时，`match` 都返回 `null`，这时什么都不发。它不会抛错。
+- `ip` 是按第 13 节取得的访客地址。CMS 用它核验爬虫（官方公布的地址段或反向 DNS），伪造 UA 的请求计入“未核验”。
+  地址只保留 30 天、只有管理员能看；按天的计数里没有地址。
+- 统计的是到达前台服务器的请求。CDN 若缓存了 HTML，命中缓存的抓取不计入。
+- 只统计 CMS 重定向表里的条目的命中，别的路径忽略。
 
 > 示例前台：`src/routes/sitemap.xml/`、`src/routes/sitemaps/[file]/`、`src/routes/robots.txt/`、`src/routes/llms.txt/`、
-> `src/routes/[locale]/feed.xml/`、`src/lib/server/not-found-reports.ts`（攒批）。
+> `src/routes/[locale]/feed.xml/`、`src/lib/server/event-reports.ts`（攒批）、`src/lib/server/cms.ts`（`reportVisit`）、
+> `src/hooks.server.ts`。
 
 ## 8. 缓存与 Webhook
 

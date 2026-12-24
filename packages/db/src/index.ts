@@ -55,8 +55,12 @@ export type { ContentStatus, SeoFields } from './schema/pages.ts';
 export type { PostSource, RichTextJson } from './schema/posts.ts';
 export { OFFICE_LINK_TYPES, type OfficeLinkType } from './schema/regions.ts';
 export {
+  CRAWLER_PURPOSES,
+  CRAWLER_VERIFY_METHODS,
   REDIRECT_SOURCES,
   REDIRECT_STATUSES,
+  type CrawlerPurpose,
+  type CrawlerVerifyMethod,
   type RedirectSource,
   type RedirectStatus,
 } from './schema/seo.ts';
