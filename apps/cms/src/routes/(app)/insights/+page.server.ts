@@ -13,12 +13,14 @@ import {
   opportunities,
   searchPerformance,
 } from '#lib/server/modules/insights/gsc-report.ts';
+import { trafficReport } from '#lib/server/modules/insights/ga4-report.ts';
 import { notFoundHealth, publishingHealth } from '#lib/server/modules/insights/health.ts';
 import {
   INSIGHTS_MANAGE,
   INSIGHTS_VIEW,
   insightsRange,
 } from '#lib/server/modules/insights/settings.ts';
+import { POSTS_EDIT } from '#lib/server/modules/posts/manifest.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
 import { getDatabase } from '#lib/server/runtime.ts';
 import { SEO_EDIT } from '#lib/server/seo-actions.ts';
@@ -64,6 +66,9 @@ export const load: PageServerLoad = async ({ locals, url, depends }) => {
     indexingReport(db),
   ]);
   return {
+    // The traffic panel reads the local copy of the GA4 sync (docs/adr/0059).
+    traffic: await trafficReport(db, { days }),
+    postsEditable: active.has('posts') && can(user, POSTS_EDIT),
     search,
     opportunities: opportunity,
     indexing,

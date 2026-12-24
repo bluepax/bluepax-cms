@@ -17,11 +17,11 @@ export const INSIGHTS_PANELS = [
   { key: 'search-performance', group: 'seo', ready: true },
   { key: 'opportunities', group: 'seo', ready: true },
   { key: 'indexing', group: 'seo', ready: true },
-  { key: 'traffic', group: 'seo', ready: false },
+  { key: 'traffic', group: 'seo', ready: true },
   { key: 'content-audit', group: 'seo', ready: true },
   { key: 'technical-health', group: 'seo', ready: true },
   { key: 'ai-crawlers', group: 'geo', ready: true },
-  { key: 'ai-referrals', group: 'geo', ready: false },
+  { key: 'ai-referrals', group: 'geo', ready: true },
   { key: 'citations', group: 'geo', ready: false },
   { key: 'content-readiness', group: 'geo', ready: true },
 ] as const satisfies readonly InsightsPanel[];
@@ -141,4 +141,67 @@ export type IndexReason = (typeof INDEX_REASONS)[number];
  */
 export const DATA_SOURCE_NAMES: Record<string, string> = {
   gsc: 'Google Search Console',
+  ga4: 'Google Analytics 4',
 };
+
+/**
+ * The numbers behind the GA4 panels (chapter 14; docs/adr/0059); the pages name them in their
+ * explanations.
+ */
+export const GA4_LIMITS = {
+  /** Days asked for again on every sync: GA4 keeps processing a day for up to two days. */
+  refreshDays: 3,
+  /** Days asked for on the first sync and after another property. */
+  backfillDays: 90,
+  /** Session sources, landing pages and page paths kept per day. */
+  sourcesPerDay: 1000,
+  landingPagesPerDay: 500,
+  pagesPerDay: 1000,
+  /** Days the daily rows are kept: 16 months. */
+  keepDays: 490,
+  /** Rows a list of the panels shows. */
+  listed: 10,
+  /** Hours without a successful sync after which the system status warns. */
+  lateAfterHours: 60,
+} as const;
+
+/**
+ * The AI assistants the AI referral panel knows (chapter 14, "AI 引荐流量"; docs/adr/0059): a
+ * session counts for one when its GA4 session source is one of the host names or a subdomain
+ * of one. The list comes with the version; an admin adds host names of their own in the
+ * dashboards' settings. Product names, the same in every language.
+ */
+export const AI_ASSISTANTS: readonly { name: string; hosts: readonly string[] }[] = [
+  { name: 'ChatGPT', hosts: ['chatgpt.com', 'chat.openai.com', 'openai.com'] },
+  { name: 'Perplexity', hosts: ['perplexity.ai'] },
+  { name: 'Gemini', hosts: ['gemini.google.com', 'bard.google.com'] },
+  { name: 'Microsoft Copilot', hosts: ['copilot.microsoft.com', 'copilot.com'] },
+  { name: 'Claude', hosts: ['claude.ai'] },
+  { name: 'DeepSeek', hosts: ['deepseek.com'] },
+  { name: 'Grok', hosts: ['grok.com', 'x.ai'] },
+  { name: 'Meta AI', hosts: ['meta.ai'] },
+  { name: 'Mistral', hosts: ['mistral.ai'] },
+  { name: 'Poe', hosts: ['poe.com'] },
+  { name: 'You.com', hosts: ['you.com'] },
+  { name: 'Phind', hosts: ['phind.com'] },
+  { name: 'Doubao', hosts: ['doubao.com'] },
+  { name: 'Kimi', hosts: ['kimi.com', 'kimi.moonshot.cn'] },
+  { name: 'Yuanbao', hosts: ['yuanbao.tencent.com'] },
+  { name: 'Tongyi / Qwen', hosts: ['tongyi.aliyun.com', 'tongyi.com', 'qwen.ai'] },
+  { name: 'ERNIE Bot', hosts: ['yiyan.baidu.com'] },
+];
+
+const underHost = (source: string, host: string) => source === host || source.endsWith(`.${host}`);
+
+/**
+ * The assistant a session source belongs to, or null: a built-in one by its name, a host name
+ * an admin added by that host name. The source is compared as GA4 gives it, in lower case.
+ */
+export function aiAssistantOf(source: string, added: readonly string[] = []): string | null {
+  const host = source.trim().toLowerCase();
+  if (host === '') return null;
+  for (const assistant of AI_ASSISTANTS) {
+    if (assistant.hosts.some((known) => underHost(host, known))) return assistant.name;
+  }
+  return added.find((known) => underHost(host, known)) ?? null;
+}

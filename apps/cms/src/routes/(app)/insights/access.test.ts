@@ -82,6 +82,12 @@ describe('insights access', () => {
       'settings ?/gscTest',
       'settings ?/gscProperty',
       'settings ?/gscSync',
+      // GA4 and the added AI referral sources (docs/adr/0059).
+      'settings ?/ga4Property',
+      'settings ?/ga4Test',
+      'settings ?/ga4Sync',
+      'settings ?/ga4Remove',
+      'settings ?/aiSources',
       'settings ?/save',
     ]);
   });

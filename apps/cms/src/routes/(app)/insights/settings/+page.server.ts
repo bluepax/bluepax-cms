@@ -1,7 +1,16 @@
 import { fail } from '@sveltejs/kit';
-import { BRAND_TERMS_MAX, COUNTRY_CODES } from '@bluepax/presets';
+import { AI_SOURCES_MAX, BRAND_TERMS_MAX, COUNTRY_CODES } from '@bluepax/presets';
 import { field, requirePermission } from '#lib/server/guard.ts';
 import { clientIp } from '#lib/server/http.ts';
+import {
+  Ga4Error,
+  ga4Settings,
+  removeGa4Property,
+  requestGa4Sync,
+  saveGa4Property,
+  sendGa4Sync,
+  testGa4,
+} from '#lib/server/modules/insights/ga4.ts';
 import {
   chooseGscProperty,
   GscError,
@@ -16,6 +25,7 @@ import { googleEndpoints } from '#lib/server/modules/insights/google.ts';
 import {
   INSIGHTS_MANAGE,
   readInsights,
+  saveAiSources,
   saveInsights,
 } from '#lib/server/modules/insights/settings.ts';
 import type { Actor } from '#lib/server/modules/site/settings.ts';
@@ -32,13 +42,15 @@ import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 // Settings of the dashboards (chapter 14, "看板"; docs/adr/0055): admins only, and only while
 // the module is on (404 otherwise). The Google service account and Search Console are set up
-// here (docs/adr/0058); GA4 and the monitoring engines get their sections with the later 1.1
-// features. Nothing the page loads holds a secret.
+// here (docs/adr/0058), GA4 and the AI referral sources too (docs/adr/0059); the monitoring
+// engines get their section with a later 1.1 feature. Nothing the page loads holds a secret.
 export const load: PageServerLoad = async ({ locals }) => {
   const user = requirePermission(locals, INSIGHTS_MANAGE);
   return {
     insights: await readInsights(getDatabase()),
     google: await gscSettings(getDatabase()),
+    ga4: await ga4Settings(getDatabase()),
+    aiSourcesMax: AI_SOURCES_MAX,
     countries: [...COUNTRY_CODES],
     brandTermsMax: BRAND_TERMS_MAX,
     // Where the brand terms are edited, for those who may.
@@ -64,6 +76,12 @@ async function google<T>(event: RequestEvent, saved: string, run: (actor: Actor)
   } catch (error) {
     if (error instanceof GoogleRefused) {
       return fail(400, { failed: 'google', error: `google_${error.code}` });
+    }
+    if (error instanceof Ga4Error) {
+      return fail(error.code === 'sync_pending' ? 409 : 400, {
+        failed: 'google',
+        error: `ga4_${error.code}`,
+      });
     }
     if (!(error instanceof GscError)) throw error;
     return fail(error.code === 'sync_pending' ? 409 : 400, { failed: 'google', error: error.code });
@@ -102,6 +120,50 @@ export const actions: Actions = {
   },
   gscSync: (event) =>
     google(event, 'gsc-sync', (actor) => requestGscSync(getDatabase(), getJobs(), actor)),
+
+  // GA4 (docs/adr/0059): the property ID is typed in, then tested, then synced.
+  ga4Property: async (event) => {
+    const form = await event.request.formData();
+    let changed = false;
+    const result = await google(event, 'ga4-property', async (actor) => {
+      changed = await saveGa4Property(getDatabase(), field(form, 'property'), actor);
+    });
+    return 'saved' in result && !changed ? { saved: 'ga4-property-unchanged' } : result;
+  },
+  ga4Test: async (event) => {
+    let started = false;
+    const result = await google(event, 'ga4-test', async () => {
+      const db = getDatabase();
+      const test = await testGa4(db, {
+        encryptionKey: encryptionKey(),
+        endpoints: googleEndpoints(googleEndpointOverride()),
+      });
+      if (!test.ok) throw new GoogleRefused(`ga4_${test.error}`);
+      // The first test that passes starts the first sync right away.
+      if (test.started) await sendGa4Sync(db, getJobs());
+      started = test.started;
+    });
+    return 'saved' in result && started ? { saved: 'ga4-started' } : result;
+  },
+  ga4Sync: (event) =>
+    google(event, 'ga4-sync', (actor) => requestGa4Sync(getDatabase(), getJobs(), actor)),
+  ga4Remove: (event) =>
+    google(event, 'ga4-removed', (actor) => removeGa4Property(getDatabase(), actor)),
+  // The host names added to the built-in AI assistants.
+  aiSources: async (event) => {
+    const user = requirePermission(event.locals, INSIGHTS_MANAGE);
+    const form = await event.request.formData();
+    try {
+      await saveAiSources(getDatabase(), field(form, 'aiSources'), {
+        id: user.id,
+        ip: clientIp(event),
+      });
+      return { saved: 'ai-sources' };
+    } catch (error) {
+      if (!(error instanceof InvalidInputError)) throw error;
+      return fail(400, { failed: 'ai-sources', invalid: error.fields });
+    }
+  },
 
   save: async (event) => {
     const user = requirePermission(event.locals, INSIGHTS_MANAGE);
