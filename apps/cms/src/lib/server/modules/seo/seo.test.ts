@@ -69,7 +69,13 @@ import {
   saveRedirect,
 } from './redirects.ts';
 import { REPLAY_KEY, replayRedirectHistory } from './replay.ts';
-import { readSeoData, saveRobots, saveVerification, verificationTags } from './settings.ts';
+import {
+  readRobots,
+  readSeoData,
+  saveRobots,
+  saveVerification,
+  verificationTags,
+} from './settings.ts';
 
 const baseUrl = process.env.TEST_DATABASE_URL;
 const migrations = fileURLToPath(
@@ -714,23 +720,27 @@ describe.skipIf(!baseUrl)('seo: redirects and the 404 log', { timeout: 60_000 },
   });
 
   it('keeps robots and verification settings, refusing clashing meta names', async () => {
-    expect(await readSeoData(db, 'seo.robots')).toEqual({
-      index: true,
-      blockedAiCrawlers: [],
-      extra: '',
-    });
-    await saveRobots(
-      db,
-      { index: false, blockedAiCrawlers: ['GPTBot', 'CCBot'], extra: 'Disallow: /tmp' },
-      admin,
-    );
-    expect(await readSeoData(db, 'seo.robots')).toMatchObject({
+    // The setting keeps the switch and the further rules; the crawlers robots.txt turns away are
+    // ticks on the crawler list (crawlers.test.ts).
+    expect(await readSeoData(db, 'seo.robots')).toEqual({ index: true, extra: '' });
+    expect(await readRobots(db)).toEqual({ index: true, blockedAiCrawlers: [], extra: '' });
+    expect(
+      await saveRobots(
+        db,
+        { index: false, blockedAiCrawlers: ['GPTBot', 'CCBot'], extra: 'Disallow: /tmp' },
+        admin,
+      ),
+    ).toEqual({ index: false, blockedAiCrawlers: ['GPTBot', 'CCBot'], extra: 'Disallow: /tmp' });
+    expect(await readSeoData(db, 'seo.robots')).toEqual({ index: false, extra: 'Disallow: /tmp' });
+    expect(await readRobots(db)).toMatchObject({
       index: false,
       blockedAiCrawlers: ['GPTBot', 'CCBot'],
     });
     await expect(
       saveRobots(db, { index: true, blockedAiCrawlers: ['NotACrawler'], extra: '' }, admin),
     ).rejects.toThrow(InvalidInputError);
+    // Nothing of a refused form is kept.
+    expect(await readRobots(db)).toMatchObject({ index: false });
 
     await expect(
       saveVerification(

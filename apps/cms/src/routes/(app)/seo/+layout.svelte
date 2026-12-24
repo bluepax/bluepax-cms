@@ -5,7 +5,7 @@
 
   let { data, children }: LayoutProps = $props();
 
-  // Robots and the verification tags are admin only (chapter 28): editors do not see them.
+  // Robots, the crawler list and the verification tags are admin only (chapter 28): editors do not see them.
   const links = $derived([
     { href: '/seo', label: m.seo_overview() },
     { href: '/seo/redirects', label: m.seo_redirects() },
@@ -15,6 +15,7 @@
     ...(data.canManage
       ? [
           { href: '/seo/robots', label: m.seo_robots_txt() },
+          { href: '/seo/crawlers', label: m.seo_crawlers() },
           { href: '/seo/verification', label: m.seo_verification() },
         ]
       : []),

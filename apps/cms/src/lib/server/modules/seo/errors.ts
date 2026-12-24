@@ -16,6 +16,10 @@ export const SEO_ERROR_CODES = [
   'csv',
   /** A media item does not fit its field; `reason` is the media error code. */
   'media',
+  /** The list has a crawler of this name already (409). */
+  'crawler_exists',
+  /** The admins' own crawlers have reached their limit (409). */
+  'too_many_crawlers',
 ] as const;
 
 export type SeoErrorCode = (typeof SEO_ERROR_CODES)[number];
@@ -48,6 +52,7 @@ export interface SeoErrorDetails {
 export function seoErrorStatus(code: SeoErrorCode): 400 | 404 | 409 {
   if (code === 'not_found') return 404;
   if (code === 'from_taken' || code === 'from_live') return 409;
+  if (code === 'crawler_exists' || code === 'too_many_crawlers') return 409;
   return 400;
 }
 
