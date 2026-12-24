@@ -41,11 +41,9 @@ describe('insights panels', () => {
     }
   });
 
-  // Each later 1.1 feature takes its panels off this list when it builds them.
-  it('still wait for their feature, all but the local ones', () => {
-    expect(INSIGHTS_PANELS.filter((panel) => !panel.ready).map((panel) => panel.key)).toEqual([
-      'citations',
-    ]);
+  // Citation monitoring built the last one (docs/adr/0060): none shows a placeholder.
+  it('are all built', () => {
+    expect(INSIGHTS_PANELS.filter((panel) => !panel.ready)).toEqual([]);
   });
 
   it('name every kind of content problem in both languages', () => {

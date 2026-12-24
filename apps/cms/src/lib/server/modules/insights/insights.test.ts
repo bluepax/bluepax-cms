@@ -59,6 +59,11 @@ const migrations = fileURLToPath(
   new URL('../../../../../../../packages/db/migrations', import.meta.url),
 );
 const DAY = 86_400_000;
+/** What citation monitoring adds to the section (docs/adr/0060), untouched here. */
+const GEO_DEFAULTS = {
+  competitors: [],
+  monitoring: { frequency: 'weekly', monthlyLimit: null },
+};
 const answers = {
   name: 'Example',
   contentLanguages: ['en', 'ar'],
@@ -99,10 +104,12 @@ describe('insights manifest', () => {
   });
 
   // Each data source of 1.1 joins this list with its feature (docs/adr/0058: Search Console).
-  it('ships with Search Console and GA4 as its data sources', () => {
+  it('ships with Search Console, GA4 and citation monitoring as its data sources', () => {
     expect(DATA_SOURCES.map((source) => [source.key, source.lateAfterMs])).toEqual([
       ['gsc', 60 * 3600_000],
       ['ga4', 60 * 3600_000],
+      // A weekly run and three days; the frequency that is set takes its place (docs/adr/0060).
+      ['citations', 10 * 24 * 3600_000],
     ]);
     // The system status names each of them.
     for (const source of DATA_SOURCES) expect(DATA_SOURCE_NAMES[source.key]).toBeTruthy();
@@ -143,6 +150,8 @@ describe.skipIf(!baseUrl)('insights', { timeout: 60_000 }, () => {
       expect((await exportInstanceConfig(db)).insights).toEqual({
         defaultCountry: '',
         aiSources: [],
+        competitors: [],
+        monitoring: { frequency: 'weekly', monthlyLimit: null },
       });
       // The upgrade's audit entry is not written on an instance that never upgraded.
       const audits = await listAudit(db, { limit: 100 });
@@ -154,11 +163,17 @@ describe.skipIf(!baseUrl)('insights', { timeout: 60_000 }, () => {
     const { db, actor } = await instance('insights_settings', 'corporate');
     const audits = async () =>
       (await listAudit(db, { limit: 50 })).filter((entry) => entry.action === 'insights.update');
-    expect(await readInsights(db)).toEqual({ defaultCountry: '', aiSources: [], brandTerms: [] });
+    expect(await readInsights(db)).toEqual({
+      defaultCountry: '',
+      aiSources: [],
+      ...GEO_DEFAULTS,
+      brandTerms: [],
+    });
 
     expect(await saveInsights(db, { defaultCountry: 'de' }, actor)).toEqual({
       defaultCountry: 'DE',
       aiSources: [],
+      ...GEO_DEFAULTS,
     });
     expect((await readInsights(db)).defaultCountry).toBe('DE');
     expect(await audits()).toMatchObject([
@@ -186,6 +201,7 @@ describe.skipIf(!baseUrl)('insights', { timeout: 60_000 }, () => {
     expect(await saveInsights(db, { defaultCountry: '' }, actor)).toEqual({
       defaultCountry: '',
       aiSources: [],
+      ...GEO_DEFAULTS,
     });
     expect(await audits()).toHaveLength(2);
 
@@ -198,11 +214,12 @@ describe.skipIf(!baseUrl)('insights', { timeout: 60_000 }, () => {
     expect(await readInsights(db)).toEqual({
       defaultCountry: 'SG',
       aiSources: [],
+      ...GEO_DEFAULTS,
       brandTerms: ['Example', 'Example Corp'],
     });
     await switchModule(db, registry, { id: 'insights', enabled: false }, actor);
     expect((await activeModules(db, registry)).has('insights')).toBe(false);
-    const kept = { defaultCountry: 'SG', aiSources: [] };
+    const kept = { defaultCountry: 'SG', aiSources: [], ...GEO_DEFAULTS };
     expect((await instanceSettings(db)).insights).toEqual(kept);
     expect((await exportInstanceConfig(db)).insights).toEqual(kept);
   });

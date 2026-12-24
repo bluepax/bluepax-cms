@@ -109,6 +109,7 @@ pnpm workspace，一个仓库放下全部代码：
 | `content-scan`    | 扫描线上内容，供看板的内容体检与内容就绪度使用                     |
 | `gsc-sync`        | 每天同步 Google Search Console 的数据，供看板的搜索面板使用        |
 | `ga4-sync`        | 每天同步 Google Analytics 4 的数据，供看板的流量与 AI 引荐面板使用 |
+| `geo-monitor`     | 引用监测：到期时拿问题库逐个询问各监测引擎                         |
 | `backup`          | 每日与手动的数据库备份                                             |
 | `offsite`         | 把每日备份加密后同步到异地的 R2 桶                                 |
 | `cleanup`         | 每天清理过了保留期的日志                                           |

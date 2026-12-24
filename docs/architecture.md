@@ -109,22 +109,23 @@ an instance config file (ADR [0006](adr/0006-instance-config-and-setup.md)).
 Every background task is a pg-boss job, and the queues live in PostgreSQL
 (`packages/jobs/src/queues.ts`):
 
-| Queue             | What it does                                                                     |
-| ----------------- | -------------------------------------------------------------------------------- |
-| `publish`         | Scheduled publishing                                                             |
-| `webhook`         | Webhook deliveries to the frontend                                               |
-| `inquiry-webhook` | Pushes new inquiries to Feishu, DingTalk, WeCom, Slack or a generic JSON address |
-| `mail`            | Sends mail (password resets, inquiry notices, …)                                 |
-| `image`           | Derived images (AVIF and WebP in several widths, the OG image, site icons)       |
-| `mirror`          | Syncs media objects to R2 (uploads, header rewrites, deletions)                  |
-| `verify`          | Full verification of local storage against R2                                    |
-| `origin-check`    | Origin check: reads frontend pages and checks the media addresses in them        |
-| `content-scan`    | Scans the live content for the insights dashboards (content audit and readiness) |
-| `gsc-sync`        | Daily sync of Google Search Console for the search panels of the dashboards      |
-| `ga4-sync`        | Daily sync of Google Analytics 4 for the traffic and AI referral panels          |
-| `backup`          | Daily and manual database backups                                                |
-| `offsite`         | Encrypts the daily backups and syncs them to the off-site R2 bucket              |
-| `cleanup`         | Daily clean-up of logs past their retention                                      |
+| Queue             | What it does                                                                      |
+| ----------------- | --------------------------------------------------------------------------------- |
+| `publish`         | Scheduled publishing                                                              |
+| `webhook`         | Webhook deliveries to the frontend                                                |
+| `inquiry-webhook` | Pushes new inquiries to Feishu, DingTalk, WeCom, Slack or a generic JSON address  |
+| `mail`            | Sends mail (password resets, inquiry notices, …)                                  |
+| `image`           | Derived images (AVIF and WebP in several widths, the OG image, site icons)        |
+| `mirror`          | Syncs media objects to R2 (uploads, header rewrites, deletions)                   |
+| `verify`          | Full verification of local storage against R2                                     |
+| `origin-check`    | Origin check: reads frontend pages and checks the media addresses in them         |
+| `content-scan`    | Scans the live content for the insights dashboards (content audit and readiness)  |
+| `gsc-sync`        | Daily sync of Google Search Console for the search panels of the dashboards       |
+| `ga4-sync`        | Daily sync of Google Analytics 4 for the traffic and AI referral panels           |
+| `geo-monitor`     | Citation monitoring: asks the question library of each monitoring engine when due |
+| `backup`          | Daily and manual database backups                                                 |
+| `offsite`         | Encrypts the daily backups and syncs them to the off-site R2 bucket               |
+| `cleanup`         | Daily clean-up of logs past their retention                                       |
 
 Failed jobs are retried with exponential backoff; each queue has its own limits. The worker also
 reads Cloudflare's address ranges from Cloudflare's official endpoint once a day (see "The

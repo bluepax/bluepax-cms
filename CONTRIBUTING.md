@@ -77,7 +77,9 @@ domain. No real Cloudflare account is needed for development. `BLUEPAX_TURNSTILE
 for the Turnstile check of inquiries: an address that answers like Cloudflare's `siteverify`.
 `BLUEPAX_GOOGLE_ENDPOINT` points the Google key and the Search Console and GA4 syncs of the dashboards at a
 stand-in (`node e2e/fake-google.ts`, see the file's first lines): no Google account is needed for
-development, and the tests never ask Google.
+development, and the tests never ask Google. `BLUEPAX_GEO_ENDPOINT` does the same for the four engines
+of citation monitoring (`node e2e/fake-engines.ts`): no API key is needed for development, and the
+tests never ask an engine or spend anything.
 
 Integration tests also fail on a query sent while another one still runs on the same database
 client, which pg 9 refuses. A transaction holds one client, so code that may run in one reads in
