@@ -300,7 +300,7 @@
             {#if !search.hasData}
               <GscNote standing={search.standing} empty settings={board.insights.settings} />
             {:else}
-              <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4" data-totals>
+              <dl class="grid grid-cols-2 gap-3" data-totals>
                 {#each [{ key: 'clicks', label: m.insights_gsc_clicks(), value: number(search.totals.clicks) }, { key: 'impressions', label: m.insights_gsc_impressions(), value: number(search.totals.impressions) }, { key: 'ctr', label: m.insights_gsc_ctr(), value: percent(search.totals.ctr) }, { key: 'position', label: m.insights_gsc_position(), value: position(search.totals.position) }] as total (total.key)}
                   <div class="rounded-md border px-3 py-2" data-total={total.key}>
                     <dt class="text-muted-foreground text-xs">{total.label}</dt>
