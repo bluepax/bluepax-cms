@@ -71,3 +71,5 @@
 | [0060](0060-citation-monitoring.md)                   | 引用监测：问题库、四个监测引擎、频率与月度费用上限                         | 已采纳            |
 | [0061](0061-insights-cards-and-docs.md)               | 仪表盘上的看板卡片、配置导出里的看板与 1.1 的文档收尾                      | 已采纳            |
 | [0062](0062-v1-1-review-fixes.md)                     | 1.1 独立审查的修复                                                         | 已采纳            |
+| [0063](0063-deepseek-engine.md)                       | 引用监测的第五个引擎：DeepSeek                                             | 已采纳            |
+| [0064](0064-google-account-authorization.md)          | Google 数据源改用 Google 账号授权（OAuth 2.0），不再用服务账号             | 已采纳            |

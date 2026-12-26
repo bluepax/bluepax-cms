@@ -8,6 +8,11 @@
   数据源框架与系统状态的“数据源同步”，[0035](0035-module-switches-and-tracking.md) 的“任务停用”，
   [0019](0019-jobs-and-daily-backup.md) 的队列，[0056](0056-content-scan.md) 的“立即执行写审计”
 
+> **2026-12-26 补记**：本文“凭证”一节（服务账号的 JSON 密钥）已被 [0064](0064-google-account-authorization.md) 取代：
+> Google 一侧的故障使新建的服务账号加不进 Search Console，凭证改为 Google 账号授权（OAuth 2.0），不再支持服务账号。
+> 下文凡说“密钥”“服务账号”的地方，现在是“授权”“授权的 Google 账号”；`insights.google_save` 等审计动作与
+> “每个范围各取一个令牌”也随之改变（见 0064）。同步、三个面板与其余决定不变。
+
 1.1 的第四项。SEO 页签的三个面板（搜索表现、机会词、收录状态）第一次有了外部数据：Google Search Console。
 这一项同时定下 Google 凭证怎么存、怎么换令牌，第 5 项的 GA4 直接沿用。
 
