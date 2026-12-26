@@ -403,12 +403,17 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 1. 打开 [Google Cloud Console](https://console.cloud.google.com/)，选一个项目或新建一个。
 2. “API 和服务 → 库”里搜索并**启用**两个 API：**Google Search Console API** 与 **Google Analytics Data API**
    （只接其中一个数据源时只启用对应的那个）。
-3. 打开“Google Auth Platform”（旧界面叫“OAuth 权限请求页面”），按提示填应用名称与联系邮箱。“受众群体”选**外部**；
-   项目属于某个 Google Workspace 组织、并且只让本组织的账号授权时可以选“内部”。
+3. 打开“Google Auth Platform”（旧界面叫“OAuth 权限请求页面”）。中文界面左侧的菜单是“品牌塑造”“目标对象”“客户端”
+   “数据访问”“验证中心”（英文界面是 Branding、Audience、Clients、Data Access、Verification Center）。先在“品牌塑造”里
+   填应用名称与用户支持邮箱，**并把“应用首页”与“应用隐私权政策链接”也填上**：这两项没有星号，但不填的话第 5 步的
+   “发布应用”按钮是灰的。两个网址都要在同一页“已获授权的网域”所填的域名之下（填你自己网站的首页与隐私政策页即可）。
+   **不要上传应用徽标**：传了徽标，Google 会要求提交应用验证。“目标对象”选**外部**；项目属于某个 Google Workspace
+   组织、并且只让本组织的账号授权时可以选“内部”。
 4. “数据访问 → 添加或移除范围”，加上两个只读范围：`https://www.googleapis.com/auth/webmasters.readonly` 与
    `https://www.googleapis.com/auth/analytics.readonly`。
-5. “受众群体”里点**“发布应用”**，把发布状态从“测试”改成**“正式版”**。这一步不能省：停在“测试”状态的应用，授权
-   **7 天后自动失效**，看板每周都会停一次。
+5. “目标对象”里点**“发布应用”**，把发布状态从“测试”改成**“正式版”**。这一步不能省：停在“测试”状态的应用，授权
+   **7 天后自动失效**，看板每周都会停一次。确认框会提到“请求了敏感范围则需要提交验证”：不提交验证也能发布，直接
+   确认即可。按钮是灰的时候，把鼠标移上去会看到原因，一般是上一步的首页或隐私权政策网址没有填。
 6. “客户端 → 创建客户端”，类型选 **Web 应用**。“已获授权的重定向 URI”里填 CMS 设置页显示的**回调地址**，原样复制
    （形如 `https://你的后台域名/insights/settings/google/callback`）。
 7. 创建后记下**客户端 ID** 与**客户端密钥**。密钥只在创建时完整显示一次，请当场保存。
@@ -417,11 +422,13 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 
 - 回调地址必须是 HTTPS，并且是域名，不能是 IP 地址（`localhost` 例外）。CMS 按环境变量 `ORIGIN` 生成它；后台用 IP
   或 HTTP 访问时设置页会提示无法完成授权。
-- 发布为“正式版”而没有提交 Google 验证时，授权时会先看到一页“Google 尚未验证此应用”的提醒：点“高级 → 前往…（不
-  安全）”继续即可。这页提醒是给陌生人的，这里应用是你自己的、数据也是你自己的。未验证的应用累计最多 100 个账号授权，
-  这里只有管理员会授权，够用。选“内部”的应用没有这页提醒。
+- 发布为“正式版”而没有提交 Google 验证时，授权时会先看到一页“Google 尚未验证此应用”的提醒：点页面上“前往…（不
+  安全）”的链接继续即可（有的账号要先点“高级”才看得到这个链接）。这页提醒是给陌生人的，这里应用是你自己的、数据也是
+  你自己的。未验证的应用累计最多 100 个账号授权，这里只有管理员会授权，够用。选“内部”的应用没有这页提醒。
+- 接下来的权限页上，两项只读权限是两个可以分别勾选的复选框，默认不一定都勾着：**两项都要勾上**再继续。
 - 不需要提交应用验证，也不需要为这些 API 付费。
-- Google 的界面与菜单名称会变，以 Google 的文档为准：
+- 上面的菜单名称与步骤是 2026-12-27 在真实的 Google Cloud 后台里走过一遍的。Google 的界面还会变，对不上时以 Google
+  的文档为准：
   [为网络服务器应用使用 OAuth 2.0](https://developers.google.com/identity/protocols/oauth2/web-server)、
   [管理 OAuth 客户端](https://support.google.com/cloud/answer/15549257)、
   [管理应用的受众群体](https://support.google.com/cloud/answer/15549945)。
@@ -465,7 +472,8 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 
 然后在 CMS 里（“看板 → 设置”，仅管理员）：
 
-1. 授权之后 CMS 已自动测试过连接，“Google Search Console”里会列出这个账号能读的属性；也可以再点一次“测试连接”。
+1. 授权之后 CMS 已自动测试过连接，“Google Search Console”里会列出这个账号能读的网站属性（网址前缀属性与网域属性；
+   Search Console 里的“创作者资料”不是网站，不列出）；也可以再点一次“测试连接”。
 2. 选中前台所在的属性并保存。第一次同步随即开始，取回最近 90 天的数据。
 
 之后的事：
@@ -567,8 +575,10 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 - 提问失败怎么算：被引擎拒绝或连不上的不计费用；超时的按预留额全额计入（引擎可能已经计费）；引擎答了但没有可用
   内容的按它报告的用量计。限速与临时不可用会等 5 秒再试一次；密钥被拒、余额不足、模型不存在时，这个引擎在这次
   监测里不再提问。一次监测不会自动重跑，以免重复花钱。
-- 粗略预算：内置模型下一次提问通常约 0.01–0.03 美元（主要是搜索的费用）。20 个问题、四个引擎、每周一次，每月
-  约 5–10 美元；上限设 15 美元是合适的起点。这只是按 2026-12-24 的价目估的，实际以账单为准。
+- 粗略预算：内置模型下一次提问，DeepSeek 不到 0.01 美元，OpenAI 约 0.01 美元，Google Gemini 约 0.04 美元（它回答
+  一个问题通常搜索 3 次，每次搜索单独计费）；这三家是 2026-12-27 用真实接口测到的，Anthropic 与 Perplexity 没有实测，
+  按价目估计与 OpenAI 相近。20 个问题、OpenAI 加 Gemini 加 DeepSeek、每周一次，每月约 5 美元；上限设 15 美元是合适的
+  起点。实际以账单为准。
 - CMS 所在的服务器要能连到你所用引擎的 443 端口：`api.openai.com`、`api.anthropic.com`、`api.perplexity.ai`、
   `generativelanguage.googleapis.com`、`api.deepseek.com`。连不上时（例如位于中国大陆的服务器，前四个地址通常都不通；
   DeepSeek 是中国大陆的服务，一般不受此限）提问会失败：
@@ -576,6 +586,9 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 - 最近一次监测失败或因上限停止时，系统状态的“数据源同步”警告；超过一个周期又 3 天没有完成的监测也会警告。没有
   通过测试的引擎或没有设上限时，这一项不列出。
 - 回答原文与引用链接保留 90 天，判定结果与费用保留 490 天。删除问题后，它已有的结果仍计入趋势。
+- Google Gemini 给出的引用链接不是原网页的地址，而是 Google 的跳转地址（`vertexaisearch.cloud.google.com/…`），原网站
+  的域名写在链接的标题里：CMS 按标题里的域名判断它引用的是哪个站，“被引用最多的域名”也按它统计；点开链接仍会跳到
+  原网页。
 - 这只是趋势指标：引擎 API 的回答与用户在客户端里看到的不完全一致，同一个问题每次的回答也会不同。Gemini 与 DeepSeek 的搜索
   不能指定国家；其余三家按看板设置里的默认国家提问。DeepSeek 的接口不能要求必须搜索，是否搜索由模型自己决定；
   它搜到的网页可能偏中文站点。
