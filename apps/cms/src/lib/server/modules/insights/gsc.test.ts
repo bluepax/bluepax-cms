@@ -33,7 +33,7 @@ import { migrationSetNames, registry } from '../../modules.ts';
 import { parseEncryptionKey } from '../../security/crypto.ts';
 import { createPage, publishPage } from '../pages/pages.ts';
 import { googleCountry, mappedCountries, storedCountry } from './countries.ts';
-import { inProperty } from './gsc-api.ts';
+import { inProperty, isSiteProperty } from './gsc-api.ts';
 import {
   indexingReport,
   indexReason,
@@ -116,6 +116,8 @@ class FakeGoogle {
     { siteUrl: PROPERTY, permissionLevel: 'siteRestrictedUser' },
     { siteUrl: 'sc-domain:example.org', permissionLevel: 'siteFullUser' },
     { siteUrl: 'https://other.example/', permissionLevel: 'siteUnverifiedUser' },
+    // Not a site: Search Console lists a creator's social profiles next to the properties.
+    { siteUrl: 'sc-creator-profile:youtube.com/channel/example', permissionLevel: 'siteOwner' },
   ];
   /** The address of a page, set once the instance has one. */
   page = 'https://www.example.com/en/about';
@@ -411,6 +413,16 @@ describe('what the panels work out', () => {
     expect(googleCountry('ZZ')).toBeNull();
     expect(storedCountry('zzz')).toBe('ZZ');
     expect(storedCountry('xkk')).toBe('XK');
+  });
+
+  it('takes only URL-prefix and domain properties for sites', () => {
+    expect(isSiteProperty('https://www.example.com/')).toBe(true);
+    expect(isSiteProperty('http://example.com/shop/')).toBe(true);
+    expect(isSiteProperty('sc-domain:example.com')).toBe(true);
+    // As the real API listed them on 2026-12-27.
+    expect(isSiteProperty('sc-creator-profile:instagram.com/example')).toBe(false);
+    expect(isSiteProperty('sc-domain:')).toBe(false);
+    expect(isSiteProperty('')).toBe(false);
   });
 
   it('knows which addresses belong to a property', () => {

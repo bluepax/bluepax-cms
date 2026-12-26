@@ -46,6 +46,30 @@ export function bareHost(address: string): string | null {
   }
 }
 
+const GROUNDING_REDIRECT_HOST = 'vertexaisearch.cloud.google.com';
+const GROUNDING_REDIRECT_PATH = '/grounding-api-redirect/';
+const HOST_NAME =
+  /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+
+/**
+ * The host a cited link stands for. Gemini names its sources by redirect links of Google's
+ * (`vertexaisearch.cloud.google.com/grounding-api-redirect/…`) and puts the source's host name
+ * in the title: for those the title is the host, otherwise every Gemini citation would count
+ * for Google and none for the site. A redirect link whose title is not a host name keeps
+ * Google's host.
+ */
+export function sourceHost(link: GeoLink): string | null {
+  const host = bareHost(link.url);
+  if (host !== GROUNDING_REDIRECT_HOST) return host;
+  try {
+    if (!new URL(link.url).pathname.startsWith(GROUNDING_REDIRECT_PATH)) return host;
+  } catch {
+    return host;
+  }
+  const named = link.title.trim().toLowerCase().replace(/\.$/, '');
+  return HOST_NAME.test(named) ? named.replace(/^www\./, '') : host;
+}
+
 /** Whether a host is the site's own or a subdomain of it. */
 export const underSite = (host: string, site: string) => host === site || host.endsWith(`.${site}`);
 
@@ -57,7 +81,7 @@ export function storedCitations(links: readonly GeoLink[]): GeoCitation[] {
       // Only web addresses, each once: the pages link them.
       if (!/^https?:\/\//i.test(one.url) || seen.has(one.url)) return [];
       seen.add(one.url);
-      const host = bareHost(one.url);
+      const host = sourceHost(one);
       return host === null ? [] : [{ url: one.url, title: one.title, host }];
     })
     .slice(0, GEO_LIMITS.citations);
