@@ -18,6 +18,7 @@ import { actions as promptsActions, load as promptsLoad } from './geo/prompts/+p
 import { load as visitsLoad } from './geo/visits/+page.server.ts';
 import { GET as scanState } from './scan-state/+server.ts';
 import { actions as settingsActions, load as settingsLoad } from './settings/+page.server.ts';
+import { GET as googleCallback } from './settings/google/callback/+server.ts';
 
 const admin = testUser('admin', []);
 const editor = defaultEditor();
@@ -76,6 +77,7 @@ const managing = [
     method: 'POST',
     run: run as Handler,
   })),
+  { name: 'Google callback', method: 'GET', run: googleCallback as Handler },
 ];
 const all = [...viewing, ...managing];
 
@@ -96,9 +98,11 @@ describe('insights access', () => {
       'GEO prompts ?/remove',
       'settings tab',
       'GEO visits',
-      // The Google key and Search Console (docs/adr/0058).
-      'settings ?/googleSave',
-      'settings ?/googleRemove',
+      // The Google authorization (docs/adr/0064) and Search Console (docs/adr/0058).
+      'settings ?/googleClientSave',
+      'settings ?/googleClientRemove',
+      'settings ?/googleConnect',
+      'settings ?/googleDisconnect',
       'settings ?/gscTest',
       'settings ?/gscProperty',
       'settings ?/gscSync',
@@ -118,6 +122,8 @@ describe('insights access', () => {
       'settings ?/geoCompetitors',
       'settings ?/geoRun',
       'settings ?/save',
+      // Where Google sends the browser back to: the same permission as the settings.
+      'Google callback',
     ]);
   });
 

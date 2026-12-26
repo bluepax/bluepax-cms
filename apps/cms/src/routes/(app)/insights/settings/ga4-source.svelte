@@ -1,6 +1,6 @@
 <script lang="ts">
   // GA4 on the dashboards' settings (chapter 14, "看板"; docs/adr/0059): the property ID is
-  // typed in, the connection test asks Google for it with the shared service account, and a
+  // typed in, the connection test asks Google for it with the shared authorization (docs/adr/0064), and a
   // test that passes starts the sync.
   import { enhance, type SubmitFunction } from '$app/forms';
   import { invalidateAll } from '$app/navigation';
@@ -14,9 +14,16 @@
 
   let {
     ga4,
-    hasKey,
+    connected,
+    granted,
     errorText,
-  }: { ga4: Ga4Settings; hasKey: boolean; errorText: (code: string) => string } = $props();
+  }: {
+    ga4: Ga4Settings;
+    /** Whether a Google account is authorized, and whether it granted the Analytics scope. */
+    connected: boolean;
+    granted: boolean;
+    errorText: (code: string) => string;
+  } = $props();
 
   const sync = $derived(ga4.sync);
 
@@ -49,8 +56,12 @@
     <Card.Description>{m.insights_ga4_hint()}</Card.Description>
   </Card.Header>
   <Card.Content class="grid gap-4 text-sm">
-    {#if !hasKey}
+    {#if !connected}
       <p class="text-muted-foreground" data-testid="ga4-needs-key">{m.insights_ga4_needs_key()}</p>
+    {:else if !granted}
+      <p class="text-destructive" data-testid="ga4-scope-missing">
+        {m.insights_google_error_scope_missing()}
+      </p>
     {:else}
       <form method="POST" action="?/ga4Property" use:enhance={keepValues} class="grid gap-3">
         <Label for="ga4Property">{m.insights_ga4_property()}</Label>

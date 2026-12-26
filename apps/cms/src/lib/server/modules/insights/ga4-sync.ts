@@ -25,8 +25,9 @@ import {
   type Ga4SyncDetails,
 } from './ga4.ts';
 import {
-  serviceAccountKey,
-  type GoogleContext,
+  GOOGLE_FINAL_ERRORS,
+  googleContext,
+  googleCredential,
   type GoogleEndpoints,
   type GoogleError,
 } from './google.ts';
@@ -37,10 +38,8 @@ const INSERT_SLICE = 500;
 export type Ga4SyncError = GoogleError | 'credentials_unreadable';
 
 /** Errors another attempt an hour later cannot fix: the job is not retried for them. */
-const FINAL_ERRORS: ReadonlySet<Ga4SyncError> = new Set([
-  'auth_failed',
-  'permission_denied',
-  'not_found',
+const FINAL_ERRORS: ReadonlySet<string> = new Set([
+  ...GOOGLE_FINAL_ERRORS,
   'credentials_unreadable',
 ]);
 
@@ -228,14 +227,11 @@ export async function runGa4Sync(ctx: Ga4SyncContext): Promise<Ga4SyncResult> {
       .where(eq(s.key, GA4_SOURCE));
   };
   try {
-    const key = await serviceAccountKey(db, ctx.encryptionKey);
-    if (!key) throw new Stop('credentials_unreadable');
-    const google: GoogleContext = {
-      key,
-      endpoints: ctx.endpoints,
-      fetch: ctx.fetch,
-      now: () => new Date(),
-    };
+    const stored = await googleCredential(db, ctx.encryptionKey);
+    if (!stored.ok) {
+      throw new Stop(stored.error === 'grant_revoked' ? 'grant_revoked' : 'credentials_unreadable');
+    }
+    const google = googleContext(db, stored.credential, ctx);
     const settings = await instanceSettings(db);
     const addresses = await sitemapAddresses(
       await deliveryContext({

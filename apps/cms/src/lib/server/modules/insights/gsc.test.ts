@@ -1,11 +1,11 @@
 // Google Search Console as a data source of the dashboards (docs/spec/README.md chapter 14,
-// "看板"; docs/adr/0058): the service account key and how it is stored, the token exchange,
-// the connection test and the choice of a property, the sync with its windows, limits and
-// failures, the three panels' numbers and the system status. Google is a stand-in: a `fetch`
-// that answers like the token endpoint and the Search Console API; nothing leaves the
-// machine. Needs PostgreSQL (TEST_DATABASE_URL).
-import { createVerify, generateKeyPairSync } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+// "看板"; docs/adr/0058, 0064): the authorization of a Google account and how it is stored, the
+// access tokens, the connection test and the choice of a property, the sync with its windows,
+// limits and failures, the three panels' numbers and the system status. Google is a stand-in:
+// a `fetch` that answers like the OAuth endpoints (e2e/fake-google-oauth.ts) and the Search
+// Console API; nothing leaves the machine. Needs PostgreSQL (TEST_DATABASE_URL).
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,20 +54,40 @@ import {
   GSC_SOURCE,
   GscError,
   gscSettings,
-  removeGoogleKey,
   requestGscBackfill,
   requestGscSync,
-  saveGoogleKey,
   testGsc,
 } from './gsc.ts';
+import {
+  beginGoogleAuthorization,
+  callbackUsable,
+  completeGoogleAuthorization,
+  disconnectGoogle,
+  GOOGLE_PENDING_MS,
+  googleAuthSettings,
+  googleCallback,
+  removeGoogleClient,
+  resumeGoogleSources,
+  saveGoogleClient,
+} from './google-auth.ts';
+import {
+  authorizeGoogle,
+  consentAt,
+  FAKE_OAUTH_CLIENT,
+  grantedCredential,
+  oauthAnswer,
+  TEST_CALLBACK,
+  TEST_ORIGIN,
+  testOAuth,
+} from './google-testing.ts';
 import {
   forgetGoogleTokens,
   GOOGLE_KEY,
   GOOGLE_SCOPES,
   googleAccessToken,
+  googleCall,
+  googleConnected,
   googleEndpoints,
-  parseServiceAccountKey,
-  signedAssertion,
 } from './google.ts';
 import { dataSourcesCheck, syncAfterSwitchingOn } from './sources.ts';
 
@@ -85,24 +105,11 @@ const ENDPOINT = 'http://google.test';
 const endpoints = googleEndpoints(ENDPOINT);
 const encryptionKey = parseEncryptionKey(Buffer.alloc(32, 7).toString('base64'));
 
-const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const PRIVATE_KEY = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-const KEY_FILE = JSON.stringify({
-  type: 'service_account',
-  project_id: 'example-project',
-  private_key_id: '0123456789abcdef0123456789abcdef0123beef',
-  private_key: PRIVATE_KEY,
-  client_email: 'dashboards@example-project.iam.gserviceaccount.com',
-  client_id: '100000000000000000001',
-  token_uri: 'https://attacker.example/token',
-});
-
 /** What stands in for Google: answers by path, counts what it was asked. */
 class FakeGoogle {
   calls: { path: string; raw: string; body: Record<string, unknown> | null }[] = [];
-  tokens = 0;
-  /** The scope each token was asked for, by token. */
-  scopes = new Map<string, string>();
+  /** Google's OAuth endpoints, and the account that agrees. */
+  oauth = testOAuth();
   /** A status to answer with instead, by the start of the path. */
   failures = new Map<string, { status: number; body?: unknown }>();
   sites = [
@@ -127,35 +134,15 @@ class FakeGoogle {
     for (const [prefix, failure] of this.failures) {
       if (path.startsWith(prefix)) return Response.json(failure.body ?? {}, failure);
     }
-    if (path === '/token') {
-      this.tokens += 1;
-      const assertion = new URLSearchParams(raw ?? '').get('assertion') ?? '';
-      const [header, claims, signature] = assertion.split('.');
-      const valid = createVerify('RSA-SHA256')
-        .update(`${header}.${claims}`)
-        .verify(pair.publicKey, Buffer.from(signature ?? '', 'base64url'));
-      if (!valid) return Response.json({ error: 'invalid_grant' }, { status: 400 });
-      const asked = JSON.parse(Buffer.from(claims ?? '', 'base64url').toString('utf8')) as {
-        scope: string;
-        aud: string;
-      };
-      // Made out to Google's token endpoint, whatever stands in for it.
-      if (asked.aud !== 'https://oauth2.googleapis.com/token') {
-        return Response.json({ error: 'invalid_grant' }, { status: 400 });
-      }
-      this.scopes.set(`token-${this.tokens}`, asked.scope);
-      return Response.json({ access_token: `token-${this.tokens}`, expires_in: 3600 });
-    }
-    const bearer = String(new Headers(init?.headers).get('authorization'));
-    if (init?.headers && !bearer.startsWith('Bearer token-')) {
+    const oauth = oauthAnswer(this.oauth, ENDPOINT, url, raw);
+    if (oauth) return oauth;
+    // Like Google: no API without a token that is still good, and Search Console wants its
+    // own read-only permission in it.
+    const granted = this.oauth.scopesOf(new Headers(init?.headers).get('authorization'));
+    if (granted === null) {
       return Response.json({ error: { status: 'UNAUTHENTICATED' } }, { status: 401 });
     }
-    // Like Google: a token is good for the scope it was asked for, and Search Console wants
-    // its own (docs/adr/0062).
-    if (
-      init?.headers &&
-      this.scopes.get(bearer.slice('Bearer '.length)) !== GOOGLE_SCOPES.searchConsole
-    ) {
+    if (!granted.includes(GOOGLE_SCOPES.searchConsole)) {
       return Response.json({ error: { status: 'PERMISSION_DENIED' } }, { status: 403 });
     }
     // A property is one segment of the path: unencoded, Google answers 404.
@@ -268,132 +255,147 @@ class FakeGoogle {
   }
 }
 
-describe('the service account key', () => {
-  it('takes a service account key file and nothing else', () => {
-    const parsed = parseServiceAccountKey(KEY_FILE);
-    expect(parsed).toEqual({
-      ok: true,
-      key: {
-        clientEmail: 'dashboards@example-project.iam.gserviceaccount.com',
-        privateKey: PRIVATE_KEY.trim(),
-        privateKeyId: '0123456789abcdef0123456789abcdef0123beef',
-        projectId: 'example-project',
-      },
-    });
-    const file = JSON.parse(KEY_FILE) as Record<string, unknown>;
-    const errorOf = (text: string) => {
-      const result = parseServiceAccountKey(text);
-      return result.ok ? null : result.error;
-    };
-    expect(errorOf('not json')).toBe('not_json');
-    expect(errorOf('[]')).toBe('not_service_account');
-    expect(errorOf(JSON.stringify({ ...file, type: 'authorized_user' }))).toBe(
-      'not_service_account',
-    );
-    expect(errorOf(JSON.stringify({ ...file, client_email: 'no address' }))).toBe(
-      'not_service_account',
-    );
-    expect(errorOf(JSON.stringify({ ...file, private_key_id: '' }))).toBe('not_service_account');
-    expect(errorOf(JSON.stringify({ ...file, private_key: 'not a key' }))).toBe('bad_private_key');
-    const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-      .privateKey.export({ type: 'pkcs8', format: 'pem' })
-      .toString();
-    expect(errorOf(JSON.stringify({ ...file, private_key: ec }))).toBe('bad_private_key');
-    expect(errorOf(`${KEY_FILE}${' '.repeat(20_000)}`)).toBe('too_large');
-  });
-
-  it('signs the assertion Google documents: RS256, one hour, the token endpoint as audience', () => {
-    const parsed = parseServiceAccountKey(KEY_FILE);
-    if (!parsed.ok) throw new Error('the key file should parse');
-    const jwt = signedAssertion(
-      parsed.key,
-      GOOGLE_SCOPES.searchConsole,
-      googleEndpoints().token,
-      NOW,
-    );
-    const [header, claims, signature] = jwt.split('.') as [string, string, string];
-    const decode = (part: string) =>
-      JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as Record<string, unknown>;
-    expect(decode(header)).toEqual({
-      alg: 'RS256',
-      typ: 'JWT',
-      kid: '0123456789abcdef0123456789abcdef0123beef',
-    });
-    const iat = Math.floor(NOW.getTime() / 1000);
-    expect(decode(claims)).toEqual({
-      iss: 'dashboards@example-project.iam.gserviceaccount.com',
-      scope: 'https://www.googleapis.com/auth/webmasters.readonly',
-      aud: 'https://oauth2.googleapis.com/token',
-      iat,
-      exp: iat + 3600,
-    });
-    expect(
-      createVerify('RSA-SHA256')
-        .update(`${header}.${claims}`)
-        .verify(pair.publicKey, Buffer.from(signature, 'base64url')),
-    ).toBe(true);
-  });
-
-  it('asks only Google: the addresses in a key file are not used', () => {
+describe('the Google authorization', () => {
+  it('asks only Google, and an override moves every address together', () => {
     expect(googleEndpoints()).toEqual({
+      auth: 'https://accounts.google.com/o/oauth2/v2/auth',
       token: 'https://oauth2.googleapis.com/token',
+      revoke: 'https://oauth2.googleapis.com/revoke',
       webmasters: 'https://www.googleapis.com/webmasters/v3',
       searchConsole: 'https://searchconsole.googleapis.com/v1',
       analyticsData: 'https://analyticsdata.googleapis.com/v1beta',
     });
     expect(googleEndpoints('http://127.0.0.1:4177/google/')).toEqual({
+      auth: 'http://127.0.0.1:4177/google/o/oauth2/v2/auth',
       token: 'http://127.0.0.1:4177/google/token',
+      revoke: 'http://127.0.0.1:4177/google/revoke',
       webmasters: 'http://127.0.0.1:4177/google/webmasters/v3',
       searchConsole: 'http://127.0.0.1:4177/google/v1',
       analyticsData: 'http://127.0.0.1:4177/google/analyticsdata/v1beta',
     });
   });
 
-  it('keeps a token until shortly before it runs out and tells failures apart', async () => {
+  it('knows which callback addresses Google can register', () => {
+    expect(googleCallback('https://cms.example.com/')).toBe(
+      'https://cms.example.com/insights/settings/google/callback',
+    );
+    expect(TEST_CALLBACK).toBe(googleCallback(TEST_ORIGIN));
+    for (const origin of [
+      'https://cms.example.com',
+      'https://cms.example.com:8443',
+      'http://localhost:5173',
+      'http://127.0.0.1:3000',
+      'http://[::1]:3000',
+    ]) {
+      expect([origin, callbackUsable(origin)]).toEqual([origin, true]);
+    }
+    for (const origin of [
+      'http://cms.example.com',
+      'https://203.0.113.7',
+      'http://192.168.1.20:3000',
+      'https://[2001:db8::1]',
+      'not an address',
+    ]) {
+      expect([origin, callbackUsable(origin)]).toEqual([origin, false]);
+    }
+  });
+
+  it('keeps an access token until shortly before it runs out and tells failures apart', async () => {
     forgetGoogleTokens();
-    const parsed = parseServiceAccountKey(KEY_FILE);
-    if (!parsed.ok) throw new Error('the key file should parse');
     const google = new FakeGoogle();
+    const credential = await grantedCredential(google.oauth);
     let now = NOW;
-    const ctx = { key: parsed.key, endpoints, fetch: google.fetch, now: () => now };
-    expect(await googleAccessToken(ctx, GOOGLE_SCOPES.searchConsole)).toEqual({
-      ok: true,
-      data: 'token-1',
-    });
+    let lost = 0;
+    const ctx = {
+      credential,
+      endpoints,
+      fetch: google.fetch,
+      now: () => now,
+      lost: async () => {
+        lost += 1;
+      },
+    };
+    const first = await googleAccessToken(ctx);
+    if (!first.ok) throw new Error('the stand-in should hand out a token');
+    // One token carries every permission the account granted.
+    expect(google.oauth.scopesOf(`Bearer ${first.data}`)).toEqual(
+      expect.arrayContaining(Object.values(GOOGLE_SCOPES)),
+    );
     now = new Date(NOW.getTime() + 58 * 60_000);
-    expect(await googleAccessToken(ctx, GOOGLE_SCOPES.searchConsole)).toEqual({
-      ok: true,
-      data: 'token-1',
-    });
+    expect(await googleAccessToken(ctx)).toEqual(first);
+    expect(google.oauth.requests.refresh).toBe(1);
     now = new Date(NOW.getTime() + 59 * 60_000 + 1000);
-    expect(await googleAccessToken(ctx, GOOGLE_SCOPES.searchConsole)).toEqual({
-      ok: true,
-      data: 'token-2',
-    });
-    // Another scope has its own token.
-    expect(await googleAccessToken(ctx, GOOGLE_SCOPES.analytics)).toEqual({
-      ok: true,
-      data: 'token-3',
-    });
+    const second = await googleAccessToken(ctx);
+    expect(second.ok && second.data !== first.data).toBe(true);
+    expect(google.oauth.requests.refresh).toBe(2);
+
+    // The client's secret is not the one Google knows.
     forgetGoogleTokens();
-    google.failures.set('/token', { status: 400, body: { error: 'invalid_grant' } });
-    expect(await googleAccessToken(ctx, GOOGLE_SCOPES.searchConsole)).toEqual({
-      ok: false,
-      error: 'auth_failed',
-    });
-    google.failures.set('/token', { status: 503 });
-    expect(await googleAccessToken(ctx, GOOGLE_SCOPES.searchConsole)).toEqual({
-      ok: false,
-      error: 'google_unavailable',
-    });
+    expect(
+      await googleAccessToken({ ...ctx, credential: { ...credential, clientSecret: 'another' } }),
+    ).toEqual({ ok: false, error: 'client_rejected' });
+    for (const [failure, error] of [
+      [{ status: 400, body: { error: 'unauthorized_client' } }, 'client_rejected'],
+      [{ status: 401, body: { error: 'deleted_client' } }, 'client_rejected'],
+      [{ status: 400, body: { error: 'invalid_request' } }, 'auth_failed'],
+      [{ status: 429 }, 'quota_exceeded'],
+      [{ status: 503 }, 'google_unavailable'],
+    ] as const) {
+      google.failures.set('/token', failure);
+      expect(await googleAccessToken(ctx)).toEqual({ ok: false, error });
+    }
+    google.failures.clear();
     const down = {
       ...ctx,
       fetch: (async () => Promise.reject(new Error('offline'))) as typeof fetch,
     };
-    expect(await googleAccessToken(down, GOOGLE_SCOPES.searchConsole)).toEqual({
+    expect(await googleAccessToken(down)).toEqual({ ok: false, error: 'google_unavailable' });
+    expect(lost).toBe(0);
+    // The account took the authorization back: only this is reported as lost.
+    google.oauth.revokeAll();
+    expect(await googleAccessToken(ctx)).toEqual({ ok: false, error: 'grant_revoked' });
+    expect(lost).toBe(1);
+  });
+
+  it('asks for nothing the account did not grant, and once more after a token is refused', async () => {
+    forgetGoogleTokens();
+    const sites = {
+      scope: GOOGLE_SCOPES.searchConsole,
+      method: 'GET',
+      url: `${endpoints.webmasters}/sites`,
+    } as const;
+    const partial = new FakeGoogle();
+    partial.oauth.consent.scopes = [GOOGLE_SCOPES.analytics];
+    const narrow = await grantedCredential(partial.oauth);
+    expect(narrow.scopes).toEqual([GOOGLE_SCOPES.analytics]);
+    expect(
+      await googleCall({ credential: narrow, endpoints, fetch: partial.fetch }, sites),
+    ).toEqual({
       ok: false,
-      error: 'google_unavailable',
+      error: 'scope_missing',
     });
+    expect(partial.oauth.requests.refresh).toBe(0);
+
+    const google = new FakeGoogle();
+    const ctx = {
+      credential: await grantedCredential(google.oauth),
+      endpoints,
+      fetch: google.fetch,
+    };
+    expect(await googleCall(ctx, sites)).toMatchObject({ ok: true });
+    // Google ended the access token early: a new one is asked for, once.
+    google.oauth.access.clear();
+    expect(await googleCall(ctx, sites)).toMatchObject({ ok: true });
+    expect(google.oauth.requests.refresh).toBe(2);
+    // An API that refuses every token is not asked a third time.
+    google.failures.set('/webmasters/v3/sites', { status: 401 });
+    expect(await googleCall(ctx, sites)).toEqual({ ok: false, error: 'auth_failed' });
+    expect(google.oauth.requests.refresh).toBe(3);
+    google.failures.clear();
+    // The authorization is gone: the cached token is refused, and so is the refresh token.
+    expect(await googleCall(ctx, sites)).toMatchObject({ ok: true });
+    google.oauth.revokeAll();
+    expect(await googleCall(ctx, sites)).toEqual({ ok: false, error: 'grant_revoked' });
   });
 });
 
@@ -560,8 +562,10 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
       now,
     });
   const services = () => ({ encryptionKey, endpoints, fetch: google.fetch });
+  const owner = () => ({ id: admin.id, displayName: 'Owner' });
+  const authorize = (user = owner()) => authorizeGoogle(db, google.oauth, user, admin, services());
   const setUp = async () => {
-    await saveGoogleKey(db, KEY_FILE, admin, encryptionKey);
+    expect(await authorize()).toBe('connected');
     await testGsc(db, services());
     await chooseGscProperty(db, PROPERTY, admin);
   };
@@ -657,39 +661,373 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     await setCountry('');
   });
 
-  it('stores the key encrypted and shows the address and four characters of the key ID', async () => {
-    await expect(saveGoogleKey(db, '{}', admin, encryptionKey)).rejects.toMatchObject({
-      code: 'key_not_service_account',
+  it('stores the client secret and the refresh token encrypted and shows neither', async () => {
+    const client = { clientId: FAKE_OAUTH_CLIENT.id, clientSecret: FAKE_OAUTH_CLIENT.secret };
+    await expect(
+      saveGoogleClient(db, { ...client, clientId: 'not a client ID' }, admin, services()),
+    ).rejects.toMatchObject({ code: 'invalid_client_id' });
+    await expect(
+      saveGoogleClient(db, { ...client, clientSecret: 'short' }, admin, services()),
+    ).rejects.toMatchObject({ code: 'invalid_client_secret' });
+    await expect(
+      beginGoogleAuthorization(db, owner(), TEST_ORIGIN, services()),
+    ).rejects.toMatchObject({ code: 'no_client' });
+    expect(await googleAuthSettings(db, TEST_ORIGIN)).toEqual({
+      client: null,
+      grant: null,
+      callback: TEST_CALLBACK,
+      callbackUsable: true,
     });
-    const account = await saveGoogleKey(db, KEY_FILE, admin, encryptionKey);
-    expect(account).toMatchObject({
-      clientEmail: 'dashboards@example-project.iam.gserviceaccount.com',
-      keyIdTail: 'beef',
-      projectId: 'example-project',
-    });
+
+    expect(await authorize()).toBe('connected');
+    expect(await googleConnected(db)).toBe(true);
+    const [refreshToken] = [...google.oauth.grants.keys()];
+    const secrets = [FAKE_OAUTH_CLIENT.secret, refreshToken!];
     const [row] = await db
       .select({ value: schema.settings.value })
       .from(schema.settings)
       .where(eq(schema.settings.key, GOOGLE_KEY));
     const stored = JSON.stringify(row!.value);
-    expect(stored).toContain('"secret":"v1.');
-    expect(stored).not.toContain('PRIVATE KEY');
-    expect(stored).not.toContain('0123456789abcdef');
-    // Nothing the settings page loads holds the key.
-    const shown = JSON.stringify(await gscSettings(db));
-    expect(shown).not.toContain('v1.');
-    expect(shown).not.toContain('secret');
-    expect(await audits()).toEqual(['insights.google_save']);
-    const [entry] = await db.select({ details: schema.auditLog.details }).from(schema.auditLog);
-    expect(entry!.details).toEqual({
-      clientEmail: 'dashboards@example-project.iam.gserviceaccount.com',
-      keyId: '…beef',
+    expect(stored).toContain('"clientSecret":"v1.');
+    expect(stored).toContain('"refreshToken":"v1.');
+    expect(stored).toContain('"pending":null');
+    for (const secret of secrets) expect(stored).not.toContain(secret);
+    // Nothing the settings page loads holds either secret.
+    const auth = await googleAuthSettings(db, TEST_ORIGIN);
+    expect(auth).toMatchObject({
+      client: { clientId: FAKE_OAUTH_CLIENT.id, secretTail: '9z8y' },
+      grant: {
+        email: 'owner@example.com',
+        connectedByName: 'Owner',
+        searchConsole: true,
+        analytics: true,
+        lostAt: null,
+        likelyTesting: false,
+      },
     });
+    const shown = JSON.stringify([auth, await gscSettings(db)]);
+    expect(shown).not.toContain('v1.');
+    for (const secret of secrets) expect(shown).not.toContain(secret);
+    expect(await audits()).toEqual(['insights.google_client_save', 'insights.google_connect']);
+    const entries = await db
+      .select({ details: schema.auditLog.details })
+      .from(schema.auditLog)
+      .orderBy(schema.auditLog.id);
+    expect(entries.map((entry) => entry.details)).toEqual([
+      { clientId: FAKE_OAUTH_CLIENT.id, secret: '…9z8y' },
+      { email: 'owner@example.com', scopes: ['webmasters.readonly', 'analytics.readonly'] },
+    ]);
+  });
+
+  it('finishes only the authorization the same admin started, once and in time', async () => {
+    await saveGoogleClient(
+      db,
+      { clientId: FAKE_OAUTH_CLIENT.id, clientSecret: FAKE_OAUTH_CLIENT.secret },
+      admin,
+      services(),
+    );
+    const begin = () =>
+      beginGoogleAuthorization(db, owner(), TEST_ORIGIN, { ...services(), now: NOW });
+    const finish = (
+      input: { state: string | null; code: string | null; error: string | null },
+      user = owner(),
+      now = NOW,
+    ) => completeGoogleAuthorization(db, input, user, admin, { ...services(), now });
+    const storedRow = async () =>
+      JSON.stringify(
+        (
+          await db
+            .select({ value: schema.settings.value })
+            .from(schema.settings)
+            .where(eq(schema.settings.key, GOOGLE_KEY))
+        )[0]!.value,
+      );
+
+    // What Google's "web server" flow documents, with offline access and PKCE.
+    const address = new URL(await begin());
+    expect(`${address.origin}${address.pathname}`).toBe(endpoints.auth);
+    const asked = Object.fromEntries(address.searchParams);
+    expect(asked).toMatchObject({
+      client_id: FAKE_OAUTH_CLIENT.id,
+      redirect_uri: TEST_CALLBACK,
+      response_type: 'code',
+      scope: `openid email ${GOOGLE_SCOPES.searchConsole} ${GOOGLE_SCOPES.analytics}`,
+      access_type: 'offline',
+      prompt: 'consent select_account',
+      code_challenge_method: 'S256',
+    });
+    expect(asked.state).toMatch(/^[\w-]{40,}$/);
+    expect(asked.code_challenge).toMatch(/^[\w-]{43}$/);
+    // Neither the mark nor the verifier is stored in the clear.
+    expect(await storedRow()).not.toContain(asked.state);
+    expect(await storedRow()).toContain('"verifier":"v1.');
+
+    const back = consentAt(google.oauth, address.href);
+    expect(back.state).toBe(asked.state);
+    // Another mark, another admin: nothing happens, and the right one can still finish.
+    expect(await finish({ ...back, state: 'x'.repeat(43) })).toBe('state_mismatch');
+    expect(await finish({ ...back, state: null })).toBe('state_mismatch');
+    expect(await finish(back, { id: randomUUID(), displayName: 'Other' })).toBe('state_mismatch');
+    expect(await storedRow()).toContain('"stateHash"');
+    // Too late: used up, and not exchanged.
+    expect(await finish(back, owner(), new Date(NOW.getTime() + GOOGLE_PENDING_MS))).toBe(
+      'state_mismatch',
+    );
+    expect(await finish(back)).toBe('state_mismatch');
+    expect(google.oauth.requests.code).toBe(0);
+    expect(await googleConnected(db)).toBe(false);
+
+    // Starting again replaces what was started: only the latest can be finished, and once.
+    const first = consentAt(google.oauth, await begin());
+    const second = consentAt(google.oauth, await begin());
+    expect(await finish(first)).toBe('state_mismatch');
+    expect(await finish(second)).toBe('connected');
+    expect(await finish(second)).toBe('state_mismatch');
+    expect(google.oauth.requests.code).toBe(1);
+    // The stand-in checks the verifier like Google: the code was exchanged with the right one.
+    const other = consentAt(google.oauth, await begin());
+    expect(
+      google.oauth.token(
+        new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: other.code!,
+          client_id: FAKE_OAUTH_CLIENT.id,
+          client_secret: FAKE_OAUTH_CLIENT.secret,
+          redirect_uri: TEST_CALLBACK,
+          code_verifier: 'not the verifier',
+        }).toString(),
+      ).status,
+    ).toBe(400);
+
+    // "Cancel" at Google: the authorization there was before stays.
+    google.oauth.consent.deny = true;
+    expect(await finish(consentAt(google.oauth, await begin()))).toBe('denied');
+    expect((await googleAuthSettings(db, TEST_ORIGIN)).grant?.email).toBe('owner@example.com');
+    google.oauth.consent.deny = false;
+
+    // Neither permission ticked: nothing is stored, and nothing is left behind at Google.
+    google.oauth.consent.scopes = [];
+    const grants = google.oauth.grants.size;
+    expect(await finish(consentAt(google.oauth, await begin()))).toBe('no_scopes');
+    expect(google.oauth.grants.size).toBe(grants);
+    expect((await googleAuthSettings(db, TEST_ORIGIN)).grant?.email).toBe('owner@example.com');
+
+    // Another account, one permission: it takes over, and the page can say what is missing.
+    google.oauth.consent = {
+      email: 'analyst@example.com',
+      scopes: [GOOGLE_SCOPES.analytics],
+      deny: false,
+    };
+    expect(await finish(consentAt(google.oauth, await begin()))).toBe('connected');
+    expect((await googleAuthSettings(db, TEST_ORIGIN)).grant).toMatchObject({
+      email: 'analyst@example.com',
+      searchConsole: false,
+      analytics: true,
+    });
+    expect(await testGsc(db, services())).toEqual({ ok: false, error: 'scope_missing' });
+    const [latest] = await db
+      .select({ details: schema.auditLog.details })
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'insights.google_connect'))
+      .orderBy(sql`${schema.auditLog.id} desc`)
+      .limit(1);
+    expect(latest!.details).toEqual({
+      email: 'analyst@example.com',
+      scopes: ['analytics.readonly'],
+      before: 'owner@example.com',
+    });
+
+    // The client replaced while the browser is at Google: that authorization is not finished.
+    const late = consentAt(google.oauth, await begin());
+    await saveGoogleClient(
+      db,
+      { clientId: FAKE_OAUTH_CLIENT.id, clientSecret: 'a-secret-google-does-not-know' },
+      admin,
+      services(),
+    );
+    expect(await finish(late)).toBe('state_mismatch');
+    expect(await googleConnected(db)).toBe(false);
+    // And Google refuses a client secret it does not know.
+    expect(await finish(consentAt(google.oauth, await begin()))).toBe('client_rejected');
+    expect(await googleConnected(db)).toBe(false);
+  });
+
+  it('revokes the authorization at Google when it is disconnected or the client goes', async () => {
+    await setUp();
+    await sync();
+    const rows = await count(schema.gscDaily);
+    expect(google.oauth.grants.size).toBe(1);
+    await disconnectGoogle(db, admin, services());
+    expect(google.oauth.grants.size).toBe(0);
+    expect(await googleAuthSettings(db, TEST_ORIGIN)).toMatchObject({
+      client: { clientId: FAKE_OAUTH_CLIENT.id },
+      grant: null,
+    });
+    // What was brought back stays; nothing is synced and the source leaves the system status.
+    expect(await count(schema.gscDaily)).toBe(rows);
+    expect(await count(s)).toBe(0);
+    expect(await sync()).toEqual({ status: 'skipped' });
+    // Nothing to disconnect: nothing is done.
+    await disconnectGoogle(db, admin, services());
+
+    await setUp();
+    // Google does not answer: the refresh token is deleted here all the same.
+    google.failures.set('/revoke', { status: 503 });
+    await removeGoogleClient(db, admin, services());
+    expect(await googleAuthSettings(db, TEST_ORIGIN)).toMatchObject({ client: null, grant: null });
+    google.failures.clear();
+    await removeGoogleClient(db, admin, services());
+
+    // Another client ends the authorization given to the one before.
+    await setUp();
+    expect(google.oauth.grants.size).toBe(2);
+    await saveGoogleClient(
+      db,
+      { clientId: FAKE_OAUTH_CLIENT.id, clientSecret: FAKE_OAUTH_CLIENT.secret },
+      admin,
+      services(),
+    );
+    expect(google.oauth.grants.size).toBe(1);
+    expect(await googleConnected(db)).toBe(false);
+    const actions = await audits();
+    expect(actions.filter((action) => action.startsWith('insights.google_'))).toEqual([
+      'insights.google_client_save',
+      'insights.google_connect',
+      'insights.google_disconnect',
+      'insights.google_connect',
+      'insights.google_client_remove',
+      'insights.google_client_save',
+      'insights.google_connect',
+      'insights.google_client_save',
+    ]);
+    const details = JSON.stringify(
+      await db.select({ details: schema.auditLog.details }).from(schema.auditLog),
+    );
+    expect(details).toContain('"revoked":true');
+    expect(details).toContain('"revoked":false');
+    expect(details).not.toContain(FAKE_OAUTH_CLIENT.secret);
+  });
+
+  it('drops a service account key an earlier build stored, and nothing else (migration 0006)', async () => {
+    const migrate = async () => {
+      const file = await readFile(
+        join(migrations, 'insights', '0006_google_account_authorization.sql'),
+        'utf8',
+      );
+      for (const statement of file.split('--> statement-breakpoint')) {
+        await db.execute(sql.raw(statement));
+      }
+    };
+    await setUp();
+    await sync();
+    const rows = await count(schema.gscDaily);
+    // An authorization is not touched.
+    await migrate();
+    expect(await googleConnected(db)).toBe(true);
+    expect((await gscSettings(db)).property).toBe(PROPERTY);
+    expect(await count(s)).toBe(1);
+
+    // What the builds before docs/adr/0064 stored under the same key.
+    await db
+      .update(schema.settings)
+      .set({
+        value: {
+          clientEmail: 'dashboards@example-project.iam.gserviceaccount.com',
+          projectId: 'example-project',
+          keyIdTail: 'beef',
+          secret: 'v1.old.old.old',
+          savedAt: '2026-12-24T10:00:00.000Z',
+        },
+      })
+      .where(eq(schema.settings.key, GOOGLE_KEY));
+    // The code of today reads it as nothing at all.
+    expect(await googleAuthSettings(db, TEST_ORIGIN)).toMatchObject({ client: null, grant: null });
+    await migrate();
+    expect(
+      await db.select().from(schema.settings).where(eq(schema.settings.key, GOOGLE_KEY)),
+    ).toEqual([]);
+    expect(await count(s)).toBe(0);
+    expect(await gscSettings(db)).toMatchObject({ testedAt: null, testError: null });
+    expect((await dataSourcesCheck(db, NOW)).reasons).toEqual(['not_configured']);
+    expect(await sync()).toEqual({ status: 'skipped' });
+    // What was brought back stays, and a new authorization carries on with the same property.
+    expect(await count(schema.gscDaily)).toBe(rows);
+    expect(await authorize()).toBe('connected');
+    await resumeGoogleSources(db, jobs, services());
+    expect(await gscSettings(db)).toMatchObject({ property: PROPERTY, testError: null });
+    expect(await sync()).toMatchObject({ status: 'done' });
+    expect(await count(schema.gscDaily)).toBe(rows);
+  });
+
+  it('stops asking once Google takes the authorization back, and carries on after a new one', async () => {
+    await setUp();
+    await sync();
+    const rows = await count(schema.gscDaily);
+    // Revoked in the account's Google settings, or after seven days of an app in testing.
+    google.oauth.revokeAll();
+    expect(await sync()).toEqual({ status: 'failed', error: 'grant_revoked' });
+    const refreshes = google.oauth.requests.refresh;
+    let check = await dataSourcesCheck(db, new Date());
+    expect(check).toMatchObject({ status: 'warn', reasons: ['sync_failed'] });
+    expect(check.sources[0]).toMatchObject({ key: 'gsc', error: 'grant_revoked' });
+    // The dead refresh token is not offered to Google again, by a sync or by a test.
+    expect(await sync()).toEqual({ status: 'failed', error: 'grant_revoked' });
+    expect(await testGsc(db, services())).toEqual({ ok: false, error: 'grant_revoked' });
+    expect(google.oauth.requests.refresh).toBe(refreshes);
+    expect((await googleAuthSettings(db, TEST_ORIGIN)).grant).toMatchObject({
+      email: 'owner@example.com',
+      lostAt: expect.any(String) as string,
+      likelyTesting: false,
+    });
+    // The panels keep showing what there is.
+    const shown = await searchPerformance(db, { days: 28, country: '', now: NOW });
+    expect(shown.totals.clicks).toBe(25 * 18);
+    expect(shown.standing).toMatchObject({ dataThrough: FINAL, error: 'grant_revoked' });
+
+    // Any admin authorizes again: tested at once, the property kept, the sync picked up.
+    expect(await authorize({ id: admin.id, displayName: 'Second admin' })).toBe('connected');
+    await resumeGoogleSources(db, jobs, services());
+    expect(jobs.sent).toBe(1);
+    expect(await gscSettings(db)).toMatchObject({ property: PROPERTY, testError: null });
+    google.calls = [];
+    expect(await sync()).toMatchObject({ status: 'done' });
+    // Not from the start: the latest days only, and what was there is kept.
+    expect(google.asked('/searchAnalytics/query')[0]!.body).toMatchObject({
+      startDate: daysBefore(TODAY, GSC_LIMITS.refreshDays - 1),
+      endDate: TODAY,
+    });
+    expect(await count(schema.gscDaily)).toBe(rows);
+    check = await dataSourcesCheck(db, new Date());
+    expect(check).toMatchObject({ status: 'ok', reasons: [] });
+    expect((await googleAuthSettings(db, TEST_ORIGIN)).grant).toMatchObject({
+      connectedByName: 'Second admin',
+      lostAt: null,
+    });
+
+    // Lost a week after it was given: the page says the OAuth app is probably still in testing.
+    await db
+      .update(schema.settings)
+      .set({
+        value: sql`jsonb_set(${schema.settings.value}, '{grant,connectedAt}', ${JSON.stringify(
+          new Date(Date.now() - 7 * 86_400_000).toISOString(),
+        )}::jsonb)`,
+      })
+      .where(eq(schema.settings.key, GOOGLE_KEY));
+    forgetGoogleTokens();
+    google.oauth.revokeAll();
+    expect(await sync()).toEqual({ status: 'failed', error: 'grant_revoked' });
+    expect((await googleAuthSettings(db, TEST_ORIGIN)).grant?.likelyTesting).toBe(true);
+    // Without a property that passed its test there is nothing to pick up.
+    google.oauth.consent.scopes = [GOOGLE_SCOPES.analytics];
+    expect(await authorize()).toBe('connected');
+    jobs.sent = 0;
+    await resumeGoogleSources(db, jobs, services());
+    expect(jobs.sent).toBe(0);
   });
 
   it('tests the connection, lists the properties and syncs only after one is chosen', async () => {
     await expect(testGsc(db, services())).rejects.toBeInstanceOf(GscError);
-    await saveGoogleKey(db, KEY_FILE, admin, encryptionKey);
+    expect(await authorize()).toBe('connected');
     await expect(chooseGscProperty(db, PROPERTY, admin)).rejects.toMatchObject({
       code: 'not_tested',
     });
@@ -719,8 +1057,8 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
         { siteUrl: 'sc-domain:example.org', permissionLevel: 'siteFullUser' },
       ],
     });
-    // The token request went to the stand-in for Google's endpoint, not to the key file's.
-    expect(google.tokens).toBe(1);
+    // One access token for both tests.
+    expect(google.oauth.requests.refresh).toBe(1);
     await expect(chooseGscProperty(db, 'https://other.example/', admin)).rejects.toMatchObject({
       code: 'unknown_property',
     });
@@ -736,7 +1074,8 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     jobs.refuse = true;
     await expect(requestGscSync(db, jobs, admin)).rejects.toMatchObject({ code: 'sync_pending' });
     expect(await audits()).toEqual([
-      'insights.google_save',
+      'insights.google_client_save',
+      'insights.google_connect',
       'insights.gsc_property',
       'insights.gsc_sync',
     ]);
@@ -803,9 +1142,8 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     expect(google.asked('/sitemaps')[0]!.raw).toBe(
       '/webmasters/v3/sites/https%3A%2F%2Fwww.example.com%2F/sitemaps',
     );
-    expect([...google.scopes.values()]).toEqual([GOOGLE_SCOPES.searchConsole]);
     // One token serves the whole sync: the connection test already fetched it.
-    expect(google.tokens).toBe(1);
+    expect(google.oauth.requests.refresh).toBe(1);
     expect(await count(schema.gscDaily)).toBe(finalDays * 4);
     expect(await count(schema.gscQueriesDaily)).toBe(finalDays * 4);
     expect(await count(schema.gscPagesDaily)).toBe(finalDays * 2);
@@ -838,7 +1176,7 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
       endDate: TODAY,
     });
     expect(await count(schema.gscDaily)).toBe(finalDays * 4);
-    expect(google.tokens).toBe(1);
+    expect(google.oauth.requests.refresh).toBe(1);
   });
 
   it('keeps queries and pages for the default country too, and starts over when it changes', async () => {
@@ -1092,12 +1430,12 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     // The account was taken off the property: trying again would not help.
     google.failures.set('/webmasters/v3/sites/', { status: 403 });
     expect(await sync()).toEqual({ status: 'failed', error: 'permission_denied' });
-    // The key is no longer accepted.
+    // Google no longer knows the OAuth client.
     forgetGoogleTokens();
     google.failures.clear();
-    google.failures.set('/token', { status: 400, body: { error: 'invalid_grant' } });
-    expect(await sync()).toEqual({ status: 'failed', error: 'auth_failed' });
-    // The stored key cannot be decrypted with another ENCRYPTION_KEY.
+    google.failures.set('/token', { status: 401, body: { error: 'invalid_client' } });
+    expect(await sync()).toEqual({ status: 'failed', error: 'client_rejected' });
+    // The stored secrets cannot be decrypted with another ENCRYPTION_KEY.
     google.failures.clear();
     const other = parseEncryptionKey(Buffer.alloc(32, 9).toString('base64'));
     expect(
@@ -1119,21 +1457,21 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     expect(check).toMatchObject({ status: 'ok', reasons: [] });
   });
 
-  it('clears the data for another property, keeps it when the key goes, and drops old days', async () => {
+  it('clears the data for another property, keeps it when the authorization goes, and drops old days', async () => {
     await setUp();
     await sync();
     const rows = await count(schema.gscDaily);
     expect(rows).toBeGreaterThan(0);
 
-    // A new key has to pass the test before anything is synced with it.
-    await saveGoogleKey(db, KEY_FILE, admin, encryptionKey);
+    // A new authorization has to pass the test before anything is synced with it.
+    expect(await authorize()).toBe('connected');
     expect(await sync()).toEqual({ status: 'skipped' });
     expect((await dataSourcesCheck(db, NOW)).reasons).toEqual(['not_configured']);
     await testGsc(db, services());
     expect((await gscSettings(db)).property).toBe(PROPERTY);
 
-    // Removing the key: the data stays, the source leaves the system status.
-    await removeGoogleKey(db, admin);
+    // Disconnected: the data stays, the source leaves the system status.
+    await disconnectGoogle(db, admin, services());
     expect(await count(schema.gscDaily)).toBe(rows);
     expect(await count(s)).toBe(0);
     expect((await dataSourcesCheck(db, NOW)).reasons).toEqual(['not_configured']);
@@ -1145,9 +1483,11 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     expect(await sync()).toEqual({ status: 'skipped' });
 
     // Another property is another site: its data starts empty.
-    await saveGoogleKey(db, KEY_FILE, admin, encryptionKey);
+    expect(await authorize()).toBe('connected');
     await testGsc(db, services());
-    expect(await chooseGscProperty(db, PROPERTY, admin)).toBe(true);
+    // The property kept from before passes the test: the source is back as it was.
+    expect(await count(s)).toBe(1);
+    expect(await chooseGscProperty(db, PROPERTY, admin)).toBe(false);
     expect(await count(schema.gscDaily)).toBe(rows);
     expect(await chooseGscProperty(db, 'sc-domain:example.org', admin)).toBe(true);
     for (const table of [
@@ -1284,7 +1624,7 @@ describe.skipIf(!baseUrl)('insights: Google Search Console', { timeout: 120_000 
     sent.length = 0;
     expect(await syncAfterSwitchingOn(db, queue)).toEqual({ gsc: true, ga4: false });
     expect(sent).toEqual([{}]);
-    await removeGoogleKey(db, admin);
+    await disconnectGoogle(db, admin, services());
     expect(await syncAfterSwitchingOn(db, queue)).toEqual({ gsc: false, ga4: false });
     expect(sent).toEqual([{}]);
   });

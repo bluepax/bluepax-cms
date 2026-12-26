@@ -289,15 +289,19 @@
         return lines;
       }
       case 'dataSources':
-        return (checks.dataSources?.sources ?? []).map((source) => {
+        return (checks.dataSources?.sources ?? []).flatMap((source) => {
           // Citation monitoring is no product name: it is called what its panel is called.
           const name =
             source.key === 'citations'
               ? m.insights_panel_citations_title()
               : (DATA_SOURCE_NAMES[source.key] ?? source.key);
-          return source.lastSuccessAt
+          const last = source.lastSuccessAt
             ? m.status_data_source_last({ source: name, date: formatDate(source.lastSuccessAt) })
             : m.status_data_source_never({ source: name });
+          // The one failure only an admin can end (docs/adr/0064): said in so many words.
+          return source.error === 'grant_revoked'
+            ? [last, m.status_data_source_grant_revoked({ source: name })]
+            : [last];
         });
       case 'modules':
         return [checks.modules.enabled.join(', ')];

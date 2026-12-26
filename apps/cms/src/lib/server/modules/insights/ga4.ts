@@ -1,7 +1,7 @@
 // GA4 as a data source of the dashboards (docs/spec/README.md chapter 14, "看板";
 // docs/adr/0059): what an admin sets up on the settings tab — the property ID, the connection
-// test — and the state of the sync for the settings page and the system status. The service
-// account key is the one Search Console uses (google.ts, gsc.ts). The sync itself is in
+// test — and the state of the sync for the settings page and the system status. The Google
+// authorization is the one Search Console uses (google.ts, google-auth.ts; docs/adr/0064). The sync itself is in
 // ga4-sync.ts, what the panels show in ga4-report.ts.
 import { schema, type Database, type Executor } from '@bluepax/db';
 import type { Jobs } from '@bluepax/jobs';
@@ -12,8 +12,9 @@ import { daysBefore, zonedDay } from '../../dashboard.ts';
 import type { Actor } from '../site/settings.ts';
 import { ga4PropertyId, runReport } from './ga4-api.ts';
 import {
-  googleAccount,
-  serviceAccountKey,
+  googleConnected,
+  googleContext,
+  googleCredential,
   type GoogleEndpoints,
   type GoogleError,
 } from './google.ts';
@@ -28,13 +29,13 @@ export const GA4_SCHEDULE = { key: 'daily', cron: '15 6 * * *', tz: 'UTC' } as c
 /** A sync without progress for this long is shown as not running. */
 export const GA4_SYNC_STALE_MS = 10 * 60_000;
 
-/** The lock every change of the Google settings takes: the key, Search Console and GA4. */
+/** The lock every change of the Google settings takes: the authorization, Search Console and GA4. */
 export const GOOGLE_SETTINGS_LOCK = 'insights.google';
 
 export interface StoredGa4 {
   /** The property to read, its numeric ID; null until one is entered. */
   propertyId: string | null;
-  /** When the current key last read this property in a test; null after either changed. */
+  /** When the current authorization last read this property in a test; null after either changed. */
   testedAt: string | null;
   /** Why the latest test failed; null when it worked or none ran. */
   testError: GoogleError | null;
@@ -79,8 +80,8 @@ const lock = (tx: Executor) =>
 const s = schema.dataSourceSyncs;
 
 export type Ga4Problem =
-  | 'no_key'
-  | 'key_unreadable'
+  | 'not_connected'
+  | 'credentials_unreadable'
   | 'invalid_property'
   | 'no_property'
   | 'not_configured'
@@ -97,8 +98,8 @@ export class Ga4Error extends Error {
 }
 
 /**
- * After the service account key changed or went (called by gsc.ts inside its transaction):
- * the property has to pass the test again with the new key, and until then nothing is synced.
+ * After the Google authorization changed or went (called by google-auth.ts inside its
+ * transaction): the property has to pass the test again, and until then nothing is synced.
  * With `removed` the source also leaves the system status. What was brought back stays.
  */
 export async function forgetGa4Test(tx: Executor, removed: boolean): Promise<void> {
@@ -127,7 +128,7 @@ export async function saveGa4Property(db: Database, input: string, actor: Actor)
   if (propertyId === null) throw new Ga4Error('invalid_property');
   return db.transaction(async (tx) => {
     await lock(tx);
-    if (!(await googleAccount(tx))) throw new Ga4Error('no_key');
+    if (!(await googleConnected(tx))) throw new Ga4Error('not_connected');
     const before = await storedGa4(tx);
     if (before.propertyId === propertyId) return false;
     // After a removal the data still belongs to the property it came from.
@@ -189,21 +190,22 @@ export type Ga4Test =
 /**
  * "Test connection": asks Google for yesterday's sessions of the property, the same call the
  * sync makes. When it works the source counts as set up; `started` tells that this was the
- * first test with this key and property, so a sync should start now.
+ * first test with this authorization and property, so a sync should start now.
  */
 export async function testGa4(db: Database, services: Ga4Services): Promise<Ga4Test> {
-  const key = await serviceAccountKey(db, services.encryptionKey);
-  if (!key) {
-    throw new Ga4Error((await googleAccount(db)) ? 'key_unreadable' : 'no_key');
-  }
+  const stored = await googleCredential(db, services.encryptionKey);
+  if (!stored.ok && stored.error !== 'grant_revoked') throw new Ga4Error(stored.error);
   const { propertyId, timeZone: knownZone } = await storedGa4(db);
   if (propertyId === null) throw new Ga4Error('no_property');
   const yesterday = daysBefore(zonedDay(services.now ?? new Date(), knownZone ?? 'UTC'), 1);
-  const answer = await runReport(
-    { key, endpoints: services.endpoints, fetch: services.fetch },
-    propertyId,
-    { startDate: yesterday, endDate: yesterday, dimensions: [], metrics: ['sessions'] },
-  );
+  const answer = stored.ok
+    ? await runReport(googleContext(db, stored.credential, services), propertyId, {
+        startDate: yesterday,
+        endDate: yesterday,
+        dimensions: [],
+        metrics: ['sessions'],
+      })
+    : { ok: false as const, error: 'grant_revoked' as const };
   return db.transaction(async (tx) => {
     await lock(tx);
     const before = await storedGa4(tx);
@@ -221,8 +223,8 @@ export async function testGa4(db: Database, services: Ga4Services): Promise<Ga4T
       testError: null,
       timeZone,
     });
-    // The first test that works with this key and property sets the source up; what an
-    // earlier sync covered stays, so a new key does not fetch 90 days again.
+    // The first test that works with this authorization and property sets the source up; what an
+    // earlier sync covered stays, so a new authorization does not fetch 90 days again.
     const started = before.testedAt === null;
     if (started) {
       await tx
@@ -245,7 +247,7 @@ export async function testGa4(db: Database, services: Ga4Services): Promise<Ga4T
 
 /** The property to sync, or null while GA4 is not set up completely. */
 export async function ga4Property(db: Executor): Promise<string | null> {
-  if (!(await googleAccount(db))) return null;
+  if (!(await googleConnected(db))) return null;
   const ga4 = await storedGa4(db);
   return ga4.testedAt !== null ? ga4.propertyId : null;
 }

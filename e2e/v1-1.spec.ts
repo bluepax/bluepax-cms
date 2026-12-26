@@ -2,10 +2,10 @@
 // instance as the earlier spec files: set up by this version from the blog preset, so
 // `insights` is on from the start. Each later 1.1 feature adds its tests here.
 import { spawn } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { E2E } from './config.ts';
 import { createFakeEngines } from './fake-engines.ts';
+import { FAKE_OAUTH_CLIENT } from './fake-google-oauth.ts';
 import { createFakeGoogle, FAKE_GA4_PROPERTY, FAKE_GA4_TIME_ZONE } from './fake-google.ts';
 import { logIn } from './login.ts';
 
@@ -481,13 +481,35 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
   await expect(page.locator('main pre')).not.toContainText('E2EBot');
 });
 
-// docs/acceptance/1.1.md, K2 and K3 (docs/adr/0058): the key of a service account, the choice of
-// a property, a sync and the three panels of Search Console. Google is the stand-in of
-// e2e/fake-google.ts, which checks the signature of the assertion; nothing leaves the machine.
-test('Search Console: the key, a property, a sync and the three panels', async ({ page }) => {
-  test.setTimeout(180_000);
-  const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const google = createFakeGoogle({ site: E2E.site, publicKey: pair.publicKey });
+/** Where Google sends the browser back to: registered with the stand-in's OAuth client. */
+const GOOGLE_CALLBACK = `${E2E.cms}/insights/settings/google/callback`;
+const fakeGoogle = () =>
+  createFakeGoogle({ site: E2E.site, client: { redirectUris: [GOOGLE_CALLBACK] } });
+
+/**
+ * Saves the stand-in's OAuth client on the settings page and signs in with Google there: the
+ * browser goes to the stand-in's consent page and comes back through the callback.
+ */
+async function signInWithGoogle(page: Page) {
+  const card = page.getByTestId('insights-google');
+  await card.locator('input[name=clientId]').fill(FAKE_OAUTH_CLIENT.id);
+  await card.locator('input[name=clientSecret]').fill(FAKE_OAUTH_CLIENT.secret);
+  await card.getByRole('button', { name: 'Save client' }).click();
+  await expect(page.getByTestId('google-client-id')).toHaveText(FAKE_OAUTH_CLIENT.id);
+  await card.getByRole('button', { name: 'Sign in with Google' }).click();
+  await expect(page).toHaveURL(/[?&]google=connected/);
+  await expect(page.getByTestId('google-email')).toBeVisible();
+}
+
+// docs/acceptance/1.1.md, K2 and K3 (docs/adr/0058, 0064): the OAuth client, signing in with a
+// Google account, the choice of a property, a sync and the three panels of Search Console, an
+// authorization Google takes back, a new one and disconnecting. Google is the stand-in of
+// e2e/fake-google.ts, as strict about the OAuth flow as Google; nothing leaves the machine.
+test('Search Console: the authorization, a property, a sync and the three panels', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const google = fakeGoogle();
   // One address Google does not index, from the first check on: an address is inspected once
   // a day, so a later sync of the same day would not find out (docs/adr/0062).
   google.state.notIndexed.set(`${E2E.site}/en`, {
@@ -500,13 +522,6 @@ test('Search Console: the key, a property, a sync and the three panels', async (
   await new Promise<void>((resolve) =>
     google.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
   );
-  const keyFile = JSON.stringify({
-    type: 'service_account',
-    project_id: 'e2e-project',
-    private_key_id: 'e2e0000000000000000000000000000000001a2b',
-    private_key: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
-    client_email: 'dashboards@e2e-project.iam.gserviceaccount.com',
-  });
   page.on('dialog', (dialog) => void dialog.accept());
   const key = page.getByTestId('insights-google');
   const gsc = page.getByTestId('insights-gsc');
@@ -532,27 +547,67 @@ test('Search Console: the key, a property, a sync and the three panels', async (
 
     await page.goto('/insights/settings');
     await expect(page.getByTestId('gsc-needs-key')).toBeVisible();
-    // Not a service account key: refused with the reason.
-    await key.locator('textarea[name=key]').fill('{"type":"authorized_user"}');
-    await key.getByRole('button', { name: 'Save key' }).click();
-    await expect(page.getByRole('status')).toContainText('This is not a service account key');
-    await expect(page.getByTestId('google-email')).toHaveCount(0);
+    // The address to register with Google is this instance's own.
+    await expect(page.getByTestId('google-callback')).toHaveText(GOOGLE_CALLBACK);
+    await expect(page.getByTestId('google-callback-unusable')).toHaveCount(0);
+    // Not a client ID: refused with the reason.
+    await key.locator('input[name=clientId]').fill('not-a-client-id');
+    await key.locator('input[name=clientSecret]').fill(FAKE_OAUTH_CLIENT.secret);
+    await key.getByRole('button', { name: 'Save client' }).click();
+    await expect(page.getByRole('status')).toContainText('This is not a client ID');
+    await expect(page.getByTestId('google-client-id')).toHaveCount(0);
+    // Nothing to authorize with yet.
+    expect((await post(page, '/insights/settings?/googleConnect', {})).status()).toBe(400);
 
-    await key.locator('textarea[name=key]').fill(keyFile);
-    await key.getByRole('button', { name: 'Save key' }).click();
-    await expect(page.getByTestId('google-email')).toHaveText(
-      'dashboards@e2e-project.iam.gserviceaccount.com',
-    );
-    await expect(page.getByTestId('google-key-id')).toHaveText('…1a2b');
-    // The key itself never comes back to the browser.
+    await key.locator('input[name=clientId]').fill(FAKE_OAUTH_CLIENT.id);
+    await key.locator('input[name=clientSecret]').fill(FAKE_OAUTH_CLIENT.secret);
+    await key.getByRole('button', { name: 'Save client' }).click();
+    await expect(page.getByTestId('google-client-id')).toHaveText(FAKE_OAUTH_CLIENT.id);
+    await expect(page.getByTestId('google-client-secret')).toHaveText('…9z8y');
+    // The secret itself never comes back to the browser.
     await page.reload();
-    await expect(key.locator('textarea[name=key]')).toHaveValue('');
-    const html = await page.content();
-    expect(html).not.toContain('PRIVATE KEY');
-    expect(html).not.toContain('e2e00000000');
+    await expect(key.locator('input[name=clientSecret]')).toHaveValue('');
+    expect(await page.content()).not.toContain(FAKE_OAUTH_CLIENT.secret);
 
-    // Nothing is synced before the connection is tested and a property chosen.
-    await expect(page.getByTestId('gsc-test-state')).toContainText('has not been tested');
+    // "Cancel" on Google's page: nothing is authorized, and the page says why.
+    google.oauth.consent.deny = true;
+    await key.getByRole('button', { name: 'Sign in with Google' }).click();
+    await expect(page).toHaveURL(/[?&]google=denied/);
+    await expect(page.getByRole('status').first()).toContainText('cancelled or refused at Google');
+    await expect(page.getByTestId('google-email')).toHaveCount(0);
+    google.oauth.consent.deny = false;
+    // An answer to an authorization nobody started is turned away, and nothing is exchanged.
+    const forged = await page.request.get(
+      '/insights/settings/google/callback?state=forged&code=4/0Aforged',
+      { maxRedirects: 0 },
+    );
+    expect(forged.status()).toBe(303);
+    expect(forged.headers().location).toContain('google=state_mismatch');
+    expect(google.oauth.requests.code).toBe(0);
+
+    // Signing in: to Google's consent page and back through the callback. The stand-in takes
+    // the code only with the registered callback address and the right PKCE verifier.
+    google.oauth.consent.email = 'search-owner@example.com';
+    await key.getByRole('button', { name: 'Sign in with Google' }).click();
+    await expect(page).toHaveURL(/[?&]google=connected/);
+    await expect(page.getByRole('status').first()).toContainText(
+      'The Google account is authorized',
+    );
+    await expect(page.getByTestId('google-email')).toHaveText('search-owner@example.com');
+    await expect(page.getByTestId('google-connected-by')).toContainText(E2E.admin.name);
+    await expect(page.getByTestId('google-scopes')).toContainText('granted');
+    await expect(page.getByTestId('google-scopes')).not.toContainText('not ticked');
+    expect(google.oauth.requests.code).toBe(1);
+    expect(google.oauth.grants.size).toBe(1);
+    // Neither the client secret nor the refresh token comes back to the browser.
+    await page.reload();
+    const html = await page.content();
+    expect(html).not.toContain(FAKE_OAUTH_CLIENT.secret);
+    for (const refreshToken of google.oauth.grants.keys()) expect(html).not.toContain(refreshToken);
+
+    // The connection was tested right after the authorization; nothing is synced before a
+    // property is chosen.
+    await expect(page.getByTestId('gsc-test-state')).toContainText('Test passed');
     await expect(page.getByTestId('gsc-sync-state')).toHaveCount(0);
     expect((await post(page, '/insights/settings?/gscSync', {})).status()).toBe(400);
     await gsc.getByRole('button', { name: 'Test connection' }).click();
@@ -581,8 +636,8 @@ test('Search Console: the key, a property, a sync and the three panels', async (
     await synced();
     await expect(page.getByTestId('gsc-last-success')).not.toHaveText('None yet');
     await expect(page.getByTestId('gsc-sync-error')).toHaveCount(0);
-    // The token of the connection test served the whole sync.
-    expect(google.state.requests.token).toBe(1);
+    // The access token of the connection test served the whole sync.
+    expect(google.oauth.requests.refresh).toBe(1);
     expect(google.state.requests.query).toBeGreaterThan(200);
     expect(google.state.requests.inspect).toBeGreaterThan(0);
     await page.goto('/about');
@@ -632,14 +687,29 @@ test('Search Console: the key, a property, a sync and the three panels', async (
     await expect(search.locator('[data-gsc-list="queries"]')).toHaveCount(0);
     await expect(found.getByTestId('opportunities-scope-note')).toBeVisible();
 
-    // Editors see the panels and cannot touch the key or the sync.
+    // Editors see the panels and cannot touch the authorization or the sync.
     await page.context().clearCookies();
     await logIn(page, E2E.editor);
     await page.goto('/insights');
     await expect(search.locator('[data-total="clicks"]')).toBeVisible();
-    for (const action of ['googleSave', 'googleRemove', 'gscTest', 'gscProperty', 'gscSync']) {
+    for (const action of [
+      'googleClientSave',
+      'googleClientRemove',
+      'googleConnect',
+      'googleDisconnect',
+      'gscTest',
+      'gscProperty',
+      'gscSync',
+    ]) {
       expect((await post(page, `/insights/settings?/${action}`, {})).status(), action).toBe(403);
     }
+    expect(
+      (
+        await page.request.get('/insights/settings/google/callback?state=x&code=y', {
+          maxRedirects: 0,
+        })
+      ).status(),
+    ).toBe(403);
     await page.context().clearCookies();
     await logIn(page, E2E.admin);
 
@@ -672,22 +742,81 @@ test('Search Console: the key, a property, a sync and the three panels', async (
     await expect(indexing.locator('[data-count="not-indexed"]')).toContainText('1');
     await expect(indexing.locator('[data-not-indexed="/en"]')).toBeVisible();
 
-    // Both steps are in the audit log, without the key.
+    // Google takes the authorization back — revoked in the Google account, or seven days after
+    // it was given to an app still in testing: the sync fails for good and says what to do.
+    google.oauth.revokeAll();
+    await page.goto('/insights/settings');
+    await gsc.getByRole('button', { name: 'Sync now' }).click();
+    await expect(page.getByRole('status').first()).toBeVisible();
+    await synced();
+    await expect(page.getByTestId('gsc-sync-error')).toContainText('has ended or was revoked');
+    await expect(page.getByTestId('google-lost')).toContainText('Authorize again');
+    await page.goto('/about');
+    await expect(sources).toContainText('The latest sync of a data source failed');
+    await expect(sources).toContainText('the authorization of the Google account has ended');
+    await page.goto('/insights');
+    await expect(search.locator('[data-gsc-standing="failed"]')).toBeVisible();
+    await expect(search.locator('[data-gsc-list="queries"] tbody tr').first()).toBeVisible();
+    // The dead refresh token is not offered to Google again.
+    const refreshes = google.oauth.requests.refresh;
+    await page.goto('/insights/settings');
+    await gsc.getByRole('button', { name: 'Sync now' }).click();
+    await expect(page.getByRole('status').first()).toBeVisible();
+    await synced();
+    await expect(page.getByTestId('gsc-sync-error')).toContainText('has ended or was revoked');
+    expect(google.oauth.requests.refresh).toBe(refreshes);
+
+    // Authorizing again: tested and synced by itself, with the property and the data kept.
+    const queries = google.state.requests.query;
+    await key.getByRole('button', { name: 'Authorize again' }).click();
+    await expect(page).toHaveURL(/[?&]google=connected/);
+    await expect(page.getByTestId('google-lost')).toHaveCount(0);
+    await expect(gsc.locator('select[name=property]')).toHaveValue(`${E2E.site}/`);
+    await expect(async () => {
+      await page.goto('/insights/settings');
+      await expect(page.getByTestId('gsc-sync-error')).toHaveCount(0, { timeout: 500 });
+      await expect(page.getByTestId('gsc-sync-running')).toHaveCount(0, { timeout: 500 });
+    }).toPass({ timeout: 90_000 });
+    // The latest days only, not the 90 of a first sync.
+    expect(google.state.requests.query).toBeGreaterThan(queries);
+    expect(google.state.requests.query - queries).toBeLessThan(100);
+    await page.goto('/about');
+    await expect(sources).not.toContainText('failed');
+    await page.goto('/insights');
+    await expect(search.locator('[data-gsc-list="queries"] tbody tr').first()).toBeVisible();
+
+    // The steps are in the audit log, without a secret.
     await page.goto('/users/audit');
-    for (const action of ['insights.google_save', 'insights.gsc_property', 'insights.gsc_sync']) {
+    for (const action of [
+      'insights.google_client_save',
+      'insights.google_connect',
+      'insights.gsc_property',
+      'insights.gsc_sync',
+    ]) {
       await expect(page.getByText(action).first()).toBeVisible();
     }
+    const audit = await page.content();
+    expect(audit).not.toContain(FAKE_OAUTH_CLIENT.secret);
+    for (const refreshToken of google.oauth.grants.keys())
+      expect(audit).not.toContain(refreshToken);
 
-    // Removing the key stops the sync and keeps what was brought back.
+    // Disconnecting revokes the authorization at Google, stops the sync and keeps what was
+    // brought back.
     await page.goto('/insights/settings');
-    await key.getByRole('button', { name: 'Remove key' }).click();
+    expect(google.oauth.grants.size).toBe(1);
+    await key.getByRole('button', { name: 'Disconnect' }).click();
     await expect(page.getByTestId('gsc-needs-key')).toBeVisible();
     await expect(page.getByTestId('google-email')).toHaveCount(0);
+    expect(google.oauth.grants.size).toBe(0);
     await page.goto('/about');
     await expect(sources).toContainText('No data source is configured yet');
     await page.goto('/insights');
     await expect(search.locator('[data-gsc-standing="off"]')).toBeVisible();
     await expect(search.locator('[data-gsc-list="queries"] tbody tr').first()).toBeVisible();
+    // Left as the next test expects it: no client either.
+    await page.goto('/insights/settings');
+    await key.getByRole('button', { name: 'Remove client' }).click();
+    await expect(page.getByTestId('google-client-id')).toHaveCount(0);
   } finally {
     google.server.closeAllConnections();
     await new Promise((resolve) => google.server.close(resolve));
@@ -698,18 +827,10 @@ test('Search Console: the key, a property, a sync and the three panels', async (
 // two panels it fills. Google is the stand-in of e2e/fake-google.ts; nothing leaves the machine.
 test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => {
   test.setTimeout(180_000);
-  const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const google = createFakeGoogle({ site: E2E.site, publicKey: pair.publicKey });
+  const google = fakeGoogle();
   await new Promise<void>((resolve) =>
     google.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
   );
-  const keyFile = JSON.stringify({
-    type: 'service_account',
-    project_id: 'e2e-project',
-    private_key_id: 'e2e0000000000000000000000000000000002c3d',
-    private_key: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
-    client_email: 'dashboards@e2e-project.iam.gserviceaccount.com',
-  });
   const dialogs: string[] = [];
   page.on('dialog', (dialog) => {
     dialogs.push(dialog.message());
@@ -743,7 +864,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     await expect(referrals.locator('[data-ga4-empty="off"]')).toBeVisible();
     await expect(page.locator('[data-panel] [data-pending]')).toHaveCount(0);
 
-    // GA4 shares the service account key of Search Console.
+    // GA4 shares the Google authorization of Search Console.
     await page.goto('/insights/settings');
     await expect(page.getByTestId('ga4-needs-key')).toBeVisible();
     expect(
@@ -751,9 +872,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
         await post(page, '/insights/settings?/ga4Property', { property: FAKE_GA4_PROPERTY })
       ).status(),
     ).toBe(400);
-    await key.locator('textarea[name=key]').fill(keyFile);
-    await key.getByRole('button', { name: 'Save key' }).click();
-    await expect(page.getByTestId('google-email')).toBeVisible();
+    await signInWithGoogle(page);
 
     // A measurement ID is no property ID; nothing is synced before a test passes.
     expect(
@@ -784,7 +903,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     await expect(page.getByTestId('ga4-sync-error')).toHaveCount(0);
     // Two tests, then two calls for each of the 90 days.
     expect(google.state.requests.ga4).toBe(182);
-    expect(google.state.requests.token).toBe(1);
+    expect(google.oauth.requests.refresh).toBe(1);
     await page.goto('/about');
     const sources = page
       .getByTestId('system-status')
@@ -900,18 +1019,21 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     await expect(ga4.locator('input[name=property]')).toHaveValue('');
     await expect(page.getByTestId('ga4-sync-state')).toHaveCount(0);
     await page.goto('/about');
-    await expect(sources).toContainText('No data source is configured yet');
+    // Search Console came back with the authorization (its property was still chosen); GA4
+    // is no data source any more.
+    await expect(sources).not.toContainText('Google Analytics 4');
     await page.goto('/insights');
     await expect(traffic.locator('[data-ga4-standing="off"]')).toBeVisible();
     await expect(traffic.locator('[data-total="sessions"]')).toContainText('5,400');
 
-    // Left as the other tests expect it: no key, no host names of its own.
+    // Left as the other tests expect it: no authorization, no host names of its own.
     await page.goto('/insights/settings');
     await ai.locator('textarea[name=aiSources]').fill('');
     await ai.getByRole('button', { name: 'Save sources' }).click();
     await expect(notice('The AI referral sources are saved')).toBeVisible();
-    await key.getByRole('button', { name: 'Remove key' }).click();
+    await key.getByRole('button', { name: 'Remove client' }).click();
     await expect(page.getByTestId('ga4-needs-key')).toBeVisible();
+    expect(google.oauth.grants.size).toBe(0);
   } finally {
     google.server.closeAllConnections();
     await new Promise((resolve) => google.server.close(resolve));
