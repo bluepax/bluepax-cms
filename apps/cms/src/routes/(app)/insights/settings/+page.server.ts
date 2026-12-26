@@ -200,9 +200,9 @@ export const actions: Actions = {
   // "Sign in with Google": sends the browser to Google; the callback route finishes it.
   googleConnect: async (event) => {
     let location = '';
+    const user = requirePermission(event.locals, INSIGHTS_MANAGE);
     const services = googleServices();
     const result = await google(event, 'google-connect', async () => {
-      const user = requirePermission(event.locals, INSIGHTS_MANAGE);
       location = await beginGoogleAuthorization(
         getDatabase(),
         user,
