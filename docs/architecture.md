@@ -291,8 +291,8 @@ warns under "data source sync" (ADR [0055](adr/0055-insights-base.md)).
 | Content audit, content readiness             | The worker scans the live content once a day (3:00 in the site's time zone), or on request                             | `content_scans`, `content_issues`                             |
 | Top 404s, recent publications                | The 404 log and the revisions that already exist                                                                       | Core tables, nothing extra                                    |
 | AI crawler visits, 301 hits                  | The frontend reports them through the Event API (`crawler_visit`, `redirect_hit`)                                      | `crawler_hits_daily`, `crawler_visits`, `redirect_hits_daily` |
-| Search performance, opportunities, indexing  | Fetched daily from Google Search Console (a service account, read only)                                                | `gsc_*`                                                       |
-| Traffic and conversions, AI referral traffic | Fetched daily from Google Analytics 4 (the same service account, read only)                                            | `ga4_*`                                                       |
+| Search performance, opportunities, indexing  | Fetched daily from Google Search Console (an authorized Google account, read only)                                     | `gsc_*`                                                       |
+| Traffic and conversions, AI referral traffic | Fetched daily from Google Analytics 4 (the same authorization, read only)                                              | `ga4_*`                                                       |
 | Citation monitoring                          | A question library is put to the monitoring engines (with web search) at the set frequency, under a monthly cost limit | `geo_prompts`, `geo_runs`, `geo_results`, `geo_spend`         |
 
 - **Recognising and verifying crawlers.** The list of crawlers belongs to the core `seo` module
@@ -300,11 +300,16 @@ warns under "data source sync" (ADR [0055](adr/0055-insights-base.md)).
   them; the CMS then verifies the source address against the ranges the operator publishes or by
   reverse DNS, so a forged User-Agent counts as "unverified" (ADR
   [0057](adr/0057-crawlers-and-redirect-hits.md)).
-- **Credentials.** The Google service account key and the engines' API keys are stored encrypted
-  with `ENCRYPTION_KEY`; the admin shows their last four characters only and the configuration
-  export leaves them out (ADRs [0058](adr/0058-google-credentials-and-search-console.md),
+- **Credentials.** The secret of the Google OAuth client, the refresh token an authorization
+  gives and the engines' API keys are stored encrypted with `ENCRYPTION_KEY`; the admin shows
+  their last four characters only (nothing of the refresh token) and the configuration export
+  leaves them out. Google is authorized with OAuth 2.0: an admin agrees with a Google account of
+  their own on the settings page, the callback address lies under the CMS's own address and
+  carries a one-time mark and PKCE; once an authorization has ended the sync stops and asks for a
+  new one (ADRs [0064](adr/0064-google-account-authorization.md),
+  [0058](adr/0058-google-credentials-and-search-console.md),
   [0060](adr/0060-citation-monitoring.md), [0063](adr/0063-deepseek-engine.md)).
-- **Outbound requests go to fixed addresses only**: Google (`oauth2.googleapis.com`,
+- **Outbound requests go to fixed addresses only**: Google (`oauth2.googleapis.com` for exchanging and revoking tokens,
   `www.googleapis.com`, `searchconsole.googleapis.com`, `analyticsdata.googleapis.com`), the
   monitoring engines that are set up (`api.openai.com`, `api.anthropic.com`, `api.perplexity.ai`,
   `generativelanguage.googleapis.com`, `api.deepseek.com`), and the files in which crawler operators publish their
@@ -343,7 +348,7 @@ shipped with the version. A frontend reads the same ranges from `GET /network`, 
 - **Sessions and requests.** Cookies are `HttpOnly`, `Secure` and `SameSite=Lax`; writes in the
   admin are checked against CSRF; responses carry CSP, HSTS and the other security headers.
 - **Secrets.** In environment variables only. Third-party secrets (the SMTP password, R2 keys, the
-  Google service account key, the monitoring engines' API keys and so on) are stored encrypted
+  secret of the Google OAuth client and its refresh token, the monitoring engines' API keys and so on) are stored encrypted
   with `ENCRYPTION_KEY`.
 - **Uploads.** The type is taken from the file's content, and SVGs are sanitised (scripts, event
   handlers and external references are removed).

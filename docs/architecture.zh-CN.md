@@ -234,16 +234,18 @@ OpenAPI 文档、SDK 的类型和契约测试都从它来，三者不会各说�
 | 内容体检、内容就绪度    | worker 每天扫描一次线上内容（站点时区 3:00），也可手动扫描             | `content_scans`、`content_issues`                             |
 | 404 排行、近期发布      | 已有的 404 日志与版本记录                                              | 核心的表，不另存                                              |
 | AI 爬虫访问、301 命中   | 前台经 Event API 上报（`crawler_visit`、`redirect_hit`），CMS 核验来源 | `crawler_hits_daily`、`crawler_visits`、`redirect_hits_daily` |
-| 搜索表现、机会词、收录  | 每天从 Google Search Console 取回（服务账号，只读）                    | `gsc_*`                                                       |
-| 流量与转化、AI 引荐流量 | 每天从 Google Analytics 4 取回（同一个服务账号，只读）                 | `ga4_*`                                                       |
+| 搜索表现、机会词、收录  | 每天从 Google Search Console 取回（Google 账号授权，只读）             | `gsc_*`                                                       |
+| 流量与转化、AI 引荐流量 | 每天从 Google Analytics 4 取回（同一次授权，只读）                     | `ga4_*`                                                       |
 | 引用监测                | 按设定的频率拿问题库去问各监测引擎（联网搜索），有月度费用上限         | `geo_prompts`、`geo_runs`、`geo_results`、`geo_spend`         |
 
 - **爬虫的识别与核验**：爬虫列表属于核心的 `seo`（与 robots 的名单是同一份）。前台用 SDK 按列表识别 UA 并上报，CMS
   再用运营方公布的地址段或反向 DNS 核验来源 IP，伪造 UA 的请求计入“未核验”（ADR
   [0057](adr/0057-crawlers-and-redirect-hits.md)）。
-- **凭证**：Google 服务账号的密钥与各引擎的 API 密钥用 `ENCRYPTION_KEY` 加密存库，界面只显示末四位，不进配置导出
-  （ADR [0058](adr/0058-google-credentials-and-search-console.md)、[0060](adr/0060-citation-monitoring.md)、[0063](adr/0063-deepseek-engine.md)）。
-- **出站请求只发往固定地址**：Google（`oauth2.googleapis.com`、`www.googleapis.com`、`searchconsole.googleapis.com`、
+- **凭证**：Google 的 OAuth 客户端密钥、账号授权得到的刷新令牌与各引擎的 API 密钥用 `ENCRYPTION_KEY` 加密存库，界面
+  只显示末四位（刷新令牌完全不显示），不进配置导出。Google 的授权走 OAuth 2.0：管理员在设置页用自己的 Google 账号
+  同意，回调地址在 CMS 自己的地址之下，带一次性标记与 PKCE；授权失效后同步停下并提示重新授权
+  （ADR [0064](adr/0064-google-account-authorization.md)、[0058](adr/0058-google-credentials-and-search-console.md)、[0060](adr/0060-citation-monitoring.md)、[0063](adr/0063-deepseek-engine.md)）。
+- **出站请求只发往固定地址**：Google（`oauth2.googleapis.com`（换取与撤销令牌）、`www.googleapis.com`、`searchconsole.googleapis.com`、
   `analyticsdata.googleapis.com`）、所接入的监测引擎（`api.openai.com`、`api.anthropic.com`、`api.perplexity.ai`、
   `generativelanguage.googleapis.com`、`api.deepseek.com`），以及爬虫运营方公布地址段的文件。服务器连不到它们时，对应的面板没有新数据，
   其余照常。
@@ -271,7 +273,7 @@ SDK 里的 `resolveClientAddress()` 就是 CMS 自己用的那条规则。
 - **账号**：密码用 Argon2id，至少 12 位；可选 TOTP 两步验证；登录限速与锁定；会话存库，可强制下线。
 - **会话与请求**：Cookie 是 `HttpOnly`、`Secure`、`SameSite=Lax`；管理端的写操作做 CSRF 校验；响应带 CSP、HSTS 等
   安全头。
-- **密钥**：只放环境变量。第三方凭据（SMTP 密码、R2 密钥、Google 服务账号密钥、监测引擎的 API 密钥等）用
+- **密钥**：只放环境变量。第三方凭据（SMTP 密码、R2 密钥、Google 的 OAuth 客户端密钥与刷新令牌、监测引擎的 API 密钥等）用
   `ENCRYPTION_KEY` 加密后存库。
 - **上传**：按文件内容判断类型，SVG 先净化（去掉脚本、事件与外部引用）。
 - **对外请求**：Webhook、询盘推送、源站检查这些发往管理员所填地址的请求，只允许 http / https、不跟随重定向，默认拒绝
