@@ -490,41 +490,112 @@ them, and the CMS checks whether each one really came from that operator (see th
 A server in mainland China usually cannot reach Google or the engines other than DeepSeek: those panels stay without data and the
 others work as usual. The dashboards do not support a separate proxy for these requests.
 
-## Data source of the dashboards: Google Search Console
+## Data source of the dashboards: authorizing a Google account
 
-The search performance, opportunity and indexing panels of the dashboards (module `insights`) read data from Google
-Search Console. The CMS reads it with a Google Cloud **service account** and asks for read-only access. Without this
-data source the three panels say that Search Console is not connected; the other panels are not affected.
+The dashboards (module `insights`) read data from Google Search Console and Google Analytics 4, and both share **one
+authorization of a Google account**: an admin clicks "Sign in with Google" under Insights → Settings and agrees with
+a Google account that can read both. The CMS asks for read-only access only (and for the account's e-mail address, to
+show who authorized). Without Google, the five panels that depend on it say that it is not connected; the other
+panels are not affected.
 
-Preparation, on Google's side (about ten minutes):
+The authorization needs an **OAuth client**, which you create in a Google Cloud project of your own (free of
+charge). The CMS ships no shared client: reading a site's data is a sensitive permission, a shared client would have
+to pass Google's app verification, and every site would share one quota.
+
+**Why not a service account.** The earlier way was a service account whose e-mail address is added as a user in
+Search Console and GA4. Since late April 2026, newly created service accounts often cannot be added in either place
+— the page says the address cannot be found. Google's product experts confirmed in the help community that the fault
+is on Google's side ([one](https://support.google.com/webmasters/thread/429020059),
+[two](https://support.google.com/webmasters/thread/429294699),
+[three](https://support.google.com/webmasters/thread/440146857)). It appeared to be fixed around June; around
+2026-12-20 a [new thread](https://support.google.com/webmasters/thread/482190528) reported it again, and people still
+reported failures on 2026-12-26. We found no official statement by Google and cannot tell when it will be fixed, so
+the CMS uses the authorization of an account instead and no longer supports service accounts.
+
+### Preparation in Google Cloud (about fifteen minutes)
 
 1. Open the [Google Cloud Console](https://console.cloud.google.com/) and pick a project, or create one.
-2. Under "APIs & Services → Library", search for **Google Search Console API** and enable it.
-3. "IAM & Admin → Service Accounts → Create service account". A name is enough; it needs no role in the project.
-4. Open the service account, "Keys → Add key → Create new key", type **JSON**. The browser downloads a `.json` file:
-   that is the key. It can be downloaded only this once, so keep it safe.
-5. Open [Search Console](https://search.google.com/search-console), choose the property of the site, "Settings → Users
-   and permissions → Add user", and enter the service account's e-mail address
-   (`name@project.iam.gserviceaccount.com`) with the permission "Restricted" (read-only). Only an owner of the
-   property can add users.
+2. Under "APIs & Services → Library", search for and **enable** two APIs: the **Google Search Console API** and the
+   **Google Analytics Data API** (only the one you need if you connect one data source).
+3. Open "Google Auth Platform" (formerly "OAuth consent screen") and enter an app name and a contact address as
+   asked. Choose **External** as the audience; "Internal" is possible when the project belongs to a Google Workspace
+   organization and only accounts of that organization authorize.
+4. "Data Access → Add or remove scopes": add the two read-only scopes
+   `https://www.googleapis.com/auth/webmasters.readonly` and `https://www.googleapis.com/auth/analytics.readonly`.
+5. Under "Audience", click **"Publish app"** so that the publishing status changes from "Testing" to **"In
+   production"**. Do not skip this: for an app left in "Testing" an authorization **ends after 7 days**, and the
+   dashboards would stop every week.
+6. "Clients → Create client", type **Web application**. Under "Authorized redirect URIs" enter the **callback
+   address** the settings page of the CMS shows, exactly as it is
+   (`https://your-cms-domain/insights/settings/google/callback`).
+7. Note the **client ID** and the **client secret**. The full secret is shown only once, when the client is created:
+   save it right away.
 
-Google's pages and menu names change; its own documentation decides:
-[Create and delete service account keys](https://docs.cloud.google.com/iam/docs/keys-create-delete) and
-[Managing owners, users, and permissions](https://support.google.com/webmasters/answer/7687615) in Search Console.
-Two things to know:
+Things to know:
 
-- A project that belongs to a Google Cloud **organization** may be barred from creating service account keys by an
-  organization policy (`iam.disableServiceAccountKeyCreation`, enforced by default in organizations created on or
-  after 2024-05-03). Step 4 is then refused: an organization admin has to lift it for the project, or use a project
-  outside that organization.
-- Google's documentation does not say whether "Restricted" is enough to read the index status. If the connection test
-  passes and the indexing panel stays empty, change the permission to "Full" and try again.
+- The callback address has to use HTTPS and a domain name, not an IP address (`localhost` excepted). The CMS builds
+  it from the environment variable `ORIGIN`; when the CMS is reached by IP address or over HTTP, the settings page
+  says that the authorization cannot be completed.
+- An app that is in production but was not submitted to Google for verification shows a page "Google hasn't verified
+  this app" first: continue with "Advanced → Go to … (unsafe)". That warning is meant for strangers; here the app is
+  yours and so is the data. An unverified app can be authorized by 100 accounts in total, which is plenty when only
+  admins authorize. "Internal" apps show no such page.
+- No app verification is needed, and these APIs cost nothing.
+- Google's pages and menu names change; its own documentation decides:
+  [Using OAuth 2.0 for Web Server Applications](https://developers.google.com/identity/protocols/oauth2/web-server),
+  [Manage OAuth Clients](https://support.google.com/cloud/answer/15549257) and
+  [Manage App Audience](https://support.google.com/cloud/answer/15549945).
+
+### Authorizing in the CMS (Insights → Settings, admins only)
+
+1. Under "Google account authorization", enter the client ID and the client secret and click "Save client".
+2. Click "Sign in with Google". The browser goes to Google: choose a Google account that **can read the Search
+   Console property and the GA4 property**, tick both read-only permissions and agree.
+3. Back on the settings page you see the authorized Google account's address, which admin authorized and when, and
+   whether each of the two permissions was granted. The CMS tests the connection once right away.
+
+After that:
+
+- The client secret and the credential Google sends back (the refresh token) are stored encrypted with
+  `ENCRYPTION_KEY`, are never shown again and are not part of the exported configuration, the logs or the audit log;
+  the pages show the client ID, the last four characters of the client secret and the authorized account's address
+  only. Save the client and authorize again after changing `ENCRYPTION_KEY` or rebuilding the instance from a
+  configuration.
+- When the **authorization ends**, the sync stops and is not retried forever: the settings page says why and offers
+  "Authorize again", "Data source sync" in the system status warns, and the panels keep showing what was brought
+  back. The usual reasons: the app is still in "Testing" (7 days), the account revoked it under
+  [third-party connections](https://myaccount.google.com/connections) of its Google account, the OAuth client was
+  deleted or its secret replaced, or the account was closed.
+- Any admin can click "Authorize again" to put a Google account of their own in place (when the colleague who
+  authorized has left, say). While the new account can still read the chosen properties, what was brought back
+  stays and the sync carries on where it stopped.
+- If a permission was left unticked, its data source says that the read-only permission was not ticked: authorize
+  again and tick it.
+- "Disconnect" revokes the authorization at Google and deletes the stored credential; nothing is synced any more and
+  the data stays until it expires. Replacing or removing the client disconnects first as well.
+- The server of the CMS has to reach port 443 of `oauth2.googleapis.com` (to exchange and revoke tokens); the admin's
+  browser has to be able to open `accounts.google.com`.
+
+## Data source of the dashboards: Google Search Console
+
+The search performance, opportunity and indexing panels of the dashboards read data from Google Search Console, with
+the Google account authorization of the previous section.
+
+Preparation:
+
+1. The **Google Search Console API** is enabled in the Google Cloud project of the previous section.
+2. The Google account that authorizes is a user of the site's property in
+   [Search Console](https://search.google.com/search-console) ("Settings → Users and permissions" lists it; owner,
+   "Full" or "Restricted" all do). Only an owner of the property can add users, see
+   [Managing owners, users, and permissions](https://support.google.com/webmasters/answer/7687615). Google's
+   documentation does not say whether "Restricted" is enough to read the index status. If the connection test passes
+   and the indexing panel stays empty, change the permission to "Full" and try again.
 
 Then in the CMS (Insights → Settings, admins only):
 
-1. Paste the whole content of the JSON file under "Google service account" and save.
-2. Click "Test connection". When it passes, the properties this service account can read are listed.
-3. Choose the property the frontend belongs to and save. The first sync starts at once and brings back the latest 90
+1. After the authorization the CMS has tested the connection already, and "Google Search Console" lists the
+   properties the account can read; "Test connection" does it again.
+2. Choose the property the frontend belongs to and save. The first sync starts at once and brings back the latest 90
    days.
 
 After that:
@@ -539,27 +610,22 @@ After that:
   `searchconsole.googleapis.com`. Where it cannot (a server in mainland China, for example) the sync fails: the panels
   keep showing what was brought back before, and "Data source sync" in the system status warns.
 - A failed sync is retried three times; the settings page shows why the latest one failed. After 60 hours without a
-  successful sync the system status warns as well.
-- The key is stored encrypted with `ENCRYPTION_KEY`, is never shown again and is not part of the exported
-  configuration; the pages show the service account's address and the last four characters of the key's ID only.
-  Paste it again after changing `ENCRYPTION_KEY` or rebuilding the instance from a configuration.
-- After replacing the key, test the connection again. Choosing another property clears the data brought back so far
-  (it belongs to another site). Removing the key stops the sync; the data stays until it expires.
-- The same service account also serves Google Analytics 4 (next section); no second one is needed.
+  successful sync the system status warns as well. Failures no retry gets past — an authorization that ended, no
+  access — are not retried; see the previous section.
+- After a new authorization the CMS tests the connection again by itself. Choosing another property clears the data
+  brought back so far (it belongs to another site). Disconnecting stops the sync; the data stays until it expires.
 
 ## Data source of the dashboards: Google Analytics 4
 
 The traffic and conversions panel and the AI referral panel of the dashboards read data from Google Analytics 4,
-with the same service account as Search Console and read-only access. Without this data source the two panels say
-that GA4 is not connected; the other panels are not affected.
+with the same Google account authorization and read-only access. Without this data source the two panels say that
+GA4 is not connected; the other panels are not affected.
 
 Preparation, on Google's side:
 
-1. In the Google Cloud project of the service account, "APIs & Services → Library", search for **Google Analytics
-   Data API** and enable it.
-2. Open [Google Analytics](https://analytics.google.com/), "Access Management" in the Property column of "Admin",
-   click "+ → Add users" and add the service account's e-mail address with the role "Viewer". Whoever does this
-   needs the Administrator role for the property.
+1. The **Google Analytics Data API** is enabled in the Google Cloud project from above.
+2. The Google account that authorizes has at least the role "Viewer" for the property in
+   [Google Analytics](https://analytics.google.com/) ("Access Management" in the Property column of "Admin").
 3. Note the **property ID**: a number such as `123456789`, found in the details of the property in "Admin". It is
    not the measurement ID that starts with `G-`.
 4. Mark the events that count as conversions as **key events** ("Admin → Data display → Events", the star next to
@@ -573,7 +639,7 @@ Google's documentation decides where the menus are and what they are called:
 
 Then in the CMS (Insights → Settings, admins only):
 
-1. With the service account key saved (see above), enter the property ID under "Google Analytics 4" and save.
+1. With the Google account authorized (see above), enter the property ID under "Google Analytics 4" and save.
 2. Click "Test connection". When it passes, the first sync starts at once and brings back the latest 90 days.
 
 After that:
@@ -591,8 +657,9 @@ After that:
 - The server of the CMS has to reach port 443 of `oauth2.googleapis.com` and `analyticsdata.googleapis.com`. Where
   it cannot, the sync fails, the panels keep showing what was brought back before, and "Data source sync" in the
   system status warns. A failed sync is retried three times; 60 hours without a success warn as well.
-- After replacing the key, test the connection again. Another property ID clears the GA4 data brought back so far
-  (it belongs to another site). Removing the property or the key stops the sync; the data stays until it expires.
+- After a new authorization the CMS tests the connection again by itself. Another property ID clears the GA4 data
+  brought back so far (it belongs to another site). Removing the property or disconnecting stops the sync; the data
+  stays until it expires.
 
 ## Data source of the dashboards: the five engines of citation monitoring
 
@@ -614,7 +681,7 @@ Preparation (at each engine you want to use):
 | DeepSeek      | [platform.deepseek.com](https://platform.deepseek.com/)                      | The account needs credit; keep the built-in model `deepseek-flash` (the only one that searches) |
 
 Each provider's own documentation decides where its key page is and how billing and tools are enabled. These keys
-have nothing to do with the Google service account, and they are separate from the "AI providers"
+have nothing to do with the Google account authorization, and they are separate from the "AI providers"
 used for writing and translation. Make a key of its own for monitoring and give it a spending limit at the
 engine.
 

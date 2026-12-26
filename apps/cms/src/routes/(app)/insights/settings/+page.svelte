@@ -16,18 +16,26 @@
   let { data, form }: PageProps = $props();
   const bad = $derived(failedFields(form, 'insights'));
 
-  // What the Google actions answer with (docs/adr/0058): refusals of the CMS and of Google.
+  // What the Google actions answer with (docs/adr/0058, 0064): refusals of the CMS and of Google.
   const errors: Record<string, () => string> = {
-    key_too_large: m.insights_google_error_key,
-    key_not_json: m.insights_google_error_key,
-    key_not_service_account: m.insights_google_error_not_service_account,
-    key_bad_private_key: m.insights_google_error_private_key,
-    no_key: m.insights_gsc_needs_key,
-    key_unreadable: m.insights_google_error_unreadable,
+    auth_invalid_client_id: m.insights_google_error_client_id,
+    auth_invalid_client_secret: m.insights_google_error_client_secret,
+    auth_no_client: m.insights_google_error_no_client,
+    auth_credentials_unreadable: m.insights_google_error_unreadable,
+    // How the trip to Google ended (docs/adr/0064).
+    callback_denied: m.insights_google_error_denied,
+    callback_state_mismatch: m.insights_google_error_state,
+    callback_no_refresh_token: m.insights_google_error_no_refresh_token,
+    callback_no_scopes: m.insights_google_error_no_scopes,
+    not_connected: m.insights_gsc_needs_key,
+    credentials_unreadable: m.insights_google_error_unreadable,
     not_tested: m.insights_gsc_untested,
     unknown_property: m.insights_gsc_error_unknown_property,
     not_configured: m.insights_gsc_error_not_configured,
     sync_pending: m.insights_gsc_error_sync_pending,
+    google_grant_revoked: m.insights_google_error_grant_revoked,
+    google_client_rejected: m.insights_google_error_client_rejected,
+    google_scope_missing: m.insights_google_error_scope_missing,
     google_auth_failed: m.insights_google_error_auth,
     google_permission_denied: m.insights_google_error_permission,
     google_not_found: m.insights_google_error_not_found,
@@ -37,8 +45,8 @@
     google_credentials_unreadable: m.insights_google_error_unreadable,
     google_unexpected: m.insights_google_error_unexpected,
     // GA4 (docs/adr/0059): its own refusals, and Google's where the wording differs.
-    ga4_no_key: m.insights_ga4_needs_key,
-    ga4_key_unreadable: m.insights_google_error_unreadable,
+    ga4_not_connected: m.insights_ga4_needs_key,
+    ga4_credentials_unreadable: m.insights_google_error_unreadable,
     ga4_invalid_property: m.insights_ga4_error_invalid_property,
     ga4_no_property: m.insights_ga4_error_no_property,
     ga4_not_configured: m.insights_ga4_error_not_configured,
@@ -52,7 +60,7 @@
     geo_invalid_model: m.insights_geo_error_invalid_model,
     geo_invalid_prices: m.insights_geo_error_invalid_prices,
     geo_no_key: m.insights_geo_error_no_key,
-    geo_key_unreadable: m.insights_google_error_unreadable,
+    geo_key_unreadable: m.insights_geo_error_key_unreadable,
     geo_no_engine: m.insights_geo_error_no_engine,
     geo_no_prompts: m.insights_geo_error_no_prompts,
     geo_no_limit: m.insights_geo_error_no_limit,
@@ -72,11 +80,26 @@
   };
   // A GA4 refusal of Google without wording of its own reads like Search Console's.
   const errorText = (code: string) =>
-    (errors[code] ?? errors[code.replace(/^google_ga4_/, 'google_')])?.() ?? m.settings_invalid();
+    (
+      errors[code] ??
+      errors[code.replace(/^google_ga4_/, 'google_')] ??
+      errors[code.replace(/^callback_/, 'google_')]
+    )?.() ?? m.settings_invalid();
+  // The callback of the Google authorization comes back with its result in the address.
+  const notice = $derived(
+    form ??
+      (data.googleResult === 'connected'
+        ? { saved: 'google-connected' }
+        : data.googleResult
+          ? { failed: 'google', error: `callback_${data.googleResult}` }
+          : null),
+  );
   const badSources = $derived(failedFields(form, 'ai-sources'));
   const texts = $derived({
-    google: m.insights_google_saved(),
-    'google-removed': m.insights_google_removed(),
+    'google-client': m.insights_google_client_saved(),
+    'google-client-removed': m.insights_google_client_removed(),
+    'google-connected': m.insights_google_connected(),
+    'google-disconnected': m.insights_google_disconnected(),
     'gsc-test': m.insights_gsc_test_passed(),
     'gsc-property': m.insights_gsc_property_saved(),
     'gsc-sync': m.insights_gsc_sync_started(),
@@ -111,7 +134,7 @@
   <title>{m.insights_tab_settings()} · {m.nav_insights()} · {m.app_name()}</title>
 </svelte:head>
 
-<Notice {form} {texts} {errorText} />
+<Notice form={notice} {texts} {errorText} />
 
 <div class="grid max-w-3xl grid-cols-1 gap-6">
   <form method="POST" action="?/save" use:enhance={keepValues}>
@@ -174,8 +197,13 @@
     </Card.Content>
   </Card.Root>
 
-  <GoogleSource google={data.google} {errorText} />
-  <Ga4Source ga4={data.ga4} hasKey={data.google.account !== null} {errorText} />
+  <GoogleSource auth={data.googleAuth} google={data.google} {errorText} />
+  <Ga4Source
+    ga4={data.ga4}
+    connected={data.googleAuth.grant !== null}
+    granted={data.googleAuth.grant?.analytics === true}
+    {errorText}
+  />
 
   <form method="POST" action="?/aiSources" use:enhance={keepValues} id="ai-sources">
     <Card.Root data-testid="insights-ai-sources">

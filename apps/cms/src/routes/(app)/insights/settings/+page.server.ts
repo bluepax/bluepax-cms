@@ -1,4 +1,4 @@
-import { fail } from '@sveltejs/kit';
+import { fail, redirect } from '@sveltejs/kit';
 import {
   AI_SOURCES_MAX,
   BRAND_TERMS_MAX,
@@ -24,10 +24,8 @@ import {
   chooseGscProperty,
   GscError,
   gscSettings,
-  removeGoogleKey,
   requestGscBackfill,
   requestGscSync,
-  saveGoogleKey,
   sendGscSync,
   testGsc,
 } from '#lib/server/modules/insights/gsc.ts';
@@ -50,6 +48,14 @@ import {
   requestGeoRun,
 } from '#lib/server/modules/insights/geo-run.ts';
 import { monthOf, monthSpend } from '#lib/server/modules/insights/geo-spend.ts';
+import {
+  beginGoogleAuthorization,
+  disconnectGoogle,
+  GoogleAuthError,
+  googleAuthSettings,
+  removeGoogleClient,
+  saveGoogleClient,
+} from '#lib/server/modules/insights/google-auth.ts';
 import { googleEndpoints } from '#lib/server/modules/insights/google.ts';
 import {
   INSIGHTS_MANAGE,
@@ -61,6 +67,7 @@ import type { Actor } from '#lib/server/modules/site/settings.ts';
 import { InvalidInputError } from '#lib/server/modules/site/values.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
 import {
+  cmsOrigin,
   encryptionKey,
   geoEndpointOverride,
   getDatabase,
@@ -71,11 +78,12 @@ import { SITE_PERMISSION } from '#lib/server/site-actions.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 // Settings of the dashboards (chapter 14, "看板"; docs/adr/0055): admins only, and only while
-// the module is on (404 otherwise). The Google service account and Search Console are set up
-// here (docs/adr/0058), GA4 and the AI referral sources too (docs/adr/0059), and the monitoring
+// the module is on (404 otherwise). The authorization of a Google account (docs/adr/0064) and
+// Search Console are set up here (docs/adr/0058), GA4 and the AI referral sources too
+// (docs/adr/0059), and the monitoring
 // engines with the frequency and the monthly cost limit of citation monitoring (docs/adr/0060).
 // Nothing the page loads holds a secret.
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
   const user = requirePermission(locals, INSIGHTS_MANAGE);
   const db = getDatabase();
   const now = new Date();
@@ -97,6 +105,9 @@ export const load: PageServerLoad = async ({ locals }) => {
       running: await currentGeoRun(db, now),
       latest: await latestGeoRun(db, now),
     },
+    googleAuth: await googleAuthSettings(db, cmsOrigin(url)),
+    // How the trip to Google ended, when the callback sent the browser back here.
+    googleResult: url.searchParams.get('google'),
     google: await gscSettings(getDatabase()),
     ga4: await ga4Settings(getDatabase()),
     aiSourcesMax: AI_SOURCES_MAX,
@@ -116,6 +127,11 @@ class GoogleRefused extends Error {
   }
 }
 
+const googleServices = () => ({
+  encryptionKey: encryptionKey(),
+  endpoints: googleEndpoints(googleEndpointOverride()),
+});
+
 /** Runs one of the Google actions; a refusal becomes a message of the page. */
 async function google<T>(event: RequestEvent, saved: string, run: (actor: Actor) => Promise<T>) {
   const user = requirePermission(event.locals, INSIGHTS_MANAGE);
@@ -125,6 +141,9 @@ async function google<T>(event: RequestEvent, saved: string, run: (actor: Actor)
   } catch (error) {
     if (error instanceof GoogleRefused) {
       return fail(400, { failed: 'google', error: `google_${error.code}` });
+    }
+    if (error instanceof GoogleAuthError) {
+      return fail(400, { failed: 'google', error: `auth_${error.code}` });
     }
     if (error instanceof Ga4Error) {
       return fail(error.code === 'sync_pending' ? 409 : 400, {
@@ -162,15 +181,43 @@ async function geo<T>(event: RequestEvent, saved: string, run: (actor: Actor) =>
 }
 
 export const actions: Actions = {
-  // The service account key, pasted as the JSON file Google hands out.
-  googleSave: async (event) => {
+  // The OAuth client of the instance's own Google Cloud project (docs/adr/0064).
+  googleClientSave: async (event) => {
     const form = await event.request.formData();
-    return google(event, 'google', async (actor) => {
-      await saveGoogleKey(getDatabase(), field(form, 'key'), actor, encryptionKey());
+    return google(event, 'google-client', async (actor) => {
+      await saveGoogleClient(
+        getDatabase(),
+        { clientId: field(form, 'clientId'), clientSecret: field(form, 'clientSecret') },
+        actor,
+        googleServices(),
+      );
     });
   },
-  googleRemove: (event) =>
-    google(event, 'google-removed', (actor) => removeGoogleKey(getDatabase(), actor)),
+  googleClientRemove: (event) =>
+    google(event, 'google-client-removed', (actor) =>
+      removeGoogleClient(getDatabase(), actor, googleServices()),
+    ),
+  // "Sign in with Google": sends the browser to Google; the callback route finishes it.
+  googleConnect: async (event) => {
+    let location = '';
+    const user = requirePermission(event.locals, INSIGHTS_MANAGE);
+    const services = googleServices();
+    const result = await google(event, 'google-connect', async () => {
+      location = await beginGoogleAuthorization(
+        getDatabase(),
+        user,
+        cmsOrigin(event.url),
+        services,
+      );
+    });
+    // Another site, and the only one this action may send the browser to.
+    if (location) redirect(303, location, { external: [new URL(services.endpoints.auth).origin] });
+    return result;
+  },
+  googleDisconnect: (event) =>
+    google(event, 'google-disconnected', (actor) =>
+      disconnectGoogle(getDatabase(), actor, googleServices()),
+    ),
   // "Test connection": lists the properties the account can read.
   gscTest: (event) =>
     google(event, 'gsc-test', async () => {

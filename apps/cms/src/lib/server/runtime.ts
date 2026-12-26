@@ -105,6 +105,15 @@ export function crawlerRangesEndpointOverride(): string | undefined {
   return BLUEPAX_CRAWLER_RANGES_ENDPOINT;
 }
 
+/**
+ * The address of the CMS itself, for links that lead back to it from elsewhere (the callback
+ * of the Google authorization, docs/adr/0064): ORIGIN, which a production instance cannot do
+ * without; in development the address the request came to.
+ */
+export function cmsOrigin(url: URL): string {
+  return ORIGIN || url.origin;
+}
+
 /** BLUEPAX_GOOGLE_ENDPOINT: what stands in for Google in development and tests (docs/adr/0058). */
 export function googleEndpointOverride(): string | undefined {
   return BLUEPAX_GOOGLE_ENDPOINT;

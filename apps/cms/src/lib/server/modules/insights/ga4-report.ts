@@ -28,7 +28,7 @@ export async function ga4Standing(db: Database, now = new Date()): Promise<Ga4St
     ga4SyncState(db, now),
     storedGa4(db),
   ]);
-  // Once the property or the key is gone, the sync's own record is too: the data says how far
+  // Once the property or the authorization is gone, the sync's own record is too: the data says how far
   // it reaches.
   let dataThrough = state?.details.dataThrough ?? null;
   if (dataThrough === null) {

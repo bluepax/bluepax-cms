@@ -3,7 +3,6 @@
 // the cost limit are for admins). Every load an editor can reach is called on an instance
 // where all of that exists, and the data it returns — which the browser receives as it is —
 // is searched for it (docs/adr/0062, A3 of the 1.1 review). Needs PostgreSQL.
-import { generateKeyPairSync } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
   createDatabase,
@@ -15,6 +14,7 @@ import {
 } from '@bluepax/db';
 import { freshTestDatabase } from '@bluepax/db/testing';
 import { configFromPreset } from '@bluepax/presets';
+import { isRedirect } from '@sveltejs/kit';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GEO_ENGINE_INFO, geoCeilingMicros, type GeoEngineKey } from '#lib/insights.ts';
 import { initializeInstance, updateInstanceConfig } from '#lib/server/instance.ts';
@@ -26,7 +26,13 @@ import { addPrompt, listPrompts } from '#lib/server/modules/insights/geo-prompts
 import { runGeoMonitor } from '#lib/server/modules/insights/geo-run.ts';
 import { monthOf, monthSpend } from '#lib/server/modules/insights/geo-spend.ts';
 import { saveGeoEngine, saveMonitoring, testGeoEngine } from '#lib/server/modules/insights/geo.ts';
-import { saveGoogleKey } from '#lib/server/modules/insights/gsc.ts';
+import {
+  authorizeGoogle,
+  FAKE_OAUTH_CLIENT,
+  oauthAnswer,
+  testOAuth,
+} from '#lib/server/modules/insights/google-testing.ts';
+import { googleEndpoints } from '#lib/server/modules/insights/google.ts';
 import type { CrawlerVerifier } from '#lib/server/modules/seo/crawler-verify.ts';
 import type { AuthUser } from '#lib/server/modules/users/auth.ts';
 import { parseEncryptionKey } from '#lib/server/security/crypto.ts';
@@ -37,7 +43,7 @@ import { load as seoLoad } from './+page.server.ts';
 import { load as geoLoad } from './geo/+page.server.ts';
 import { load as promptLoad } from './geo/prompts/[id]/+page.server.ts';
 import { load as promptsLoad } from './geo/prompts/+page.server.ts';
-import { load as settingsLoad } from './settings/+page.server.ts';
+import { actions as settingsActions, load as settingsLoad } from './settings/+page.server.ts';
 
 const baseUrl = process.env.TEST_DATABASE_URL;
 const migrations = fileURLToPath(
@@ -55,12 +61,13 @@ vi.mock('#lib/server/runtime.ts', () => ({
   uploadsDir: () => '/data/uploads',
   backupsDir: () => undefined,
   googleEndpointOverride: () => undefined,
+  cmsOrigin: (url: URL) => url.origin,
   geoEndpointOverride: () => undefined,
   crawlerRangesEndpointOverride: () => undefined,
 }));
 
-const CLIENT_EMAIL = 'dashboards@secret-project.iam.gserviceaccount.com';
-const KEY_ID = '0123456789abcdef0123456789abcdef0123beef';
+/** The Google account that authorized: for admins only. */
+const GOOGLE_EMAIL = 'secret-owner@example.com';
 const API_KEY = 'sk-test-secret-tail-9Zq7';
 const VISITOR = '203.0.113.77';
 /** An unusual amount, so it cannot be met by chance: US$3.71 a month. */
@@ -84,6 +91,7 @@ describe.skipIf(!baseUrl)('insights: what a viewer is handed', { timeout: 120_00
   let db: Database;
   let promptId: string;
   let spent: number;
+  const oauth = testOAuth();
   const editor = defaultEditor();
   const admin = testUser('admin', []);
 
@@ -121,22 +129,16 @@ describe.skipIf(!baseUrl)('insights: what a viewer is handed', { timeout: 120_00
       })),
     );
 
-    // A Google key and a GA4 property.
-    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-    await saveGoogleKey(
-      db,
-      JSON.stringify({
-        type: 'service_account',
-        project_id: 'secret-project',
-        private_key_id: KEY_ID,
-        private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
-        client_email: CLIENT_EMAIL,
-        client_id: '123456789012345678901',
-        token_uri: 'https://oauth2.googleapis.com/token',
+    // An authorized Google account and a GA4 property.
+    oauth.consent.email = GOOGLE_EMAIL;
+    expect(
+      await authorizeGoogle(db, oauth, { id: adminId!, displayName: 'Owner' }, actor, {
+        encryptionKey,
+        endpoints: googleEndpoints('http://google.test'),
+        fetch: async (input, init) =>
+          oauthAnswer(oauth, 'http://google.test', new URL(String(input)), init?.body)!,
       }),
-      actor,
-      encryptionKey,
-    );
+    ).toBe('connected');
     await saveGa4Property(db, '987654321', actor);
 
     // An engine with a key, a limit, a question, and a run that cost something.
@@ -200,10 +202,11 @@ describe.skipIf(!baseUrl)('insights: what a viewer is handed', { timeout: 120_00
     LIMIT,
     String(geoCeilingMicros(GEO_ENGINE_INFO.openai.prices)),
     // Credentials, whole or in part.
-    CLIENT_EMAIL,
-    'secret-project',
-    KEY_ID,
-    KEY_ID.slice(-4),
+    GOOGLE_EMAIL,
+    FAKE_OAUTH_CLIENT.id,
+    FAKE_OAUTH_CLIENT.secret,
+    FAKE_OAUTH_CLIENT.secret.slice(-4),
+    ...oauth.grants.keys(),
     API_KEY,
     API_KEY.slice(-4),
     '987654321',
@@ -239,9 +242,12 @@ describe.skipIf(!baseUrl)('insights: what a viewer is handed', { timeout: 120_00
         expect(text.includes(secret), `${page.name} contains ${secret}`).toBe(false);
       }
       // Not under a name either, whatever the amount.
-      expect(/micros|"cost":(?!null)|limit"|keyTail|clientEmail|"ip"/i.test(text), page.name).toBe(
-        false,
-      );
+      expect(
+        /micros|"cost":(?!null)|limit"|keyTail|secretTail|clientId|refreshToken|connectedBy|"ip"/i.test(
+          text,
+        ),
+        page.name,
+      ).toBe(false);
     }
   });
 
@@ -260,5 +266,29 @@ describe.skipIf(!baseUrl)('insights: what a viewer is handed', { timeout: 120_00
     expect(settings).toContain(String(ANSWER_COST));
     expect(settings).toContain(API_KEY.slice(-4));
     expect(settings).not.toContain(API_KEY);
+    // And of the Google authorization: who, with which client, and no secret.
+    expect(settings).toContain(GOOGLE_EMAIL);
+    expect(settings).toContain(FAKE_OAUTH_CLIENT.id);
+    expect(settings).not.toContain(FAKE_OAUTH_CLIENT.secret);
+    for (const refreshToken of oauth.grants.keys()) expect(settings).not.toContain(refreshToken);
+  });
+
+  it('sends an admin who signs in with Google to Google, and nowhere else', async () => {
+    // SvelteKit refuses a redirect to another site unless the action names it (docs/adr/0064).
+    const sent = await Promise.resolve(
+      settingsActions.googleConnect!(event(admin, '/insights/settings')),
+    ).then(
+      () => null,
+      (thrown: unknown) => thrown,
+    );
+    expect(isRedirect(sent) && sent.status).toBe(303);
+    const location = new URL((sent as { location: string }).location);
+    expect(`${location.origin}${location.pathname}`).toBe(
+      'https://accounts.google.com/o/oauth2/v2/auth',
+    );
+    expect(location.searchParams.get('redirect_uri')).toBe(
+      'http://cms.test/insights/settings/google/callback',
+    );
+    expect(location.searchParams.get('client_id')).toBe(FAKE_OAUTH_CLIENT.id);
   });
 });

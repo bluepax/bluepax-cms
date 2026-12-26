@@ -1,7 +1,8 @@
 // Google Search Console as a data source of the dashboards (docs/spec/README.md chapter 14,
-// "看板"; docs/adr/0058): what an admin sets up on the settings tab — the service account key
-// (shared with GA4), the connection test that lists the account's properties, the property to
-// read — and the state of the sync for the settings page and the system status. The sync
+// "看板"; docs/adr/0058, 0064): what an admin sets up on the settings tab — the connection test
+// that lists the properties the authorized Google account can read, the property to read —
+// and the state of the sync for the settings page and the system status. The authorization
+// itself, shared with GA4, is in google-auth.ts. The sync
 // itself is in gsc-sync.ts, what the panels show in gsc-report.ts.
 import { schema, type Database, type Executor } from '@bluepax/db';
 import type { Jobs } from '@bluepax/jobs';
@@ -9,19 +10,14 @@ import { eq, sql } from 'drizzle-orm';
 import { GSC_LIMITS } from '#lib/insights.ts';
 import { audit } from '../../audit.ts';
 import type { Actor } from '../site/settings.ts';
-import { forgetGa4Test } from './ga4.ts';
 import { listSites, type GscSite } from './gsc-api.ts';
 import {
-  deleteGoogle,
-  forgetGoogleTokens,
-  googleAccount,
-  parseServiceAccountKey,
-  serviceAccountKey,
-  writeGoogle,
-  type GoogleAccount,
+  googleConnected,
+  googleContext,
+  googleCredential,
   type GoogleEndpoints,
   type GoogleError,
-  type KeyFileError,
+  type GoogleResult,
 } from './google.ts';
 import type { DataSource } from './sources.ts';
 
@@ -37,14 +33,13 @@ export const GSC_TIME_ZONE = 'America/Los_Angeles';
 export const GSC_SYNC_STALE_MS = 10 * 60_000;
 
 const SETTINGS_LOCK = 'insights.google';
-const GOOGLE_TARGET = 'insights.google';
 
 export interface StoredGsc {
   /** The property to read, as Search Console writes it; null until one is chosen. */
   property: string | null;
   /** What the latest test that worked listed, without the unverified ones. */
   properties: GscSite[];
-  /** When the current key last passed the test; null after the key changed. */
+  /** When the current authorization last passed the test; null after it changed. */
   testedAt: string | null;
   /** Why the latest test failed; null when it worked or none ran. */
   testError: GoogleError | null;
@@ -81,9 +76,8 @@ const lock = (tx: Executor) =>
 export const holdGoogleSettings = (tx: Executor) => lock(tx);
 
 export type GscProblem =
-  | `key_${KeyFileError}`
-  | 'no_key'
-  | 'key_unreadable'
+  | 'not_connected'
+  | 'credentials_unreadable'
   | 'not_tested'
   | 'unknown_property'
   | 'not_configured'
@@ -100,61 +94,16 @@ export class GscError extends Error {
 }
 
 /**
- * Saves a pasted key file. The key is not tested here: the test is a step of its own, and
- * until it passes nothing is synced with the new key.
+ * After the Google authorization changed or went (called by google-auth.ts inside its
+ * transaction): the connection has to pass the test again, and until then nothing is synced.
+ * With `removed` the source also leaves the system status. What was brought back stays.
  */
-export async function saveGoogleKey(
-  db: Database,
-  text: string,
-  actor: Actor,
-  encryptionKey: Buffer,
-): Promise<GoogleAccount> {
-  const parsed = parseServiceAccountKey(text);
-  if (!parsed.ok) throw new GscError(`key_${parsed.error}`);
-  const account = await db.transaction(async (tx) => {
-    await lock(tx);
-    const saved = await writeGoogle(tx, parsed.key, encryptionKey);
-    const before = await storedGsc(tx);
-    await writeGsc(tx, { ...before, properties: [], testedAt: null, testError: null });
-    await forgetGa4Test(tx, false);
-    await audit(tx, {
-      action: 'insights.google_save',
-      actorId: actor.id,
-      targetType: 'settings',
-      targetId: GOOGLE_TARGET,
-      details: { clientEmail: saved.clientEmail, keyId: `…${saved.keyIdTail}` },
-      ip: actor.ip,
-    });
-    return saved;
-  });
-  forgetGoogleTokens();
-  return account;
-}
-
-/**
- * Removes the key: nothing is synced any more and the sources' state rows go, so the system
- * status no longer lists them. What was brought back stays.
- */
-export async function removeGoogleKey(db: Database, actor: Actor): Promise<void> {
-  await db.transaction(async (tx) => {
-    await lock(tx);
-    const account = await googleAccount(tx);
-    if (!account) return;
-    await deleteGoogle(tx);
-    const before = await storedGsc(tx);
-    await writeGsc(tx, { ...before, properties: [], testedAt: null, testError: null });
+export async function forgetGscTest(tx: Executor, removed: boolean): Promise<void> {
+  const before = await storedGsc(tx);
+  await writeGsc(tx, { ...before, properties: [], testedAt: null, testError: null });
+  if (removed) {
     await tx.delete(schema.dataSourceSyncs).where(eq(schema.dataSourceSyncs.key, GSC_SOURCE));
-    await forgetGa4Test(tx, true);
-    await audit(tx, {
-      action: 'insights.google_remove',
-      actorId: actor.id,
-      targetType: 'settings',
-      targetId: GOOGLE_TARGET,
-      details: { clientEmail: account.clientEmail, keyId: `…${account.keyIdTail}` },
-      ip: actor.ip,
-    });
-  });
-  forgetGoogleTokens();
+  }
 }
 
 export interface GscServices {
@@ -167,16 +116,16 @@ export type GscTest =
   { ok: true; properties: GscSite[]; propertyLost: boolean } | { ok: false; error: GoogleError };
 
 /**
- * "Test connection": asks Google for a token and for the properties the account can read,
- * and stores the list for the choice. A property chosen before that the account can no longer
+ * "Test connection": asks Google for the properties the authorized account can read, and
+ * stores the list for the choice. A property chosen before that the account can no longer
  * read is dropped, which stops the sync.
  */
 export async function testGsc(db: Database, services: GscServices): Promise<GscTest> {
-  const key = await serviceAccountKey(db, services.encryptionKey);
-  if (!key) {
-    throw new GscError((await googleAccount(db)) ? 'key_unreadable' : 'no_key');
-  }
-  const sites = await listSites({ key, endpoints: services.endpoints, fetch: services.fetch });
+  const stored = await googleCredential(db, services.encryptionKey);
+  if (!stored.ok && stored.error !== 'grant_revoked') throw new GscError(stored.error);
+  const sites: GoogleResult<GscSite[]> = stored.ok
+    ? await listSites(googleContext(db, stored.credential, services))
+    : { ok: false, error: 'grant_revoked' };
   return db.transaction(async (tx) => {
     await lock(tx);
     const before = await storedGsc(tx);
@@ -197,6 +146,10 @@ export async function testGsc(db: Database, services: GscServices): Promise<GscT
     });
     if (propertyLost) {
       await tx.delete(schema.dataSourceSyncs).where(eq(schema.dataSourceSyncs.key, GSC_SOURCE));
+    } else if (before.property !== null) {
+      // The property is still the one to read — after a new authorization, say: the source is
+      // back in the system status, with what it had brought back.
+      await tx.insert(schema.dataSourceSyncs).values({ key: GSC_SOURCE }).onConflictDoNothing();
     }
     return { ok: true as const, properties, propertyLost };
   });
@@ -224,7 +177,7 @@ export async function chooseGscProperty(
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     await lock(tx);
-    if (!(await googleAccount(tx))) throw new GscError('no_key');
+    if (!(await googleConnected(tx))) throw new GscError('not_connected');
     const before = await storedGsc(tx);
     if (before.testedAt === null) throw new GscError('not_tested');
     if (!before.properties.some((site) => site.siteUrl === siteUrl)) {
@@ -264,7 +217,7 @@ export async function chooseGscProperty(
 
 /** The property to sync, or null while Search Console is not set up completely. */
 export async function gscProperty(db: Executor): Promise<string | null> {
-  if (!(await googleAccount(db))) return null;
+  if (!(await googleConnected(db))) return null;
   const gsc = await storedGsc(db);
   return gsc.testedAt !== null ? gsc.property : null;
 }
@@ -372,7 +325,6 @@ export async function gscSyncState(db: Executor, now = new Date()): Promise<GscS
 }
 
 export interface GscSettings {
-  account: GoogleAccount | null;
   property: string | null;
   properties: GscSite[];
   testedAt: string | null;
@@ -382,12 +334,8 @@ export interface GscSettings {
 
 /** Everything the settings page shows about Google and Search Console; no secret in it. */
 export async function gscSettings(db: Database, now = new Date()): Promise<GscSettings> {
-  const [account, gsc, sync] = await Promise.all([
-    googleAccount(db),
-    storedGsc(db),
-    gscSyncState(db, now),
-  ]);
-  return { account, ...gsc, sync };
+  const [gsc, sync] = await Promise.all([storedGsc(db), gscSyncState(db, now)]);
+  return { ...gsc, sync };
 }
 
 /** Search Console in the system status ("数据源同步"): listed once it is set up completely. */

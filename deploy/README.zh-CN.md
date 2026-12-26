@@ -381,37 +381,92 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 位于中国大陆的服务器一般连不到 Google 与 DeepSeek 以外的几个引擎，对应的面板不会有数据，其余面板照常；看板不支持为这些请求
 单独设代理。
 
-## 看板的数据源：Google Search Console
+## 看板的数据源：Google 账号授权
 
-看板（`insights` 模块）的搜索表现、机会词与收录状态三个面板读 Google Search Console 的数据。CMS 用一个 Google Cloud
-**服务账号**去读，只申请只读权限。不接这个数据源时，这三个面板显示“尚未连接”，看板的其他面板不受影响。
+看板（`insights` 模块）读 Google Search Console 与 Google Analytics 4 的数据，两者共用**一次 Google 账号授权**：
+管理员在“看板 → 设置”点“用 Google 账号登录”，用一个能读这两处数据的 Google 账号同意，CMS 只申请只读权限（外加这个
+账号的邮箱，用来显示是谁授权的）。不接 Google 时，相关的五个面板显示“尚未连接”，看板的其他面板不受影响。
 
-准备（在 Google 那边做，约十分钟）：
+授权要用到一个 **OAuth 客户端**，由你在自己的 Google Cloud 项目里建（免费）。CMS 不自带公用的客户端：读取网站数据的
+权限属于敏感权限，公用的客户端要通过 Google 的应用验证，而且所有站点会挤在同一份配额里。
+
+**为什么不用服务账号。** 更早的做法是建一个服务账号、把它的邮箱加为 Search Console 与 GA4 的用户。2026 年 4 月下旬起，
+新建的服务账号在这两处常常加不进去，界面报“找不到这个邮箱”；Google 的产品专家在帮助论坛确认过这是 Google 一侧的
+故障（[一](https://support.google.com/webmasters/thread/429020059)、
+[二](https://support.google.com/webmasters/thread/429294699)、
+[三](https://support.google.com/webmasters/thread/440146857)）。6 月前后一度恢复，2026-12-20 前后又有
+[新的帖子](https://support.google.com/webmasters/thread/482190528)说它再次出现，到 2026-12-26 仍有人报告失败。我们
+没有找到 Google 的正式公告，也无从知道它什么时候修好，所以 CMS 改用账号授权，不再支持服务账号。
+
+### 在 Google Cloud 里准备（约十五分钟）
 
 1. 打开 [Google Cloud Console](https://console.cloud.google.com/)，选一个项目或新建一个。
-2. “API 和服务 → 库”里搜索 **Google Search Console API**，点“启用”。
-3. “IAM 和管理 → 服务账号 → 创建服务账号”。起个名字即可，不需要给它任何项目角色。
-4. 打开这个服务账号，“密钥 → 添加密钥 → 创建新密钥”，类型选 **JSON**。浏览器会下载一个 `.json` 文件：它就是密钥，
-   只能下载这一次，请妥善保管。
-5. 打开 [Search Console](https://search.google.com/search-console)，选中站点的属性，“设置 → 用户和权限 → 添加用户”，
-   把服务账号的邮箱（形如 `名字@项目.iam.gserviceaccount.com`）填进去，权限选“受限”（只读）。只有属性的所有者能
-   添加用户。
+2. “API 和服务 → 库”里搜索并**启用**两个 API：**Google Search Console API** 与 **Google Analytics Data API**
+   （只接其中一个数据源时只启用对应的那个）。
+3. 打开“Google Auth Platform”（旧界面叫“OAuth 权限请求页面”），按提示填应用名称与联系邮箱。“受众群体”选**外部**；
+   项目属于某个 Google Workspace 组织、并且只让本组织的账号授权时可以选“内部”。
+4. “数据访问 → 添加或移除范围”，加上两个只读范围：`https://www.googleapis.com/auth/webmasters.readonly` 与
+   `https://www.googleapis.com/auth/analytics.readonly`。
+5. “受众群体”里点**“发布应用”**，把发布状态从“测试”改成**“正式版”**。这一步不能省：停在“测试”状态的应用，授权
+   **7 天后自动失效**，看板每周都会停一次。
+6. “客户端 → 创建客户端”，类型选 **Web 应用**。“已获授权的重定向 URI”里填 CMS 设置页显示的**回调地址**，原样复制
+   （形如 `https://你的后台域名/insights/settings/google/callback`）。
+7. 创建后记下**客户端 ID** 与**客户端密钥**。密钥只在创建时完整显示一次，请当场保存。
 
-Google 的界面与菜单名称会变，以上步骤以 Google 的文档为准：
-[创建和删除服务账号密钥](https://docs.cloud.google.com/iam/docs/keys-create-delete)、
-[管理 Search Console 的所有者、用户和权限](https://support.google.com/webmasters/answer/7687615)。两点提醒：
+几点说明：
 
-- 归属于某个 Google Cloud **组织**的项目可能被组织政策禁止创建服务账号密钥（`iam.disableServiceAccountKeyCreation`，
-  2024-05-03 及之后建立的组织默认启用）。这时第 4 步会被拒绝，需要组织管理员为这个项目放开，或换用不属于该组织的
-  项目。
-- “受限”权限够不够读取收录状态，Google 的文档没有写明；测试连接通过而“收录状态”一直没有数据时，把权限改成
-  “完整”再试。
+- 回调地址必须是 HTTPS，并且是域名，不能是 IP 地址（`localhost` 例外）。CMS 按环境变量 `ORIGIN` 生成它；后台用 IP
+  或 HTTP 访问时设置页会提示无法完成授权。
+- 发布为“正式版”而没有提交 Google 验证时，授权时会先看到一页“Google 尚未验证此应用”的提醒：点“高级 → 前往…（不
+  安全）”继续即可。这页提醒是给陌生人的，这里应用是你自己的、数据也是你自己的。未验证的应用累计最多 100 个账号授权，
+  这里只有管理员会授权，够用。选“内部”的应用没有这页提醒。
+- 不需要提交应用验证，也不需要为这些 API 付费。
+- Google 的界面与菜单名称会变，以 Google 的文档为准：
+  [为网络服务器应用使用 OAuth 2.0](https://developers.google.com/identity/protocols/oauth2/web-server)、
+  [管理 OAuth 客户端](https://support.google.com/cloud/answer/15549257)、
+  [管理应用的受众群体](https://support.google.com/cloud/answer/15549945)。
+
+### 在 CMS 里授权（“看板 → 设置”，仅管理员）
+
+1. 在“Google 账号授权”里填客户端 ID 与客户端密钥，点“保存客户端”。
+2. 点“用 Google 账号登录”。浏览器会去 Google：选一个**能读 Search Console 属性与 GA4 媒体资源**的 Google 账号，
+   把两项只读权限都勾上，同意。
+3. 回到设置页后会显示授权的 Google 账号邮箱、是哪位管理员在什么时候授权的、两项权限各自是否已授予。CMS 随即自动
+   测试一次连接。
+
+之后的事：
+
+- 客户端密钥与 Google 发回的授权凭证（刷新令牌）用 `ENCRYPTION_KEY` 加密保存，保存后不再显示，不在导出的配置、日志
+  与审计记录里；界面只显示客户端 ID、客户端密钥的末四位与授权账号的邮箱。更换 `ENCRYPTION_KEY` 后、或用配置重建
+  实例后，要重新保存客户端并重新授权。
+- **授权失效**时同步停下，不会一直重试：设置页写明原因并给出“重新授权”，系统状态的“数据源同步”给出警告，面板继续
+  显示已经取回的数据。常见原因：应用还停在“测试”状态（7 天）、授权的账号在
+  [Google 账号的第三方访问权限](https://myaccount.google.com/connections)里撤销了它、OAuth 客户端被删除或换了密钥、
+  授权的账号被停用。
+- 任何管理员都可以点“重新授权”换成自己的 Google 账号（例如原来授权的同事离职）。所选属性与媒体资源新账号仍然能读
+  时，已取回的数据保留，同步接着上次继续。
+- 授权时少勾了一项权限，对应的数据源会提示“这项只读权限没有勾选”，重新授权并勾上即可。
+- “断开”会在 Google 那边撤销授权并删除本地保存的凭证；不再同步，已取回的数据保留到过期。更换或移除客户端同样会先
+  断开。
+- CMS 所在的服务器要能连到 `oauth2.googleapis.com` 的 443 端口（换取与撤销令牌）；管理员的浏览器要能打开
+  `accounts.google.com`。
+
+## 看板的数据源：Google Search Console
+
+看板的搜索表现、机会词与收录状态三个面板读 Google Search Console 的数据，用的是上一节的 Google 账号授权。
+
+准备：
+
+1. 上一节的 Google Cloud 项目里已启用 **Google Search Console API**。
+2. 授权用的 Google 账号在 [Search Console](https://search.google.com/search-console) 里是站点属性的用户（“设置 →
+   用户和权限”里能看到它；所有者、“完整”或“受限”都可以）。只有属性的所有者能添加用户，见
+   [管理 Search Console 的所有者、用户和权限](https://support.google.com/webmasters/answer/7687615)。“受限”权限够不够
+   读取收录状态，Google 的文档没有写明；测试连接通过而“收录状态”一直没有数据时，把权限改成“完整”再试。
 
 然后在 CMS 里（“看板 → 设置”，仅管理员）：
 
-1. 把 JSON 文件的全部内容粘贴进“Google 服务账号”，保存。
-2. 点“测试连接”。通过后会列出这个服务账号能读的属性。
-3. 选中前台所在的属性并保存。第一次同步随即开始，取回最近 90 天的数据。
+1. 授权之后 CMS 已自动测试过连接，“Google Search Console”里会列出这个账号能读的属性；也可以再点一次“测试连接”。
+2. 选中前台所在的属性并保存。第一次同步随即开始，取回最近 90 天的数据。
 
 之后的事：
 
@@ -421,23 +476,21 @@ Google 的界面与菜单名称会变，以上步骤以 Google 的文档为准�
   所选属性之内，否则只有搜索数据与 sitemap 状态，没有收录状态。
 - CMS 所在的服务器要能连到 `oauth2.googleapis.com`、`www.googleapis.com` 与 `searchconsole.googleapis.com` 的 443
   端口。连不上时（例如位于中国大陆的服务器）同步会失败：面板继续显示已经取回的数据，系统状态的“数据源同步”给出警告。
-- 同步失败会自动重试 3 次；最近一次失败的原因显示在设置页。超过 60 小时没有成功，系统状态同样警告。
-- 密钥用 `ENCRYPTION_KEY` 加密保存，保存后不再显示，也不在导出的配置里；界面只显示服务账号的邮箱与密钥 ID 的末四位。
-  更换 `ENCRYPTION_KEY` 后、或用配置重建实例后，要重新粘贴。
-- 换一份密钥后要重新“测试连接”。改选另一个属性会清空已取回的数据（那是另一个站点的数据）。移除密钥后不再同步，
+- 同步失败会自动重试 3 次；最近一次失败的原因显示在设置页。超过 60 小时没有成功，系统状态同样警告。授权失效、
+  没有权限这类重试也没用的失败不重试，见上一节。
+- 重新授权后 CMS 会自动重新测试。改选另一个属性会清空已取回的数据（那是另一个站点的数据）。断开授权后不再同步，
   已取回的数据保留到过期。
-- 同一个服务账号也用于 Google Analytics 4（见下一节），不需要另建。
 
 ## 看板的数据源：Google Analytics 4
 
-看板的“流量与转化”与“AI 引荐流量”两个面板读 Google Analytics 4 的数据，用的是与 Search Console 同一个服务账号，
-同样只申请只读权限。不接这个数据源时，这两个面板显示“还没有接入”，看板的其他面板不受影响。
+看板的“流量与转化”与“AI 引荐流量”两个面板读 Google Analytics 4 的数据，用的是同一次 Google 账号授权，同样只读。
+不接这个数据源时，这两个面板显示“还没有接入”，看板的其他面板不受影响。
 
 准备（在 Google 那边做）：
 
-1. 在服务账号所在的 Google Cloud 项目里，“API 和服务 → 库”搜索 **Google Analytics Data API**，点“启用”。
-2. 打开 [Google Analytics](https://analytics.google.com/)，“管理”里媒体资源一栏的“访问权限管理”，点“+ → 添加
-   用户”，把服务账号的邮箱加进去，角色选“查看者”。做这一步的人要有这个媒体资源的“管理员”角色。
+1. 前面那个 Google Cloud 项目里已启用 **Google Analytics Data API**。
+2. 授权用的 Google 账号在 [Google Analytics](https://analytics.google.com/) 里对这个媒体资源至少有“查看者”角色
+   （“管理”里媒体资源一栏的“访问权限管理”）。
 3. 记下**媒体资源 ID**：一串数字，如 `123456789`，在“管理”里媒体资源的详情中。它不是以 `G-` 开头的衡量 ID。
 4. 把要算作转化的事件标为**关键事件**（“管理 → 数据显示 → 事件”，点事件旁的星标；需要“编辑者”或更高的角色）：
    提交询盘、点击即时通讯按钮等。面板统计的就是这些。
@@ -449,7 +502,7 @@ Google 的界面与菜单名称会变，以上步骤以 Google 的文档为准�
 
 然后在 CMS 里（“看板 → 设置”，仅管理员）：
 
-1. 服务账号的密钥已保存（见上一节）之后，在“Google Analytics 4”里填媒体资源 ID 并保存。
+1. Google 账号授权完成（见前面一节）之后，在“Google Analytics 4”里填媒体资源 ID 并保存。
 2. 点“测试连接”。通过后第一次同步随即开始，取回最近 90 天的数据。
 
 之后的事：
@@ -464,8 +517,8 @@ Google 的界面与菜单名称会变，以上步骤以 Google 的文档为准�
 - CMS 所在的服务器要能连到 `oauth2.googleapis.com` 与 `analyticsdata.googleapis.com` 的 443 端口。连不上时同步会
   失败，面板继续显示已经取回的数据，系统状态的“数据源同步”给出警告。同步失败会自动重试 3 次；超过 60 小时没有
   成功同样警告。
-- 换一份密钥后要重新“测试连接”。改填另一个媒体资源会清空已取回的 GA4 数据（那是另一个站点的数据）。移除媒体资源
-  或密钥后不再同步，已取回的数据保留到过期。
+- 重新授权后 CMS 会自动重新测试。改填另一个媒体资源会清空已取回的 GA4 数据（那是另一个站点的数据）。移除媒体资源
+  或断开授权后不再同步，已取回的数据保留到过期。
 
 ## 看板的数据源：引用监测的五个引擎
 
@@ -484,7 +537,7 @@ Google 的界面与菜单名称会变，以上步骤以 Google 的文档为准�
 | Google Gemini | [Google AI Studio](https://aistudio.google.com/)            | 确认密钥所在的项目能用“Google 搜索”这个工具（通常要开通结算）     |
 | DeepSeek      | [platform.deepseek.com](https://platform.deepseek.com/)     | 账户要有余额；模型保持内置的 `deepseek-flash`（只有它能联网搜索） |
 
-各家后台里密钥页面的位置、计费与工具的开通方式以各家的文档为准。这些密钥与 Google 服务账号无关，也与“AI 供应商”
+各家后台里密钥页面的位置、计费与工具的开通方式以各家的文档为准。这些密钥与 Google 账号授权无关，也与“AI 供应商”
 （写作、翻译用）分开。建议给监测单独建一把密钥，并在各家后台给它
 设一个消费上限。
 

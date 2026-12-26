@@ -1256,8 +1256,9 @@ describe.skipIf(!baseUrl)('insights: citation monitoring', { timeout: 120_000 },
     }
     expect(await refusal(requestGeoRun(db, jobs, admin))).toBe('limit_reached');
     expect(calls.openai).toBe(3);
-    // The next month starts at nothing.
-    const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 2));
+    // The next month starts at nothing. Its 9th is more than a week after any day of this
+    // month, so the weekly run is due whatever today's date is.
+    const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 9));
     expect(await run({}, nextMonth)).toMatchObject({ status: 'stopped', answered: 3 });
     expect(await monthSpend(db, monthOf(nextMonth))).toMatchObject({ spentMicros: 30_600 });
     // A higher limit lets it go on.

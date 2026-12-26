@@ -1,20 +1,28 @@
 <script lang="ts">
-  // The Google service account and Search Console on the dashboards' settings (chapter 14,
-  // "看板"; docs/adr/0058). The key is pasted once and never shown again: the page knows the
-  // account's address and the last four characters of the key's ID only.
+  // The authorization of a Google account and Search Console on the dashboards' settings
+  // (chapter 14, "看板"; docs/adr/0058, 0064). The client secret is entered once and never
+  // shown again, and the refresh token never reaches the page at all: it knows the client ID,
+  // the last four characters of the secret and the address of the account that agreed.
   import { enhance, type SubmitFunction } from '$app/forms';
   import { invalidateAll } from '$app/navigation';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
+  import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import type { GoogleAuthSettings } from '#lib/server/modules/insights/google-auth.ts';
   import type { GscSettings } from '#lib/server/modules/insights/gsc.ts';
-  import { formatDate, keepValues, selectClass, textareaClass } from '#lib/ui.ts';
+  import { formatDate, keepValues, selectClass } from '#lib/ui.ts';
 
-  let { google, errorText }: { google: GscSettings; errorText: (code: string) => string } =
+  let {
+    auth,
+    google,
+    errorText,
+  }: { auth: GoogleAuthSettings; google: GscSettings; errorText: (code: string) => string } =
     $props();
 
   const sync = $derived(google.sync);
+  const grant = $derived(auth.grant);
   const levels: Record<string, () => string> = {
     siteOwner: m.insights_gsc_level_owner,
     siteFullUser: m.insights_gsc_level_full,
@@ -31,8 +39,23 @@
       if (result.type === 'failure') await invalidateAll();
     };
 
-  function confirmRemove(event: MouseEvent) {
-    if (!confirm(m.insights_google_remove_confirm())) event.preventDefault();
+  // "Sign in with Google" answers with a redirect to Google, which is another site: the
+  // browser has to go there itself.
+  const toGoogle: SubmitFunction =
+    () =>
+    async ({ update, result }) => {
+      if (result.type === 'redirect') window.location.assign(result.location);
+      else await update({ reset: false });
+    };
+
+  function confirmClient(event: MouseEvent) {
+    if (grant && !confirm(m.insights_google_client_replace_confirm())) event.preventDefault();
+  }
+  function confirmClientRemove(event: MouseEvent) {
+    if (!confirm(m.insights_google_client_remove_confirm())) event.preventDefault();
+  }
+  function confirmDisconnect(event: MouseEvent) {
+    if (!confirm(m.insights_google_disconnect_confirm())) event.preventDefault();
   }
   function confirmBackfill(event: MouseEvent) {
     if (!confirm(m.insights_sync_backfill_confirm())) event.preventDefault();
@@ -45,47 +68,131 @@
   }
 </script>
 
-<Card.Root data-testid="insights-google">
+<Card.Root data-testid="insights-google" id="insights-google">
   <Card.Header>
     <Card.Title>{m.insights_google()}</Card.Title>
     <Card.Description>{m.insights_google_hint()}</Card.Description>
   </Card.Header>
   <Card.Content class="grid gap-4 text-sm">
-    {#if google.account}
-      <dl class="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-[auto_1fr]" data-google-account>
-        <dt class="text-muted-foreground">{m.insights_google_email()}</dt>
-        <dd class="font-mono text-xs break-all" data-testid="google-email">
-          {google.account.clientEmail}
+    <div class="grid gap-1">
+      <span class="text-muted-foreground">{m.insights_google_callback()}</span>
+      <code class="bg-muted rounded-md px-2 py-1 text-xs break-all" data-testid="google-callback">
+        {auth.callback}
+      </code>
+      <p class="text-muted-foreground text-xs">{m.insights_google_callback_hint()}</p>
+      {#if !auth.callbackUsable}
+        <p class="text-destructive text-xs" data-testid="google-callback-unusable">
+          {m.insights_google_callback_unusable()}
+        </p>
+      {/if}
+    </div>
+
+    {#if auth.client}
+      <dl class="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-[auto_1fr]" data-google-client>
+        <dt class="text-muted-foreground">{m.insights_google_client_id()}</dt>
+        <dd class="font-mono text-xs break-all" data-testid="google-client-id">
+          {auth.client.clientId}
         </dd>
-        <dt class="text-muted-foreground">{m.insights_google_key_id()}</dt>
-        <dd class="font-mono text-xs" data-testid="google-key-id">…{google.account.keyIdTail}</dd>
+        <dt class="text-muted-foreground">{m.insights_google_client_secret()}</dt>
+        <dd class="font-mono text-xs" data-testid="google-client-secret">
+          …{auth.client.secretTail}
+        </dd>
         <dt class="text-muted-foreground">{m.insights_google_saved_at()}</dt>
-        <dd>{formatDate(google.account.savedAt)}</dd>
+        <dd>{formatDate(auth.client.savedAt)}</dd>
       </dl>
-      <p class="text-muted-foreground text-xs">{m.insights_google_email_hint()}</p>
+
+      <div class="grid gap-3 border-t pt-4" data-testid="google-grant">
+        {#if grant}
+          <dl class="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-[auto_1fr]">
+            <dt class="text-muted-foreground">{m.insights_google_account()}</dt>
+            <dd class="font-mono text-xs break-all" data-testid="google-email">
+              {grant.email || m.insights_google_account_unknown()}
+            </dd>
+            <dt class="text-muted-foreground">{m.insights_google_connected_by()}</dt>
+            <dd data-testid="google-connected-by">
+              {m.insights_google_connected_by_value({
+                name: grant.connectedByName,
+                at: formatDate(grant.connectedAt),
+              })}
+            </dd>
+            <dt class="text-muted-foreground">{m.insights_google_permissions()}</dt>
+            <dd>
+              <ul class="grid gap-1" data-testid="google-scopes">
+                {#each [['Search Console', grant.searchConsole], ['Google Analytics', grant.analytics]] as const as [name, granted] (name)}
+                  <li class={granted ? '' : 'text-destructive'} data-granted={granted}>
+                    {name} —
+                    {granted
+                      ? m.insights_google_scope_granted()
+                      : m.insights_google_scope_missing()}
+                  </li>
+                {/each}
+              </ul>
+            </dd>
+          </dl>
+          {#if grant.lostAt}
+            <p class="text-destructive" role="status" data-testid="google-lost">
+              {m.insights_google_lost({ at: formatDate(grant.lostAt) })}
+              {#if grant.likelyTesting}{m.insights_google_lost_testing()}{/if}
+            </p>
+          {/if}
+        {/if}
+        <div class="flex flex-wrap gap-2">
+          <form method="POST" action="?/googleConnect" use:enhance={toGoogle}>
+            <Button type="submit" variant={grant && !grant.lostAt ? 'outline' : 'default'}>
+              {grant ? m.insights_google_reconnect() : m.insights_google_connect()}
+            </Button>
+          </form>
+          {#if grant}
+            <form method="POST" action="?/googleDisconnect" use:enhance>
+              <Button type="submit" variant="outline" onclick={confirmDisconnect}>
+                {m.insights_google_disconnect()}
+              </Button>
+            </form>
+          {/if}
+        </div>
+        <p class="text-muted-foreground text-xs">
+          {grant ? m.insights_google_reconnect_hint() : m.insights_google_connect_hint()}
+        </p>
+      </div>
     {/if}
-    <form method="POST" action="?/googleSave" use:enhance class="grid gap-3">
-      <Label for="googleKey">
-        {google.account ? m.insights_google_key_replace() : m.insights_google_key()}
-      </Label>
-      <textarea
-        id="googleKey"
-        name="key"
-        rows="5"
+
+    <form
+      method="POST"
+      action="?/googleClientSave"
+      use:enhance
+      class="grid gap-3 {auth.client ? 'border-t pt-4' : ''}"
+    >
+      {#if auth.client}<h3 class="font-medium">{m.insights_google_client_replace()}</h3>{/if}
+      <Label for="googleClientId">{m.insights_google_client_id()}</Label>
+      <Input
+        id="googleClientId"
+        name="clientId"
         required
         spellcheck="false"
         autocomplete="off"
-        class="{textareaClass} font-mono text-xs"
-        placeholder={'{ "type": "service_account", … }'}></textarea>
-      <p class="text-muted-foreground text-xs">{m.insights_google_key_hint()}</p>
+        class="max-w-lg font-mono text-xs"
+        placeholder="1234567890-abc….apps.googleusercontent.com"
+      />
+      <Label for="googleClientSecret">{m.insights_google_client_secret()}</Label>
+      <Input
+        id="googleClientSecret"
+        name="clientSecret"
+        type="password"
+        required
+        autocomplete="off"
+        class="max-w-lg font-mono text-xs"
+      />
+      <p class="text-muted-foreground text-xs">{m.insights_google_client_hint()}</p>
       <div class="flex flex-wrap gap-2">
-        <Button type="submit">{m.insights_google_save()}</Button>
+        <Button type="submit" variant={auth.client ? 'outline' : 'default'} onclick={confirmClient}>
+          {m.insights_google_client_save()}
+        </Button>
       </div>
     </form>
-    {#if google.account}
-      <form method="POST" action="?/googleRemove" use:enhance>
-        <Button type="submit" variant="outline" onclick={confirmRemove}>
-          {m.insights_google_remove()}
+    {#if auth.client}
+      <form method="POST" action="?/googleClientRemove" use:enhance>
+        <Button type="submit" variant="outline" onclick={confirmClientRemove}>
+          {m.insights_google_client_remove()}
         </Button>
       </form>
     {/if}
@@ -98,8 +205,12 @@
     <Card.Description>{m.insights_gsc_hint()}</Card.Description>
   </Card.Header>
   <Card.Content class="grid gap-4 text-sm">
-    {#if !google.account}
+    {#if !grant}
       <p class="text-muted-foreground" data-testid="gsc-needs-key">{m.insights_gsc_needs_key()}</p>
+    {:else if !grant.searchConsole}
+      <p class="text-destructive" data-testid="gsc-scope-missing">
+        {m.insights_google_error_scope_missing()}
+      </p>
     {:else}
       <form method="POST" action="?/gscTest" use:enhance={afterTest} class="grid gap-2">
         <div><Button type="submit" variant="outline">{m.insights_gsc_test()}</Button></div>

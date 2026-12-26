@@ -30,7 +30,7 @@ async function standingOf(
   configured: boolean,
   state: GscSyncState | null,
 ): Promise<GscStanding> {
-  // Once the key or the property is gone, the sync's own record is too: the data says how far
+  // Once the authorization or the property is gone, the sync's own record is too: the data says how far
   // it reaches, as with GA4 (docs/adr/0062).
   let dataThrough = state?.details.dataThrough ?? null;
   if (dataThrough === null) {

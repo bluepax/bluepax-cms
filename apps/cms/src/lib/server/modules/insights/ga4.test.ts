@@ -1,9 +1,8 @@
 // GA4 as a data source of the dashboards (docs/spec/README.md chapter 14, "看板";
-// docs/adr/0059): the property ID and the connection test, the sync with its windows and
+// docs/adr/0059, 0064): the property ID and the connection test, the sync with its windows and
 // failures, the numbers of the two panels, the popular posts and the system status. Google
-// is a stand-in: a `fetch` that answers like the token endpoint and the GA4 Data API; nothing
+// is a stand-in: a `fetch` that answers like the OAuth endpoints and the GA4 Data API; nothing
 // leaves the machine. Needs PostgreSQL (TEST_DATABASE_URL).
-import { generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,13 +59,9 @@ import {
   saveGa4Property,
   testGa4,
 } from './ga4.ts';
-import { removeGoogleKey, saveGoogleKey } from './gsc.ts';
-import {
-  forgetGoogleTokens,
-  GOOGLE_SCOPES,
-  googleEndpoints,
-  parseServiceAccountKey,
-} from './google.ts';
+import { disconnectGoogle, resumeGoogleSources } from './google-auth.ts';
+import { authorizeGoogle, grantedCredential, oauthAnswer, testOAuth } from './google-testing.ts';
+import { forgetGoogleTokens, GOOGLE_SCOPES, googleEndpoints } from './google.ts';
 import { dataSourcesCheck, syncAfterSwitchingOn } from './sources.ts';
 
 const baseUrl = process.env.TEST_DATABASE_URL;
@@ -83,15 +78,6 @@ const ENDPOINT = 'http://google.test';
 const endpoints = googleEndpoints(ENDPOINT);
 const encryptionKey = parseEncryptionKey(Buffer.alloc(32, 7).toString('base64'));
 
-const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const KEY_FILE = JSON.stringify({
-  type: 'service_account',
-  project_id: 'example-project',
-  private_key_id: '0123456789abcdef0123456789abcdef0123beef',
-  private_key: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
-  client_email: 'dashboards@example-project.iam.gserviceaccount.com',
-});
-
 type Body = Record<string, unknown>;
 const names = (list: unknown) => (list as { name: string }[]).map((entry) => entry.name);
 
@@ -103,29 +89,22 @@ class FakeGoogle {
   timeZone = ZONE;
   /** The path GA4 counts the post's views under. */
   post = '/en/blog/pump-guide';
-  /** The scopes tokens were asked for. */
-  scopes: string[] = [];
+  /** Google's OAuth endpoints, and the account that agrees. */
+  oauth = testOAuth();
   /** Session sources on top of the usual ones: name, sessions, engaged sessions, key events. */
   moreSources: [string, number, number, number][] = [];
 
   fetch: typeof fetch = async (input, init) => {
     const path = decodeURIComponent(new URL(String(input)).pathname);
-    if (path === '/token') {
-      // Like Google: the token is good for the scope the assertion names (docs/adr/0062).
-      const assertion = new URLSearchParams(String(init?.body)).get('assertion') ?? '';
-      const claims = JSON.parse(
-        Buffer.from(assertion.split('.')[1] ?? '', 'base64url').toString('utf8'),
-      ) as { scope: string; aud: string };
-      if (claims.aud !== 'https://oauth2.googleapis.com/token') {
-        return Response.json({ error: 'invalid_grant' }, { status: 400 });
-      }
-      this.scopes.push(claims.scope);
-      return Response.json({ access_token: `token ${claims.scope}`, expires_in: 3600 });
+    const oauth = oauthAnswer(this.oauth, ENDPOINT, new URL(String(input)), init?.body);
+    if (oauth) return oauth;
+    // Like Google: no API without a token that is still good, and the GA4 Data API wants the
+    // analytics permission in it.
+    const granted = this.oauth.scopesOf(new Headers(init?.headers).get('authorization'));
+    if (granted === null) {
+      return Response.json({ error: { status: 'UNAUTHENTICATED' } }, { status: 401 });
     }
-    // The GA4 Data API wants the analytics scope: Search Console's token is refused.
-    if (
-      new Headers(init?.headers).get('authorization') !== `Bearer token ${GOOGLE_SCOPES.analytics}`
-    ) {
+    if (!granted.includes(GOOGLE_SCOPES.analytics)) {
       return Response.json({ error: { status: 'PERMISSION_DENIED' } }, { status: 403 });
     }
     const body = JSON.parse(String(init?.body)) as Body;
@@ -220,10 +199,12 @@ describe('the GA4 Data API calls', () => {
 
   it('asks Google the way the reference documents and reads the answer defensively', async () => {
     forgetGoogleTokens();
-    const parsed = parseServiceAccountKey(KEY_FILE);
-    if (!parsed.ok) throw new Error('the key file should parse');
     const google = new FakeGoogle();
-    const ctx = { key: parsed.key, endpoints, fetch: google.fetch };
+    const ctx = {
+      credential: await grantedCredential(google.oauth),
+      endpoints,
+      fetch: google.fetch,
+    };
     expect(googleEndpoints().analyticsData).toBe('https://analyticsdata.googleapis.com/v1beta');
     const answer = await runReport(ctx, PROPERTY, {
       startDate: YESTERDAY,
@@ -368,8 +349,10 @@ describe.skipIf(!baseUrl)('insights: GA4', { timeout: 120_000 }, () => {
       now,
     });
   const services = (now = NOW) => ({ encryptionKey, endpoints, fetch: google.fetch, now });
+  const authorize = () =>
+    authorizeGoogle(db, google.oauth, { id: admin.id, displayName: 'Owner' }, admin, services());
   const setUp = async () => {
-    await saveGoogleKey(db, KEY_FILE, admin, encryptionKey);
+    expect(await authorize()).toBe('connected');
     await saveGa4Property(db, PROPERTY, admin);
     await testGa4(db, services());
   };
@@ -460,9 +443,10 @@ describe.skipIf(!baseUrl)('insights: GA4', { timeout: 120_000 }, () => {
     google.post = addresses.find(
       (address) => address.type === 'post' && address.id === postId,
     )!.path;
-    await removeGoogleKey(db, admin);
     await removeGa4Property(db, admin);
-    await db.delete(schema.settings).where(eq(schema.settings.key, 'insights.ga4'));
+    await db
+      .delete(schema.settings)
+      .where(sql`${schema.settings.key} in ('insights.google', 'insights.ga4')`);
     await db.delete(s);
     await db.delete(schema.auditLog);
     for (const table of [
@@ -476,15 +460,15 @@ describe.skipIf(!baseUrl)('insights: GA4', { timeout: 120_000 }, () => {
     }
   });
 
-  it('needs a key, a numeric property and a test that passes before it syncs', async () => {
+  it('needs an authorization, a numeric property and a test that passes before it syncs', async () => {
     const refusal = (run: Promise<unknown>) =>
       run.then(
         () => null,
         (error: unknown) => (error instanceof Ga4Error ? error.code : error),
       );
-    expect(await refusal(saveGa4Property(db, PROPERTY, admin))).toBe('no_key');
-    expect(await refusal(testGa4(db, services()))).toBe('no_key');
-    await saveGoogleKey(db, KEY_FILE, admin, encryptionKey);
+    expect(await refusal(saveGa4Property(db, PROPERTY, admin))).toBe('not_connected');
+    expect(await refusal(testGa4(db, services()))).toBe('not_connected');
+    expect(await authorize()).toBe('connected');
     expect(await refusal(saveGa4Property(db, 'G-ABC1234567', admin))).toBe('invalid_property');
     expect(await refusal(testGa4(db, services()))).toBe('no_property');
     expect(await refusal(requestGa4Sync(db, jobs, admin))).toBe('not_configured');
@@ -518,11 +502,11 @@ describe.skipIf(!baseUrl)('insights: GA4', { timeout: 120_000 }, () => {
     expect(await refusal(requestGa4Sync(db, jobs, admin))).toBe('sync_pending');
     expect(await audits()).toEqual(['insights.ga4_property', 'insights.ga4_sync']);
     // No secret reaches the settings page.
-    expect(JSON.stringify(await ga4Settings(db))).not.toContain('PRIVATE KEY');
+    expect(JSON.stringify(await ga4Settings(db))).not.toContain('v1.');
   });
 
   it('keeps the reason a test failed and syncs nothing until one passes', async () => {
-    await saveGoogleKey(db, KEY_FILE, admin, encryptionKey);
+    expect(await authorize()).toBe('connected');
     await saveGa4Property(db, '987654321', admin);
     // The account is no user of this property.
     expect(await testGa4(db, services())).toEqual({ ok: false, error: 'permission_denied' });
@@ -846,13 +830,50 @@ describe.skipIf(!baseUrl)('insights: GA4', { timeout: 120_000 }, () => {
     });
   });
 
-  it('clears the data for another property, keeps it when the property or the key goes', async () => {
+  it('stops when the authorization is taken back or lacks the permission, and resumes after a new one', async () => {
+    await setUp();
+    await sync();
+    const rows = await count(schema.ga4Daily);
+    expect(rows).toBeGreaterThan(0);
+    google.oauth.revokeAll();
+    expect(await sync()).toEqual({ status: 'failed', error: 'grant_revoked' });
+    const refreshes = google.oauth.requests.refresh;
+    const check = await dataSourcesCheck(db, new Date());
+    expect(check).toMatchObject({ status: 'warn', reasons: ['sync_failed'] });
+    // Not offered to Google again.
+    expect(await sync()).toEqual({ status: 'failed', error: 'grant_revoked' });
+    expect(await testGa4(db, services())).toEqual({ ok: false, error: 'grant_revoked' });
+    expect(google.oauth.requests.refresh).toBe(refreshes);
+
+    // The account agrees again but leaves Analytics unticked: Google is not even asked.
+    google.oauth.consent.scopes = [GOOGLE_SCOPES.searchConsole];
+    expect(await authorize()).toBe('connected');
+    google.calls = [];
+    expect(await testGa4(db, services())).toEqual({ ok: false, error: 'scope_missing' });
+    jobs.sent = 0;
+    await resumeGoogleSources(db, jobs, services());
+    expect(jobs.sent).toBe(0);
+    expect(google.calls).toEqual([]);
+    expect(await ga4Property(db)).toBeNull();
+
+    // With the permission: tested at once, the sync picked up, what was there kept.
+    google.oauth.consent.scopes = null;
+    expect(await authorize()).toBe('connected');
+    await resumeGoogleSources(db, jobs, services());
+    expect(jobs.sent).toBe(1);
+    expect(await ga4Property(db)).toBe(PROPERTY);
+    expect(await sync()).toMatchObject({ status: 'done' });
+    expect(await count(schema.ga4Daily)).toBeGreaterThanOrEqual(rows);
+    expect(await dataSourcesCheck(db, new Date())).toMatchObject({ status: 'ok', reasons: [] });
+  });
+
+  it('clears the data for another property, keeps it when the property or the authorization goes', async () => {
     await setUp();
     await sync();
     expect(await count(schema.ga4Daily)).toBeGreaterThan(0);
 
-    // A new key: the property has to pass the test again; nothing is fetched a second time.
-    await saveGoogleKey(db, KEY_FILE, admin, encryptionKey);
+    // A new authorization: the property has to pass the test again; nothing is fetched a second time.
+    expect(await authorize()).toBe('connected');
     expect(await ga4Property(db)).toBeNull();
     expect((await dataSourcesCheck(db, NOW)).reasons).toEqual(['not_configured']);
     expect(await sync()).toEqual({ status: 'skipped' });
@@ -860,8 +881,8 @@ describe.skipIf(!baseUrl)('insights: GA4', { timeout: 120_000 }, () => {
     google.calls = [];
     expect(await sync()).toMatchObject({ status: 'done', details: { days: 3 } });
 
-    // The key removed: the source leaves the system status, the data stays.
-    await removeGoogleKey(db, admin);
+    // Disconnected: the source leaves the system status, the data stays.
+    await disconnectGoogle(db, admin, services());
     expect(await state()).toBeUndefined();
     expect(await count(schema.ga4Daily)).toBeGreaterThan(0);
     expect((await trafficReport(db, { days: 28, now: NOW })).standing.configured).toBe(false);

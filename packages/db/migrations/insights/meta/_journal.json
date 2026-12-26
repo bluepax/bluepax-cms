@@ -43,6 +43,13 @@
       "when": 1798134172877,
       "tag": "0005_crawler_visits_by_crawler",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798306972877,
+      "tag": "0006_google_account_authorization",
+      "breakpoints": true
     }
   ]
 }

@@ -29,7 +29,7 @@ export interface GscSite {
   permissionLevel: string;
 }
 
-/** The properties the service account was added to. */
+/** The properties the authorized Google account can see. */
 export async function listSites(ctx: GoogleContext): Promise<GoogleResult<GscSite[]>> {
   const result = await googleCall(ctx, {
     scope,

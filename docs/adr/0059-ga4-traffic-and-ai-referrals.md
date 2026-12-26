@@ -7,6 +7,10 @@
   [0058](0058-google-credentials-and-search-console.md) 的 Google 凭证、换令牌、同步的框架与“数据源同步”，
   [0055](0055-insights-base.md) 的页面与图表，[0054](0054-v1-1-order.md) 的范围
 
+> **2026-12-26 补记**：“与 Search Console 共用同一份服务账号密钥”已被 [0064](0064-google-account-authorization.md)
+> 取代：两个数据源共用同一次 Google 账号授权。管理员要做的两件事变为：授权用的 Google 账号在 GA4 里至少是这个媒体
+> 资源的“查看者”；在 OAuth 客户端所在的 Google Cloud 项目里启用 Google Analytics Data API。其余决定不变。
+
 1.1 的第五项。SEO 页签的“流量与转化”与 GEO 页签的“AI 引荐流量”两个面板读 Google Analytics 4；第 7 项仪表盘的
 “热门文章”卡片要用的按页面数据也在这一项存好。
 

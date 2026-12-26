@@ -1,25 +1,32 @@
-// Stands in for Google in the end-to-end tests and in local walk-throughs (docs/adr/0058): the
-// token endpoint and the parts of the Search Console API and of the GA4 Data API (docs/adr/0059)
-// the CMS uses, under `/google`. The CMS is pointed at it with BLUEPAX_GOOGLE_ENDPOINT; no
-// request leaves the machine. The GA4 property the account can read is 123456789.
+// Stands in for Google in the end-to-end tests and in local walk-throughs (docs/adr/0058, 0064):
+// the OAuth endpoints (the page an account agrees on, the token and revocation endpoints; see
+// fake-google-oauth.ts) and the parts of the Search Console API and of the GA4 Data API
+// (docs/adr/0059) the CMS uses, under `/google`. The CMS is pointed at it with
+// BLUEPAX_GOOGLE_ENDPOINT; no request leaves the machine. The GA4 property the account can
+// read is 123456789.
 //   node e2e/fake-google.ts [port] [site] [path…]   # on its own, for a dev server
 // The paths are addresses Google has not indexed; FAKE_GOOGLE_ARTICLE names the page most
-// searches lead to; SIGUSR2 takes the account off the properties and puts it back.
-import { createVerify, type KeyObject } from 'node:crypto';
+// searches lead to; FAKE_GOOGLE_REDIRECT lists the callback addresses registered with the
+// client (comma-separated); FAKE_GOOGLE_EMAIL is the account that signs in. SIGUSR2 takes the
+// account off the properties and puts it back; a POST to `/google/__revoke-all` ends every
+// authorization, as Google does after seven days for an app left in testing.
 import { createServer, type Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { FAKE_OAUTH_SCOPES, FakeOAuth, type FakeOAuthClient } from './fake-google-oauth.ts';
 
 export interface FakeGoogleOptions {
   /** The frontend's base URL: its URL-prefix property is what the account can read. */
   site: string;
-  /** Checks the signature of the assertion when given. */
-  publicKey?: KeyObject;
+  /** The OAuth client Google knows: its ID, secret and registered callback addresses. */
+  client?: Partial<FakeOAuthClient>;
   /** The path of the page most searches lead to; a post of the E2E instance by default. */
   article?: string;
 }
 
 export interface FakeGoogle {
   server: Server;
+  /** The OAuth side: what the account agrees to, the grants, how often it was asked. */
+  oauth: FakeOAuth;
   /** Changed by the test while it runs. */
   state: {
     /** The account was taken off the property: 403 for everything about it. */
@@ -40,12 +47,6 @@ export interface FakeGoogle {
     };
   };
 }
-
-/** The scopes Google knows here, and the API each is good for. */
-const SCOPES: Record<string, string> = {
-  'https://www.googleapis.com/auth/webmasters.readonly': 'searchConsole',
-  'https://www.googleapis.com/auth/analytics.readonly': 'analytics',
-};
 
 /** The GA4 property the account can read, and the time zone it reports in. */
 export const FAKE_GA4_PROPERTY = '123456789';
@@ -222,6 +223,7 @@ export function createFakeGoogle(options: FakeGoogleOptions): FakeGoogle {
     notIndexed: new Map(),
     requests: { token: 0, sites: 0, query: 0, sitemaps: 0, inspect: 0, ga4: 0 },
   };
+  const oauth = new FakeOAuth(options.client);
   const server = createServer((request, response) => {
     let raw = '';
     request.on('data', (chunk) => (raw += String(chunk)));
@@ -232,46 +234,36 @@ export function createFakeGoogle(options: FakeGoogleOptions): FakeGoogle {
       };
       const path = decodeURIComponent(new URL(request.url ?? '/', 'http://google.test').pathname);
       if (!path.startsWith('/google/')) return send(404, {});
+      if (path === '/google/o/oauth2/v2/auth') {
+        // The browser arrives here; the account "agrees" at once and is sent back.
+        const { location, problem } = oauth.authorize(request.url ?? '');
+        if (location === null) {
+          response.writeHead(400, { 'content-type': 'text/html; charset=utf-8' });
+          return response.end(`<h1>Access blocked</h1><p>Error 400: ${problem}</p>`);
+        }
+        response.writeHead(302, { location });
+        return response.end();
+      }
+      const relay = async (answer: Response) => send(answer.status, await answer.json());
       if (path === '/google/token') {
         state.requests.token += 1;
-        const form = new URLSearchParams(raw);
-        const [header, claims, signature] = (form.get('assertion') ?? '').split('.');
-        const valid =
-          form.get('grant_type') === 'urn:ietf:params:oauth:grant-type:jwt-bearer' &&
-          Boolean(header && claims && signature) &&
-          (!options.publicKey ||
-            createVerify('RSA-SHA256')
-              .update(`${header}.${claims}`)
-              .verify(options.publicKey, Buffer.from(signature ?? '', 'base64url')));
-        if (!valid) return send(400, { error: 'invalid_grant' });
-        // Like Google: the assertion is made out to Google's token endpoint, and the token it
-        // buys is good for the scope it names and for nothing else (docs/adr/0062).
-        let asked: { aud?: unknown; scope?: unknown } = {};
-        try {
-          asked = JSON.parse(
-            Buffer.from(claims ?? '', 'base64url').toString('utf8'),
-          ) as typeof asked;
-        } catch {
-          return send(400, { error: 'invalid_grant' });
-        }
-        const api = SCOPES[String(asked.scope)];
-        if (asked.aud !== 'https://oauth2.googleapis.com/token' || !api) {
-          return send(400, { error: api ? 'invalid_grant' : 'invalid_scope' });
-        }
-        return send(200, {
-          access_token: `fake-google-token-${api}`,
-          token_type: 'Bearer',
-          expires_in: 3599,
-        });
+        return void relay(oauth.token(raw));
       }
-      const bearer = /^Bearer fake-google-token-(\w+)$/.exec(request.headers.authorization ?? '');
-      if (!bearer) {
+      if (path === '/google/revoke') return void relay(oauth.revoke(raw));
+      if (path === '/google/__revoke-all') {
+        oauth.revokeAll();
+        return send(200, {});
+      }
+      const granted = oauth.scopesOf(request.headers.authorization);
+      if (!granted) {
         return send(401, { error: { code: 401, status: 'UNAUTHENTICATED' } });
       }
       const denied = () => send(403, { error: { code: 403, status: 'PERMISSION_DENIED' } });
-      // A token of the other API's scope is refused, as Google refuses it.
-      const needed = path.startsWith('/google/analyticsdata/') ? 'analytics' : 'searchConsole';
-      if (bearer[1] !== needed) return denied();
+      // A token without the API's scope is refused, as Google refuses it.
+      const needed = path.startsWith('/google/analyticsdata/')
+        ? FAKE_OAUTH_SCOPES.analytics
+        : FAKE_OAUTH_SCOPES.searchConsole;
+      if (!granted.includes(needed)) return denied();
       // A property in a path is one path segment: `https://www.example.com/` has to arrive
       // percent-encoded, or Google looks for another resource and answers 404.
       const rawPath = (request.url ?? '').split('?')[0]!;
@@ -367,14 +359,24 @@ export function createFakeGoogle(options: FakeGoogleOptions): FakeGoogle {
       return send(404, { error: { code: 404, status: 'NOT_FOUND' } });
     });
   });
-  return { server, state };
+  return { server, oauth, state };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.argv[2] ?? 7173);
   const site = process.argv[3] ?? 'http://localhost:5180';
   const article = process.env.FAKE_GOOGLE_ARTICLE;
-  const google = createFakeGoogle({ site, ...(article ? { article } : {}) });
+  const redirectUris = (
+    process.env.FAKE_GOOGLE_REDIRECT ?? 'http://localhost:5179/insights/settings/google/callback'
+  ).split(',');
+  const google = createFakeGoogle({
+    site,
+    client: { redirectUris },
+    ...(article ? { article } : {}),
+  });
+  if (process.env.FAKE_GOOGLE_EMAIL) google.oauth.consent.email = process.env.FAKE_GOOGLE_EMAIL;
+  console.log(`client ID: ${google.oauth.client.id}`);
+  console.log(`client secret: ${google.oauth.client.secret}`);
   for (const path of process.argv.slice(4)) {
     google.state.notIndexed.set(`${site.replace(/\/$/, '')}${path}`, {
       verdict: 'NEUTRAL',

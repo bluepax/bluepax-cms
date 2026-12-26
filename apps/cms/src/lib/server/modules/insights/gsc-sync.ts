@@ -33,7 +33,9 @@ import {
   type GscSyncDetails,
 } from './gsc.ts';
 import {
-  serviceAccountKey,
+  GOOGLE_FINAL_ERRORS,
+  googleContext,
+  googleCredential,
   type GoogleContext,
   type GoogleEndpoints,
   type GoogleError,
@@ -48,10 +50,8 @@ const INSPECTION_FAILURES = 3;
 export type GscSyncError = GoogleError | 'credentials_unreadable';
 
 /** Errors another attempt an hour later cannot fix: the job is not retried for them. */
-const FINAL_ERRORS: ReadonlySet<GscSyncError> = new Set([
-  'auth_failed',
-  'permission_denied',
-  'not_found',
+const FINAL_ERRORS: ReadonlySet<string> = new Set([
+  ...GOOGLE_FINAL_ERRORS,
   'credentials_unreadable',
 ]);
 
@@ -422,14 +422,11 @@ export async function runGscSync(ctx: GscSyncContext): Promise<GscSyncResult> {
       .where(eq(s.key, GSC_SOURCE));
   };
   try {
-    const key = await serviceAccountKey(db, ctx.encryptionKey);
-    if (!key) throw new Stop('credentials_unreadable');
-    const google: GoogleContext = {
-      key,
-      endpoints: ctx.endpoints,
-      fetch: ctx.fetch,
-      now: () => new Date(),
-    };
+    const stored = await googleCredential(db, ctx.encryptionKey);
+    if (!stored.ok) {
+      throw new Stop(stored.error === 'grant_revoked' ? 'grant_revoked' : 'credentials_unreadable');
+    }
+    const google = googleContext(db, stored.credential, ctx);
     const settings = await instanceSettings(db);
     country = settings.insights.defaultCountry;
     const addresses = await sitemapAddresses(
