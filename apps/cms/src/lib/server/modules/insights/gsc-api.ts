@@ -29,7 +29,10 @@ export interface GscSite {
   permissionLevel: string;
 }
 
-/** The properties the authorized Google account can see. */
+/** A property with search data: a URL prefix (`https://…`, `http://…`) or a domain (`sc-domain:…`). */
+export const isSiteProperty = (siteUrl: string) => /^(https?:\/\/|sc-domain:)./i.test(siteUrl);
+
+/** The site properties the authorized Google account can see. */
 export async function listSites(ctx: GoogleContext): Promise<GoogleResult<GscSite[]>> {
   const result = await googleCall(ctx, {
     scope,
@@ -39,7 +42,11 @@ export async function listSites(ctx: GoogleContext): Promise<GoogleResult<GscSit
   if (!result.ok) return result;
   const sites = list((result.data as { siteEntry?: unknown }).siteEntry).flatMap((entry) => {
     const siteUrl = text(entry.siteUrl);
-    return siteUrl ? [{ siteUrl, permissionLevel: text(entry.permissionLevel) ?? '' }] : [];
+    // Search Console also lists things that are not sites (`sc-creator-profile:…`, a creator's
+    // social profile): they have no search data to read.
+    return siteUrl && isSiteProperty(siteUrl)
+      ? [{ siteUrl, permissionLevel: text(entry.permissionLevel) ?? '' }]
+      : [];
   });
   return { ok: true, data: sites };
 }

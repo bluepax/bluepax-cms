@@ -517,14 +517,21 @@ the CMS uses the authorization of an account instead and no longer supports serv
 1. Open the [Google Cloud Console](https://console.cloud.google.com/) and pick a project, or create one.
 2. Under "APIs & Services → Library", search for and **enable** two APIs: the **Google Search Console API** and the
    **Google Analytics Data API** (only the one you need if you connect one data source).
-3. Open "Google Auth Platform" (formerly "OAuth consent screen") and enter an app name and a contact address as
-   asked. Choose **External** as the audience; "Internal" is possible when the project belongs to a Google Workspace
+3. Open "Google Auth Platform" (formerly "OAuth consent screen"). Its menu on the left reads "Branding", "Audience",
+   "Clients", "Data Access" and "Verification Center". Under "Branding" enter the app name and the user support
+   address, **and also the "Application home page" and the "Application privacy policy link"**: neither is marked
+   as required, but without them the "Publish app" button of step 5 stays grey. Both addresses have to be under a
+   domain entered as an "Authorized domain" on the same page (the home page and the privacy policy of your own site
+   will do). **Do not upload an app logo**: with a logo Google asks for the app to be submitted for verification.
+   Choose **External** as the audience; "Internal" is possible when the project belongs to a Google Workspace
    organization and only accounts of that organization authorize.
 4. "Data Access → Add or remove scopes": add the two read-only scopes
    `https://www.googleapis.com/auth/webmasters.readonly` and `https://www.googleapis.com/auth/analytics.readonly`.
 5. Under "Audience", click **"Publish app"** so that the publishing status changes from "Testing" to **"In
    production"**. Do not skip this: for an app left in "Testing" an authorization **ends after 7 days**, and the
-   dashboards would stop every week.
+   dashboards would stop every week. The confirmation mentions that sensitive scopes need verification: the app can
+   be published without submitting it, so just confirm. While the button is grey, hovering over it shows why —
+   usually the home page or the privacy policy address of the step before is missing.
 6. "Clients → Create client", type **Web application**. Under "Authorized redirect URIs" enter the **callback
    address** the settings page of the CMS shows, exactly as it is
    (`https://your-cms-domain/insights/settings/google/callback`).
@@ -537,11 +544,15 @@ Things to know:
   it from the environment variable `ORIGIN`; when the CMS is reached by IP address or over HTTP, the settings page
   says that the authorization cannot be completed.
 - An app that is in production but was not submitted to Google for verification shows a page "Google hasn't verified
-  this app" first: continue with "Advanced → Go to … (unsafe)". That warning is meant for strangers; here the app is
-  yours and so is the data. An unverified app can be authorized by 100 accounts in total, which is plenty when only
-  admins authorize. "Internal" apps show no such page.
+  this app" first: continue with the link "Go to … (unsafe)" on that page (some accounts have to click "Advanced"
+  to see it). That warning is meant for strangers; here the app is yours and so is the data. An unverified app can
+  be authorized by 100 accounts in total, which is plenty when only admins authorize. "Internal" apps show no such
+  page.
+- On the page that follows, the two read-only permissions are two separate checkboxes, not necessarily ticked:
+  **tick both** before you continue.
 - No app verification is needed, and these APIs cost nothing.
-- Google's pages and menu names change; its own documentation decides:
+- The menu names and steps above were walked through in the real Google Cloud console on 2026-12-27. Google's
+  pages keep changing; where they differ, its own documentation decides:
   [Using OAuth 2.0 for Web Server Applications](https://developers.google.com/identity/protocols/oauth2/web-server),
   [Manage OAuth Clients](https://support.google.com/cloud/answer/15549257) and
   [Manage App Audience](https://support.google.com/cloud/answer/15549945).
@@ -594,7 +605,8 @@ Preparation:
 Then in the CMS (Insights → Settings, admins only):
 
 1. After the authorization the CMS has tested the connection already, and "Google Search Console" lists the
-   properties the account can read; "Test connection" does it again.
+   site properties the account can read (URL-prefix and domain properties; the "creator profiles" of Search
+   Console are not sites and are left out); "Test connection" does it again.
 2. Choose the property the frontend belongs to and save. The first sync starts at once and brings back the latest 90
    days.
 
@@ -632,7 +644,7 @@ Preparation, on Google's side:
    the event; this needs the Editor role or above): an inquiry sent, a click on the chat button, and so on. The
    panel counts exactly these.
 
-Google's documentation decides where the menus are and what they are called:
+These places were checked for real on 2026-12-27; Google's pages change, and where they differ its own documentation decides:
 [Add, edit, and delete users](https://support.google.com/analytics/answer/9305788),
 [key events](https://support.google.com/analytics/answer/13128484) and the
 [Data API quickstart](https://developers.google.com/analytics/devguides/reporting/data/v1/quickstart).
@@ -680,7 +692,7 @@ Preparation (at each engine you want to use):
 | Google Gemini | [Google AI Studio](https://aistudio.google.com/)                             | Check that the key's project may use the Google Search tool (usually: billing enabled)          |
 | DeepSeek      | [platform.deepseek.com](https://platform.deepseek.com/)                      | The account needs credit; keep the built-in model `deepseek-flash` (the only one that searches) |
 
-Each provider's own documentation decides where its key page is and how billing and tools are enabled. These keys
+OpenAI, Google Gemini and DeepSeek were connected for real on 2026-12-27: top up the account first (US$5 each is enough to try it), then create a key — nothing else had to be enabled; Anthropic and Perplexity were not tried. Where a provider's key page is and how it bills may change; where it differs, its own documentation decides. These keys
 have nothing to do with the Google account authorization, and they are separate from the "AI providers"
 used for writing and translation. Make a key of its own for monitoring and give it a spending limit at the
 engine.
@@ -725,9 +737,12 @@ After that:
   reported. A rate limit or an outage is tried once more after 5 seconds; after a rejected key, an empty
   balance or an unknown model the engine is left alone for the rest of the run. A run is never repeated
   automatically, so nothing is paid twice.
-- A rough budget: with the built-in models a question usually costs about US$0.01–0.03, most of it the
-  search. Twenty questions, four engines, once a week come to about US$5–10 a month; a limit of US$15 is a
-  sensible start. This is an estimate from the price lists of 2026-12-24; the invoices are what counts.
+- A rough budget: with the built-in models a question costs less than US$0.01 at DeepSeek, about US$0.01 at
+  OpenAI and about US$0.04 at Google Gemini (which usually searches three times for one question and bills
+  each search). These three were measured against the real APIs on 2026-12-27; Anthropic and Perplexity were
+  not, and by their price lists should be close to OpenAI. Twenty questions, OpenAI plus Gemini plus
+  DeepSeek, once a week come to about US$5 a month; a limit of US$15 is a sensible start. The invoices are
+  what counts.
 - The server of the CMS has to reach port 443 of the engines you use: `api.openai.com`, `api.anthropic.com`,
   `api.perplexity.ai`, `generativelanguage.googleapis.com`, `api.deepseek.com`. Where it cannot (a server in
   mainland China usually reaches none of the first four; DeepSeek is a service from mainland China and is
@@ -738,6 +753,9 @@ After that:
   is not listed.
 - The text of the answers and their links are kept for 90 days, the verdicts and costs for 490. A deleted
   question's results keep counting in the trend.
+- Google Gemini names its sources by redirect links of Google's (`vertexaisearch.cloud.google.com/…`), not
+  by the page's own address, and puts the site's host name in the title of the link: the CMS judges by that
+  host name which site is cited, and counts the most cited domains by it; the link still leads to the page.
 - This is a trend indicator only: what an engine's API answers is not exactly what people see in its app, and
   the answer to one question differs from one asking to the next. The searches of Gemini and DeepSeek take no country; the
   other three are asked from the default country of the dashboard settings. DeepSeek cannot be made to search:

@@ -2358,7 +2358,7 @@
   "chart_table": "Data table",
   "status_check_data_sources": "Data source sync",
   "status_reason_sources_not_configured": "No data source is configured yet; the dashboards show only what this system records itself.",
-  "status_reason_source_failed": "The latest sync of a data source failed. See Insights → Settings.",
+  "status_reason_source_failed": "The latest sync of a data source failed, or citation monitoring stopped at the cost limit. See Insights → Settings.",
   "status_reason_source_late": "A data source has not synced successfully for a long time; the dashboards show old data.",
   "status_data_source_last": "{source}: last synced {date}",
   "status_data_source_never": "{source}: never synced successfully",

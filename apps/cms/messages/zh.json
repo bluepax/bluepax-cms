@@ -2358,7 +2358,7 @@
   "chart_table": "数据表",
   "status_check_data_sources": "数据源同步",
   "status_reason_sources_not_configured": "还没有配置数据源，看板只显示本系统自己的数据。",
-  "status_reason_source_failed": "有数据源最近一次同步失败，详情见“看板 → 设置”。",
+  "status_reason_source_failed": "有数据源最近一次同步失败，或引用监测因费用上限停止，详情见“看板 → 设置”。",
   "status_reason_source_late": "有数据源长时间没有同步成功，看板显示的是旧数据。",
   "status_data_source_last": "{source}：最近一次成功同步 {date}",
   "status_data_source_never": "{source}：还没有成功同步过",

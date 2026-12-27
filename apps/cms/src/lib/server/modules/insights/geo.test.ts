@@ -728,6 +728,31 @@ describe('the verdict on an answer', () => {
     }));
     expect(storedCitations(many)).toHaveLength(GEO_LIMITS.citations);
   });
+
+  it('reads the source of a Gemini redirect link from its title', () => {
+    // As the real API answered on 2026-12-27: the link is Google's redirect, the title the host.
+    const redirect = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQF94B';
+    expect(
+      storedCitations([
+        { url: redirect, title: 'www.Acme.example' },
+        { url: `${redirect}2`, title: 'Acme pumps: an overview' },
+        { url: 'https://vertexaisearch.cloud.google.com/other', title: 'acme.example' },
+        { url: 'https://elsewhere.example/x', title: 'acme.example' },
+      ]).map((one) => one.host),
+    ).toEqual([
+      'acme.example',
+      'vertexaisearch.cloud.google.com',
+      'vertexaisearch.cloud.google.com',
+      'elsewhere.example',
+    ]);
+    expect(
+      judgeAnswer('', [{ url: redirect, title: 'shop.acme.example' }], {
+        brandTerms: [],
+        competitors: [],
+        siteUrl: 'https://www.acme.example',
+      }).cited,
+    ).toBe(true);
+  });
 });
 
 describe('the cost estimate', () => {
