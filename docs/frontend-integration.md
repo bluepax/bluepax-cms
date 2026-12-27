@@ -346,7 +346,7 @@ Also write every entry of `site.verification` into the `<head>` of every page:
 
 > In the example: `src/lib/components/Seo.svelte`.
 
-## 7. Sitemap, robots.txt, llms.txt, RSS and 404s
+## 7. Sitemap, robots.txt, llms.txt, RSS, 404s, crawler visits and 301 hits
 
 The CMS sends the **data** of these files; the frontend serves the **files** on its own domain:
 

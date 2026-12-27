@@ -21,8 +21,9 @@
 - 给前台的 SEO 数据：带 JSON-LD 的 `seo` 对象、sitemap、robots.txt、llms.txt、RSS、自动 301 与 410、404 日志；
   站内搜索直接用 PostgreSQL。
 - Webhook 会写明受影响的前台路径，前台只刷新这些页面。
-- 可选的数据看板（1.1 起）：SEO、GEO 与技术健康三个页签——内容体检、Search Console 的搜索表现与收录状态、
-  GA4 的流量与转化、AI 爬虫访问、AI 引荐流量、AI 搜索里的引用监测；数据每天同步到本地，看板只读本地数据。
+- 可选的数据看板（1.1 起）：SEO、GEO 两个页签（管理员另有“设置”页签）——内容体检、技术健康、Search Console 的
+  搜索表现与收录状态、GA4 的流量与转化、AI 爬虫访问、AI 引荐流量、AI 搜索里的引用监测；数据每天同步到本地，
+  看板只读本地数据。
 - 默认本地存储，可选接入 Cloudflare R2 作镜像与分发。
 - 每日数据库备份，可选加密后复制到私有的 R2 桶。
 - SvelteKit + Node.js + PostgreSQL，一个容器镜像，用 docker compose 部署，不使用 Redis。

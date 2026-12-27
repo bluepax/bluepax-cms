@@ -74,7 +74,7 @@ function crawlers(): CrawlerMatcher {
 
 /**
  * Tells the CMS about an answered request when it came from a crawler the CMS counts ("看板 →
- * GEO → AI 爬虫访问"), and about a 301 the redirect table gave ("看板 → 技术健康 → 301 命中").
+ * GEO → AI 爬虫访问"), and about a 301 the redirect table gave ("看板 → SEO → 技术健康 → 301 命中").
  * Nothing is sent while the CMS does not record these (insights off, or a CMS older than 1.1).
  * Call it without awaiting: it runs after the response and never throws.
  */

@@ -6,6 +6,10 @@
   语句数有上限）、[0055](0055-insights-base.md) 的权限与范围、[0058](0058-google-credentials-and-search-console.md)
   与 [0059](0059-ga4-traffic-and-ai-referrals.md) 的本地数据表，[0054](0054-v1-1-order.md) 的范围
 
+> **2026-12-27 补记**：“配置导出”与“文档”两节里的“服务账号密钥”，现在是 Google 账号授权的客户端密钥与刷新令牌
+> （[0064](0064-google-account-authorization.md)）；“不进导出”的结论没有变。“四家引擎”现在是五家
+> （[0063](0063-deepseek-engine.md)）。
+
 1.1 的第七项，验收之前的最后一项：后台首页的三张看板卡片、实例配置导出里 `insights` 的部分，以及把仓库里面向读者的
 文档对照 1.1 的实际功能过一遍。
 
