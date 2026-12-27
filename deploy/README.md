@@ -644,7 +644,7 @@ Preparation, on Google's side:
    the event; this needs the Editor role or above): an inquiry sent, a click on the chat button, and so on. The
    panel counts exactly these.
 
-Google's documentation decides where the menus are and what they are called:
+These places were checked for real on 2026-12-27; Google's pages change, and where they differ its own documentation decides:
 [Add, edit, and delete users](https://support.google.com/analytics/answer/9305788),
 [key events](https://support.google.com/analytics/answer/13128484) and the
 [Data API quickstart](https://developers.google.com/analytics/devguides/reporting/data/v1/quickstart).
@@ -692,7 +692,7 @@ Preparation (at each engine you want to use):
 | Google Gemini | [Google AI Studio](https://aistudio.google.com/)                             | Check that the key's project may use the Google Search tool (usually: billing enabled)          |
 | DeepSeek      | [platform.deepseek.com](https://platform.deepseek.com/)                      | The account needs credit; keep the built-in model `deepseek-flash` (the only one that searches) |
 
-Each provider's own documentation decides where its key page is and how billing and tools are enabled. These keys
+OpenAI, Google Gemini and DeepSeek were connected for real on 2026-12-27: top up the account first (US$5 each is enough to try it), then create a key — nothing else had to be enabled; Anthropic and Perplexity were not tried. Where a provider's key page is and how it bills may change; where it differs, its own documentation decides. These keys
 have nothing to do with the Google account authorization, and they are separate from the "AI providers"
 used for writing and translation. Make a key of its own for monitoring and give it a spending limit at the
 engine.

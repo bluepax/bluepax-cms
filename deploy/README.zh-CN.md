@@ -503,7 +503,7 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 4. 把要算作转化的事件标为**关键事件**（“管理 → 数据显示 → 事件”，点事件旁的星标；需要“编辑者”或更高的角色）：
    提交询盘、点击即时通讯按钮等。面板统计的就是这些。
 
-菜单的位置与名称以 Google 的文档为准：
+上面的位置在 2026-12-27 实际核对过；Google 的界面会变，对不上时以 Google 的文档为准：
 [添加、修改和删除用户](https://support.google.com/analytics/answer/9305788)、
 [关键事件](https://support.google.com/analytics/answer/13128484)、
 [Data API 快速入门](https://developers.google.com/analytics/devguides/reporting/data/v1/quickstart)。
@@ -545,7 +545,9 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 | Google Gemini | [Google AI Studio](https://aistudio.google.com/)            | 确认密钥所在的项目能用“Google 搜索”这个工具（通常要开通结算）     |
 | DeepSeek      | [platform.deepseek.com](https://platform.deepseek.com/)     | 账户要有余额；模型保持内置的 `deepseek-flash`（只有它能联网搜索） |
 
-各家后台里密钥页面的位置、计费与工具的开通方式以各家的文档为准。这些密钥与 Google 账号授权无关，也与“AI 供应商”
+OpenAI、Google Gemini 与 DeepSeek 三家在 2026-12-27 实际接过：账户里先充值（各 5 美元就够试用），再新建一把密钥，
+没有别的要开通的东西；Anthropic 与 Perplexity 没有实测。各家后台里密钥页面的位置与计费方式会变，对不上时以各家的
+文档为准。这些密钥与 Google 账号授权无关，也与“AI 供应商”
 （写作、翻译用）分开。建议给监测单独建一把密钥，并在各家后台给它
 设一个消费上限。
 
