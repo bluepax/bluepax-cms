@@ -3,8 +3,8 @@
 // search and reading back the answer's text, the links it cites and what the call used. They
 // differ in everything but the idea, so nothing is shared except the HTTP call and the
 // sorting of failures. The interfaces are the ones each documentation described on
-// 2026-12-24 (the ADRs name the pages; DeepSeek is in docs/adr/0063); none has been called
-// for real yet.
+// 2026-12-24 (the ADRs name the pages; DeepSeek is in docs/adr/0063). OpenAI, Gemini and
+// DeepSeek have since been called for real (docs/adr/0065); Anthropic and Perplexity have not.
 //
 // There is no SDK: every call is a plain HTTPS request to the engine's fixed host. These are
 // not addresses an admin entered, so the checks for such addresses (security/outbound.ts) do
@@ -459,8 +459,9 @@ const perplexity: GeoEngine = {
 
 /**
  * Google Gemini: the Interactions API with the `google_search` tool. The older
- * generateContent names its sources by redirect links of Google's and does not count the
- * searches, so it is not used. The search takes no country.
+ * generateContent does not count the searches, so it is not used. Both name their sources by
+ * redirect links of Google's, with the site's host in the link's title: the host is read from
+ * there (geo-judge.ts, docs/adr/0065). The search takes no country.
  */
 const gemini: GeoEngine = {
   key: 'gemini',
