@@ -35,7 +35,7 @@ pnpm add @bluepax/cms-client
 ```
 
 包的版本号与 CMS 一致：安装与你运行的 CMS 相同的版本（`GET /api/health` 会返回版本号），如
-`pnpm add @bluepax/cms-client@1.0.0`。npm 与 Yarn 用法相同（`npm install @bluepax/cms-client`）。它会带上同一版本的
+`pnpm add @bluepax/cms-client@1.1.0`。npm 与 Yarn 用法相同（`npm install @bluepax/cms-client`）。它会带上同一版本的
 `@bluepax/cms-blocks`；只有直接引用那个包时才需要自己安装，版本保持一致。正式版的 dist-tag 是 `latest`；
 有预发布版本时用 `beta`。
 
@@ -97,6 +97,7 @@ CMS 提供数据，前台输出文件（`docs/adr/0023`）：
 - 404 页面用 `reportNotFound({ path, referrer, userAgent })` 上报，或用 `reportEvents` 一次报多个（每次最多 100 个）。
   Token 需要 `events:write` 权限；每个 Token 每分钟最多 120 次 Event API 请求，请合并上报（示例前台每 10 秒发一批）。
   CMS 按路径与日期汇总记入 404 日志，不记 IP。
+- 爬虫访问与 301 命中用同样的方式上报，见下文“爬虫访问与 301 命中”。
 - `/site` 的 `verification` 是搜索引擎的站点验证标签（在 `<head>` 中输出 `<meta name content>`）。
 - `/site` 的 `tracking` 是追踪设置（追踪模块关闭时为 `null`）：`gtmContainerId`（或 `null`）、`headCode` 与
   `bodyCode`（管理员填的自定义代码，原样输出，CMS 不清洗）、`events`（开着的转化事件，如 `im_click`、`phone_click`、

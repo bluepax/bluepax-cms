@@ -15,7 +15,7 @@ export const load: PageServerLoad = async ({ url, fetch, locals }) => {
   if (route.status === 301) {
     const target = redirectTarget(route.location, url.search);
     if (!target) error(404, 'Not found', { code: 'not_found' });
-    // hooks.server.ts reports the hit ("看板 → 技术健康 → 301 命中").
+    // hooks.server.ts reports the hit ("看板 → SEO → 技术健康 → 301 命中").
     locals.redirectHit = true;
     // Entries of the redirect table may lead to another site; SvelteKit needs to be told.
     redirect(301, target, { external: !isLocalPath(target) });

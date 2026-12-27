@@ -280,7 +280,7 @@ SDK 里的 `resolveClientAddress()` 就是 CMS 自己用的那条规则。
   本机与内网地址，连接只用检查过的地址。看板的数据源只连各家固定的地址（见“看板”）。
 - **CMS 域名整体不收录**（`noindex`），包括媒体文件；公开页面只在前台。
 
-漏洞请按 [SECURITY.md](../SECURITY.md) 报告。
+漏洞请按[安全政策](../SECURITY.zh-CN.md)报告。
 
 ## 技术栈
 
@@ -301,4 +301,4 @@ SDK 里的 `resolveClientAddress()` 就是 CMS 自己用的那条规则。
   末尾的附录。
 - [前台接入指南](frontend-integration.zh-CN.md)与 [`examples/minimal-site`](../examples/minimal-site/README.zh-CN.md)。
 - [部署说明](../deploy/README.zh-CN.md)：网关、升级、备份与恢复、R2、邮件、询盘、看板的数据源。
-- [贡献指南](../CONTRIBUTING.md)（英文）：开发环境、分支与提交规范。
+- [贡献指南](../CONTRIBUTING.zh-CN.md)：开发环境、分支与提交规范。

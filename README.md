@@ -27,10 +27,11 @@ typed SDK.
 - SEO data for the frontend: `seo` objects with JSON-LD, sitemaps, robots.txt, llms.txt, RSS,
   automatic 301s and 410s, a 404 log; site search built on PostgreSQL.
 - Webhooks that name the affected frontend paths, so a frontend refreshes exactly those.
-- Optional insights dashboards (from 1.1) in three tabs, SEO, GEO and technical health: content
-  audit, search performance and index status from Search Console, traffic and conversions from
-  GA4, AI crawler visits, AI referral traffic, and citation monitoring in AI search. The data is
-  synced to the instance once a day; the dashboards read local data only.
+- Optional insights dashboards (from 1.1) in two tabs, SEO and GEO (administrators also have a
+  settings tab): content audit, technical health, search performance and index status from Search
+  Console, traffic and conversions from GA4, AI crawler visits, AI referral traffic, and citation
+  monitoring in AI search. The data is synced to the instance once a day; the dashboards read
+  local data only.
 - Local storage by default, with optional Cloudflare R2 mirroring and delivery.
 - Daily database backups, optionally encrypted and copied to a private R2 bucket.
 - SvelteKit + Node.js + PostgreSQL, shipped as one container image with docker compose. No Redis.

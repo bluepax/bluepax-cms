@@ -142,6 +142,24 @@ going back to an older version means restoring the backup taken before the upgra
 On `docker compose stop` the worker stops taking jobs and gives running ones 20 seconds; a job
 still running then (a long backup, say) is stopped and retried later.
 
+### Upgrading from 1.0 to 1.1
+
+The steps above are all it takes: set `BLUEPAX_IMAGE` to the 1.1 image (`ghcr.io/bluepax/bluepax-cms:1.1.0`, for
+example) and run `docker compose up -d`. The backup before the migrations is taken as usual. This is what the
+upgrade does:
+
+- **The dashboards (module `insights`) are off.** An upgrade changes neither the interface nor the permissions; an
+  admin switches the module on under "Settings → Modules" (see "[Insights](#insights)").
+- **At most 20 brand terms of the site.** A longer list under "Settings → Site" keeps its first 20; the terms taken
+  off are written to the audit log ("Users → Audit log"), so you can see what went and choose again.
+- **The AI crawlers blocked in robots moved to the list of crawlers.** The AI crawlers that were ticked as blocked in
+  the robots rules are now the "Blocked in robots" ticks of their rows under "SEO → Crawlers", in the same order; the
+  robots.txt the frontend gets reads the same as before the upgrade.
+- **AI crawler visits and 301 hits need the frontend.** The frontend reports both: it has to move to
+  `@bluepax/cms-client` 1.1 and send the reports (see the
+  [frontend integration guide](../docs/frontend-integration.md)). With a frontend that was not upgraded the CMS works
+  as before; these two places just stay without data.
+
 ### PostgreSQL extensions
 
 The migrations of the catalog module run `CREATE EXTENSION IF NOT EXISTS pg_trgm`: the model
@@ -377,7 +395,7 @@ rua=mailto:<a mailbox you read>` to receive reports without affecting delivery, 
 
 With the inquiries module on (corporate preset, or "Settings → Modules"):
 
-1. Create the form key under "接入与 API" and put it into the frontend's server environment. It is
+1. Create the form key under "Integration & API" and put it into the frontend's server environment. It is
    shown once. There is only one: replacing it stops the old one at once, so change the frontend right
    after.
 2. Business types, custom fields, built-in fields and the limit per visitor are under "Inquiries"
@@ -451,15 +469,17 @@ deleted inquiry is not sent again.
 
 ## Insights
 
-The dashboards (module `insights`, from 1.1) give the admin interface three tabs, SEO, GEO and technical health, and
-three cards on the admin home: a search summary, a conversion summary and the popular posts. The module is optional:
+The dashboards (module `insights`, from 1.1) give the admin interface two tabs, SEO and GEO, with ten panels between
+them (technical health is one of the panels of the SEO tab), a "Settings" tab for admins, and three cards on the admin
+home: a search summary, a conversion summary and the popular posts. The module is optional:
 
 - **An instance installed with 1.1** has it on where the preset says so. **An instance upgraded from 1.0 has it off**:
   an upgrade changes neither the interface nor the permissions. An admin switches it on under "Settings → Modules";
   the first time, the editor role is given the permission to view the dashboards. Their settings stay with admins.
+  What else an upgrade does is under "[Upgrading from 1.0 to 1.1](#upgrading-from-10-to-11)".
 - It works without any outside data source: the content audit, content readiness, technical health, AI crawler visits
   and 301 hits use the instance's own data only. Each of the other panels needs a data source, described in the next
-  three sections; a panel without one says so and the others are not affected.
+  four sections; a panel without one says so and the others are not affected.
 - The dashboards read only what is already in the instance. The worker brings outside data back once a day, and
   opening a dashboard never asks Google or an engine; without a running worker the numbers do not move.
 - Switching the module off stops the menu entry, the cards on the home, the daily syncs and monitoring, and the
@@ -502,15 +522,15 @@ The authorization needs an **OAuth client**, which you create in a Google Cloud 
 charge). The CMS ships no shared client: reading a site's data is a sensitive permission, a shared client would have
 to pass Google's app verification, and every site would share one quota.
 
-**Why not a service account.** The earlier way was a service account whose e-mail address is added as a user in
-Search Console and GA4. Since late April 2026, newly created service accounts often cannot be added in either place
+**Why not a service account.** The other common way to read both is a service account whose e-mail address is added
+as a user in Search Console and GA4. Since late April 2026, newly created service accounts often cannot be added in either place
 — the page says the address cannot be found. Google's product experts confirmed in the help community that the fault
 is on Google's side ([one](https://support.google.com/webmasters/thread/429020059),
 [two](https://support.google.com/webmasters/thread/429294699),
 [three](https://support.google.com/webmasters/thread/440146857)). It appeared to be fixed around June; around
 2026-12-20 a [new thread](https://support.google.com/webmasters/thread/482190528) reported it again, and people still
 reported failures on 2026-12-26. We found no official statement by Google and cannot tell when it will be fixed, so
-the CMS uses the authorization of an account instead and no longer supports service accounts.
+the CMS uses the authorization of an account and does not support service accounts.
 
 ### Preparation in Google Cloud (about fifteen minutes)
 
@@ -598,8 +618,9 @@ Preparation:
 2. The Google account that authorizes is a user of the site's property in
    [Search Console](https://search.google.com/search-console) ("Settings → Users and permissions" lists it; owner,
    "Full" or "Restricted" all do). Only an owner of the property can add users, see
-   [Managing owners, users, and permissions](https://support.google.com/webmasters/answer/7687615). Google's
-   documentation does not say whether "Restricted" is enough to read the index status. If the connection test passes
+   [Managing owners, users, and permissions](https://support.google.com/webmasters/answer/7687615). "Restricted" was
+   not tried for real, and Google's documentation does not say whether it is enough to read the index status. If the
+   connection test passes
    and the indexing panel stays empty, change the permission to "Full" and try again.
 
 Then in the CMS (Insights → Settings, admins only):
@@ -613,8 +634,8 @@ Then in the CMS (Insights → Settings, admins only):
 After that:
 
 - The worker syncs once a day (05:15 UTC); "Sync now" on the settings page does it at once. Google's data is usually
-  2–3 days behind, and the CMS takes final data only, so the panels show the numbers Search Console itself shows a
-  few days later. What was brought back is kept for 16 months.
+  2–3 days behind, and the CMS takes final data only, so the panels show nearly the numbers Search Console itself
+  shows a few days later (they can differ by one or two). What was brought back is kept for 16 months.
 - The index status is checked for the addresses the sitemap lists, at most 200 a day, in turn; a site with many
   addresses takes several days for one round. The frontend's address has to be within the chosen property, or there
   is search data and the state of the sitemaps but no index status.
@@ -644,7 +665,8 @@ Preparation, on Google's side:
    the event; this needs the Editor role or above): an inquiry sent, a click on the chat button, and so on. The
    panel counts exactly these.
 
-These places were checked for real on 2026-12-27; Google's pages change, and where they differ its own documentation decides:
+Of these places only that of the property ID was checked for real on 2026-12-27; the rest follows Google's
+documentation. Google's pages change, and where they differ its own documentation decides:
 [Add, edit, and delete users](https://support.google.com/analytics/answer/9305788),
 [key events](https://support.google.com/analytics/answer/13128484) and the
 [Data API quickstart](https://developers.google.com/analytics/devguides/reporting/data/v1/quickstart).
@@ -693,16 +715,16 @@ Preparation (at each engine you want to use):
 | DeepSeek      | [platform.deepseek.com](https://platform.deepseek.com/)                      | The account needs credit; keep the built-in model `deepseek-flash` (the only one that searches) |
 
 OpenAI, Google Gemini and DeepSeek were connected for real on 2026-12-27: top up the account first (US$5 each is enough to try it), then create a key — nothing else had to be enabled; Anthropic and Perplexity were not tried. Where a provider's key page is and how it bills may change; where it differs, its own documentation decides. These keys
-have nothing to do with the Google account authorization, and they are separate from the "AI providers"
-used for writing and translation. Make a key of its own for monitoring and give it a spending limit at the
+have nothing to do with the Google account authorization, nor with the AI providers of the later `ai` module
+(for writing and translation). Make a key of its own for monitoring and give it a spending limit at the
 engine.
 
 Then in the CMS (Insights → Settings, admins only):
 
 1. Under "Monitoring engines", open the engine, paste the key and save. Leave the model and the prices empty
    to use the built-in values (shown in grey in the fields).
-2. Press "Test". The test lists the engine's models and costs nothing; the engine is asked only once it has
-   passed.
+2. Press the engine's own test button ("Test OpenAI" and the like). The test lists the engine's models and
+   costs nothing; the engine is asked only once it has passed.
 3. Under "Citation monitoring", pick the frequency (weekly, every two weeks, monthly), enter the **monthly
    cost limit** in US dollars and save. Without a limit monitoring does not run.
 4. To count competitors, enter the competitor terms in the same card (one per line, at most 20). The brand
@@ -722,7 +744,8 @@ After that:
   the settings page (Perplexity reports the cost of each call, which is used as it is). DeepSeek does not
   bill its web searches; what they find counts as input tokens. Its prices depend on the hour: the built-in
   ones are the peak-hour prices (Monday to Friday, 01:00–04:00 and 06:00–10:00 UTC), and other hours cost
-  half, so the estimate tends to be high, not low. Models and prices
+  half, so the estimate is never too low: a scheduled run on a working day falls into the peak hours and the estimate
+  is close, while at weekends, or for a manual run outside the peak hours, it is about twice the real cost. Models and prices
   change; the built-in model names and prices are those found on 2026-12-24, so check them against each
   engine's price list and correct them on the settings page. **The engines' invoices are what counts**, and
   they may differ from the estimate.
@@ -737,10 +760,14 @@ After that:
   reported. A rate limit or an outage is tried once more after 5 seconds; after a rejected key, an empty
   balance or an unknown model the engine is left alone for the rest of the run. A run is never repeated
   automatically, so nothing is paid twice.
-- A rough budget: with the built-in models a question costs less than US$0.01 at DeepSeek, about US$0.01 at
-  OpenAI and about US$0.04 at Google Gemini (which usually searches three times for one question and bills
-  each search). These three were measured against the real APIs on 2026-12-27; Anthropic and Perplexity were
-  not, and by their price lists should be close to OpenAI. Twenty questions, OpenAI plus Gemini plus
+- A rough budget: with the built-in models the estimate for a question is less than US$0.01 at DeepSeek, about
+  US$0.01 at OpenAI and about US$0.04 at Google Gemini. These three figures are estimates computed on 2026-12-27 from
+  the usage the real APIs reported and the built-in prices, not invoices. Against the invoices: OpenAI billed about
+  what was estimated; DeepSeek billed about half the estimate (the built-in prices are the peak-hour ones); the
+  Gemini estimate prices every search (it usually searches three times for one question), while Google's usage page
+  appears to count requests with search, in which case the real cost may be only about a third of it — its invoice
+  had not arrived when the acceptance ended and was not checked. Anthropic and Perplexity were not tried, and by
+  their price lists should be close to OpenAI. Twenty questions, OpenAI plus Gemini plus
   DeepSeek, once a week come to about US$5 a month; a limit of US$15 is a sensible start. The invoices are
   what counts.
 - The server of the CMS has to reach port 443 of the engines you use: `api.openai.com`, `api.anthropic.com`,

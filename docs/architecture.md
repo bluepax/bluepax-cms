@@ -109,23 +109,23 @@ an instance config file (ADR [0006](adr/0006-instance-config-and-setup.md)).
 Every background task is a pg-boss job, and the queues live in PostgreSQL
 (`packages/jobs/src/queues.ts`):
 
-| Queue             | What it does                                                                      |
-| ----------------- | --------------------------------------------------------------------------------- |
-| `publish`         | Scheduled publishing                                                              |
-| `webhook`         | Webhook deliveries to the frontend                                                |
-| `inquiry-webhook` | Pushes new inquiries to Feishu, DingTalk, WeCom, Slack or a generic JSON address  |
-| `mail`            | Sends mail (password resets, inquiry notices, …)                                  |
-| `image`           | Derived images (AVIF and WebP in several widths, the OG image, site icons)        |
-| `mirror`          | Syncs media objects to R2 (uploads, header rewrites, deletions)                   |
-| `verify`          | Full verification of local storage against R2                                     |
-| `origin-check`    | Origin check: reads frontend pages and checks the media addresses in them         |
-| `content-scan`    | Scans the live content for the insights dashboards (content audit and readiness)  |
-| `gsc-sync`        | Daily sync of Google Search Console for the search panels of the dashboards       |
-| `ga4-sync`        | Daily sync of Google Analytics 4 for the traffic and AI referral panels           |
-| `geo-monitor`     | Citation monitoring: asks the question library of each monitoring engine when due |
-| `backup`          | Daily and manual database backups                                                 |
-| `offsite`         | Encrypts the daily backups and syncs them to the off-site R2 bucket               |
-| `cleanup`         | Daily clean-up of logs past their retention                                       |
+| Queue             | What it does                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| `publish`         | Scheduled publishing                                                                    |
+| `webhook`         | Webhook deliveries to the frontend                                                      |
+| `inquiry-webhook` | Pushes new inquiries to Feishu, DingTalk, WeCom, Slack or a generic JSON address        |
+| `mail`            | Sends mail (password resets, inquiry notices, …)                                        |
+| `image`           | Derived images (AVIF and WebP in several widths, the OG image, site icons)              |
+| `mirror`          | Syncs media objects to R2 (uploads, header rewrites, deletions)                         |
+| `verify`          | Full verification of local storage against R2                                           |
+| `origin-check`    | Origin check: reads frontend pages and checks the media addresses in them               |
+| `content-scan`    | Scans the live content for the insights dashboards (content audit and readiness)        |
+| `gsc-sync`        | Daily sync of Google Search Console for the search panels of the dashboards             |
+| `ga4-sync`        | Daily sync of Google Analytics 4 for the traffic and AI referral panels                 |
+| `geo-monitor`     | Citation monitoring: puts the question library to each monitoring engine when it is due |
+| `backup`          | Daily and manual database backups                                                       |
+| `offsite`         | Encrypts the daily backups and syncs them to the off-site R2 bucket                     |
+| `cleanup`         | Daily clean-up of logs past their retention                                             |
 
 Failed jobs are retried with exponential backoff; each queue has its own limits. The worker also
 reads Cloudflare's address ranges from Cloudflare's official endpoint once a day (see "The
@@ -286,14 +286,14 @@ page reads the local database only**. The worker brings external data in on a sc
 provider cannot be reached, the panels keep showing what was brought back and the system status
 warns under "data source sync" (ADR [0055](adr/0055-insights-base.md)).
 
-| Data                                         | Where it comes from                                                                                                    | Where it is kept (tables of `insights`)                       |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Content audit, content readiness             | The worker scans the live content once a day (3:00 in the site's time zone), or on request                             | `content_scans`, `content_issues`                             |
-| Top 404s, recent publications                | The 404 log and the revisions that already exist                                                                       | Core tables, nothing extra                                    |
-| AI crawler visits, 301 hits                  | The frontend reports them through the Event API (`crawler_visit`, `redirect_hit`)                                      | `crawler_hits_daily`, `crawler_visits`, `redirect_hits_daily` |
-| Search performance, opportunities, indexing  | Fetched daily from Google Search Console (an authorized Google account, read only)                                     | `gsc_*`                                                       |
-| Traffic and conversions, AI referral traffic | Fetched daily from Google Analytics 4 (the same authorization, read only)                                              | `ga4_*`                                                       |
-| Citation monitoring                          | A question library is put to the monitoring engines (with web search) at the set frequency, under a monthly cost limit | `geo_prompts`, `geo_runs`, `geo_results`, `geo_spend`         |
+| Data                                         | Where it comes from                                                                                                      | Where it is kept (tables of `insights`)                       |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| Content audit, content readiness             | The worker scans the live content once a day (3:00 in the site's time zone), or on request                               | `content_scans`, `content_issues`                             |
+| Top 404s, recent publications                | The 404 log and the revisions that already exist                                                                         | Core tables, nothing extra                                    |
+| AI crawler visits, 301 hits                  | The frontend reports them through the Event API (`crawler_visit`, `redirect_hit`); the CMS verifies where they come from | `crawler_hits_daily`, `crawler_visits`, `redirect_hits_daily` |
+| Search performance, opportunities, indexing  | Fetched daily from Google Search Console (an authorized Google account, read only)                                       | `gsc_*`                                                       |
+| Traffic and conversions, AI referral traffic | Fetched daily from Google Analytics 4 (the same authorization, read only)                                                | `ga4_*`                                                       |
+| Citation monitoring                          | A question library is put to the monitoring engines (with web search) at the set frequency, under a monthly cost limit   | `geo_prompts`, `geo_runs`, `geo_results`, `geo_spend`         |
 
 - **Recognising and verifying crawlers.** The list of crawlers belongs to the core `seo` module
   (it is the list robots.txt uses). The frontend recognises User-Agents with the SDK and reports

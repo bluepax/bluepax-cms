@@ -318,7 +318,7 @@ declare function escapeHtml(text: string): string;
 
 > 示例前台：`src/lib/components/Seo.svelte`。
 
-## 7. sitemap、robots.txt、llms.txt、RSS 与 404
+## 7. sitemap、robots.txt、llms.txt、RSS、404、爬虫访问与 301 命中
 
 这些文件的**数据**由 CMS 给，**文件**由前台在自己的域名上提供：
 
