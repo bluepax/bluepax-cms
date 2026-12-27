@@ -72,5 +72,6 @@
 | [0061](0061-insights-cards-and-docs.md)               | 仪表盘上的看板卡片、配置导出里的看板与 1.1 的文档收尾                      | 已采纳            |
 | [0062](0062-v1-1-review-fixes.md)                     | 1.1 独立审查的修复                                                         | 已采纳            |
 | [0063](0063-deepseek-engine.md)                       | 引用监测的第五个引擎：DeepSeek                                             | 已采纳            |
-| [0064](0064-google-account-authorization.md)          | Google 数据源改用 Google 账号授权（OAuth 2.0），不再用服务账号             | 已采纳            |
+| [0064](0064-google-account-authorization.md)          | Google 数据源改用 Google 账号授权（OAuth 2.0）                             | 已采纳            |
 | [0065](0065-v1-1-real-acceptance.md)                  | 1.1 在真实服务上的验收：三处修正与没有验的                                 | 已采纳            |
+| [0066](0066-v1-1-docs-audit.md)                       | 1.1.0 发布前的文档总核对                                                   | 已采纳            |
