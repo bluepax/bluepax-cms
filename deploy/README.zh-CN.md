@@ -122,7 +122,7 @@ CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓�
 
 ### 从 1.0 升到 1.1
 
-照上面的步骤升级即可：把 `BLUEPAX_IMAGE` 改成 1.1 的镜像（例如 `ghcr.io/bluepax/bluepax-cms:1.1.0`），执行
+照上面的步骤升级即可：把 `BLUEPAX_IMAGE` 改成 1.1 的镜像（例如 `ghcr.io/bluepax/bluepax-cms:1.1.1`），执行
 `docker compose up -d`。迁移前的自动备份照常。升级时有这几件事会发生：
 
 - **看板（`insights` 模块）是关闭的。** 升级不改变原来的界面与权限；要用时由管理员在“设置 → 模块”里开启（见
@@ -134,6 +134,8 @@ CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓�
 - **AI 爬虫访问与 301 命中要前台配合才有数。** 这两处的数字由前台上报：前台要把 `@bluepax/cms-client` 升到 1.1 并
   接上上报（见[前台接入指南](../docs/frontend-integration.zh-CN.md)）。前台没升级时 CMS 照常工作，只是这两处
   没有数据。
+
+从 1.1.0 升到 1.1.1 只需换镜像：没有数据库迁移，也没有要手工做的事。
 
 ### PostgreSQL 扩展
 
