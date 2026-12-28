@@ -1136,9 +1136,22 @@ Add the line `COMPOSE_FILE=docker-compose.yml:docker-compose.worker.yml` to `.en
 `docker compose up -d`. The worker is not on the gateway's network; `docker compose logs worker`
 shows its log. When you restore a backup in place, stop both: `docker compose stop cms worker`.
 
-Limits that count per process are kept by each `web` container on its own: with several `web`
-containers the Management API's search runs at most 2 searches at once in each of them, not 2
-for the whole instance. The limits per token and per minute are not affected.
+**Run only one container with the `web` role.** Several `web` containers can technically run at
+the same time, as they share the database and the volumes. It is not recommended, and this guide
+has no steps for it:
+
+- Rate limits and concurrency limits are counted in the memory of each process, so the limit of
+  the whole instance becomes up to the configured one times the number of `web` containers. This
+  holds for logins, password resets, the Delivery API, the Management API (its 2 searches at once
+  included), the Event API and inquiry submissions. Account lockout is stored in the database and
+  is not affected.
+- The gateway has to be set up to spread requests over the containers; the example in
+  `deploy/gateway/` forwards to one.
+- Several `web` containers running together have not been through an acceptance test.
+
+Under more load, first move the worker into its own container, then raise
+`BLUEPAX_IMAGE_CONCURRENCY`. The `worker` role may have several containers: each job is taken by
+only one of them.
 
 The worker makes the derived images of uploads in the background: AVIF and WebP about 480, 960
 and 1600 pixels wide, the 1200×630 OG image and the site icons. Until they are ready the admin
