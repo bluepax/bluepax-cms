@@ -1,6 +1,5 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -8,6 +7,7 @@
   import { Label } from '#lib/components/ui/label/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
   import { errorText, formatDate, selectClass } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
@@ -15,10 +15,9 @@
   const user = $derived(data.user);
 
   const notice = $derived.by(() => {
-    if (form?.error) return { error: true, text: errorText(form.error) };
-    const saved = form && 'saved' in form ? form.saved : data.created ? 'users.create' : null;
+    if (form?.error) return { error: true, text: errorText(form.error) ?? '' };
+    const saved = form && 'saved' in form ? form.saved : null;
     const texts: Record<string, string> = {
-      'users.create': m.users_created(),
       'users.update': m.saved(),
       'users.disable': m.users_disabled_done(),
       'users.enable': m.users_enabled_done(),
@@ -27,6 +26,12 @@
     };
     return saved && texts[saved] ? { error: false, text: texts[saved] } : null;
   });
+
+  resultToast(
+    () => form,
+    () => notice,
+  );
+  arrivalToast(() => (data.created && !form ? { error: false, text: m.users_created() } : null));
 </script>
 
 <svelte:head>
@@ -39,12 +44,6 @@
   {#if user.disabledAt}<Badge variant="secondary">{m.users_disabled()}</Badge>{/if}
   {#if user.locked}<Badge variant="destructive">{m.users_locked()}</Badge>{/if}
 </div>
-
-{#if notice}
-  <Alert.Root variant={notice.error ? 'destructive' : 'default'} class="mb-6 max-w-2xl">
-    <Alert.Description>{notice.text}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <div class="grid max-w-2xl gap-6">
   <Card.Root>

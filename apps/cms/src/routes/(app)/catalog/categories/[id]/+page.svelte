@@ -1,10 +1,10 @@
 <script lang="ts">
   import CatalogUses from '#lib/components/catalog-uses.svelte';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { labelIn } from '#lib/posts.ts';
   import CatalogNav from '../../catalog-nav.svelte';
   import { categoryErrorText, typeName, type CategoryFormResult } from '../text.ts';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import type { PageProps } from './$types';
   import CategoryForm from './category-form.svelte';
 
@@ -25,6 +25,18 @@
     data.category.translations.find((t) => t.locale === primary)?.slug ??
       data.category.translations[0]?.slug ??
       '',
+  );
+
+  resultToast(
+    () => form,
+    () => {
+      if (result?.error) {
+        return { error: true, text: categoryErrorText(result.error, result.details) };
+      }
+      return result?.saved === 'save'
+        ? { error: false, text: result.created ? m.posts_translation_added() : m.saved() }
+        : null;
+    },
   );
 </script>
 
@@ -74,18 +86,6 @@
     </a>
   {/each}
 </nav>
-
-{#if result?.error}
-  <Alert.Root variant="destructive" class="mb-6" role="alert">
-    <Alert.Title>{categoryErrorText(result.error, result.details)}</Alert.Title>
-  </Alert.Root>
-{:else if result?.saved === 'save'}
-  <Alert.Root class="mb-6" role="status">
-    <Alert.Description>
-      {result.created ? m.posts_translation_added() : m.saved()}
-    </Alert.Description>
-  </Alert.Root>
-{/if}
 
 <CatalogUses uses={data.uses} />
 

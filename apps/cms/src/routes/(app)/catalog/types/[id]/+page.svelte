@@ -47,7 +47,9 @@
   manage={data.catalogNav.manage}
 />
 <Notice
-  form={confirmation ? null : (form ?? (data.created ? { saved: 'create' } : null))}
+  {form}
+  silent={confirmation !== null}
+  arrived={data.created && 'create'}
   texts={{ create: m.catalog_types_created() }}
   errorText={(code) => definitionError(code, form)}
 />

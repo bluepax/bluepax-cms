@@ -6,6 +6,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { getLocale } from '#lib/paraglide/runtime.js';
   import { AI_ASSISTANTS } from '#lib/insights.ts';
+  import { arrivalToast } from '#lib/toasts.svelte.ts';
   import { failedFields, keepValues, selectClass, textareaClass } from '#lib/ui.ts';
   import Notice from '../../settings/notice.svelte';
   import Ga4Source from './ga4-source.svelte';
@@ -86,19 +87,16 @@
       errors[code.replace(/^callback_/, 'google_')]
     )?.() ?? m.settings_invalid();
   // The callback of the Google authorization comes back with its result in the address.
-  const notice = $derived(
-    form ??
-      (data.googleResult === 'connected'
-        ? { saved: 'google-connected' }
-        : data.googleResult
-          ? { failed: 'google', error: `callback_${data.googleResult}` }
-          : null),
-  );
+  arrivalToast(() => {
+    if (!data.googleResult || form) return null;
+    return data.googleResult === 'connected'
+      ? { error: false, text: m.insights_google_connected() }
+      : { error: true, text: errorText(`callback_${data.googleResult}`) };
+  });
   const badSources = $derived(failedFields(form, 'ai-sources'));
   const texts = $derived({
     'google-client': m.insights_google_client_saved(),
     'google-client-removed': m.insights_google_client_removed(),
-    'google-connected': m.insights_google_connected(),
     'google-disconnected': m.insights_google_disconnected(),
     'gsc-test': m.insights_gsc_test_passed(),
     'gsc-property': m.insights_gsc_property_saved(),
@@ -134,7 +132,7 @@
   <title>{m.insights_tab_settings()} · {m.nav_insights()} · {m.app_name()}</title>
 </svelte:head>
 
-<Notice form={notice} {texts} {errorText} />
+<Notice {form} {texts} {errorText} />
 
 <div class="grid max-w-3xl grid-cols-1 gap-6">
   <form method="POST" action="?/save" {@attach enhance(keepValues)}>

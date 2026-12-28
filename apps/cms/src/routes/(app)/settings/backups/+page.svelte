@@ -17,6 +17,7 @@
   import * as Table from '#lib/components/ui/table/index.js';
   import { formatBytes } from '#lib/media.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDateIn, keepValues } from '#lib/ui.ts';
   import Offsite from './offsite.svelte';
   import type { PageProps } from './$types';
@@ -97,21 +98,16 @@
   function confirmSwitchOff(event: MouseEvent) {
     if (!confirm(m.backups_switch_off_confirm())) event.preventDefault();
   }
+
+  resultToast(
+    () => form,
+    () => notice,
+  );
 </script>
 
 <svelte:head>
   <title>{m.settings_backups()} · {m.app_name()}</title>
 </svelte:head>
-
-{#if notice}
-  <Alert.Root
-    variant={notice.error ? 'destructive' : 'default'}
-    class="mb-6 max-w-4xl"
-    role="status"
-  >
-    <Alert.Description>{notice.text}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <div class="grid max-w-4xl gap-6">
   <Card.Root>

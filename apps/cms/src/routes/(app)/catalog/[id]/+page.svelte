@@ -5,13 +5,13 @@
   import ScheduleMark from '#lib/components/schedule-mark.svelte';
   import TranslationFields from '#lib/components/translation-fields.svelte';
   import CatalogUses from '#lib/components/catalog-uses.svelte';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { failedIn, statusClass, statusText } from '#lib/pages.ts';
   import { scheduleTime } from '#lib/schedules.ts';
+  import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
   import { keepValues, selectClass } from '#lib/ui.ts';
   import ItemEditor from './item-editor.svelte';
   import type { PageProps } from './$types';
@@ -45,6 +45,22 @@
   /** A save that went into the working copy says that the live version did not change. */
   const savedMessage = (saved: string) =>
     saved === 'save' && result?.workingCopy ? m.pages_saved_copy() : savedText[saved]!();
+
+  resultToast(
+    () => form,
+    () => {
+      if (result?.error) {
+        return { error: true, text: catalogErrorText(result.error, result.details) };
+      }
+      return result?.saved && savedText[result.saved]
+        ? { error: false, text: savedMessage(result.saved) }
+        : null;
+    },
+  );
+  arrivalToast(() => {
+    if (data.rolledBack) return { error: false, text: m.revisions_rolled_back() };
+    return data.copied ? { error: false, text: m.catalog_item_copied() } : null;
+  });
 </script>
 
 <svelte:head>
@@ -91,24 +107,6 @@
     </a>
   {/each}
 </nav>
-
-{#if result?.error}
-  <Alert.Root variant="destructive" class="mb-6" role="alert">
-    <Alert.Title>{catalogErrorText(result.error, result.details)}</Alert.Title>
-  </Alert.Root>
-{:else if result?.saved && savedText[result.saved]}
-  <Alert.Root class="mb-6" role="status">
-    <Alert.Description>{savedMessage(result.saved)}</Alert.Description>
-  </Alert.Root>
-{:else if data.rolledBack}
-  <Alert.Root class="mb-6" role="status">
-    <Alert.Description>{m.revisions_rolled_back()}</Alert.Description>
-  </Alert.Root>
-{:else if data.copied}
-  <Alert.Root class="mb-6" role="status">
-    <Alert.Description>{m.catalog_item_copied()}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <CatalogUses uses={data.uses} />
 

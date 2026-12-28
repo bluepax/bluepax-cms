@@ -9,6 +9,7 @@
     type RouteTemplates,
   } from '@bluepax/presets/routes';
   import { enhance } from '$app/forms';
+  import ResultDetails from '#lib/components/result-details.svelte';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -145,6 +146,18 @@
     result?.reason === 'catalog_type_key' ? (result.details?.keys ?? []) : [],
   );
 
+  /** Why slugs or segments were refused; the page lists what they collide with. */
+  const refusal = $derived.by(() => {
+    const forRoutes = result?.failed === 'routes';
+    if (inUse.length > 0) {
+      return forRoutes ? m.settings_routes_slug_in_use() : m.settings_frontend_slug_in_use();
+    }
+    if (typeKeys.length > 0) {
+      return forRoutes ? m.settings_routes_type_key() : m.settings_frontend_type_key();
+    }
+    return null;
+  });
+
   /** Published addresses the change moves; the admin confirms their number. */
   // Raw: compared by identity with `form`, which a deep $state proxy would never equal.
   let dismissed = $state.raw<unknown>(null);
@@ -163,41 +176,33 @@
   <title>{m.settings_frontend()} · {m.app_name()}</title>
 </svelte:head>
 
-{#if result?.reason !== 'confirm_required'}
-  <Notice {form} texts={{ routes: m.settings_routes_saved() }} />
-{/if}
+<Notice
+  {form}
+  silent={result?.reason === 'confirm_required'}
+  texts={{ routes: m.settings_routes_saved() }}
+  reasonText={() => refusal ?? undefined}
+  details={refusal !== null}
+/>
 
 {#if inUse.length > 0}
-  <Alert.Root variant="destructive" class="mb-6 max-w-3xl" role="alert">
-    <Alert.Title>
-      {result?.failed === 'routes'
-        ? m.settings_routes_slug_in_use()
-        : m.settings_frontend_slug_in_use()}
-    </Alert.Title>
-    <Alert.Description>
-      <ul class="list-disc ps-5">
-        {#each inUse as item (item.key)}
-          <li>
-            <a href="{item.href}?locale={encodeURIComponent(item.locale)}" class="underline">
-              {item.title}
-            </a>
-            <span class="font-mono text-xs">· {item.locale} · {item.slug}</span>
-          </li>
-        {/each}
-      </ul>
-    </Alert.Description>
-  </Alert.Root>
+  <ResultDetails title={refusal ?? ''} class="mb-6 max-w-3xl">
+    <ul class="list-disc ps-5">
+      {#each inUse as item (item.key)}
+        <li>
+          <a href="{item.href}?locale={encodeURIComponent(item.locale)}" class="underline">
+            {item.title}
+          </a>
+          <span class="font-mono text-xs">· {item.locale} · {item.slug}</span>
+        </li>
+      {/each}
+    </ul>
+  </ResultDetails>
 {/if}
 
 {#if typeKeys.length > 0}
-  <Alert.Root variant="destructive" class="mb-6 max-w-3xl" role="alert">
-    <Alert.Title>
-      {result?.failed === 'routes' ? m.settings_routes_type_key() : m.settings_frontend_type_key()}
-    </Alert.Title>
-    <Alert.Description>
-      <p class="font-mono text-xs" dir="ltr">{typeKeys.join(', ')}</p>
-    </Alert.Description>
-  </Alert.Root>
+  <ResultDetails title={refusal ?? ''} class="mb-6 max-w-3xl">
+    <p class="font-mono text-xs" dir="ltr">{typeKeys.join(', ')}</p>
+  </ResultDetails>
 {/if}
 
 <div class="grid max-w-3xl gap-6">

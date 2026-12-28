@@ -13,6 +13,7 @@ import {
 import { siteSchema } from '../packages/cms-client/src/contract.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
+import { expectToast } from './toast.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -122,7 +123,8 @@ test('the admin adds a push address and tests it', async ({ page }) => {
   await expect(page.locator('input[name=allowPrivate]')).toHaveCount(0);
   await page.locator('#url').fill(`${receiverUrl}`);
   await page.getByRole('button', { name: 'Add address' }).click();
-  await expect(page.getByRole('status')).toHaveText(
+  await expectToast(
+    page,
     "This is not an official bot address of that platform; copy the full webhook address from the bot's settings.",
   );
 
@@ -140,7 +142,7 @@ test('the admin adds a push address and tests it', async ({ page }) => {
   await expect(page.locator('main')).not.toContainText('/hooks/inquiries');
 
   await page.getByRole('button', { name: 'Send test message' }).click();
-  await expect(page.locator('[data-test]')).toHaveText('The test message was delivered.');
+  await expectToast(page, 'The test message was delivered.');
   const [test] = await pushes('webhook.test');
   expect(
     await verifyWebhook({ headers: test!.headers as never, body: test!.body }, { secret }),
@@ -192,7 +194,7 @@ test('a refused push is flagged and sent again', async ({ page }) => {
 
   status = 204;
   await failed.getByRole('button', { name: 'Resend' }).click();
-  await expect(page.getByRole('status')).toHaveText('Queued to be sent again.');
+  await expectToast(page, 'Queued to be sent again.');
   await expect
     .poll(() => received.filter((r) => r.body.includes('Quinn Refused')).length, {
       timeout: 20_000,

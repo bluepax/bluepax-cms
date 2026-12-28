@@ -1,15 +1,19 @@
 <script lang="ts">
   import { page } from '$app/state';
   import PlusIcon from '@lucide/svelte/icons/plus';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { buttonVariants } from '#lib/components/ui/button/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { labelIn } from '#lib/posts.ts';
   import PostsNav from '../posts-nav.svelte';
+  import { arrivalToast } from '#lib/toasts.svelte.ts';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
+
+  arrivalToast(() =>
+    page.url.searchParams.has('deleted') ? { error: false, text: m.posts_author_deleted() } : null,
+  );
 </script>
 
 <svelte:head>
@@ -24,12 +28,6 @@
   </a>
 </div>
 <PostsNav current="/posts/authors" />
-
-{#if page.url.searchParams.has('deleted')}
-  <Alert.Root class="mb-4 max-w-3xl" role="status">
-    <Alert.Description>{m.posts_author_deleted()}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <p class="text-muted-foreground mb-4 text-sm">{m.posts_authors_intro()}</p>
 

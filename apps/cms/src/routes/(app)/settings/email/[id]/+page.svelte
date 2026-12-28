@@ -1,6 +1,5 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -11,6 +10,7 @@
     mailStateVariant,
   } from '#lib/mail-labels.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { formatDate } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
@@ -25,6 +25,11 @@
     inquiry_gone: m.mail_resend_inquiry_gone,
   };
   const refusal = $derived(form?.reason ? refusals[form.reason]?.() : undefined);
+
+  resultToast(
+    () => form,
+    () => (refusal ? { error: true, text: refusal } : null),
+  );
 </script>
 
 <svelte:head>
@@ -38,12 +43,6 @@
   {m.mail_log_title()}
   <Badge variant={mailStateVariant(mail.state)}>{mailStateLabel(mail.state)}</Badge>
 </h2>
-
-{#if refusal}
-  <Alert.Root variant="destructive" class="mb-6 max-w-3xl" role="status">
-    <Alert.Description>{refusal}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <Card.Root class="max-w-3xl">
   <Card.Content class="grid gap-4">

@@ -37,7 +37,8 @@
   manage={data.catalogNav.manage}
 />
 <Notice
-  form={form ?? (data.created ? { saved: 'create' } : null)}
+  {form}
+  arrived={data.created && 'create'}
   texts={{
     create: m.catalog_specs_created(),
     optionAdd: m.catalog_specs_option_added(),

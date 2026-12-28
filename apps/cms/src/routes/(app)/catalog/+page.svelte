@@ -2,7 +2,6 @@
   import { page } from '$app/state';
   import PlusIcon from '@lucide/svelte/icons/plus';
   import ScheduleMark from '#lib/components/schedule-mark.svelte';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
@@ -10,6 +9,7 @@
   import { statusClass, statusText } from '#lib/pages.ts';
   import { labelIn } from '#lib/posts.ts';
   import { scheduleBadge, scheduleClass } from '#lib/schedules.ts';
+  import { arrivalToast } from '#lib/toasts.svelte.ts';
   import { formatDate, selectClass } from '#lib/ui.ts';
   import CatalogNav from './catalog-nav.svelte';
   import { typeName } from './categories/text.ts';
@@ -34,6 +34,10 @@
   };
   /** Items need a category of a catalog type that is switched on. */
   const canCreate = $derived(data.categories.some((c) => c.typeEnabled));
+
+  arrivalToast(() =>
+    page.url.searchParams.has('deleted') ? { error: false, text: m.catalog_items_deleted() } : null,
+  );
 </script>
 
 <svelte:head>
@@ -59,12 +63,6 @@
   categories={data.catalogNav.categories}
   manage={data.catalogNav.manage}
 />
-
-{#if page.url.searchParams.has('deleted')}
-  <Alert.Root class="mb-4 max-w-3xl" role="status">
-    <Alert.Description>{m.catalog_items_deleted()}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 {#if !canCreate}
   <div class="mb-4 grid max-w-3xl gap-2 text-sm">

@@ -64,7 +64,8 @@
 />
 
 <Notice
-  form={form ?? (data.created ? { saved: 'created' } : data.deleted ? { saved: 'deleted' } : null)}
+  {form}
+  arrived={data.created ? 'created' : data.deleted && 'deleted'}
   texts={{ created: m.inquiries_routing_created(), deleted: m.inquiries_routing_deleted() }}
   reasonText={inquiriesReason}
 />

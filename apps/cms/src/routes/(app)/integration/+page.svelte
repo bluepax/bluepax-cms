@@ -8,6 +8,7 @@
   import { Label } from '#lib/components/ui/label/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDate, keepValues } from '#lib/ui.ts';
   import ApiConsole from './api-console.svelte';
   import TokenCard from './token-card.svelte';
@@ -96,6 +97,11 @@
     await navigator.clipboard.writeText(value);
     copied = value;
   }
+
+  resultToast(
+    () => form,
+    () => notice,
+  );
 </script>
 
 <svelte:head>
@@ -104,16 +110,6 @@
 
 <h1 class="mb-2 text-2xl font-semibold">{m.nav_api()}</h1>
 <p class="text-muted-foreground mb-6 max-w-3xl text-sm">{m.api_intro()}</p>
-
-{#if notice}
-  <Alert.Root
-    variant={notice.error ? 'destructive' : 'default'}
-    class="mb-6 max-w-3xl"
-    role="status"
-  >
-    <Alert.Description>{notice.text}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <div class="grid max-w-3xl gap-6">
   <form method="POST" action="?/frontend" {@attach enhance(keepValues)}>

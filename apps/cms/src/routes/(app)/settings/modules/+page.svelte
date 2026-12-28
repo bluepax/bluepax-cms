@@ -6,7 +6,8 @@
   import * as Card from '#lib/components/ui/card/index.js';
   import { blockName } from '#lib/pages.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { keepValues } from '#lib/ui.ts';
+  import { resultToast } from '#lib/toasts.svelte.ts';
+  import { keepValues, reveal } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
@@ -49,38 +50,37 @@
   const saved = $derived(form && 'saved' in form ? form : null);
   const granted = $derived(saved?.granted ?? []);
   const blocksAdded = $derived(saved?.blocksAdded ?? []);
+
+  resultToast(
+    () => form,
+    () => {
+      if (errorText) return { error: true, text: errorText };
+      if (!saved) return null;
+      const lines = [
+        saved.saved === 'blocks'
+          ? m.modules_blocks_saved()
+          : saved.saved === 'blocks_unchanged'
+            ? m.modules_blocks_unchanged()
+            : saved.saved === 'enabled'
+              ? m.modules_enabled_notice()
+              : m.modules_disabled_notice(),
+      ];
+      if (granted.length > 0) lines.push(m.modules_granted({ permissions: granted.join(', ') }));
+      if (blocksAdded.length > 0) {
+        lines.push(m.modules_blocks_added({ blocks: blocksAdded.map(blockName).join(', ') }));
+      }
+      return { error: false, text: lines };
+    },
+  );
 </script>
 
 <svelte:head>
   <title>{m.settings_modules()} · {m.app_name()}</title>
 </svelte:head>
 
-{#if errorText}
-  <Alert.Root variant="destructive" class="mb-6 max-w-3xl" role="status">
-    <Alert.Description>{errorText}</Alert.Description>
-  </Alert.Root>
-{/if}
-{#if saved}
-  <Alert.Root class="mb-6 max-w-3xl" role="status">
-    <Alert.Description>
-      {#if saved.saved === 'blocks'}
-        {m.modules_blocks_saved()}
-      {:else if saved.saved === 'blocks_unchanged'}
-        {m.modules_blocks_unchanged()}
-      {:else}
-        {saved.saved === 'enabled' ? m.modules_enabled_notice() : m.modules_disabled_notice()}
-      {/if}
-      {#if granted.length > 0}
-        {m.modules_granted({ permissions: granted.join(', ') })}
-      {/if}
-      {#if blocksAdded.length > 0}
-        {m.modules_blocks_added({ blocks: blocksAdded.map(blockName).join(', ') })}
-      {/if}
-    </Alert.Description>
-  </Alert.Root>
-{/if}
 {#if question}
-  <Alert.Root class="mb-6 max-w-3xl" role="alert">
+  <!-- The switch may be far below: a question nobody sees is of no use. -->
+  <Alert.Root class="mb-6 max-w-3xl" role="alert" {@attach reveal}>
     <Alert.Title>{m.modules_confirm_title({ module: name(question.module) })}</Alert.Title>
     <Alert.Description>
       <p>{m.modules_confirm_text({ count: question.count })}</p>

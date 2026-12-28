@@ -1,26 +1,22 @@
 <script lang="ts">
   import PlusIcon from '@lucide/svelte/icons/plus';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { buttonVariants } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { arrivalToast } from '#lib/toasts.svelte.ts';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
   const text = (values: Record<string, string>) =>
     values[data.primaryLanguage] ?? Object.values(values)[0] ?? '—';
+
+  arrivalToast(() => (data.deleted ? { error: false, text: m.settings_entity_deleted() } : null));
 </script>
 
 <svelte:head>
   <title>{m.settings_entities()} · {m.app_name()}</title>
 </svelte:head>
-
-{#if data.deleted}
-  <Alert.Root class="mb-6 max-w-3xl" role="status">
-    <Alert.Description>{m.settings_entity_deleted()}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <Card.Root class="max-w-3xl">
   <Card.Header class="flex flex-row items-start justify-between gap-4">

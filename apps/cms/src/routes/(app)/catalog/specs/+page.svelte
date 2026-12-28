@@ -1,6 +1,5 @@
 <script lang="ts">
   import PlusIcon from '@lucide/svelte/icons/plus';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { buttonVariants } from '#lib/components/ui/button/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
@@ -8,6 +7,7 @@
   import CatalogNav from '../catalog-nav.svelte';
   import { nameIn } from '../types/definitions.ts';
   import { specTypeName } from './spec-text.ts';
+  import { arrivalToast } from '#lib/toasts.svelte.ts';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -20,6 +20,8 @@
     ]
       .filter(Boolean)
       .join(' · ') || m.catalog_specs_scope_empty();
+
+  arrivalToast(() => (data.deleted ? { error: false, text: m.catalog_specs_deleted() } : null));
 </script>
 
 <svelte:head>
@@ -32,12 +34,6 @@
   categories={data.catalogNav.categories}
   manage={data.catalogNav.manage}
 />
-
-{#if data.deleted}
-  <Alert.Root class="mb-6 max-w-5xl" role="status">
-    <Alert.Description>{m.catalog_specs_deleted()}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <div class="mb-6 flex max-w-5xl flex-wrap items-start justify-between gap-4">
   <div class="grid gap-1.5">

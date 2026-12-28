@@ -1,9 +1,9 @@
 <script lang="ts">
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { labelIn, postErrorText, type PostFormResult } from '#lib/posts.ts';
   import PostsNav from '../../posts-nav.svelte';
   import AuthorForm from './author-form.svelte';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
@@ -19,6 +19,18 @@
     data.author.translations.find((t) => t.locale === data.primary)?.slug ??
       data.author.translations[0]?.slug ??
       '',
+  );
+
+  resultToast(
+    () => form,
+    () => {
+      if (result?.error) {
+        return { error: true, text: postErrorText(result.error, result.details) };
+      }
+      return result?.saved === 'save'
+        ? { error: false, text: result.created ? m.posts_translation_added() : m.saved() }
+        : null;
+    },
   );
 </script>
 
@@ -65,18 +77,6 @@
     </a>
   {/each}
 </nav>
-
-{#if result?.error}
-  <Alert.Root variant="destructive" class="mb-6" role="alert">
-    <Alert.Title>{postErrorText(result.error, result.details)}</Alert.Title>
-  </Alert.Root>
-{:else if result?.saved === 'save'}
-  <Alert.Root class="mb-6" role="status">
-    <Alert.Description>
-      {result.created ? m.posts_translation_added() : m.saved()}
-    </Alert.Description>
-  </Alert.Root>
-{/if}
 
 {#key `${data.locale}:${new Date(data.author.updatedAt).getTime()}`}
   <AuthorForm
