@@ -2,7 +2,6 @@
   import { enhance } from '$app/forms';
   import { page } from '$app/state';
   import TranslationFields from '#lib/components/translation-fields.svelte';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
@@ -11,6 +10,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { failedIn } from '#lib/pages.ts';
   import { labelIn, postErrorText, type PostFormResult } from '#lib/posts.ts';
+  import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
   import { keepValues, selectClass } from '#lib/ui.ts';
   import PostsNav from './posts-nav.svelte';
 
@@ -41,6 +41,15 @@
   let locale = $state(data.locale);
   const dir = $derived(data.languages.find((l) => l.code === locale)?.dir ?? 'ltr');
   const dirOf = (code: string) => data.languages.find((l) => l.code === code)?.dir ?? 'ltr';
+
+  arrivalToast(() =>
+    page.url.searchParams.has('deleted') ? { error: false, text: m.posts_term_deleted() } : null,
+  );
+  resultToast(
+    () => form,
+    () =>
+      result?.error ? { error: true, text: postErrorText(result.error, result.details) } : null,
+  );
 </script>
 
 <svelte:head>
@@ -49,12 +58,6 @@
 
 <h1 class="mb-4 text-2xl font-semibold">{m.nav_posts()}</h1>
 <PostsNav current={base} />
-
-{#if page.url.searchParams.has('deleted')}
-  <Alert.Root class="mb-4 max-w-3xl" role="status">
-    <Alert.Description>{m.posts_term_deleted()}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
   <div class="grid content-start gap-4">
@@ -146,11 +149,6 @@
         <Card.Description>{m.posts_term_new_hint()}</Card.Description>
       </Card.Header>
       <Card.Content class="grid gap-4">
-        {#if result?.error}
-          <p class="text-destructive text-sm" role="alert">
-            {postErrorText(result.error, result.details)}
-          </p>
-        {/if}
         <div class="grid gap-2">
           <Label for="locale">{m.pages_language()}</Label>
           <select id="locale" name="locale" class={selectClass} bind:value={locale}>

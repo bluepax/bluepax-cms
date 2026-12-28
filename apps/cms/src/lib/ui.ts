@@ -61,3 +61,8 @@ export function failedFields(form: unknown, name: string): (field: string) => bo
   const fields = result?.failed === name ? (result.invalid ?? []) : [];
   return (field) => fields.some((f) => f === field || f.startsWith(`${field}.`));
 }
+
+/** Attachment: scrolls what just appeared into view, unless it is already there. */
+export function reveal(element: Element): void {
+  element.scrollIntoView({ block: 'nearest' });
+}

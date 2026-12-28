@@ -1,6 +1,5 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { inquiriesReason } from '#lib/inquiries.ts';
@@ -26,12 +25,12 @@
 <a href="/inquiries/fields" class="text-muted-foreground mb-4 inline-block text-sm">
   ← {m.inquiries_nav_fields()}
 </a>
-{#if data.created && !form}
-  <Alert.Root class="mb-6 max-w-3xl" role="status">
-    <Alert.Description>{m.inquiries_field_created()}</Alert.Description>
-  </Alert.Root>
-{/if}
-<Notice {form} reasonText={inquiriesReason} />
+<Notice
+  {form}
+  arrived={data.created && 'create'}
+  texts={{ create: m.inquiries_field_created() }}
+  reasonText={inquiriesReason}
+/>
 
 <form method="POST" action="?/update" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>

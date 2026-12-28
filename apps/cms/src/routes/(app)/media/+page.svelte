@@ -9,16 +9,17 @@
   import LoaderIcon from '@lucide/svelte/icons/loader-circle';
   import UploadIcon from '@lucide/svelte/icons/upload';
   import VideoIcon from '@lucide/svelte/icons/video';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { formatBytes, mediaErrorText, watchProcessing } from '#lib/media.ts';
+  import { arrivalToast, getToasts, resultToast } from '#lib/toasts.svelte.ts';
   import { keepValues } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
+  const toasts = getToasts();
 
   interface UploadResult {
     name: string;
@@ -91,6 +92,14 @@
     }
     if (fileInput) fileInput.value = '';
     uploading = null;
+    const failed = results.filter((result) => !result.id).length;
+    const count = results.length - failed;
+    // The list under the button names each file.
+    toasts.show(
+      failed > 0
+        ? { error: true, text: m.media_upload_partly({ failed, count }) }
+        : { error: false, text: m.media_upload_done({ count }) },
+    );
     await invalidateAll();
   }
 
@@ -104,6 +113,19 @@
       ? { form: result.failed, text: mediaErrorText(result.error, result.details) }
       : null;
   });
+
+  resultToast(
+    () => form,
+    () => (formError ? { error: true, text: formError.text } : null),
+  );
+  arrivalToast(() =>
+    data.deleted
+      ? {
+          error: false,
+          text: data.deleted === 'folder' ? m.media_folder_deleted() : m.media_deleted(),
+        }
+      : null,
+  );
 </script>
 
 <svelte:head>
@@ -137,19 +159,6 @@
     </a>
   {/each}
 </nav>
-
-{#if data.deleted}
-  <Alert.Root class="mb-4" role="status">
-    <Alert.Description>
-      {data.deleted === 'folder' ? m.media_folder_deleted() : m.media_deleted()}
-    </Alert.Description>
-  </Alert.Root>
-{/if}
-{#if formError}
-  <Alert.Root variant="destructive" class="mb-4" role="alert">
-    <Alert.Description>{formError.text}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <div class="mb-6 grid gap-4 lg:grid-cols-2">
   <Card.Root>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
   import HouseIcon from '@lucide/svelte/icons/house';
-  import * as Alert from '#lib/components/ui/alert/index.js';
+  import ResultDetails from '#lib/components/result-details.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
@@ -15,6 +15,7 @@
   } from '#lib/pages.ts';
   import ScheduleMark from '#lib/components/schedule-mark.svelte';
   import { scheduleTime } from '#lib/schedules.ts';
+  import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
   import { keepValues, selectClass } from '#lib/ui.ts';
   import RevisionHistory from '#lib/components/revision-history.svelte';
   import TranslationFields from '#lib/components/translation-fields.svelte';
@@ -54,6 +55,29 @@
     saved === 'save' && (result as { workingCopy?: boolean } | null)?.workingCopy
       ? m.pages_saved_copy()
       : savedText[saved]!();
+
+  /** The menu items that keep the page from being deleted or taken offline. */
+  const usedIn = $derived(result?.error === 'in_navigation' ? (result.details?.items ?? []) : []);
+  const failure = $derived(result?.error ? pageErrorText(result.error, result.details) : '');
+
+  resultToast(
+    () => form,
+    () => {
+      if (result?.error) {
+        const blocks =
+          result.error === 'invalid' && result.invalid?.some((f) => f.startsWith('blocks.'));
+        return {
+          error: true,
+          text: blocks ? [failure, m.blocks_invalid_hint()] : failure,
+          details: usedIn.length > 0,
+        };
+      }
+      return result?.saved && savedText[result.saved]
+        ? { error: false, text: savedMessage(result.saved) }
+        : null;
+    },
+  );
+  arrivalToast(() => (data.rolledBack ? { error: false, text: m.revisions_rolled_back() } : null));
 </script>
 
 <svelte:head>
@@ -109,28 +133,13 @@
   {/each}
 </nav>
 
-{#if result?.error}
-  <Alert.Root variant="destructive" class="mb-6" role="alert">
-    <Alert.Title>{pageErrorText(result.error, result.details)}</Alert.Title>
-    {#if result.error === 'in_navigation' && result.details?.items?.length}
-      <Alert.Description>
-        <ul class="list-disc ps-5">
-          {#each result.details.items as item (item)}<li>{item}</li>{/each}
-        </ul>
-        <a href="/settings/navigation" class="underline">{m.settings_navigation()}</a>
-      </Alert.Description>
-    {:else if result.error === 'invalid' && result.invalid?.some((f) => f.startsWith('blocks.'))}
-      <Alert.Description>{m.blocks_invalid_hint()}</Alert.Description>
-    {/if}
-  </Alert.Root>
-{:else if result?.saved && savedText[result.saved]}
-  <Alert.Root class="mb-6" role="status">
-    <Alert.Description>{savedMessage(result.saved)}</Alert.Description>
-  </Alert.Root>
-{:else if data.rolledBack}
-  <Alert.Root class="mb-6" role="status">
-    <Alert.Description>{m.revisions_rolled_back()}</Alert.Description>
-  </Alert.Root>
+{#if usedIn.length > 0}
+  <ResultDetails title={failure} class="mb-6">
+    <ul class="list-disc ps-5">
+      {#each usedIn as item (item)}<li>{item}</li>{/each}
+    </ul>
+    <a href="/settings/navigation" class="underline">{m.settings_navigation()}</a>
+  </ResultDetails>
 {/if}
 
 {#if data.translation}

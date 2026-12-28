@@ -1,7 +1,6 @@
 <script lang="ts">
   import PlusIcon from '@lucide/svelte/icons/plus';
   import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
@@ -26,12 +25,12 @@
   manage={data.catalogNav.manage}
 />
 
-{#if data.deleted && !form}
-  <Alert.Root class="mb-6 max-w-4xl" role="status">
-    <Alert.Description>{m.catalog_brands_deleted()}</Alert.Description>
-  </Alert.Root>
-{/if}
-<Notice {form} errorText={(code) => definitionError(code, form)} />
+<Notice
+  {form}
+  arrived={data.deleted && 'deleted'}
+  texts={{ deleted: m.catalog_brands_deleted() }}
+  errorText={(code) => definitionError(code, form)}
+/>
 
 <div class="mb-6 flex max-w-4xl flex-wrap items-start justify-between gap-4">
   <div class="grid gap-1.5">

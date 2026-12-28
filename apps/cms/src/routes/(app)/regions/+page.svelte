@@ -1,11 +1,11 @@
 <script lang="ts">
   import PlusIcon from '@lucide/svelte/icons/plus';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { buttonVariants } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { localizedName } from '#lib/regions.ts';
+  import { arrivalToast } from '#lib/toasts.svelte.ts';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -14,19 +14,20 @@
     const type = data.relationTypes.find((t) => t.key === key);
     return type ? localizedName(type.label, data.primaryLanguage) : key || '—';
   };
+
+  arrivalToast(() =>
+    data.deleted
+      ? {
+          error: false,
+          text: data.deleted === 'region' ? m.regions_region_deleted() : m.regions_office_deleted(),
+        }
+      : null,
+  );
 </script>
 
 <svelte:head>
   <title>{m.regions_title()} · {m.app_name()}</title>
 </svelte:head>
-
-{#if data.deleted}
-  <Alert.Root class="mb-6 max-w-4xl" role="status">
-    <Alert.Description>
-      {data.deleted === 'region' ? m.regions_region_deleted() : m.regions_office_deleted()}
-    </Alert.Description>
-  </Alert.Root>
-{/if}
 
 <div class="mb-6 flex max-w-4xl flex-wrap items-start justify-between gap-4">
   <div class="grid gap-1.5">

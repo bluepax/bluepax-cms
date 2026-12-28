@@ -1,27 +1,39 @@
 <script lang="ts">
-  import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
+  import { enhance, type SubmitFunction } from '$app/forms';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { errorText, selectClass } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
 
-  const errorFor = (section: string) =>
-    form && 'section' in form && form.section === section ? errorText(form.error) : null;
-  const saved = $derived(form && 'saved' in form ? form.saved : null);
-  // Reload after saving the language so the whole page switches.
-  const reloadAfterProfile =
-    () =>
-    async ({ update }: { update: () => Promise<void> }) => {
-      await update();
-      location.reload();
+  const savedText: Record<string, () => string> = {
+    profile: m.saved,
+    password: m.account_password_changed,
+    totp_on: m.account_totp_enabled,
+    totp_off: m.account_totp_disabled,
+  };
+  resultToast(
+    () => form,
+    () => {
+      if (form && 'error' in form) return { error: true, text: errorText(form.error) ?? '' };
+      const saved = form && 'saved' in form ? savedText[form.saved ?? ''] : undefined;
+      return saved ? { error: false, text: saved() } : null;
+    },
+  );
+  // Reload after changing the language so the whole page switches.
+  const saveProfile: SubmitFunction = ({ formData }) => {
+    const switched = formData.get('locale') !== data.profile.locale;
+    return async ({ update, result }) => {
+      if (switched && result.type === 'success') location.reload();
+      else await update({ reset: false });
     };
+  };
 </script>
 
 <svelte:head>
@@ -37,12 +49,7 @@
       <Card.Description>{data.profile.email}</Card.Description>
     </Card.Header>
     <Card.Content>
-      <form
-        method="POST"
-        action="?/profile"
-        {@attach enhance(reloadAfterProfile)}
-        class="grid gap-4"
-      >
+      <form method="POST" action="?/profile" {@attach enhance(saveProfile)} class="grid gap-4">
         <div class="grid gap-2">
           <Label for="displayName">{m.account_display_name()}</Label>
           <Input id="displayName" name="displayName" value={data.profile.displayName} required />
@@ -64,15 +71,6 @@
       <Card.Title>{m.account_password()}</Card.Title>
     </Card.Header>
     <Card.Content>
-      {#if errorFor('password')}
-        <Alert.Root variant="destructive" class="mb-4">
-          <Alert.Description>{errorFor('password')}</Alert.Description>
-        </Alert.Root>
-      {:else if saved === 'password'}
-        <Alert.Root class="mb-4">
-          <Alert.Description>{m.account_password_changed()}</Alert.Description>
-        </Alert.Root>
-      {/if}
       <form method="POST" action="?/password" {@attach enhance()} class="grid gap-4">
         <div class="grid gap-2">
           <Label for="current">{m.account_current_password()}</Label>
@@ -110,16 +108,6 @@
       </Card.Title>
     </Card.Header>
     <Card.Content class="grid gap-4">
-      {#if errorFor('totp')}
-        <Alert.Root variant="destructive">
-          <Alert.Description>{errorFor('totp')}</Alert.Description>
-        </Alert.Root>
-      {:else if saved === 'totp_on'}
-        <Alert.Root><Alert.Description>{m.account_totp_enabled()}</Alert.Description></Alert.Root>
-      {:else if saved === 'totp_off'}
-        <Alert.Root><Alert.Description>{m.account_totp_disabled()}</Alert.Description></Alert.Root>
-      {/if}
-
       {#if data.totpEnabled}
         <form method="POST" action="?/totpDisable" {@attach enhance()} class="grid gap-4">
           <div class="grid gap-2">

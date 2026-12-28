@@ -1,10 +1,11 @@
 <script lang="ts">
   import type { RouteTemplates } from '@bluepax/presets/routes';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
-  import * as Alert from '#lib/components/ui/alert/index.js';
+  import ResultDetails from '#lib/components/result-details.svelte';
   import { m } from '#lib/paraglide/messages.js';
   import { labelIn, postErrorText, type PostFormResult } from '#lib/posts.ts';
   import type { SeoState } from '#lib/components/seo-panel.svelte';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import PostsNav from './posts-nav.svelte';
   import TermForm from './term-form.svelte';
 
@@ -48,6 +49,20 @@
     data.term.translations.find((t) => t.locale === data.primary)?.slug ??
       data.term.translations[0]?.slug ??
       '',
+  );
+
+  /** What still uses the category or tag and keeps it from being deleted. */
+  const usedIn = $derived(result?.error === 'in_use' ? (result.details?.items ?? []) : []);
+  const failure = $derived(result?.error ? postErrorText(result.error, result.details) : '');
+
+  resultToast(
+    () => form,
+    () => {
+      if (result?.error) return { error: true, text: failure, details: usedIn.length > 0 };
+      return result?.saved === 'save'
+        ? { error: false, text: result.created ? m.posts_translation_added() : m.saved() }
+        : null;
+    },
   );
 </script>
 
@@ -94,23 +109,12 @@
   {/each}
 </nav>
 
-{#if result?.error}
-  <Alert.Root variant="destructive" class="mb-6" role="alert">
-    <Alert.Title>{postErrorText(result.error, result.details)}</Alert.Title>
-    {#if result.error === 'in_use' && result.details?.items?.length}
-      <Alert.Description>
-        <ul class="list-disc ps-5">
-          {#each result.details.items as item (item)}<li>{item}</li>{/each}
-        </ul>
-      </Alert.Description>
-    {/if}
-  </Alert.Root>
-{:else if result?.saved === 'save'}
-  <Alert.Root class="mb-6" role="status">
-    <Alert.Description>
-      {result.created ? m.posts_translation_added() : m.saved()}
-    </Alert.Description>
-  </Alert.Root>
+{#if usedIn.length > 0}
+  <ResultDetails title={failure} class="mb-6">
+    <ul class="list-disc ps-5">
+      {#each usedIn as item (item)}<li>{item}</li>{/each}
+    </ul>
+  </ResultDetails>
 {/if}
 
 {#key `${data.locale}:${new Date(data.term.updatedAt).getTime()}`}

@@ -25,7 +25,8 @@
   ← {m.regions_title()}
 </a>
 <Notice
-  form={form ?? (data.created ? { saved: 'create' } : null)}
+  {form}
+  arrived={data.created && 'create'}
   texts={{ create: m.regions_office_created() }}
   reasonText={regionsReason}
 />

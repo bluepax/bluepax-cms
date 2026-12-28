@@ -173,7 +173,8 @@
   ← {m.settings_entities()}
 </a>
 <Notice
-  form={form ?? (data.created ? { saved: 'create' } : null)}
+  {form}
+  arrived={data.created && 'create'}
   texts={{ create: m.settings_entity_created(), 'location:new': m.settings_location_added() }}
   reasonText={regionsReason}
 />

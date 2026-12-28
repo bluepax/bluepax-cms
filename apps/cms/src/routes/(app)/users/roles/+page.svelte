@@ -1,12 +1,12 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { errorText } from '#lib/ui.ts';
   import UsersNav from '../users-nav.svelte';
   import type { PageProps } from './$types';
@@ -14,13 +14,18 @@
   let { data, form }: PageProps = $props();
 
   const notice = $derived.by(() => {
-    if (form?.error) return { error: true, text: errorText(form.error) };
+    if (form?.error) return { error: true, text: errorText(form.error) ?? '' };
     const saved = form && 'saved' in form ? form.saved : null;
     if (saved === 'create') return { error: false, text: m.roles_created() };
     if (saved === 'delete') return { error: false, text: m.roles_deleted() };
     if (saved === 'update') return { error: false, text: m.saved() };
     return null;
   });
+
+  resultToast(
+    () => form,
+    () => notice,
+  );
 </script>
 
 <svelte:head>
@@ -52,12 +57,6 @@
 
 <h1 class="mb-6 text-2xl font-semibold">{m.users_title()}</h1>
 <UsersNav current="/users/roles" />
-
-{#if notice}
-  <Alert.Root variant={notice.error ? 'destructive' : 'default'} class="mb-6 max-w-3xl">
-    <Alert.Description>{notice.text}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <div class="grid max-w-3xl gap-6">
   {#each data.roles as role (role.id)}

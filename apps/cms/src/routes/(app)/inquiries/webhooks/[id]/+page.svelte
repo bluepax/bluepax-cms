@@ -1,10 +1,11 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
+  import ResultDetails from '#lib/components/result-details.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { inquiriesReason, pushErrorText } from '#lib/inquiries.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDate, keepValues } from '#lib/ui.ts';
   import Notice from '../../../settings/notice.svelte';
   import SecretNotice from '../secret-notice.svelte';
@@ -22,11 +23,19 @@
       ? (result.result as { delivered: boolean; error?: string; detail?: string | null })
       : null,
   );
-  // `Notice` shows the rest; the secret and the test answer have their own place.
-  const notice = $derived(
-    result?.saved === 'secret' || result?.saved === 'test'
-      ? null
-      : (form ?? (data.created ? { saved: 'created' } : null)),
+  const testFailure = $derived(
+    test && !test.delivered
+      ? m.inquiries_webhook_test_failed({ reason: pushErrorText(test.error ?? '') })
+      : null,
+  );
+  // `Notice` shows the rest; the secret has its own place.
+  resultToast(
+    () => (test ? form : null),
+    () => ({
+      error: testFailure !== null,
+      text: testFailure ?? m.inquiries_webhook_test_ok(),
+      details: testFailure !== null && !!test?.detail,
+    }),
   );
 
   // On the buttons: `enhance` submits whatever a submit listener does.
@@ -46,7 +55,9 @@
   ← {m.inquiries_nav_webhooks()}
 </a>
 <Notice
-  form={notice}
+  form={test ? null : form}
+  arrived={!form && data.created && 'created'}
+  silent={secret !== null}
   texts={{ created: m.inquiries_webhook_created() }}
   reasonText={inquiriesReason}
 />
@@ -103,17 +114,10 @@
       <Card.Description>{m.inquiries_webhook_test_hint()}</Card.Description>
     </Card.Header>
     <Card.Content class="grid gap-4">
-      {#if test}
-        <Alert.Root variant={test.delivered ? 'default' : 'destructive'} role="status" data-test>
-          <Alert.Description>
-            {#if test.delivered}
-              {m.inquiries_webhook_test_ok()}
-            {:else}
-              {m.inquiries_webhook_test_failed({ reason: pushErrorText(test.error ?? '') })}
-              {#if test.detail}<code class="block text-xs break-all">{test.detail}</code>{/if}
-            {/if}
-          </Alert.Description>
-        </Alert.Root>
+      {#if testFailure && test?.detail}
+        <ResultDetails title={testFailure}>
+          <code class="block text-xs break-all">{test.detail}</code>
+        </ResultDetails>
       {/if}
       <form method="POST" action="?/test" {@attach enhance()}>
         <Button type="submit" variant="outline">{m.inquiries_webhook_test()}</Button>
