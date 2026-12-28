@@ -21,7 +21,7 @@
       {#if author.sameAs.length > 0}
         <ul class="social">
           {#each author.sameAs as url (url)}
-            {@const href = safeHref(url)}
+            {const href = $derived(safeHref(url))}
             {#if href}<li>
                 <a {href} rel="me noopener noreferrer" target="_blank">{new URL(href).hostname}</a>
               </li>{/if}
