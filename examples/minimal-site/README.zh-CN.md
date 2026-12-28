@@ -3,7 +3,7 @@
 [English](README.md)
 
 [BluePax CMS](../../README.zh-CN.md) 的最小 SvelteKit 前台。它只依赖公开 SDK
-[`@bluepax/cms-client`](../../packages/cms-client/README.zh-CN.md)，从 Delivery API 渲染首页、区块页、文章、分类、
+[`@bluepax/cms-client`](../../packages/cms-client/README.zh-CN.md)，从 Delivery API 渲染首页、区块页、文章、全部文章、全部分类、分类、
 标签、作者、搜索结果、404 页与预览。样式刻意保持最少：请把它当作起点，而不是主题。它也输出 sitemap、
 robots.txt、llms.txt 与 RSS，并把 404、爬虫访问与 301 命中上报给 CMS。
 
@@ -12,7 +12,7 @@ robots.txt、llms.txt 与 RSS，并把 404、爬虫访问与 301 命中上报给
 - **只在服务端运行。** 页面在服务端渲染（`csr = false`）；Delivery Token 在 `src/lib/server/` 中从
   `$app/env/private` 读取，绝不会进入浏览器。服务端调用不需要 CORS。
 - **一个通配路由。** 所有路径都交给 `GET /routes/resolve`：301 就重定向；410 或 404 渲染错误页并返回对应状态码；
-  200 按类型渲染页面、文章、分类、标签、作者、目录类型、目录品类或目录项。地址一律来自 CMS 的路由模板。CMS 的重定向表也在这里生效：301 可以指向
+  200 按类型渲染页面、文章、列表页、分类、标签、作者、目录类型、目录品类或目录项，不认识的类型按 404 处理。地址一律来自 CMS 的路由模板。CMS 的重定向表也在这里生效：301 可以指向
   外站（`redirectTarget` 保留访客的查询参数，目标自带查询参数时除外），已删除的内容返回 410。
 - **SEO 文件**（`src/routes/`）：`/sitemap.xml`（索引，robots.txt 里写的就是它）与
   `/sitemaps/{type}-{page}.xml`，由 `getSitemapIndex` / `getSitemapSegment` 取数、SDK 的 `sitemapIndexXml` /

@@ -1,4 +1,6 @@
+import { LIST_ROUTE_KINDS } from '@bluepax/presets';
 import { requirePermission } from '#lib/server/guard.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import { localizedText, navItemInput, text } from '#lib/server/modules/site/forms.ts';
 import { catalogItemOptions, catalogOptions } from '#lib/server/modules/catalog/references.ts';
 import {
@@ -22,16 +24,18 @@ export const load: PageServerLoad = async ({ locals }) => {
   const db = getDatabase();
   // Catalog targets can be picked while the catalog module is on (docs/adr/0040).
   const withCatalog = !user.inactiveModules?.has('catalog');
-  const [header, footer, footerText, pages, categories, posts, catalog, items] = await Promise.all([
-    listNav(db, 'header'),
-    listNav(db, 'footer'),
-    readSiteData(db, 'site.footer'),
-    pageOptions(db),
-    termOptions(db, 'category'),
-    postOptions(db),
-    withCatalog ? catalogOptions(db) : { types: [], categories: [] },
-    withCatalog ? catalogItemOptions(db) : [],
-  ]);
+  const [header, footer, footerText, pages, categories, posts, catalog, items, config] =
+    await Promise.all([
+      listNav(db, 'header'),
+      listNav(db, 'footer'),
+      readSiteData(db, 'site.footer'),
+      pageOptions(db),
+      termOptions(db, 'category'),
+      postOptions(db),
+      withCatalog ? catalogOptions(db) : { types: [], categories: [] },
+      withCatalog ? catalogItemOptions(db) : [],
+      instanceSettings(db),
+    ]);
   return {
     menus: { header, footer },
     footerText: footerText.text,
@@ -40,6 +44,11 @@ export const load: PageServerLoad = async ({ locals }) => {
     categories,
     posts,
     catalog: { ...catalog, items },
+    // The pages of all posts and of all categories; a page without a template is switched off.
+    lists: LIST_ROUTE_KINDS.map((type) => ({
+      type,
+      offered: config.frontend.routes[type] !== '',
+    })),
   };
 };
 

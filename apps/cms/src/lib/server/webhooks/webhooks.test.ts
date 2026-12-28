@@ -27,7 +27,7 @@ import { asc, eq, inArray, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { listAudit } from '../audit.ts';
-import { contentAddresses, currentRouting, type ContentRef } from '../content/routes.ts';
+import { contentAddresses, currentRouting, listRef, type ContentRef } from '../content/routes.ts';
 import { activeModules, initializeInstance } from '../instance.ts';
 import { migrationSetNames, registry } from '../modules.ts';
 import { saveFrontendBaseUrl } from '../modules/api/frontend.ts';
@@ -364,9 +364,12 @@ describe.skipIf(!baseUrl)('webhooks', { timeout: 60_000 }, () => {
     const category = (await addresses({ type: 'postCategory', id: guides })).en!;
     const tagPage = (await addresses({ type: 'tag', id: tag })).en!;
     const blog = (await addresses({ type: 'page', id: listing })).en!;
+    // The page of all posts shows the post and the names of its tags.
+    const all = (await addresses(listRef('postList'))).en!;
+    expect(all).toBe('/en/blog');
     const [published] = await deliveries();
     expect(published).toMatchObject({ event: 'content.published', contentType: 'post' });
-    expect(published!.paths).toEqual([own, category, tagPage, blog].sort());
+    expect(published!.paths).toEqual([own, category, tagPage, blog, all].sort());
 
     // Renaming the tag changes the post's page; deleting it removes it from the post.
     await db.delete(schema.webhookDeliveries);
@@ -385,7 +388,7 @@ describe.skipIf(!baseUrl)('webhooks', { timeout: 60_000 }, () => {
       'content.slug_changed',
       'redirects.updated',
     ]);
-    expect(saved[0]!.paths).toEqual([own, tagPage, renamed, blog].sort());
+    expect(saved[0]!.paths).toEqual([own, tagPage, renamed, blog, all].sort());
     expect(saved.find((d) => d.event === 'content.slug_changed')!.pathChange).toEqual({
       from: tagPage,
       to: renamed,
@@ -397,7 +400,7 @@ describe.skipIf(!baseUrl)('webhooks', { timeout: 60_000 }, () => {
         event: 'content.deleted',
         contentType: 'tag',
         locale: null,
-        paths: [own, renamed, blog].sort(),
+        paths: [own, renamed, blog, all].sort(),
       },
       // The tag's address, and the redirect to it from its old slug, are gone (410).
       { event: 'redirects.updated', paths: [tagPage, renamed].sort() },

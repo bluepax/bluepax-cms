@@ -144,7 +144,7 @@ site.mediaOrigin; // 媒体文件从哪里分发，写 CSP 时用
 - **语言**：所有路由模板都以 `{locale}` 开头，所以路径的第一段就是语言。用它调 `getSite`；不是有效语言时接口返回
   `invalid_locale`，这时退回主语言。`<html>` 的 `lang` 与 `dir` 按当前语言设置（`dir: 'rtl'` 是从右到左的文字）。
 - **导航**：菜单项的 `href` 已经是这种语言下的地址，直接用；`href` 为 `null` 的是分组标题。指向的内容在这种语言下没有
-  发布时，CMS 不会给出这一项。
+  发布时，CMS 不会给出这一项。菜单也可以指向“全部文章”“全部分类”这两种列表页（见第 4 节）。
 - **语言切换**：`resolveRoute()` 的结果里有 `alternates`，是同一内容在每种已发布语言下的地址，用它做语言切换器。
 
 > 示例前台：`src/routes/+layout.server.ts`、`src/lib/server/content.ts`（`siteFor`）。
@@ -177,7 +177,7 @@ export async function handle(url: URL): Promise<Response> {
         await cms.getCatalogItem(route.catalogType!, route.slug, { locale: route.locale }),
       );
     default:
-      // postCategory、tag、author、catalogType、catalogCategory：见下表
+      // 其余类型见下表。不认识的类型（更新的 CMS 才有）一律按 404 处理。
       return new Response('Not found', { status: 404 });
   }
 }
@@ -187,16 +187,18 @@ declare function render(content: unknown): Response;
 
 `resolveRoute()` 总是返回结果、不抛 404；`status` 是 200 / 301 / 410 / 404 之一。
 
-| `route.type`      | 是什么           | 取内容                                                                           |
-| ----------------- | ---------------- | -------------------------------------------------------------------------------- |
-| `page`            | 区块页（含首页） | `getPage(slug, { locale })`                                                      |
-| `post`            | 文章             | `getPost(slug, { locale })`                                                      |
-| `postCategory`    | 文章分类页       | `listPostCategories({ locale, slug })` + `listPosts({ locale, category: slug })` |
-| `tag`             | 标签页           | `listTags({ locale, slug })` + `listPosts({ locale, tag: slug })`                |
-| `author`          | 作者页           | `getAuthor(slug, { locale })` + `listPosts({ locale, author: slug })`            |
-| `catalogType`     | 目录类型页       | `listCatalogCategories(slug, { locale })`                                        |
-| `catalogCategory` | 品类页           | `listCatalogItems(route.catalogType, { locale, category: slug })`                |
-| `catalogItem`     | 目录项详情页     | `getCatalogItem(route.catalogType, slug, { locale })`                            |
+| `route.type`       | 是什么           | 取内容                                                                                 |
+| ------------------ | ---------------- | -------------------------------------------------------------------------------------- |
+| `page`             | 区块页（含首页） | `getPage(slug, { locale })`                                                            |
+| `post`             | 文章             | `getPost(slug, { locale })`                                                            |
+| `postList`         | 全部文章         | `getListPage('postList', { locale })` + `listPosts({ locale, page })`                  |
+| `postCategoryList` | 全部分类         | `getListPage('postCategoryList', { locale })` + `listPostCategories({ locale, page })` |
+| `postCategory`     | 文章分类页       | `listPostCategories({ locale, slug })` + `listPosts({ locale, category: slug })`       |
+| `tag`              | 标签页           | `listTags({ locale, slug })` + `listPosts({ locale, tag: slug })`                      |
+| `author`           | 作者页           | `getAuthor(slug, { locale })` + `listPosts({ locale, author: slug })`                  |
+| `catalogType`      | 目录类型页       | `listCatalogCategories(slug, { locale })`                                              |
+| `catalogCategory`  | 品类页           | `listCatalogItems(route.catalogType, { locale, category: slug })`                      |
+| `catalogItem`      | 目录项详情页     | `getCatalogItem(route.catalogType, slug, { locale })`                                  |
 
 - 列表都分页：`page` / `pageSize`（默认 20，最多 100），返回 `items` 与 `total`。
 - 内容对象上都带着现成的 `path`，链接直接用它。确实要自己拼地址时，用
@@ -204,7 +206,23 @@ declare function render(content: unknown): Response;
 - 末尾斜杠、大小写这类差异由 CMS 用 301 统一，前台不用自己处理。
 - 301 的目标如果是本站路径，记得带上访客原来的查询参数；示例前台的 `redirectTarget()` 是这么做的。
 
-> 示例前台：`src/routes/[...path]/+page.server.ts`、`src/lib/server/content.ts`（`viewOf`）。
+### 列表页：全部文章与全部分类
+
+`/{locale}/blog`（全部文章）与 `/{locale}/blog/category`（全部分类）不对应某一条内容，所以 `resolveRoute()` 给出的
+`id` 是 `null`、`slug` 是空字符串。`getListPage(type, { locale })` 给出这一页的 `title`、`description`、`path` 与 `seo`
+（第 6 节的 `<head>` 照常用它）；列出的内容仍用 `listPosts()` 与 `listPostCategories()` 按页取。
+
+- 标题与描述由编辑在“SEO → 全局默认”按语言填写；标题留空时用“全部文章”“全部分类”（其他语言为英文）。
+- 某种语言没有已发布的文章（或没有分类）时，这一页在该语言不存在：返回 404，不进 sitemap，菜单里也没有这一项。
+- 地址由“设置 → 前台”的两个模板决定。**前台不做其中某一页时，把它的模板清空**，否则 CMS 会把这个地址写进
+  sitemap、llms.txt，访客与搜索引擎打开却是错误页。
+
+> **从 1.1.2 或更早的版本升级 CMS**：两种列表页自动打开，地址按已有的文章与分类模板推出。前台还没有这两页时，
+> 升级后先到“设置 → 前台”清空“全部文章”与“全部分类”两个模板，前台做好后再填回。升级 SDK 后，`resolveRoute()` 结果
+> 与菜单目标里的 `id` 可能是 `null`，用 TypeScript 的前台可能要补一处判断。
+
+> 示例前台：`src/routes/[...path]/+page.server.ts`、`src/lib/server/content.ts`（`viewOf`）、
+> `src/lib/components/PostListView.svelte`、`src/lib/components/CategoryListView.svelte`。
 
 ## 5. 渲染内容
 
@@ -336,6 +354,7 @@ const index = sitemapIndexXml(
 
 // /sitemaps/post-1.xml：一段，最多 5000 个地址，带各语言的 hreflang。
 const segment = sitemapXml(await cms.getSitemapSegment('post', { page: 1 }));
+// “全部文章”与“全部分类”在 page 这一类里，没有单独的一段。
 
 // /robots.txt 与 /llms.txt：CMS 给出写好的全文。
 const robots = (await cms.getRobots()).text;

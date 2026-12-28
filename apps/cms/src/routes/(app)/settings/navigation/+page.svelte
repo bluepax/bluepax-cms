@@ -24,7 +24,8 @@
     texts[data.primaryLanguage] ?? Object.values(texts)[0] ?? '—';
   /**
    * The `link` value of an item: `page:<id>`, `category:<id>`, `post:<id>`, `catalogType:<id>`,
-   * `catalogCategory:<id>`, `catalogItem:<id>` or empty (URL).
+   * `catalogCategory:<id>`, `catalogItem:<id>`, `list:postList`, `list:postCategoryList` or
+   * empty (URL).
    */
   const linkOf = (node: Node | undefined) =>
     node?.pageId
@@ -39,7 +40,14 @@
               ? `catalogCategory:${node.catalogCategoryId}`
               : node?.catalogItemId
                 ? `catalogItem:${node.catalogItemId}`
-                : '';
+                : node?.listPage
+                  ? `list:${node.listPage}`
+                  : '';
+  /** The page of all posts or of all categories; one without a template shows on no menu. */
+  const listTitle = (type: (typeof data.lists)[number]['type']) =>
+    `${type === 'postList' ? m.list_page_postList() : m.list_page_postCategoryList()}${
+      data.lists.find((l) => l.type === type)?.offered ? '' : ` ${m.settings_nav_list_off()}`
+    }`;
   /** Whether the item links to something the select does not offer (the catalog is off). */
   const hiddenLink = (node: Node | undefined) =>
     data.catalog.types.length === 0 &&
@@ -60,6 +68,7 @@
     }
     const item = data.catalog.items.find((i) => i.id === node.catalogItemId);
     if (item) return m.settings_nav_catalog_item_link({ title: inPrimary(item.names) });
+    if (node.listPage) return m.settings_nav_list_link({ title: listTitle(node.listPage) });
     return null;
   }
   /** Selected link per form, so the URL field can step aside while a link is chosen. */
@@ -109,7 +118,8 @@
         invalid('postId') ||
         invalid('catalogTypeId') ||
         invalid('catalogCategoryId') ||
-        invalid('catalogItemId')}
+        invalid('catalogItemId') ||
+        invalid('listPage')}
     >
       <option value="">{m.settings_nav_page_none()}</option>
       <optgroup label={m.settings_nav_group_pages()}>
@@ -119,6 +129,11 @@
               option.titles,
             ).join(', ')}
           </option>
+        {/each}
+      </optgroup>
+      <optgroup label={m.settings_nav_group_lists()}>
+        {#each data.lists as option (option.type)}
+          <option value="list:{option.type}">{listTitle(option.type)}</option>
         {/each}
       </optgroup>
       {#if data.categories.length > 0}

@@ -10,6 +10,7 @@
     hint,
     languages,
     values = {},
+    placeholders = {},
     primary,
     multiline = false,
     maxlength,
@@ -21,6 +22,8 @@
     hint?: string;
     languages: { code: string; dir: 'ltr' | 'rtl' }[];
     values?: Record<string, string | undefined>;
+    /** What applies while a language is empty, shown in its field. */
+    placeholders?: Record<string, string | undefined>;
     /** Language that must be filled in, if any. */
     primary?: string;
     multiline?: boolean;
@@ -48,6 +51,7 @@
           dir={language.dir}
           lang={language.code}
           {maxlength}
+          placeholder={placeholders[language.code]}
           required={language.code === primary}
           aria-invalid={invalid(fieldName)}
           value={values[language.code] ?? ''}></textarea>
@@ -58,6 +62,7 @@
           dir={language.dir}
           lang={language.code}
           {maxlength}
+          placeholder={placeholders[language.code]}
           required={language.code === primary}
           aria-invalid={invalid(fieldName)}
           value={values[language.code] ?? ''}

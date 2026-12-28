@@ -1,9 +1,11 @@
 // Navigation and footer menus (docs/spec/README.md chapters 4 and 7). Pages are flat; the
 // site hierarchy is expressed by nesting menu items. Items link to a page, a post category, a
-// post, or a catalog type, category or item (docs/adr/0040) — their address per language
-// follows the route templates — or to a frontend path or a URL.
+// post, a catalog type, category or item (docs/adr/0040) or the page of all posts or of all post
+// categories (docs/adr/0069) — their address per language follows the route templates — or to a
+// frontend path or a URL.
 import { isLinkUrl } from '@bluepax/cms-blocks';
 import { schema, type Database, type Executor, type Localized } from '@bluepax/db';
+import { LIST_ROUTE_KINDS, type ListRouteKind } from '@bluepax/presets';
 import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
@@ -45,6 +47,8 @@ const itemSchema = z
     catalogCategoryId: z.uuid().nullable().default(null),
     /** A catalog item instead of a URL. */
     catalogItemId: z.uuid().nullable().default(null),
+    /** The page of all posts or of all post categories instead of a URL. */
+    listPage: z.enum(LIST_ROUTE_KINDS).nullable().default(null),
     newTab: z.boolean(),
     sortOrder,
   })
@@ -57,9 +61,13 @@ const itemSchema = z
         item.catalogTypeId,
         item.catalogCategoryId,
         item.catalogItemId,
+        item.listPage,
         item.url,
       ].filter(Boolean).length <= 1,
-    { path: ['url'], message: 'an item links to one page, category, post, catalog record or URL' },
+    {
+      path: ['url'],
+      message: 'an item links to one page, category, post, catalog record, list page or URL',
+    },
   );
 
 export type NavItemInput = z.input<typeof itemSchema>;
@@ -77,6 +85,7 @@ export interface NavItem {
   catalogTypeId: string | null;
   catalogCategoryId: string | null;
   catalogItemId: string | null;
+  listPage: ListRouteKind | null;
   newTab: boolean;
 }
 
@@ -125,6 +134,7 @@ async function menuItems(db: Executor, menu: string): Promise<NavItem[]> {
       catalogTypeId: schema.navItems.catalogTypeId,
       catalogCategoryId: schema.navItems.catalogCategoryId,
       catalogItemId: schema.navItems.catalogItemId,
+      listPage: schema.navItems.listPage,
       newTab: schema.navItems.newTab,
     })
     .from(schema.navItems)

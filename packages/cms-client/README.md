@@ -89,6 +89,7 @@ if (route.status === 200 && route.type === 'post') {
 | `listPosts({ locale, page, pageSize, category, tag, author })`                        | `GET /posts`                                                              |
 | `getPost(slug, { locale })`                                                           | `GET /posts/{slug}`                                                       |
 | `listPostCategories({ locale, page, pageSize, slug })`                                | `GET /post-categories`                                                    |
+| `getListPage(type, { locale })`                                                       | `GET /list-pages/{type}` (title and `seo` of all posts / all categories)  |
 | `listTags({ locale, page, pageSize, slug })`                                          | `GET /tags`                                                               |
 | `listAuthors({ locale, page, pageSize })`                                             | `GET /authors`                                                            |
 | `getAuthor(slug, { locale })`                                                         | `GET /authors/{slug}`                                                     |
@@ -256,7 +257,8 @@ data-catalog-item="…">`) and, for frontends that render the JSON document, in 
 
 Only items published in the language are included; all of it is empty while the catalog module is
 off. Menu items of `getSite().navigation` can point at a catalog type, category or item
-(`target.type` `catalogType`, `catalogCategory`, `catalogItem`); one without an address in the
+(`target.type` `catalogType`, `catalogCategory`, `catalogItem`), like to the pages of all posts and of
+all categories (`postList`, `postCategoryList`, with `id: null`); one without an address in the
 language is left out.
 
 ### Site search
