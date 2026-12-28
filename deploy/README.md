@@ -144,7 +144,7 @@ still running then (a long backup, say) is stopped and retried later.
 
 ### Upgrading from 1.0 to 1.1
 
-The steps above are all it takes: set `BLUEPAX_IMAGE` to the 1.1 image (`ghcr.io/bluepax/bluepax-cms:1.1.1`, for
+The steps above are all it takes: set `BLUEPAX_IMAGE` to the 1.1 image (`ghcr.io/bluepax/bluepax-cms:1.1.2`, for
 example) and run `docker compose up -d`. The backup before the migrations is taken as usual. This is what the
 upgrade does:
 
@@ -160,7 +160,8 @@ upgrade does:
   [frontend integration guide](../docs/frontend-integration.md)). With a frontend that was not upgraded the CMS works
   as before; these two places just stay without data.
 
-From 1.1.0 to 1.1.1, changing the image is all there is to do: no database migrations and no manual steps.
+From 1.1.0 to 1.1.2, changing the image is all there is to do: no database migrations and no manual steps. 1.1.1
+has a tag only; no image was published for it.
 
 ### PostgreSQL extensions
 

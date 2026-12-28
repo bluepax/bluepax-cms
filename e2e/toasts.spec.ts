@@ -60,14 +60,20 @@ test('a success leaves by itself, not while it is pointed at; three stack at mos
   await page.clock.runFor(6000);
   await expect(toasts(page)).toHaveCount(0);
 
+  // From here the clock stands still, so that none leaves while a slow machine gets to the end.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
+  // Those that were there are marked: the fourth leaves the number at three, and going on before
+  // it shows would close an older one.
+  const shown = page.locator('[data-testid="toast"]:not([data-older])');
   for (const count of [1, 2, 3, 3]) {
-    const answered = page.waitForResponse((r) => r.request().method() === 'POST');
+    await toasts(page).evaluateAll((all) => all.forEach((one) => (one.dataset.older = '')));
     await save(page).click();
-    await answered;
+    await expect(shown).toHaveCount(1);
     await expect(toasts(page)).toHaveCount(count);
   }
   // The key closes the newest one first.
   await page.keyboard.press('Escape');
+  await expect(shown).toHaveCount(0);
   await expect(toasts(page)).toHaveCount(2);
 });
 

@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.1.2 - 2026-12-28
+
+### Documentation
+
+- Name 1.1.2 in the install examples and the upgrade from 1.1.0
+
+### Other
+
+- Wait for the fourth message before closing one
+- Leave more room when the clock of the messages test is stopped
+
 ## 1.1.1 - 2026-12-28
 
 ### Bug fixes
