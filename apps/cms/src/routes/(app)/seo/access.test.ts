@@ -129,6 +129,7 @@ describe('seo area access', () => {
       'not-found load',
       'defaults load',
       'defaults ?/defaults',
+      'defaults ?/lists',
       'llms load',
     ]);
   });

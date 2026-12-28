@@ -18,6 +18,7 @@ import {
   eventsRequestSchema,
   eventsResultSchema,
   feedSchema,
+  listPageSchema,
   llmsSchema,
   pageSchema,
   postListSchema,
@@ -41,6 +42,7 @@ import {
   SITEMAP_TYPES,
 } from '@bluepax/cms-client/contract';
 import type { DeliveryScope } from '@bluepax/db';
+import { LIST_ROUTE_KINDS } from '@bluepax/presets';
 import { recordCrawlerVisits, recordRedirectHits } from '../modules/insights/crawler-stats.ts';
 import { recordNotFound } from '../modules/seo/not-found.ts';
 import {
@@ -50,6 +52,7 @@ import {
   listCatalogItems,
 } from './catalog.ts';
 import { DeliveryError, notFound, type DeliveryContext } from './context.ts';
+import { getListPage } from './list-pages.ts';
 import { getPage, pageForPreview } from './pages.ts';
 import { getAuthor, getPost, listAuthors, listPosts, listTerms, postForPreview } from './posts.ts';
 import { getRegions } from './regions.ts';
@@ -324,6 +327,28 @@ export const OPERATIONS: readonly Operation[] = [
     response: termListSchema,
     cache: 'revalidate',
     handler: (ctx, { query }) => listTerms(ctx, 'postCategory', query),
+  },
+  {
+    operationId: 'getListPage',
+    method: 'GET',
+    path: '/list-pages/{type}',
+    module: 'posts',
+    summary:
+      'The page of all posts or of all post categories: title, description, address and `seo`; 404 in a language with nothing to list',
+    params: [
+      {
+        name: 'type',
+        in: 'path',
+        required: true,
+        description:
+          '`postList` (all posts) or `postCategoryList` (all post categories); what they list comes from `/posts` and `/post-categories`',
+        schema: { type: 'string', enum: [...LIST_ROUTE_KINDS] },
+      },
+      locale,
+    ],
+    response: listPageSchema,
+    cache: 'revalidate',
+    handler: (ctx, { path, query }) => getListPage(ctx, path.type!, query),
   },
   {
     operationId: 'listTags',

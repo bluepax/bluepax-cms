@@ -6,11 +6,16 @@
 // and secret are set.
 import type { WebhookContentType, WebhookEvent, WebhookPayload } from '@bluepax/cms-client';
 import { schema, type Executor } from '@bluepax/db';
+import { isListRoute } from '@bluepax/presets';
 import { and, eq, isNotNull, or, sql } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import {
   addressesOf,
   catalogAddresses,
+  contentAddresses,
   currentRouting,
+  listPageOf,
+  listRef,
   type ContentRef,
   type RoutingSetup,
 } from '../content/routes.ts';
@@ -296,16 +301,19 @@ export interface ContentTracker {
    * Writes `event` with the paths before and after the change. With `moved`, every language
    * whose live address moved adds a `content.slug_changed` of its own: a new slug moves one,
    * another category of a catalog item all of them. When the item's addresses changed and a
-   * menu links to it, `site.updated` follows (the menus of `GET /site` changed).
+   * menu links to it, `site.updated` follows (the menus of `GET /site` changed). So it does when
+   * a language got or lost the page that lists such content and a menu links to that
+   * (docs/adr/0069).
    */
   emit(event: ContentEvent, options: { locale: string | null; moved?: boolean }): Promise<void>;
 }
 
-/** Menu items link to pages, posts, post categories and catalog records (`nav_items`). */
+/** Menu items link to pages, posts, post categories, list pages and catalog records (`nav_items`). */
 async function linkedFromMenu(tx: Executor, ref: ContentRef): Promise<boolean> {
   const n = schema.navItems;
-  const column =
-    ref.type === 'page'
+  const column = isListRoute(ref.type)
+    ? n.listPage
+    : ref.type === 'page'
       ? n.pageId
       : ref.type === 'post'
         ? n.postId
@@ -317,7 +325,11 @@ async function linkedFromMenu(tx: Executor, ref: ContentRef): Promise<boolean> {
               ? n.catalogCategoryId
               : undefined;
   if (!column) return false;
-  const [row] = await tx.select({ id: n.id }).from(n).where(eq(column, ref.id)).limit(1);
+  const [row] = await tx
+    .select({ id: n.id })
+    .from(n)
+    .where(eq(column as AnyPgColumn, ref.id))
+    .limit(1);
   return row !== undefined;
 }
 
@@ -336,6 +348,9 @@ export async function trackContent(
   if (!(await webhooksEnabled(tx))) return null;
   const setup = await currentRouting(tx);
   const before = await snapshotPaths(tx, setup, ref);
+  const listType = listPageOf(ref.type);
+  const list = listType && listRef(listType);
+  const listBefore = list ? await contentAddresses(tx, setup, list) : {};
   return {
     async emit(event, options) {
       const after = await snapshotPaths(tx, setup, ref);
@@ -357,6 +372,13 @@ export async function trackContent(
         );
       }
       if (!sameAddresses(before.own, after.own) && (await linkedFromMenu(tx, ref))) {
+        await emitSiteUpdated(tx);
+      }
+      if (
+        list &&
+        !sameAddresses(listBefore, await contentAddresses(tx, setup, list)) &&
+        (await linkedFromMenu(tx, list))
+      ) {
         await emitSiteUpdated(tx);
       }
     },

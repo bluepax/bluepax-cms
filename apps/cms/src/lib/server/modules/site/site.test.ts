@@ -122,6 +122,7 @@ describe('site module (unit)', () => {
       catalogTypeId: null,
       catalogCategoryId: null,
       catalogItemId: null,
+      listPage: null,
       newTab: false,
     });
     const tree = navTree([

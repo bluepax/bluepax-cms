@@ -29,6 +29,13 @@
       "when": 1797242954265,
       "tag": "0003_nav_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798498983513,
+      "tag": "0004_nav_list_page",
+      "breakpoints": true
     }
   ]
 }

@@ -117,7 +117,7 @@ describe('requests', () => {
   });
 
   it('builds paths and query strings for every endpoint', async () => {
-    const answers = Array.from({ length: 13 }, () => json({}));
+    const answers = Array.from({ length: 14 }, () => json({}));
     const { fn, calls } = mockFetch(...answers);
     const cms = client(fn);
     await cms.getSite();
@@ -140,6 +140,7 @@ describe('requests', () => {
     await cms.getBlockSchemas();
     await cms.getNetwork();
     await cms.getPreview('abc.def');
+    await cms.getListPage('postList', { locale: 'zh-CN' });
     expect(calls.map((c) => c.url.slice(API.length))).toEqual([
       '/site',
       '/routes/resolve?path=%2Fzh-cn%2Fblog%2Fa+b%3Fc',
@@ -154,6 +155,7 @@ describe('requests', () => {
       '/schema/blocks',
       '/network',
       '/preview/abc.def',
+      '/list-pages/postList?locale=zh-CN',
     ]);
   });
 

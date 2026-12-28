@@ -273,6 +273,8 @@ export async function createTerm(
         .values(kind === 'category' ? { sortOrder } : {})
         .returning({ id: main.id });
       const id = row!.id;
+      // Before its first language: that may bring the page of all categories (docs/adr/0069).
+      const webhook = await trackContent(tx, termRef(kind, id));
       await tx.insert(t).values({
         entityId: id,
         locale: input.locale,
@@ -289,7 +291,6 @@ export async function createTerm(
         ip: actor.ip,
       });
       // Terms have no status: a saved language version is live.
-      const webhook = await trackContent(tx, termRef(kind, id));
       await webhook?.emit('content.published', { locale: input.locale });
       // Content first: no redirect entry starts at a live address (docs/adr/0023).
       await claimAddresses(tx, termRef(kind, id), actor);

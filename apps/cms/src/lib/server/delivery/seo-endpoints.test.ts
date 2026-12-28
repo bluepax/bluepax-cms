@@ -258,7 +258,8 @@ describe.skipIf(!baseUrl)('delivery api: seo data and events', { timeout: 60_000
     const index = await get('/seo/sitemap', sitemapIndexSchema);
     expect(index.pageSize).toBe(5000);
     expect(index.segments.map((s) => [s.type, s.page, s.count])).toEqual([
-      ['page', 1, 4],
+      // The pages of all posts and of all categories are in it too (docs/adr/0069).
+      ['page', 1, 6],
       ['post', 1, 1],
       ['postCategory', 1, 1],
       ['tag', 1, 1],
@@ -267,11 +268,13 @@ describe.skipIf(!baseUrl)('delivery api: seo data and events', { timeout: 60_000
     expect(index.segments.every((s) => s.lastModified !== null)).toBe(true);
 
     const pages = await get('/seo/sitemap/page', sitemapSegmentSchema);
-    expect(pages).toMatchObject({ type: 'page', page: 1, total: 4 });
+    expect(pages).toMatchObject({ type: 'page', page: 1, total: 6 });
     // Not listed: the noindex page and the one whose canonical URL is elsewhere.
     expect(pages.entries.map((e) => e.loc)).toEqual([
       `${FRONTEND}/en`,
       `${FRONTEND}/en/about`,
+      `${FRONTEND}/en/blog`,
+      `${FRONTEND}/en/blog/category`,
       `${FRONTEND}/zh-cn`,
       `${FRONTEND}/zh-cn/guanyu`,
     ]);

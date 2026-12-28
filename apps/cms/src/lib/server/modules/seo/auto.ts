@@ -10,12 +10,21 @@
 //   live one for a language that was published once and is offline now; entries that led there
 //   become 410 too.
 import { schema, type Executor } from '@bluepax/db';
-import { routePath, type RouteKind } from '@bluepax/presets';
+import {
+  isListRoute,
+  LIST_ROUTE_KINDS,
+  routePath,
+  type ListRouteKind,
+  type RouteKind,
+  type RouteTemplates,
+} from '@bluepax/presets';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
   catalogAddresses,
   contentAddresses,
   currentRouting,
+  listPageOf,
+  listRef,
   type CatalogRoutable,
   type ContentRef,
   type RoutableType,
@@ -59,7 +68,8 @@ export interface GoneAddress {
 const autoMeta = (type: string, id: string, locale: string): RedirectMeta => ({
   source: 'auto',
   contentType: type,
-  contentId: id,
+  // A list page is no content of its own (docs/adr/0069).
+  contentId: isListRoute(type) ? null : id,
   locale,
 });
 
@@ -125,7 +135,7 @@ async function routeOf(tx: Executor, ref: ContentRef): Promise<RouteKind> {
 export async function recordSlugMove(
   tx: Executor,
   part: {
-    type: Exclude<RoutableType, CatalogRoutable | 'page' | 'post' | 'author'>;
+    type: Exclude<RoutableType, CatalogRoutable | ListRouteKind | 'page' | 'post' | 'author'>;
     id: string;
     locale: string;
   },
@@ -145,15 +155,38 @@ export async function recordSlugMove(
 
 /**
  * Content went live (published, saved, made public): entries starting at its addresses are
- * removed, since content comes first. Cheap when there are none, which is the usual case.
+ * removed, since content comes first. The first post or category of a language brings the page
+ * that lists them along. Cheap when there are none, which is the usual case.
  */
 export async function claimAddresses(
   tx: Executor,
   ref: ContentRef,
   actor: RedirectActor,
 ): Promise<void> {
-  const addresses = await contentAddresses(tx, await currentRouting(tx), ref);
-  await claimPaths(tx, Object.values(addresses), actor, ref);
+  const setup = await currentRouting(tx);
+  const list = listPageOf(ref.type);
+  const addresses = [
+    await contentAddresses(tx, setup, ref),
+    list ? await contentAddresses(tx, setup, listRef(list)) : {},
+  ].flatMap((byLocale) => Object.values(byLocale));
+  await claimPaths(tx, addresses, actor, ref);
+}
+
+/**
+ * The same for the list pages whose template was empty until now (docs/adr/0069). `setup` is the
+ * routing after the change.
+ */
+export async function claimListPages(
+  tx: Executor,
+  setup: RoutingSetup,
+  before: RouteTemplates,
+  actor: RedirectActor,
+): Promise<void> {
+  for (const type of LIST_ROUTE_KINDS) {
+    if (before[type] !== '') continue;
+    const addresses = await contentAddresses(tx, setup, listRef(type));
+    await claimPaths(tx, Object.values(addresses), actor, null);
+  }
 }
 
 /**
@@ -322,7 +355,8 @@ export async function recordAuthorSave(
  * language while the author page is public, else the addresses kept when it was switched off.
  * Catalog categories: every language. Catalog content
  * leaves its addresses behind while its type or the module is switched off too (docs/adr/0041).
- * A catalog type has none: it is deleted without categories, so its page was gone before.
+ * A catalog type has none: it is deleted without categories, so its page was gone before. Nor do
+ * the list pages: they answer 404 without content and come back with it (docs/adr/0069).
  * `locales` limits it to the languages being deleted.
  */
 export async function goneAddresses(
@@ -390,6 +424,8 @@ export async function goneAddresses(
       });
     }
     case 'catalogType':
+    case 'postList':
+    case 'postCategoryList':
       return [];
     case 'catalogCategory': {
       const t = schema.categoriesTranslations;

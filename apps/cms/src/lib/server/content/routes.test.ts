@@ -243,9 +243,11 @@ describe.skipIf(!baseUrl)('route templates and path resolution', { timeout: 30_0
       '/en/missing',
       '/fr/about',
       '/en/about/more',
-      '/en/blog',
+      '/en/blog/tag',
       '/en/authors',
-      '/en/blog/category',
+      // Nothing to list in these languages: no published post, no category.
+      '/ar/blog',
+      '/zh-cn/blog/category',
       '/en/search',
       'en/about',
       '/en//about',
@@ -254,6 +256,26 @@ describe.skipIf(!baseUrl)('route templates and path resolution', { timeout: 30_0
     ]) {
       expect(await resolve(path), path).toEqual({ status: 404 });
     }
+  });
+
+  it('resolves the list pages in the languages with something to list, without an ID', async () => {
+    expect(await resolve('/en/blog')).toEqual({
+      status: 200,
+      type: 'postList',
+      route: 'postList',
+      id: null,
+      locale: 'en',
+      slug: '',
+      path: '/en/blog',
+      alternates: { en: '/en/blog', 'zh-CN': '/zh-cn/blog' },
+    });
+    expect(await resolve('/ar/blog/category')).toMatchObject({
+      status: 200,
+      type: 'postCategoryList',
+      id: null,
+      alternates: { en: '/en/blog/category', ar: '/ar/blog/category' },
+    });
+    expect(await resolve('/EN/Blog/')).toEqual({ status: 301, location: '/en/blog' });
   });
 
   it('sends capitals and trailing slashes to the lowercase address', async () => {
@@ -273,14 +295,18 @@ describe.skipIf(!baseUrl)('route templates and path resolution', { timeout: 30_0
     const all = (await publishedAddresses(db, setup.templates)).map((a) => a.path).sort();
     expect(all).toEqual([
       '/ar/about',
+      '/ar/blog/category',
       '/ar/blog/category/akhbar',
       '/en',
       '/en/about',
       '/en/authors/alex',
+      '/en/blog',
+      '/en/blog/category',
       '/en/blog/category/news',
       '/en/blog/hello',
       '/en/blog/tag/tips',
       '/zh-cn',
+      '/zh-cn/blog',
       '/zh-cn/blog/nihao',
     ]);
     const moved: RouteTemplates = { ...DEFAULT_ROUTE_TEMPLATES, home: '/{locale}/start' };
@@ -392,11 +418,12 @@ describe.skipIf(!baseUrl)('route templates and path resolution', { timeout: 30_0
       status: 301,
       location: '/en/topics/news',
     });
-    // The new fixed segments are reserved, `blog` still is (tags), `category` no longer.
+    // The new fixed segments are reserved, `blog` still is (tags, the list pages), so is `category`.
     expect([...(await reservedSlugs(db))].sort()).toEqual([
       'articles',
       'authors',
       'blog',
+      'category',
       'tag',
       'topics',
     ]);

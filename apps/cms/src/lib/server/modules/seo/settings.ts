@@ -3,6 +3,8 @@
 //
 // - `seo.defaults` — the default description per content language and the default share
 //   image, the last fallbacks of the `seo` object (editors);
+// - `seo.lists` — the title and description per content language of the page of all posts and of
+//   the page of all post categories (editors; docs/adr/0069);
 // - `seo.robots` — whether search engines may index the site and further rules (admins); the
 //   crawlers robots.txt turns away are rows of the crawler list (`crawlers.ts`, docs/adr/0057),
 //   saved with the same form;
@@ -11,6 +13,7 @@
 //
 // Each change affects every page of the frontend, so it is announced as `site.updated`.
 import { schema, type Database, type Executor, type Localized } from '@bluepax/db';
+import type { ListRouteKind } from '@bluepax/presets';
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../audit.ts';
@@ -41,6 +44,7 @@ export const VERIFICATION_ENGINES = {
 export type VerificationEngine = keyof typeof VERIFICATION_ENGINES;
 
 export const DEFAULT_DESCRIPTION_MAX = 300;
+export const LIST_TITLE_MAX = 200;
 export const ROBOTS_EXTRA_MAX = 5000;
 export const MAX_OTHER_TAGS = 10;
 
@@ -59,7 +63,13 @@ const metaName = z
   .max(100)
   .regex(/^[A-Za-z0-9._:-]+$/);
 
+const listTexts = z.strictObject({
+  title: localized(LIST_TITLE_MAX),
+  description: localized(DEFAULT_DESCRIPTION_MAX),
+});
+
 const seoData = {
+  'seo.lists': z.strictObject({ postList: listTexts, postCategoryList: listTexts }),
   'seo.defaults': z.strictObject({
     description: localized(DEFAULT_DESCRIPTION_MAX),
     image: mediaRef,
@@ -86,6 +96,10 @@ export type SeoData<K extends SeoDataKey> = z.output<(typeof seoData)[K]>;
 
 export const SEO_DATA_DEFAULTS: { readonly [K in SeoDataKey]: SeoData<K> } = {
   'seo.defaults': { description: {}, image: null },
+  'seo.lists': {
+    postList: { title: {}, description: {} },
+    postCategoryList: { title: {}, description: {} },
+  },
   'seo.robots': { index: true, extra: '' },
   'seo.verification': { google: '', bing: '', baidu: '', yandex: '', others: [] },
 };
@@ -93,6 +107,7 @@ export const SEO_DATA_DEFAULTS: { readonly [K in SeoDataKey]: SeoData<K> } = {
 /** Who may change each key: defaults are content work, the others admin settings. */
 export const SEO_DATA_PERMISSION: Readonly<Record<SeoDataKey, string>> = {
   'seo.defaults': SEO_EDIT,
+  'seo.lists': SEO_EDIT,
   'seo.robots': SEO_MANAGE,
   'seo.verification': SEO_MANAGE,
 };
@@ -192,6 +207,35 @@ export async function saveSeoDefaults(
       image: parsed.image,
     };
     return writeSeoData(tx, 'seo.defaults', value, actor, refs);
+  });
+}
+
+/**
+ * The titles and descriptions of the list pages; texts of languages the form does not send are
+ * kept. An empty title falls back to the built-in one, an empty description to the default.
+ */
+export async function saveListPages(
+  db: Database,
+  input: unknown,
+  actor: Actor,
+): Promise<SeoData<'seo.lists'>> {
+  const parsed = parseInput(seoData['seo.lists'], input);
+  return db.transaction(async (tx) => {
+    const before = await readSeoData(tx, 'seo.lists');
+    const { codes } = await contentLanguages(tx);
+    const merged = (type: ListRouteKind) => ({
+      title: mergeLocalized(before[type].title, parsed[type].title, codes) as Localized,
+      description: mergeLocalized(
+        before[type].description,
+        parsed[type].description,
+        codes,
+      ) as Localized,
+    });
+    const value = {
+      postList: merged('postList'),
+      postCategoryList: merged('postCategoryList'),
+    };
+    return writeSeoData(tx, 'seo.lists', value, actor);
   });
 }
 

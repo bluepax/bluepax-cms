@@ -1,8 +1,10 @@
 // Tables of the site module, see docs/spec/README.md chapters 4, 7 and 24 and docs/adr/0007.
 // Texts that differ per content language are JSONB maps keyed by BCP 47 code
 // (`{ "zh-CN": "…", "en": "…" }`); languages without a text are left out.
+import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   doublePrecision,
   index,
   integer,
@@ -109,6 +111,8 @@ export const navItems = pgTable(
     catalogCategoryId: uuid('catalog_category_id'),
     /** A catalog item instead of a URL. */
     catalogItemId: uuid('catalog_item_id'),
+    /** The page of all posts or of all post categories instead of a URL (docs/adr/0069). */
+    listPage: text('list_page').$type<'postList' | 'postCategoryList'>(),
     newTab: boolean('new_tab').notNull().default(false),
     ...timestamps,
   },
@@ -121,5 +125,6 @@ export const navItems = pgTable(
     index('nav_items_catalog_type_idx').on(t.catalogTypeId),
     index('nav_items_catalog_category_idx').on(t.catalogCategoryId),
     index('nav_items_catalog_item_idx').on(t.catalogItemId),
+    check('nav_items_list_page_check', sql`${t.listPage} in ('postList', 'postCategoryList')`),
   ],
 );
