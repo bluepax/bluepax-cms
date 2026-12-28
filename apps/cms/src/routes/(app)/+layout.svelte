@@ -15,11 +15,14 @@
   import SettingsIcon from '@lucide/svelte/icons/settings';
   import UserIcon from '@lucide/svelte/icons/user';
   import UsersIcon from '@lucide/svelte/icons/users';
+  import Toasts from '#lib/components/toasts/toasts.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { provideToasts } from '#lib/toasts.svelte.ts';
   import type { LayoutProps } from './$types';
 
   let { data, children }: LayoutProps = $props();
+  const toasts = provideToasts();
 
   // Menu labels are message keys declared in the module manifests.
   const messages = m as unknown as Record<string, (() => string) | undefined>;
@@ -121,5 +124,6 @@
     <main class="mx-auto w-full max-w-6xl flex-1 p-6">
       {@render children()}
     </main>
+    <Toasts {toasts} />
   </div>
 </div>
