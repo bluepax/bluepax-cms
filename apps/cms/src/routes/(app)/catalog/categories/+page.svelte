@@ -91,7 +91,7 @@
             </Table.Header>
             <Table.Body>
               {#each data.categories as item (item.id)}
-                {@const type = typeOf.get(item.catalogTypeId)}
+                {const type = $derived(typeOf.get(item.catalogTypeId))}
                 <Table.Row>
                   <Table.Cell>
                     <a
@@ -149,7 +149,7 @@
         {m.catalog_categories_no_enabled_types()}
       </p>
     {:else}
-      <form method="POST" action="?/create" use:enhance={keepValues} class="content-start">
+      <form method="POST" action="?/create" {@attach enhance(keepValues)} class="content-start">
         <Card.Root>
           <Card.Header>
             <Card.Title>{m.catalog_category_new()}</Card.Title>

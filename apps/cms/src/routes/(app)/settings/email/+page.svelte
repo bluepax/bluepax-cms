@@ -110,7 +110,7 @@
 
 <Notice {form} texts={{ clear: m.settings_smtp_cleared() }} />
 
-<form method="POST" action="?/save" use:enhance={submit} class="max-w-3xl">
+<form method="POST" action="?/save" {@attach enhance(submit)} class="max-w-3xl">
   <Card.Root>
     <Card.Header>
       <Card.Title class="flex items-center gap-2">
@@ -219,7 +219,7 @@
 </form>
 
 {#if smtp}
-  <form method="POST" action="?/test" use:enhance={submitTest} class="mt-6 max-w-3xl">
+  <form method="POST" action="?/test" {@attach enhance(submitTest)} class="mt-6 max-w-3xl">
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.settings_mail_test()}</Card.Title>
@@ -289,7 +289,7 @@
       <form
         method="POST"
         action="?/resendAll"
-        use:enhance={submitResend}
+        {@attach enhance(submitResend)}
         class="flex flex-wrap items-center gap-x-3 gap-y-1"
       >
         <Button type="submit" variant="outline" disabled={resending} onclick={confirmResend}>

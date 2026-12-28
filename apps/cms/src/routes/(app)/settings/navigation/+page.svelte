@@ -84,7 +84,7 @@
 </svelte:head>
 
 {#snippet itemFields(menu: Menu, node: Node | undefined, invalid: (field: string) => boolean)}
-  {@const key = node?.id ?? `new-${menu}`}
+  {const key = $derived(node?.id ?? `new-${menu}`)}
   <LocalizedField
     id="label-{key}"
     name="label"
@@ -95,7 +95,7 @@
     maxlength={100}
     {invalid}
   />
-  {@const link = chosenLink[key] ?? linkOf(node)}
+  {const link = $derived(chosenLink[key] ?? linkOf(node))}
   <div class="grid gap-2">
     <Label for="link-{key}">{m.settings_nav_page()}</Label>
     <select
@@ -241,7 +241,7 @@
             <form
               method="POST"
               action="?/update"
-              use:enhance={keepValues}
+              {@attach enhance(keepValues)}
               class="grid gap-4 border-t p-4"
             >
               <input type="hidden" name="item" value={node.id} />
@@ -272,7 +272,7 @@
           <summary class="cursor-pointer px-4 py-2 text-sm font-medium">
             {m.settings_nav_add()}
           </summary>
-          <form method="POST" action="?/create" use:enhance class="grid gap-4 border-t p-4">
+          <form method="POST" action="?/create" {@attach enhance()} class="grid gap-4 border-t p-4">
             <input type="hidden" name="menu" value={menu.key} />
             {@render itemFields(menu.key, undefined, failedFields(form, `nav:new:${menu.key}`))}
             <div><Button type="submit" size="sm">{m.settings_nav_add()}</Button></div>
@@ -282,7 +282,7 @@
     </Card.Root>
   {/each}
 
-  <form method="POST" action="?/footer" use:enhance={keepValues}>
+  <form method="POST" action="?/footer" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.settings_footer_text()}</Card.Title>

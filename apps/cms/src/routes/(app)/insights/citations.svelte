@@ -231,8 +231,10 @@
                   {/if}
                 </td>
                 {#each shownEngines as engine (engine)}
-                  {@const result = prompt.latest.find((latest) => latest.engine === engine)}
-                  {@const shown = verdict(result)}
+                  {const result = $derived(
+                    prompt.latest.find((latest) => latest.engine === engine),
+                  )}
+                  {const shown = $derived(verdict(result))}
                   <td
                     class="py-1.5 pr-3 whitespace-nowrap"
                     data-result={shown.state}

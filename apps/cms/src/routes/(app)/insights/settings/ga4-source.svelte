@@ -63,7 +63,7 @@
         {m.insights_google_error_scope_missing()}
       </p>
     {:else}
-      <form method="POST" action="?/ga4Property" use:enhance={keepValues} class="grid gap-3">
+      <form method="POST" action="?/ga4Property" {@attach enhance(keepValues)} class="grid gap-3">
         <Label for="ga4Property">{m.insights_ga4_property()}</Label>
         <Input
           id="ga4Property"
@@ -82,7 +82,7 @@
       </form>
 
       {#if ga4.propertyId}
-        <form method="POST" action="?/ga4Test" use:enhance={afterTest} class="grid gap-2">
+        <form method="POST" action="?/ga4Test" {@attach enhance(afterTest)} class="grid gap-2">
           <div><Button type="submit" variant="outline">{m.insights_ga4_test()}</Button></div>
           <p class="text-muted-foreground text-xs" data-testid="ga4-test-state">
             {#if ga4.testError}
@@ -127,10 +127,10 @@
               </p>
             {/if}
             <div class="flex flex-wrap gap-2">
-              <form method="POST" action="?/ga4Sync" use:enhance={keepValues}>
+              <form method="POST" action="?/ga4Sync" {@attach enhance(keepValues)}>
                 <Button type="submit" variant="outline">{m.insights_gsc_sync_now()}</Button>
               </form>
-              <form method="POST" action="?/ga4Backfill" use:enhance={keepValues}>
+              <form method="POST" action="?/ga4Backfill" {@attach enhance(keepValues)}>
                 <Button
                   type="submit"
                   variant="outline"
@@ -148,7 +148,7 @@
           </div>
         {/if}
 
-        <form method="POST" action="?/ga4Remove" use:enhance>
+        <form method="POST" action="?/ga4Remove" {@attach enhance()}>
           <Button type="submit" variant="outline" onclick={confirmRemove}>
             {m.insights_ga4_remove()}
           </Button>

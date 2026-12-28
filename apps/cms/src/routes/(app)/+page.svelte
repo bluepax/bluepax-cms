@@ -283,7 +283,7 @@
           </Card.Content>
         </Card.Root>
       {:else if card === 'search-summary' && board.insights}
-        {@const search = board.insights.search}
+        {const search = $derived(board.insights.search)}
         <Card.Root class="min-w-0" data-card="search-summary">
           <Card.Header>
             <Card.Title>{m.dashboard_search_title()}</Card.Title>
@@ -320,7 +320,7 @@
           </Card.Content>
         </Card.Root>
       {:else if card === 'conversion-summary' && board.insights}
-        {@const conversions = board.insights.conversions}
+        {const conversions = $derived(board.insights.conversions)}
         <Card.Root class="min-w-0" data-card="conversion-summary">
           <Card.Header>
             <Card.Title>{m.dashboard_conversion_title()}</Card.Title>
@@ -369,7 +369,7 @@
           </Card.Content>
         </Card.Root>
       {:else if card === 'popular-posts' && board.insights}
-        {@const popular = board.insights.popular}
+        {const popular = $derived(board.insights.popular)}
         <Card.Root class="min-w-0" data-card="popular-posts">
           <Card.Header>
             <Card.Title>{m.dashboard_popular_title()}</Card.Title>

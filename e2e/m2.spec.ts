@@ -1125,7 +1125,7 @@ test('editors cannot issue Management Tokens or see the system status', async ({
 
 /**
  * Clicks a button that asks first and answers Cancel: the question is the expected one and the
- * page sends nothing. (A question in a submit listener did not stop `use:enhance`, which sent the
+ * page sends nothing. (A question in a submit listener did not stop `enhance`, which sent the
  * form anyway; see apps/cms/src/routes/forms.test.ts.)
  */
 async function clickAndCancel(page: Page, button: Locator, question: string): Promise<void> {

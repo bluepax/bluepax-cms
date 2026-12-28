@@ -37,7 +37,12 @@
       <Card.Description>{data.profile.email}</Card.Description>
     </Card.Header>
     <Card.Content>
-      <form method="POST" action="?/profile" use:enhance={reloadAfterProfile} class="grid gap-4">
+      <form
+        method="POST"
+        action="?/profile"
+        {@attach enhance(reloadAfterProfile)}
+        class="grid gap-4"
+      >
         <div class="grid gap-2">
           <Label for="displayName">{m.account_display_name()}</Label>
           <Input id="displayName" name="displayName" value={data.profile.displayName} required />
@@ -68,7 +73,7 @@
           <Alert.Description>{m.account_password_changed()}</Alert.Description>
         </Alert.Root>
       {/if}
-      <form method="POST" action="?/password" use:enhance class="grid gap-4">
+      <form method="POST" action="?/password" {@attach enhance()} class="grid gap-4">
         <div class="grid gap-2">
           <Label for="current">{m.account_current_password()}</Label>
           <Input
@@ -116,7 +121,7 @@
       {/if}
 
       {#if data.totpEnabled}
-        <form method="POST" action="?/totpDisable" use:enhance class="grid gap-4">
+        <form method="POST" action="?/totpDisable" {@attach enhance()} class="grid gap-4">
           <div class="grid gap-2">
             <Label for="totp-password">{m.login_password()}</Label>
             <Input
@@ -140,7 +145,7 @@
             <code class="font-mono break-all">{data.totpSetup.secret}</code>
           </div>
         </div>
-        <form method="POST" action="?/totpConfirm" use:enhance class="flex items-end gap-3">
+        <form method="POST" action="?/totpConfirm" {@attach enhance()} class="flex items-end gap-3">
           <div class="grid gap-2">
             <Label for="totp-code">{m.login_totp_code()}</Label>
             <Input
@@ -154,7 +159,7 @@
           <Button type="submit">{m.account_totp_confirm()}</Button>
         </form>
       {:else}
-        <form method="POST" action="?/totpBegin" use:enhance>
+        <form method="POST" action="?/totpBegin" {@attach enhance()}>
           <Button type="submit" variant="outline">{m.account_totp_setup()}</Button>
         </form>
       {/if}

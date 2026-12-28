@@ -65,7 +65,7 @@
         </Alert.Root>
       {/if}
 
-      <form method="POST" use:enhance class="grid gap-8">
+      <form method="POST" {@attach enhance()} class="grid gap-8">
         <section class="grid gap-3">
           <h2 class="font-medium">{m.setup_step_token()}</h2>
           <div class="grid gap-2">

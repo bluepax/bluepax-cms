@@ -44,7 +44,7 @@
   </Alert.Root>
 {/each}
 
-<form method="POST" action="?/save" use:enhance={keepValues} class="grid max-w-3xl gap-6">
+<form method="POST" action="?/save" {@attach enhance(keepValues)} class="grid max-w-3xl gap-6">
   <Card.Root>
     <Card.Header>
       <Card.Title>{m.tracking_gtm()}</Card.Title>

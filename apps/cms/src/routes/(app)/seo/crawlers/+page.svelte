@@ -65,7 +65,12 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class="grid grid-cols-1 gap-4">
-    <form method="POST" action="?/save" use:enhance={keepValues} class="grid grid-cols-1 gap-4">
+    <form
+      method="POST"
+      action="?/save"
+      {@attach enhance(keepValues)}
+      class="grid grid-cols-1 gap-4"
+    >
       <div class="overflow-x-auto">
         <table class="w-full min-w-[44rem] text-left text-sm" data-testid="crawlers">
           <thead>
@@ -195,7 +200,7 @@
       {#if data.custom < data.maxCustom}
         <Button href="/seo/crawlers/new" variant="outline">{m.seo_crawler_add()}</Button>
       {/if}
-      <form method="POST" action="?/refresh" use:enhance>
+      <form method="POST" action="?/refresh" {@attach enhance()}>
         <Button type="submit" variant="outline">{m.seo_crawlers_refresh()}</Button>
       </form>
       <span class="text-muted-foreground text-xs">

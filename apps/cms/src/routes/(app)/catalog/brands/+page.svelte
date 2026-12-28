@@ -45,7 +45,7 @@
 </div>
 
 <div class="grid max-w-4xl gap-6">
-  <form method="POST" action="?/switch" use:enhance={keepValues}>
+  <form method="POST" action="?/switch" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header><Card.Title>{m.catalog_brands_switch_title()}</Card.Title></Card.Header>
       <Card.Content class="grid gap-3">

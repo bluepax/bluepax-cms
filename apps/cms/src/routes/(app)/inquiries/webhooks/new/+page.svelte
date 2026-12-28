@@ -37,7 +37,7 @@
   <p class="text-muted-foreground text-sm">{m.inquiries_webhooks_full({ max: WEBHOOK_LIMIT })}</p>
 {:else}
   <Notice {form} reasonText={inquiriesReason} />
-  <form method="POST" action="?/create" use:enhance={keepValues} class="max-w-3xl">
+  <form method="POST" action="?/create" {@attach enhance(keepValues)} class="max-w-3xl">
     <Card.Root>
       <Card.Header><Card.Title>{m.inquiries_webhooks_new()}</Card.Title></Card.Header>
       <Card.Content class="grid gap-4">

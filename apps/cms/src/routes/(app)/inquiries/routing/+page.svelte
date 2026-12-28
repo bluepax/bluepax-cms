@@ -105,7 +105,12 @@
             </Table.Cell>
             <Table.Cell class="whitespace-normal">{entityName(rule.legalEntityId)}</Table.Cell>
             <Table.Cell>
-              <form method="POST" action="?/move" use:enhance class="flex justify-end gap-1">
+              <form
+                method="POST"
+                action="?/move"
+                {@attach enhance()}
+                class="flex justify-end gap-1"
+              >
                 <input type="hidden" name="id" value={rule.id} />
                 <Button
                   type="submit"
@@ -138,7 +143,7 @@
   {/if}
 </div>
 
-<form method="POST" action="?/default_rule" use:enhance={keepValues} class="max-w-3xl">
+<form method="POST" action="?/default_rule" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
     <Card.Header>
       <Card.Title>{m.inquiries_routing_default()}</Card.Title>

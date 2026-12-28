@@ -44,7 +44,7 @@
 
 <Notice {form} />
 
-<form method="POST" action="?/branding" use:enhance={keepValues} class="max-w-3xl">
+<form method="POST" action="?/branding" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
     <Card.Header>
       <Card.Title>{m.settings_branding()}</Card.Title>

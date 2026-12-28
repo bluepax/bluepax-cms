@@ -46,7 +46,7 @@
 <Notice {form} reasonText={inquiriesReason} texts={{ turnstile: m.inquiries_turnstile_saved() }} />
 
 <div class="grid max-w-3xl gap-6">
-  <form method="POST" action="?/form" use:enhance={keepValues}>
+  <form method="POST" action="?/form" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.inquiries_built_in()}</Card.Title>
@@ -74,7 +74,7 @@
               </Table.Row>
             {/each}
             {#each fields as field (field.name)}
-              {@const name = names[field.name]()}
+              {const name = $derived(names[field.name]())}
               <Table.Row>
                 <Table.Cell>{name}</Table.Cell>
                 <Table.Cell>
@@ -142,7 +142,7 @@
     </Card.Root>
   </form>
 
-  <form method="POST" action="?/turnstile" use:enhance>
+  <form method="POST" action="?/turnstile" {@attach enhance()}>
     <Card.Root>
       <Card.Header>
         <Card.Title class="flex items-center gap-2">

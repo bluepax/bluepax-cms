@@ -174,7 +174,7 @@
         </p>
       {/if}
     </div>
-    <form method="POST" {action} use:enhance>
+    <form method="POST" {action} {@attach enhance()}>
       <Button type="submit" variant="outline" size="sm" disabled={report.running}>
         {report.scan ? m.insights_content_scan() : m.insights_content_scan_first()}
       </Button>

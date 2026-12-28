@@ -49,10 +49,11 @@
   {#if name}<input type="hidden" {name} value={selected?.id ?? ''} />{/if}
   <div class="flex items-center gap-3">
     <div
-      class="bg-muted flex shrink-0 items-center justify-center overflow-hidden rounded-md border {compact
-        ? 'size-12'
-        : 'size-20'}"
-      class:border-destructive={invalid}
+      class={[
+        'bg-muted flex shrink-0 items-center justify-center overflow-hidden rounded-md border',
+        compact ? 'size-12' : 'size-20',
+        { 'border-destructive': invalid },
+      ]}
     >
       {#if selected?.thumbUrl}
         <img src={selected.thumbUrl} alt="" class="max-h-full max-w-full object-contain" />

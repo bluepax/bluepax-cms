@@ -145,7 +145,7 @@
             <h3 id="failures-title" class="text-sm font-medium">{m.media_storage_failures()}</h3>
             <p class="text-muted-foreground text-xs">{m.media_storage_retry_hint()}</p>
           </div>
-          <form method="POST" action="?/mirrorRetry" use:enhance>
+          <form method="POST" action="?/mirrorRetry" {@attach enhance()}>
             <Button type="submit" variant="outline">{m.media_storage_retry()}</Button>
           </form>
         </div>
@@ -187,7 +187,7 @@
             <h3 id="verify-title" class="text-sm font-medium">{m.media_verify()}</h3>
             <p class="text-muted-foreground text-xs">{m.media_verify_hint()}</p>
           </div>
-          <form method="POST" action="?/verifyStart" use:enhance>
+          <form method="POST" action="?/verifyStart" {@attach enhance()}>
             <Button type="submit" variant="outline" disabled={!mirror.active || running}>
               {m.media_verify_start()}
             </Button>

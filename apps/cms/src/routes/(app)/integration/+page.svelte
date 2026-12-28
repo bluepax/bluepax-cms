@@ -66,7 +66,7 @@
     'content:read': m.api_scope_content_read,
   };
   const scopeLabel = (scope: string) => scopeLabels[scope]?.() ?? scope;
-  // On the button: `use:enhance` submits whatever a submit listener does.
+  // On the button: `enhance` submits whatever a submit listener does.
   const confirmRotate = (event: MouseEvent) => {
     if (data.frontend.previewSecretSet && !confirm(m.api_preview_rotate_confirm())) {
       event.preventDefault();
@@ -116,7 +116,7 @@
 {/if}
 
 <div class="grid max-w-3xl gap-6">
-  <form method="POST" action="?/frontend" use:enhance={keepValues}>
+  <form method="POST" action="?/frontend" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.api_frontend()}</Card.Title>
@@ -208,7 +208,7 @@
           </Alert.Description>
         </Alert.Root>
       {/if}
-      <form method="POST" action="?/preview" use:enhance>
+      <form method="POST" action="?/preview" {@attach enhance()}>
         <Button
           type="submit"
           variant={data.frontend.previewSecretSet ? 'outline' : 'default'}
@@ -265,7 +265,7 @@
             </Alert.Description>
           </Alert.Root>
         {/if}
-        <form method="POST" action="?/formKey" use:enhance>
+        <form method="POST" action="?/formKey" {@attach enhance()}>
           <Button
             type="submit"
             variant={data.frontend.formKeySet ? 'outline' : 'default'}
@@ -291,7 +291,7 @@
       <Card.Description>{m.api_webhook_hint()}</Card.Description>
     </Card.Header>
     <Card.Content class="grid gap-6">
-      <form method="POST" action="?/webhook" use:enhance={keepValues} class="grid gap-4">
+      <form method="POST" action="?/webhook" {@attach enhance(keepValues)} class="grid gap-4">
         <div class="grid gap-2">
           <Label for="webhookUrl">{m.api_webhook_url()}</Label>
           <Input
@@ -354,7 +354,7 @@
           </Alert.Root>
         {/if}
         <div class="flex flex-wrap gap-2">
-          <form method="POST" action="?/webhookSecret" use:enhance>
+          <form method="POST" action="?/webhookSecret" {@attach enhance()}>
             <Button
               type="submit"
               variant={data.webhook.secretSet ? 'outline' : 'default'}
@@ -365,7 +365,7 @@
                 : m.api_webhook_secret_create()}
             </Button>
           </form>
-          <form method="POST" action="?/webhookTest" use:enhance>
+          <form method="POST" action="?/webhookTest" {@attach enhance()}>
             <Button type="submit" variant="outline" disabled={!data.webhook.configured}>
               {m.api_webhook_test()}
             </Button>
@@ -436,7 +436,7 @@
                       {m.api_delivery_details()}
                     </a>
                     {#if resendable(delivery.state)}
-                      <form method="POST" action="?/resend" use:enhance>
+                      <form method="POST" action="?/resend" {@attach enhance()}>
                         <input type="hidden" name="id" value={delivery.id} />
                         <Button type="submit" variant="outline" size="sm">
                           {m.api_delivery_resend()}

@@ -32,7 +32,7 @@
       : inquiriesReason(reason, details)}
 />
 
-<form method="POST" use:enhance={keepValues} class="max-w-3xl">
+<form method="POST" {@attach enhance(keepValues)} class="max-w-3xl">
   <input type="hidden" name="seen" value={data.seen} />
   <Card.Root>
     <Card.Header>

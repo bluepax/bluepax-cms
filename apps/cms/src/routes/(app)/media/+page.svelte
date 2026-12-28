@@ -124,15 +124,14 @@
   class="text-muted-foreground mb-4 flex flex-wrap items-center gap-1 text-sm"
   aria-label={m.media_folders()}
 >
-  <a href="/media" class="hover:text-foreground" class:text-foreground={!current}>
+  <a href="/media" class={['hover:text-foreground', { 'text-foreground': !current }]}>
     {m.media_all_root()}
   </a>
   {#each data.path as folder (folder.id)}
     <span aria-hidden="true">/</span>
     <a
       href={folderHref(folder.id)}
-      class="hover:text-foreground"
-      class:text-foreground={folder.id === current?.id}
+      class={['hover:text-foreground', { 'text-foreground': folder.id === current?.id }]}
     >
       {folder.name}
     </a>
@@ -226,7 +225,7 @@
     </Card.Header>
     <Card.Content class="grid gap-3">
       {#if data.canNest}
-        <form method="POST" action="?/createFolder" use:enhance class="flex gap-2">
+        <form method="POST" action="?/createFolder" {@attach enhance()} class="flex gap-2">
           <input type="hidden" name="parent" value={data.folderId ?? ''} />
           <Input
             name="name"
@@ -243,7 +242,12 @@
       {/if}
       {#if current}
         {#key current.id}
-          <form method="POST" action="?/renameFolder" use:enhance={keepValues} class="flex gap-2">
+          <form
+            method="POST"
+            action="?/renameFolder"
+            {@attach enhance(keepValues)}
+            class="flex gap-2"
+          >
             <input type="hidden" name="id" value={current.id} />
             <Input
               name="name"
@@ -255,7 +259,7 @@
             <Button type="submit" variant="outline">{m.media_folder_rename()}</Button>
           </form>
         {/key}
-        <form method="POST" action="?/deleteFolder" use:enhance>
+        <form method="POST" action="?/deleteFolder" {@attach enhance()}>
           <input type="hidden" name="id" value={current.id} />
           <Button type="submit" variant="ghost" class="text-destructive px-0">
             {m.media_folder_delete()}

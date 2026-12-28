@@ -57,7 +57,7 @@
       <Card.Description>{m.settings_contact_hint()}</Card.Description>
     </Card.Header>
     <Card.Content>
-      <form method="POST" action="?/contact" use:enhance={keepValues} class="grid gap-4">
+      <form method="POST" action="?/contact" {@attach enhance(keepValues)} class="grid gap-4">
         <div class="grid items-start gap-4 sm:grid-cols-2">
           <div class="grid gap-2">
             <Label for="email">{m.users_email()}</Label>
@@ -91,7 +91,7 @@
       <Card.Description>{m.settings_im_hint()}</Card.Description>
     </Card.Header>
     <Card.Content>
-      <form method="POST" action="?/im" use:enhance={keepValues} class="grid gap-4">
+      <form method="POST" action="?/im" {@attach enhance(keepValues)} class="grid gap-4">
         <div class="grid items-start gap-4 sm:grid-cols-2">
           <div class="grid gap-2">
             <Label for="channel">{m.settings_im_channel()}</Label>
@@ -146,7 +146,7 @@
       <Card.Description>{m.settings_social_hint()}</Card.Description>
     </Card.Header>
     <Card.Content>
-      <form method="POST" action="?/social" use:enhance={keepValues} class="grid gap-4">
+      <form method="POST" action="?/social" {@attach enhance(keepValues)} class="grid gap-4">
         {#if links.length === 0}
           <p class="text-muted-foreground text-sm">{m.settings_social_none()}</p>
         {/if}

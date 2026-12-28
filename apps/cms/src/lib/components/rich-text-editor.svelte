@@ -287,8 +287,7 @@
 <div class="grid gap-2">
   <span class="text-sm font-medium" id="{id}-label">{label}</span>
   <div
-    class="bg-background rounded-md border shadow-xs"
-    class:border-destructive={invalid}
+    class={['bg-background rounded-md border shadow-xs', { 'border-destructive': invalid }]}
     aria-invalid={invalid}
   >
     <!-- Buttons keep the editor's focus and selection (no focus change on mousedown). -->

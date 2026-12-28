@@ -55,7 +55,7 @@
       </Card.Description>
     </Card.Header>
     <Card.Content>
-      <form method="POST" action="?/update" use:enhance class="grid gap-4">
+      <form method="POST" action="?/update" {@attach enhance()} class="grid gap-4">
         <div class="grid gap-2">
           <Label for="displayName">{m.users_name()}</Label>
           <Input id="displayName" name="displayName" value={user.displayName} required />
@@ -92,7 +92,12 @@
       <Card.Title>{m.users_reset_password()}</Card.Title>
     </Card.Header>
     <Card.Content>
-      <form method="POST" action="?/password" use:enhance class="flex flex-wrap items-end gap-3">
+      <form
+        method="POST"
+        action="?/password"
+        {@attach enhance()}
+        class="flex flex-wrap items-end gap-3"
+      >
         <div class="grid min-w-64 flex-1 gap-2">
           <Label for="password">{m.users_new_password()}</Label>
           <Input
@@ -113,7 +118,7 @@
     <Card.Header class="flex flex-row items-center justify-between">
       <Card.Title>{m.users_sessions()}</Card.Title>
       {#if data.sessions.length > 0}
-        <form method="POST" action="?/endAllSessions" use:enhance>
+        <form method="POST" action="?/endAllSessions" {@attach enhance()}>
           <Button type="submit" variant="outline" size="sm">{m.users_session_end_all()}</Button>
         </form>
       {/if}
@@ -142,7 +147,7 @@
                   {session.userAgent ?? '—'}
                 </Table.Cell>
                 <Table.Cell>
-                  <form method="POST" action="?/endSession" use:enhance>
+                  <form method="POST" action="?/endSession" {@attach enhance()}>
                     <input type="hidden" name="session" value={session.id} />
                     <Button type="submit" variant="ghost" size="sm">{m.users_session_end()}</Button>
                   </form>
@@ -158,16 +163,16 @@
   {#if !data.isSelf}
     <div class="flex flex-wrap gap-2">
       {#if user.locked}
-        <form method="POST" action="?/unlock" use:enhance>
+        <form method="POST" action="?/unlock" {@attach enhance()}>
           <Button type="submit" variant="outline">{m.users_unlock()}</Button>
         </form>
       {/if}
       {#if user.disabledAt}
-        <form method="POST" action="?/enable" use:enhance>
+        <form method="POST" action="?/enable" {@attach enhance()}>
           <Button type="submit" variant="outline">{m.users_enable()}</Button>
         </form>
       {:else}
-        <form method="POST" action="?/disable" use:enhance>
+        <form method="POST" action="?/disable" {@attach enhance()}>
           <Button type="submit" variant="destructive">{m.users_disable()}</Button>
         </form>
       {/if}

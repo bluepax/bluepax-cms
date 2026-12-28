@@ -88,7 +88,7 @@
           </Table.Header>
           <Table.Body>
             {#each data.list.items as item (item.id)}
-              {@const shown = labelIn(item.names, data.primary, data.primary)}
+              {const shown = $derived(labelIn(item.names, data.primary, data.primary))}
               <Table.Row>
                 <Table.Cell>
                   <a
@@ -137,7 +137,7 @@
     {/if}
   </div>
 
-  <form method="POST" action="?/create" use:enhance={keepValues} class="content-start">
+  <form method="POST" action="?/create" {@attach enhance(keepValues)} class="content-start">
     <Card.Root>
       <Card.Header>
         <Card.Title>

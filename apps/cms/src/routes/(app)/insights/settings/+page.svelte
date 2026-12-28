@@ -137,7 +137,7 @@
 <Notice form={notice} {texts} {errorText} />
 
 <div class="grid max-w-3xl grid-cols-1 gap-6">
-  <form method="POST" action="?/save" use:enhance={keepValues}>
+  <form method="POST" action="?/save" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.insights_default_country()}</Card.Title>
@@ -205,7 +205,7 @@
     {errorText}
   />
 
-  <form method="POST" action="?/aiSources" use:enhance={keepValues} id="ai-sources">
+  <form method="POST" action="?/aiSources" {@attach enhance(keepValues)} id="ai-sources">
     <Card.Root data-testid="insights-ai-sources">
       <Card.Header>
         <Card.Title>{m.insights_ai_sources()}</Card.Title>

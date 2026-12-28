@@ -214,7 +214,7 @@
         {#each shown as s, n (s.name)}
           {#if type === 'column'}
             {#each labels, i}
-              {@const v = s.values[i] ?? null}
+              {const v = $derived(s.values[i] ?? null)}
               {#if v !== null && v > 0}
                 <path
                   d={columnPath(
@@ -242,7 +242,7 @@
               style="stroke: var(--series-{n + 1})"
             />
             {#each [...new Set( [...isolated(s.values.slice(0, labels.length)), ...(active === null ? [] : [active])] )] as i (i)}
-              {@const v = s.values[i] ?? null}
+              {const v = $derived(s.values[i] ?? null)}
               {#if v !== null}
                 <circle
                   cx={round(center(i))}
@@ -266,7 +266,7 @@
         >
           <div class="text-muted-foreground mb-0.5">{activeLabel}</div>
           {#each shown as s, n (s.name)}
-            {@const v = s.values[active] ?? null}
+            {const v = $derived(s.values[active] ?? null)}
             <div class="flex items-center gap-1.5">
               {#if shown.length > 1}
                 <span class="h-0.5 w-3" style="background: var(--series-{n + 1})" aria-hidden="true"
@@ -284,7 +284,7 @@
         {#if active !== null && activeLabel !== null}
           {activeLabel}:
           {#each shown as s (s.name)}
-            {@const v = s.values[active] ?? null}
+            {const v = $derived(s.values[active] ?? null)}
             {s.name}
             {v === null ? m.chart_no_value() : value(v)};
           {/each}
@@ -311,7 +311,7 @@
               <tr class="border-b last:border-0">
                 <th scope="row" class="py-1 pr-4 font-normal whitespace-nowrap">{label}</th>
                 {#each shown as s (s.name)}
-                  {@const v = s.values[i] ?? null}
+                  {const v = $derived(s.values[i] ?? null)}
                   <td class="py-1 pr-4 text-right">{v === null ? m.chart_no_value() : value(v)}</td>
                 {/each}
               </tr>
