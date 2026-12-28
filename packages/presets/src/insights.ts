@@ -57,12 +57,14 @@ export const MONTHLY_LIMIT_MAX = 10_000;
  * without a scheme, a path or a leading `www.`; null if it is not a host name.
  */
 export function aiSourceHost(value: string): string | null {
-  const host = value
+  const bare = value
     .trim()
     .toLowerCase()
-    .replace(/^https?:\/\//, '')
-    .replace(/[/?#].*$/, '')
-    .replace(/^www\./, '');
+    .replace(/^https?:\/\//, '');
+  // Cut at the first separator by position: a pattern ending in `.*$` is tried again from every
+  // separator when the value holds a line break, which takes quadratic time on a long value.
+  const end = bare.search(/[/?#]/);
+  const host = (end === -1 ? bare : bare.slice(0, end)).replace(/^www\./, '');
   return /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)
     ? host
     : null;

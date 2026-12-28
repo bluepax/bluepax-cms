@@ -106,6 +106,13 @@ describe('insights configuration', () => {
       expect(aiSourceHost(bad), bad).toBeNull();
       expect(parse([bad]).success, bad).toBe(false);
     }
+    expect(aiSourceHost('https://www.chat.example.com/path?q=1#top')).toBe('chat.example.com');
+    expect(aiSourceHost('chat.example.com#a/b?c')).toBe('chat.example.com');
+    // A long run of separators before a line break used to take quadratic time.
+    const started = performance.now();
+    expect(aiSourceHost(`${'#'.repeat(200_000)}\n`)).toBeNull();
+    expect(aiSourceHost(`a.example.com${'/'.repeat(200_000)}\nx`)).toBe('a.example.com');
+    expect(performance.now() - started).toBeLessThan(1000);
     const many = Array.from({ length: AI_SOURCES_MAX + 1 }, (_, i) => `a${i}.example.com`);
     expect(parse(many.slice(0, AI_SOURCES_MAX)).success).toBe(true);
     expect(parse(many).success).toBe(false);
