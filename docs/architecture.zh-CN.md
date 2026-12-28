@@ -71,6 +71,10 @@ pnpm workspace，一个仓库放下全部代码：
 （要挂同样的 `uploads` 与 `backups` 卷），不用改代码（ADR [0019](adr/0019-jobs-and-daily-backups.md)、
 [0028](adr/0028-image-jobs.md)）。
 
+两种角色之间没有直接的调用，只经 PostgreSQL 里的记录与队列交接，文件放在共用的卷里。worker 可以有多个；web 技术上也能
+同时运行多个，但不建议，只建议开一个：限速记在每个进程的内存里，多个 web 会各算各的（见
+[部署说明](../deploy/README.zh-CN.md)的“角色与单独的 worker”）。
+
 ### 启动顺序
 
 进程启动时先做完这些事，才开始对外服务（`apps/cms/src/lib/server/runtime.ts`，ADR

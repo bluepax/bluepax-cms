@@ -896,8 +896,17 @@ services:
 在 `.env` 里加一行 `COMPOSE_FILE=docker-compose.yml:docker-compose.worker.yml`，再执行 `docker compose up -d`。worker 不接入网关的
 网络；`docker compose logs worker` 看它的日志。原地恢复备份时要把两个都停下：`docker compose stop cms worker`。
 
-按进程计数的上限由每个 `web` 容器各自计算：起多个 `web` 容器时，Management API 的搜索是每个容器同时最多 2 个，
-而不是整个实例 2 个。按 Token、按分钟的限速不受影响。
+**`web` 角色只建议开一个容器。** 技术上可以让多个 `web` 容器同时运行：它们共用同一个数据库和同样的卷。但不建议这样
+做，本文也不提供这种部署的步骤：
+
+- 限速与并发上限记在每个进程的内存里，各算各的，整个实例的实际上限最多是设定值乘以 `web` 容器数。登录、重置密码、
+  Delivery API、Management API（包括搜索同时最多 2 个）、Event API 与询盘提交的限速都是如此。账号锁定存在数据库里，
+  不受影响。
+- 网关要自己配置怎样把请求分给几个容器，`deploy/gateway/` 里的示例只转发到一个。
+- 多个 `web` 容器同时运行没有做过验收。
+
+负载变大时，先把 worker 分出去，再调大 `BLUEPAX_IMAGE_CONCURRENCY`；`worker` 角色可以有多个容器，每个任务只由其中
+一个领取。
 
 上传图片的衍生图由 worker 在后台生成：约 480、960、1600 像素宽的 AVIF 与 WebP，1200×630 的 OG 图，以及站点
 图标。生成好之前，后台显示“处理中”，接口只返回原文件。`BLUEPAX_IMAGE_CONCURRENCY`（默认 2）设置每个 worker
