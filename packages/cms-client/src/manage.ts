@@ -466,6 +466,36 @@ export const originCheckCheckSchema = z
   })
   .register(managementRegistry, { id: 'OriginCheckCheck' });
 
+export const DATA_SOURCE_REASONS = ['sync_failed', 'sync_late'] as const;
+export const DATA_SOURCES_REASONS = ['not_configured', ...DATA_SOURCE_REASONS] as const;
+
+export const dataSourceStatusSchema = z
+  .object({
+    key: z.string().describe('The data source, e.g. `gsc` or `ga4`'),
+    status: z.enum(['ok', 'warn']),
+    reasons: z
+      .array(z.enum(DATA_SOURCE_REASONS))
+      .describe(
+        'sync_failed: the latest sync failed; sync_late: no successful sync for longer than the source allows',
+      ),
+    lastSuccessAt: isoDate.nullable().describe('When the latest successful sync finished'),
+    lastAttemptAt: isoDate.nullable().describe('When the latest attempt ended'),
+    error: z.string().nullable().describe('Error code of the latest attempt when it failed'),
+  })
+  .register(managementRegistry, { id: 'DataSourceStatus' });
+
+export const dataSourcesCheckSchema = z
+  .object({
+    status: checkStatus.describe('`ok` or `warn`: the dashboards keep showing what they have'),
+    reasons: z
+      .array(z.enum(DATA_SOURCES_REASONS))
+      .describe(
+        'not_configured (with `ok`): no data source is set up; otherwise the reasons of its sources',
+      ),
+    sources: z.array(dataSourceStatusSchema).describe('The configured data sources'),
+  })
+  .register(managementRegistry, { id: 'DataSourcesCheck' });
+
 export const modulesCheckSchema = z
   .object({
     status: checkStatus,
@@ -517,6 +547,9 @@ export const systemStatusSchema = z
       mail: mailCheckSchema,
       storageSync: storageSyncCheckSchema,
       originCheck: originCheckCheckSchema,
+      dataSources: dataSourcesCheckSchema
+        .optional()
+        .describe('Data sources of the insights dashboards; left out while that module is off'),
       modules: modulesCheckSchema,
       clientAddress: clientAddressCheckSchema,
     }),
@@ -935,6 +968,8 @@ export type StorageCheckPage = z.infer<typeof storageCheckPageSchema>;
 export type StorageCheckAddress = z.infer<typeof storageCheckAddressSchema>;
 export type StorageCheck = z.infer<typeof storageCheckSchema>;
 export type OriginCheckCheck = z.infer<typeof originCheckCheckSchema>;
+export type DataSourceStatus = z.infer<typeof dataSourceStatusSchema>;
+export type DataSourcesCheck = z.infer<typeof dataSourcesCheckSchema>;
 export type ModulesCheck = z.infer<typeof modulesCheckSchema>;
 export type ClientAddressCheck = z.infer<typeof clientAddressCheckSchema>;
 export type SystemStatus = z.infer<typeof systemStatusSchema>;

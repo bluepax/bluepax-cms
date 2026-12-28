@@ -1,5 +1,7 @@
 # Contributing to BluePax CMS
 
+English | [简体中文](CONTRIBUTING.zh-CN.md)
+
 Thanks for your interest in BluePax CMS. The [specification](docs/spec/README.md) is the
 single source of truth: when a change affects behaviour, the specification is updated first,
 then the code. Code, comments, commit messages and issues are written in English.
@@ -12,18 +14,22 @@ Decisions that interpret or deviate from the specification are recorded in
 ```
 apps/cms/            SvelteKit app: admin UI, all APIs and the startup entry
 packages/core/       module manifests and registry, permissions, events (private)
-packages/db/         Drizzle schema and migration sets (private)
+packages/db/         Drizzle schema, migration sets, backups and search queries (private)
 packages/jobs/       background jobs on the pg-boss queue and their handlers, e.g. backups (private)
 packages/presets/    corporate and blog presets, instance config format (private)
-packages/storage/    storage drivers: local (private)
+packages/storage/    storage drivers: local and Cloudflare R2 (private)
 packages/cms-blocks/ block and rich text schemas, published as @bluepax/cms-blocks
-packages/cms-client/ typed Delivery API SDK and the API contract, published as @bluepax/cms-client
+packages/cms-client/ typed SDK for frontends and the Management API, and the API contract, published as @bluepax/cms-client
 examples/config/     fictional instance config files
 examples/minimal-site/ minimal SvelteKit frontend that only uses @bluepax/cms-client (private)
 deploy/              image (Dockerfile), docker compose quick start, gateway examples (deploy/README.md)
 deploy/dev/          development database and S3 emulator for R2 (docker compose)
+docs/                architecture overview and frontend integration guide
 docs/spec/           the specification
 docs/adr/            architecture decision records
+docs/acceptance/     acceptance records
+docs/images/         screenshots for the README
+e2e/                 Playwright end-to-end tests
 scripts/             repository tooling: license gate, release scripts, third-party notices
 ```
 
@@ -43,7 +49,7 @@ pnpm install                                     # also installs the git hooks
 docker compose -f deploy/dev/compose.yaml up -d  # PostgreSQL and the S3 emulator (R2)
 cp .env.example .env
 pnpm --filter @bluepax/storage dev:bucket        # public bucket `bluepax-dev` on the emulator
-pnpm --filter @bluepax/cms seed:dev              # fictional instance + admin from .env.example
+pnpm --filter @bluepax/cms seed:dev              # fictional instance + admin from .env
 pnpm --filter @bluepax/cms dev                   # runs pending migrations on first request
 pnpm check                                       # lint, typecheck and unit tests
 ```
@@ -69,6 +75,13 @@ The dev server sends R2 requests to the emulator when `.env` has `BLUEPAX_R2_END
 `BLUEPAX_R2_ENDPOINT` in production: it also allows http and private addresses for the public
 domain. No real Cloudflare account is needed for development. `BLUEPAX_TURNSTILE_ENDPOINT` does the same
 for the Turnstile check of inquiries: an address that answers like Cloudflare's `siteverify`.
+`BLUEPAX_GOOGLE_ENDPOINT` points the Google account authorization (OAuth) and the Search Console and GA4 syncs of the dashboards at a
+stand-in (`node e2e/fake-google.ts`, see the file's first lines): no Google account is needed for
+development, and the tests never ask Google. `BLUEPAX_GEO_ENDPOINT` does the same for the five engines
+of citation monitoring (`node e2e/fake-engines.ts`): no API key is needed for development, and the
+tests never ask an engine or spend anything. `BLUEPAX_INSIGHTS_SCHEDULES=off` (set by `e2e/serve.ts`)
+keeps the worker from starting the dashboards' timed jobs by itself, so an end-to-end run cannot
+meet the daily scan, a sync or a monitoring run it did not start.
 
 Integration tests also fail on a query sent while another one still runs on the same database
 client, which pg 9 refuses. A transaction holds one client, so code that may run in one reads in

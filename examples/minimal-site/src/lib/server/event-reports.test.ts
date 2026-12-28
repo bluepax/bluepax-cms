@@ -1,18 +1,20 @@
 import { CmsError, type DeliveryEvent } from '@bluepax/cms-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { notFoundReporter } from './not-found-reports.ts';
+import { eventReporter, notFoundEvent } from './event-reports.ts';
 
 const quiet = () => ({ warn: vi.fn() });
 
-describe('notFoundReporter', () => {
+describe('eventReporter', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('sends the 404s of an interval in one request, 100 at most', async () => {
+  it('sends the events of an interval in one request, 100 at most', async () => {
     const sent: DeliveryEvent[][] = [];
-    const reporter = notFoundReporter(async (events) => sent.push(events), { interval: 1000 });
-    reporter.report({ path: '/missing?x=1', referrer: 'https://a.example.test/', userAgent: 'UA' });
-    reporter.report({ path: '/other' });
+    const reporter = eventReporter(async (events) => sent.push(events), { interval: 1000 });
+    reporter.report(
+      notFoundEvent({ path: '/missing?x=1', referrer: 'https://a.example.test/', userAgent: 'UA' }),
+    );
+    reporter.report(notFoundEvent({ path: '/other' }));
     expect(sent).toEqual([]);
     await vi.advanceTimersByTimeAsync(1000);
     expect(sent).toEqual([
@@ -27,7 +29,7 @@ describe('notFoundReporter', () => {
       ],
     ]);
 
-    for (let i = 0; i < 150; i++) reporter.report({ path: `/p${i}` });
+    for (let i = 0; i < 150; i++) reporter.report(notFoundEvent({ path: `/p${i}` }));
     await vi.advanceTimersByTimeAsync(1000);
     expect(sent.map((batch) => batch.length)).toEqual([2, 100]);
     await vi.advanceTimersByTimeAsync(1000);
@@ -37,36 +39,47 @@ describe('notFoundReporter', () => {
 
   it('cuts long values to what the Event API takes', async () => {
     const sent: DeliveryEvent[][] = [];
-    const reporter = notFoundReporter(async (events) => sent.push(events));
-    reporter.report({ path: `/${'a'.repeat(3000)}`, userAgent: 'u'.repeat(1500) });
+    const reporter = eventReporter(async (events) => sent.push(events));
+    reporter.report(notFoundEvent({ path: `/${'a'.repeat(3000)}`, userAgent: 'u'.repeat(1500) }));
     await reporter.flush();
     expect(sent[0]![0]!.path).toHaveLength(2000);
     expect(sent[0]![0]!.userAgent).toHaveLength(1000);
   });
 
+  it('sends events of different kinds in one batch', async () => {
+    const sent: DeliveryEvent[][] = [];
+    const reporter = eventReporter(async (events) => sent.push(events));
+    reporter.report(notFoundEvent({ path: '/missing' }));
+    reporter.report({ type: 'redirect_hit', path: '/old', at: '2026-12-24T08:00:00.000Z' });
+    await reporter.flush();
+    expect(sent[0]!.map((event) => event.type)).toEqual(['not_found', 'redirect_hit']);
+  });
+
   it('drops reports past the queue limit and says so', async () => {
     const log = quiet();
     const sent: DeliveryEvent[][] = [];
-    const reporter = notFoundReporter(async (events) => sent.push(events), { maxQueued: 2, log });
-    for (const path of ['/a', '/b', '/c', '/d']) reporter.report({ path });
+    const reporter = eventReporter(async (events) => sent.push(events), { maxQueued: 2, log });
+    for (const path of ['/a', '/b', '/c', '/d']) reporter.report(notFoundEvent({ path }));
     await reporter.flush();
     expect(sent).toEqual([[expect.objectContaining({ path: '/a' }), expect.anything()]]);
-    expect(log.warn).toHaveBeenCalledWith('[404] 2 reports dropped: more than 2 were waiting');
+    expect(log.warn).toHaveBeenCalledWith('[events] 2 reports dropped: more than 2 were waiting');
   });
 
   it('drops a batch the CMS cannot take and goes on', async () => {
     const log = quiet();
     let calls = 0;
-    const reporter = notFoundReporter(
+    const reporter = eventReporter(
       async () => {
         if (calls++ === 0) throw new Error('connect ECONNREFUSED');
       },
       { log },
     );
-    reporter.report({ path: '/a' });
+    reporter.report(notFoundEvent({ path: '/a' }));
     await reporter.flush();
-    expect(log.warn).toHaveBeenCalledWith('[404] 1 reports dropped: Error: connect ECONNREFUSED');
-    reporter.report({ path: '/b' });
+    expect(log.warn).toHaveBeenCalledWith(
+      '[events] 1 reports dropped: Error: connect ECONNREFUSED',
+    );
+    reporter.report(notFoundEvent({ path: '/b' }));
     await reporter.flush();
     expect(calls).toBe(2);
   });
@@ -82,11 +95,11 @@ describe('notFoundReporter', () => {
         url: 'http://cms.example.test/api/delivery/v1/events',
       });
     });
-    const reporter = notFoundReporter(send, { log });
-    reporter.report({ path: '/a' });
-    reporter.report({ path: '/b' });
+    const reporter = eventReporter(send, { log });
+    reporter.report(notFoundEvent({ path: '/a' }));
+    reporter.report(notFoundEvent({ path: '/b' }));
     await reporter.flush();
-    reporter.report({ path: '/c' });
+    reporter.report(notFoundEvent({ path: '/c' }));
     await reporter.flush();
     expect(send).toHaveBeenCalledTimes(1);
     expect(log.warn).toHaveBeenCalledTimes(1);

@@ -2,6 +2,109 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.1.0 - 2026-12-28
+
+### Features
+
+- **presets:** Add the insights section and cap the brand terms
+- **db:** Switch insights off once on instances that upgrade
+- **cms-client:** Describe the data source check of the system status
+- **insights:** Add the module, its pages and the technical health panel
+- **db:** Log the brand terms an upgrade takes off
+- **db:** Add the tables and the queue of the content scan
+- **insights:** Add the content audit and content readiness panels
+- **db:** Add the tables of the crawlers, their visits and the 301 hits
+- **cms-client:** Report crawler visits and 301 hits
+- **seo:** Keep one list of crawlers for robots.txt and the statistics
+- **insights:** Count crawler visits and 301 hits and show them
+- **minimal-site:** Report crawler visits and 301 hits
+- **db:** Add the tables and the queue of the Search Console sync
+- **insights:** Sync Google Search Console and show its three panels
+- **db:** Add the tables and the queue of the GA4 sync
+- **insights:** Sync GA4 and show traffic, conversions and AI referrals
+- **insights:** Store citation monitoring and name its queue
+- **insights:** Ask four engines and keep to a monthly cost limit
+- **insights:** Show citation monitoring, its questions and its settings
+- **insights:** Put search, conversion and popular post cards on the home
+- **insights:** Ask deepseek in citation monitoring
+- **insights:** Sign in with a Google account for Search Console and GA4
+
+### Bug fixes
+
+- **insights:** Name the data source in the system status and title the search charts
+- **insights:** Show why the Search Console test failed without a reload
+- **insights:** Link the search card to the panel that exists
+- **insights:** Give the four numbers of the search card two columns
+- **insights:** Keep citation monitoring under its cost limit when things go wrong
+- **insights:** Keep a run's cost out of what viewers are handed
+- **insights:** Let the Google syncs catch up, and stop one that is overtaken
+- **insights:** Take crawler and 301 reports whatever their order or oddities
+- **insights:** Judge links to files and to the page itself as the spec says
+- **insights:** Take the home page from its route, and tidy what lint found
+- **insights:** Ask only for the scan's state while a scan runs
+- **insights:** Three small things the 1.1 review listed for later
+- **seo:** Leave a path too long for an index out of the counts
+- **insights:** Check the permission before anything else when signing in with Google
+- **insights:** Read the source of a gemini citation from its title and list only site properties
+- **insights:** Say in the system status that monitoring may have stopped at the cost limit
+- **insights:** Correct ten admin texts and three comments that were out of date
+- **presets:** Cut an AI source at its first separator without backtracking
+
+### Documentation
+
+- **cms:** Record the release of 1.0.1
+- **cms:** Add chinese versions of the community files
+- **cms:** Add screenshots to the readme
+- **cms:** Record the acceptance of the readme screenshots
+- **cms:** Show the media library instead of the system status in the readme
+- **cms:** Update three chapter numbers left from before the regrouped specification
+- **cms:** Record the replaced screenshot and the chapter numbers
+- **insights:** Specify the dashboards' skeleton and the order of 1.1
+- **insights:** Record the acceptance of the dashboards' skeleton
+- **insights:** Specify the content scan behind two panels
+- **insights:** Record the acceptance of the content panels
+- **insights:** Specify the crawlers, their visits and the 301 hits
+- **insights:** Record the acceptance of the crawler statistics
+- **insights:** Describe the Google key and the Search Console panels
+- **insights:** Record the acceptance of Search Console and explain the set-up
+- **insights:** Describe GA4, the traffic panel and the AI referral panel
+- **insights:** Record the acceptance of GA4 and explain the set-up
+- **insights:** Specify citation monitoring and its four engines
+- **insights:** Record the acceptance of citation monitoring
+- **insights:** Say that whole-word matching is not for Latin letters only
+- **insights:** Specify the dashboard cards of the insights module
+- Bring the readers' documents up to the 1.1 dashboards
+- Show the insights dashboards in the readme
+- **insights:** Record the acceptance of the dashboard cards
+- **insights:** Say what was not rechecked in the decision record
+- **insights:** Write the fixes of the 1.1 review into the spec
+- **insights:** Record the fixes of the 1.1 review (ADR 0062)
+- **insights:** Add deepseek as the fifth monitoring engine to the spec (ADR 0063)
+- **insights:** Describe the deepseek engine and what is left to verify for real
+- **insights:** Authorize a Google account instead of a service account in the spec (ADR 0064)
+- **insights:** Explain authorizing a Google account and what is left to verify for real
+- **insights:** Correct the google cloud steps and the cost of a question after the real acceptance
+- **insights:** Record what was checked for real at google analytics and the engines
+- **insights:** Record the acceptance on real services and the decisions taken (ADR 0065)
+- **insights:** Bring the spec in line with what 1.1 does (rev 466)
+- **cms:** Correct the readers' documents before 1.1.0 and explain the upgrade from 1.0
+- **insights:** Record the documentation audit before 1.1.0 (ADR 0066)
+
+### Other
+
+- **insights:** Cover the dashboards end to end
+- **cms:** Walk a content problem from the scan to its fix
+- **cms:** Walk crawler visits from the example frontend to the dashboards
+- **cms:** Walk the Search Console key, a sync and the panels end to end
+- **cms:** Walk the GA4 property, a sync and the two panels end to end
+- **cms:** Walk citation monitoring end to end against stand-in engines
+- **cms:** Wait for the GA4 sync to be asked for before waiting for its end
+- **cms:** Walk the insights cards of the home end to end
+- **insights:** Type the verifier stand-in of the viewer data test
+- **insights:** Keep an end-to-end run clear of the clock and stricter with Google
+- **insights:** Have the unindexed address there from the first check
+- **insights:** Keep the monthly limit test independent of today's date
+
 ## 1.0.1 - 2026-12-22
 
 ### Features

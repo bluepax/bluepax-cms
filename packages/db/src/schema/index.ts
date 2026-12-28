@@ -9,3 +9,4 @@ export * from './site.ts';
 export * from './regions.ts';
 export * from './catalog.ts';
 export * from './inquiries.ts';
+export * from './insights.ts';
