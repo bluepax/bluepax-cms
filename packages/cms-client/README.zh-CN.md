@@ -61,7 +61,8 @@ if (route.status === 200 && route.type === 'post') {
 ```
 
 方法与端点一一对应（见英文说明中的表格）：`getSite`、`resolveRoute`（总是返回结果，看 `status` 200 / 301 / 410 / 404）、
-`getPage`、`listPosts`（可按 `category` / `tag` / `author` 过滤）、`getPost`、`listPostCategories`、`listTags`、
+`getPage`、`listPosts`（可按 `category` / `tag` / `author` 过滤）、`getPost`、`listPostCategories`、`getListPage`（“全部文章”
+`postList` 与“全部分类” `postCategoryList` 两个列表页的标题、描述与 `seo`）、`listTags`、
 `listAuthors`、`getAuthor`、`listRegions`（regions 模块，关闭时 404）、`listCatalogCategories` / `listCatalogItems` /
 `getCatalogItem`（catalog 模块，关闭时 404）、`getBlockSchemas`、`getNetwork`（Cloudflare 地址段，见“访客地址”）、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
 `getRobots`、`getLlms`、`getCrawlers`（要上报的爬虫，见“爬虫访问与 301 命中”）、`listRedirects`、`getFeed`、`search`（站内搜索，不进响应缓存）、
@@ -156,7 +157,8 @@ category, brand, specs, q, sort, page, pageSize })` 返回卡片（`items`、`to
 - 文章有 `relatedItems`，按编辑排的顺序。
 
 只包含该语言已发布的目录项；目录模块关闭时这些都为空。`getSite().navigation` 的菜单项可以指向目录类型、品类或目录项
-（`target.type` 为 `catalogType`、`catalogCategory`、`catalogItem`），该语言没有地址的不输出。
+（`target.type` 为 `catalogType`、`catalogCategory`、`catalogItem`），也可以指向“全部文章”“全部分类”（`postList`、
+`postCategoryList`，`id` 为 `null`）；该语言没有地址的不输出。
 
 ### 站内搜索
 

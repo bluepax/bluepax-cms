@@ -188,8 +188,9 @@ check, so what the interface does not offer is refused when called directly, too
   JSON and sanitised HTML.
 - **Addresses** are not hard-coded. Route templates such as `/{locale}/blog/{slug}` produce the
   address of each kind of content, and the frontend asks the CMS what a requested path is (ADR
-  [0011](adr/0011-route-templates.md)). Changing a slug leaves a 301, deleting published content a
-  410 (ADR [0023](adr/0023-seo.md)).
+  [0011](adr/0011-route-templates.md)). The pages of all posts and of all categories belong to no
+  piece of content and get their addresses from templates too (ADR [0069](adr/0069-list-pages.md)).
+  Changing a slug leaves a 301, deleting published content a 410 (ADR [0023](adr/0023-seo.md)).
 
 ### Publishing and revisions
 
