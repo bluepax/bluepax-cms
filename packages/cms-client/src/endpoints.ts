@@ -43,6 +43,7 @@ export const DELIVERY_ENDPOINTS = {
   getSitemapIndex: { path: '/seo/sitemap', query: [] },
   getSitemapSegment: { path: '/seo/sitemap/{type}', query: ['page'] },
   getRobots: { path: '/seo/robots', query: [] },
+  getCrawlers: { path: '/seo/crawlers', query: [] },
   getLlms: { path: '/seo/llms', query: [] },
   listRedirects: { path: '/seo/redirects', query: ['page', 'pageSize'] },
   getFeed: { path: '/feed', query: ['locale'] },

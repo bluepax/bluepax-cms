@@ -1,7 +1,7 @@
 import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 import { htmlLang } from '#lib/format.ts';
 import { TURNSTILE_MARK, TURNSTILE_ORIGIN } from '#lib/inquiry.ts';
-import { cmsOrigin, reportNotFound } from '#lib/server/cms.ts';
+import { cmsOrigin, reportNotFound, reportVisit } from '#lib/server/cms.ts';
 import { createNonce, trackingOutput, type TrackingOutput } from '#lib/server/tracking.ts';
 
 /**
@@ -98,6 +98,24 @@ export const handle: Handle = async ({ event, resolve }) => {
     !event.url.pathname.startsWith('/api/')
   ) {
     reportNotFound(event.request, event.url);
+  }
+  // Requests of crawlers and hits of 301 entries go to the CMS's dashboard (docs/adr/0057); the
+  // response does not wait for that.
+  if (
+    event.request.method === 'GET' &&
+    event.route.id !== '/preview' &&
+    !event.url.pathname.startsWith('/api/')
+  ) {
+    void reportVisit({
+      request: event.request,
+      url: event.url,
+      status: response.status,
+      // Not by the response's status: for a link clicked inside the site SvelteKit asks for
+      // the page's data and the 301 travels in a 200 — the old internal link the dashboard
+      // is there to find (docs/adr/0062).
+      redirectHit: event.locals.redirectHit === true,
+      getClientAddress: event.getClientAddress,
+    });
   }
   try {
     for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);

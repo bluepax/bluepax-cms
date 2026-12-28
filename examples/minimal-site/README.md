@@ -6,7 +6,8 @@ A minimal SvelteKit frontend for [BluePax CMS](../../README.md). It only depends
 [`@bluepax/cms-client`](../../packages/cms-client/README.md) and renders the home page, block pages,
 posts, categories, tags, authors, search results, 404 pages and previews from the Delivery API. Styles are kept to a
 minimum on purpose: copy it as a starting point, not as a theme. It also serves the sitemap,
-robots.txt, llms.txt and RSS feeds, and reports its 404s to the CMS.
+robots.txt, llms.txt and RSS feeds, and reports its 404s, the visits of crawlers and the hits of
+301 entries to the CMS.
 
 The [frontend integration guide](../../docs/frontend-integration.md) explains each step this example
 takes, in a framework-neutral way; this page says where the step is done here.
@@ -23,10 +24,18 @@ takes, in a framework-neutral way; this page says where the step is done here.
   `sitemapIndexXml` / `sitemapXml`; `/robots.txt` and `/llms.txt` as the CMS writes them
   (`getRobots().text`, `getLlms().text`); an RSS feed per language at `/{locale}/feed.xml`
   (`getFeed` + `rssXml`), linked from every page of the language. They may be cached for 5 minutes.
-- **404 reports**: hooks.server.ts sends every 404 page to the CMS's 404 log through the Event
-  API (`reportEvents`), in batches of at most 100 every 10 seconds, well under the 120 requests a
-  minute per token. Reports are best effort: they are dropped with a warning when the CMS cannot
-  take them, and a token without `events:write` stops them after one warning.
+- **Reports to the CMS** (`src/hooks.server.ts`, `src/lib/server/cms.ts`,
+  `src/lib/server/event-reports.ts`): three kinds of events go through the Event API
+  (`reportEvents`). Every 404 page goes to the CMS's 404 log (`reportNotFound`). With a CMS from
+  1.1 on, `reportVisit` also reports the requests of the crawlers the CMS counts
+  (`createCrawlerMatcher` reads the list from the CMS and keeps it for an hour), each with its
+  path, status, User-Agent and the visitor's address, and the hits of 301 entries of the CMS's
+  redirect table; the insights dashboards show them (AI crawler visits in the GEO tab, 301 hits
+  under technical health in the SEO tab). It runs after the response and never throws. Neither of
+  the two is sent while the insights module is off or the CMS is older than 1.1. The three share
+  one queue, sent in batches of at most 100 every 10 seconds, well under the 120 requests a minute
+  per token. Reports are best effort: they are dropped with a warning when the CMS cannot take
+  them, and a token without `events:write` stops them after one warning.
 - **`<head>` from the `seo` object**: title, description, canonical, robots, Open Graph, hreflang and
   JSON-LD (`jsonLdScript` escapes `<`, `>` and `&`, so the data cannot close the `<script>` element).
   The layout adds the search engines' site verification tags from `/site` (`verification`).
@@ -105,7 +114,7 @@ takes, in a framework-neutral way; this page says where the step is done here.
    - set **前台基础 URL** (frontend base URL) to `http://localhost:5180`: canonical URLs, hreflang and
      preview links point there;
    - **签发 Token**: issue a Delivery Token with the `delivery:read` and `events:write` scopes (the
-     latter for the 404 reports). It is shown once;
+     latter for the reports: 404s, crawler visits and 301 hits). It is shown once;
    - optionally **更换预览密钥** (rotate the preview secret) and copy it, so `/preview` checks links itself;
    - optionally, under **Webhook**, set the webhook URL to `http://localhost:5180/api/bluepax-webhook`,
      turn on **允许内网地址** (allow private addresses: the CMS refuses localhost otherwise), save,
@@ -134,9 +143,5 @@ ORIGIN=https://www.example.com BLUEPAX_CMS_URL=https://cms.example.com BLUEPAX_D
 one, switching to it and then revoking the old one. In production the webhook URL is public
 (`https://www.example.com/api/bluepax-webhook`) and **允许内网地址** stays off. The cache and the
 delivery IDs live in the process: when the frontend runs several instances, give them a shared
-`ResponseCache` and `WebhookDeliveryStore` (e.g. Redis) instead. The 404 reports also wait in the process for
+`ResponseCache` and `WebhookDeliveryStore` (e.g. Redis) instead. The reports to the CMS also wait in the process for
 up to 10 seconds; those still queued when it stops are lost.
-
-## Not included yet
-
-AI crawler reports through the Event API (1.1).

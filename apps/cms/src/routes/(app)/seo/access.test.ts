@@ -1,4 +1,4 @@
-// Chapter 28: editors cannot reach robots and the site verification tags, in the UI or through
+// Chapter 28: editors cannot reach robots, the list of crawlers and the site verification tags, in the UI or through
 // the API (docs/adr/0023). Every load and form action of the SEO area is called as an editor,
 // as an account without the module and without a session: the admin-only pages answer 403 to
 // editors, everything answers 403 without `seo.edit` and sends anonymous requests to the login
@@ -11,6 +11,15 @@ import { SEO_EDIT, SEO_MANAGE } from '#lib/server/seo-actions.ts';
 import { defaultEditor, testUser } from '#lib/server/testing.ts';
 import { load as layoutLoad } from './+layout.server.ts';
 import { load as overviewLoad } from './+page.server.ts';
+import { load as crawlersLoad, actions as crawlersActions } from './crawlers/+page.server.ts';
+import {
+  load as crawlerEditLoad,
+  actions as crawlerEditActions,
+} from './crawlers/[id]/+page.server.ts';
+import {
+  load as crawlerNewLoad,
+  actions as crawlerNewActions,
+} from './crawlers/new/+page.server.ts';
 import { load as defaultsLoad, actions as defaultsActions } from './defaults/+page.server.ts';
 import { load as filesLoad } from './llms/+page.server.ts';
 import { load as notFoundLoad } from './not-found/+page.server.ts';
@@ -58,10 +67,16 @@ const posts = (prefix: string, actions: Record<string, unknown>) =>
     run: run as Handler,
   }));
 
-/** Admin only: robots and the verification tags. */
+/** Admin only: robots, the list of crawlers and the verification tags. */
 const adminOnly = [
   { name: 'robots load', method: 'GET', run: robotsLoad as Handler },
   ...posts('robots', robotsActions),
+  { name: 'crawlers load', method: 'GET', run: crawlersLoad as Handler },
+  ...posts('crawlers', crawlersActions),
+  { name: 'crawlers/new load', method: 'GET', run: crawlerNewLoad as Handler },
+  ...posts('crawlers/new', crawlerNewActions),
+  { name: 'crawlers/[id] load', method: 'GET', run: crawlerEditLoad as Handler },
+  ...posts('crawlers/[id]', crawlerEditActions),
   { name: 'verification load', method: 'GET', run: verificationLoad as Handler },
   ...posts('verification', verificationActions),
 ];
@@ -88,6 +103,14 @@ describe('seo area access', () => {
     expect(adminOnly.map((h) => h.name)).toEqual([
       'robots load',
       'robots ?/robots',
+      'crawlers load',
+      'crawlers ?/save',
+      'crawlers ?/refresh',
+      'crawlers/new load',
+      'crawlers/new ?/save',
+      'crawlers/[id] load',
+      'crawlers/[id] ?/save',
+      'crawlers/[id] ?/delete',
       'verification load',
       'verification ?/verification',
     ]);

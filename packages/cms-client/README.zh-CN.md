@@ -35,7 +35,7 @@ pnpm add @bluepax/cms-client
 ```
 
 包的版本号与 CMS 一致：安装与你运行的 CMS 相同的版本（`GET /api/health` 会返回版本号），如
-`pnpm add @bluepax/cms-client@1.0.0`。npm 与 Yarn 用法相同（`npm install @bluepax/cms-client`）。它会带上同一版本的
+`pnpm add @bluepax/cms-client@1.1.0`。npm 与 Yarn 用法相同（`npm install @bluepax/cms-client`）。它会带上同一版本的
 `@bluepax/cms-blocks`；只有直接引用那个包时才需要自己安装，版本保持一致。正式版的 dist-tag 是 `latest`；
 有预发布版本时用 `beta`。
 
@@ -64,8 +64,8 @@ if (route.status === 200 && route.type === 'post') {
 `getPage`、`listPosts`（可按 `category` / `tag` / `author` 过滤）、`getPost`、`listPostCategories`、`listTags`、
 `listAuthors`、`getAuthor`、`listRegions`（regions 模块，关闭时 404）、`listCatalogCategories` / `listCatalogItems` /
 `getCatalogItem`（catalog 模块，关闭时 404）、`getBlockSchemas`、`getNetwork`（Cloudflare 地址段，见“访客地址”）、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
-`getRobots`、`getLlms`、`listRedirects`、`getFeed`、`search`（站内搜索，不进响应缓存）、`reportEvents` / `reportNotFound`
-（Event API，需要 `events:write`，从不缓存或重试）、`getOpenApi`（不需要 Token）。
+`getRobots`、`getLlms`、`getCrawlers`（要上报的爬虫，见“爬虫访问与 301 命中”）、`listRedirects`、`getFeed`、`search`（站内搜索，不进响应缓存）、
+`reportEvents` / `reportNotFound` / `reportCrawlerVisit` / `reportRedirectHit`（Event API，需要 `events:write`，从不缓存或重试）、`getOpenApi`（不需要 Token）。
 
 每个方法最后一个参数可传 `{ signal }`。`cms.withFetch(fetch)` 返回改用另一个 `fetch`（如 SvelteKit 的
 `event.fetch`）、设置与缓存不变的客户端。
@@ -97,11 +97,42 @@ CMS 提供数据，前台输出文件（`docs/adr/0023`）：
 - 404 页面用 `reportNotFound({ path, referrer, userAgent })` 上报，或用 `reportEvents` 一次报多个（每次最多 100 个）。
   Token 需要 `events:write` 权限；每个 Token 每分钟最多 120 次 Event API 请求，请合并上报（示例前台每 10 秒发一批）。
   CMS 按路径与日期汇总记入 404 日志，不记 IP。
+- 爬虫访问与 301 命中用同样的方式上报，见下文“爬虫访问与 301 命中”。
 - `/site` 的 `verification` 是搜索引擎的站点验证标签（在 `<head>` 中输出 `<meta name content>`）。
 - `/site` 的 `tracking` 是追踪设置（追踪模块关闭时为 `null`）：`gtmContainerId`（或 `null`）、`headCode` 与
   `bodyCode`（管理员填的自定义代码，原样输出，CMS 不清洗）、`events`（开着的转化事件，如 `im_click`、`phone_click`、
   `email_click`、`search`）、`cspDomains`（前台内容安全策略要放行的 `https://host` 来源；设置了容器 ID 时含 GTM
   自己的域名）。这些只由前台输出。
+
+### 爬虫访问与 301 命中
+
+CMS 1.1 起，看板会显示哪些 AI 爬虫与搜索引擎在抓取站点、哪些 301 规则还在被命中（`docs/adr/0057`）。CMS 看不到
+前台收到的请求，所以由前台经 Event API 上报：
+
+```ts
+import { crawlerVisitEvent, createCrawlerMatcher, redirectHitEvent } from '@bluepax/cms-client';
+
+const crawlers = createCrawlerMatcher(cms); // 每个进程建一次
+
+// 答完一个页面请求之后（不要让响应等它）：
+if (await crawlers.match(request.headers.get('user-agent'))) {
+  queue(crawlerVisitEvent({ path, status, userAgent, ip })); // ip 的取法见“访客地址”
+}
+// 按 resolveRoute 的结果回了 301 之后：
+if (await crawlers.reporting()) queue(redirectHitEvent({ path }));
+
+// 每隔几秒：await cms.reportEvents(batch)，一次最多 100 个事件。
+```
+
+- `createCrawlerMatcher` 读 `GET /seo/crawlers`（管理员要统计的爬虫，以及 CMS 现在是否记录这类事件），结果保留
+  1 小时，CMS 连不上时沿用上一份。`match` 返回这个 UA 属于哪个爬虫，或 `null`——`insights` 模块关闭时、CMS 早于
+  1.1 时也是 `null`，所以“命中”就等于“该上报”。它不会抛错。`matchCrawler(userAgent, crawlers)` 只做比对：UA 不分
+  大小写地包含爬虫的关键字即命中，同时命中几个取最长的。
+- 带上请求的来源地址（`createClientAddressResolver`）。CMS 用它核验每次访问（官方公布的地址段或反向 DNS），伪造
+  UA 的请求计入“未核验”；不带地址的一律算未核验。
+- 事件自带时间（`at`，不给就是现在），攒批不会把它们记到另一天。`reportCrawlerVisit` 与 `reportRedirectHit` 各发
+  一个事件。
+- 只统计 CMS 重定向表里的条目的命中，别的忽略。`insights` 关闭时这些事件照常返回成功（`recorded: 0`），不记录。
 
 ### 目录
 
@@ -276,7 +307,7 @@ if (status.status !== 'ok') {
 ```
 
 `getSystemStatus()`（`GET /system/status`，范围 `system:read`）返回每一项检查（`database`、`worker`、`queues`、
-`backups`、`offsite`、`disk`、`webhooks`、`mail`、`storageSync`、`originCheck`、`modules`、`clientAddress`）的 `status`（`ok`、`warn`、`fail`）、
+`backups`、`offsite`、`disk`、`webhooks`、`mail`、`storageSync`、`originCheck`、`modules`、`clientAddress`，看板模块开启时另有 `dataSources`）的 `status`（`ok`、`warn`、`fail`）、
 说明码 `reasons` 与数值；最外层的 `status` 取各项中最差的一项。某项 `fail` 时仍是 200；只有数据库连不上时调用才
 失败（`CmsError`，`kind: 'server'`，状态 503）。结果不缓存。该入口也导出 Zod schema（`systemStatusSchema` 等）与 `MANAGEMENT_ENDPOINTS`；接口文档是
 `GET /api/manage/v1/openapi.json`。

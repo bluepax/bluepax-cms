@@ -2,7 +2,8 @@
 // `GET /api/manage/v1/system/status` answers and the admins' "关于" page shows. Every check is
 // worked out afresh from small, indexed reads; each has a state, the reasons for it (codes the
 // admin UI translates) and its values. The overall state is the worst check. Checks for features
-// that are not there yet (data-source sync, AI usage) are left out until those features ship;
+// that are not there yet (AI usage) are left out until those features ship; data-source sync
+// (docs/adr/0055) is listed while the insights module is on;
 // the origin check of the frontend (docs/adr/0031) and the off-site sync (docs/adr/0032) joined in M3,
 // mail (docs/adr/0043) in M4.
 import { stat, statfs } from 'node:fs/promises';
@@ -10,6 +11,7 @@ import { dirname, resolve } from 'node:path';
 import {
   worseStatus,
   type BackupsCheck,
+  type DataSourcesCheck,
   type CheckStatus,
   type DatabaseCheck,
   type DiskCheck,
@@ -36,6 +38,7 @@ import { mailCounts } from '../mail/log.ts';
 import { mailEnabled } from '../mail/outbox.ts';
 import { webhookState } from '../modules/api/webhooks.ts';
 import { failedInquiryDeliveries, pushCounts } from '../modules/inquiries/webhooks/addresses.ts';
+import { dataSourcesCheck } from '../modules/insights/sources.ts';
 import { mirrorState, mirrorStats } from '../modules/media/mirror.ts';
 import { checkRunning, latestFinishedCheck } from '../modules/media/origin-check.ts';
 import { mediaDistribution } from '../modules/media/origin.ts';
@@ -508,9 +511,16 @@ async function originCheckCheck(db: Database): Promise<OriginCheckCheck> {
   };
 }
 
-async function modulesCheck(deps: StatusDeps): Promise<ModulesCheck> {
-  const enabled = [...(await activeModules(deps.db, deps.registry))].sort();
-  return { status: 'ok', reasons: [], enabled };
+async function modulesCheck(
+  deps: StatusDeps,
+  now: Date,
+): Promise<{ modules: ModulesCheck; dataSources?: DataSourcesCheck }> {
+  const active = await activeModules(deps.db, deps.registry);
+  const modules: ModulesCheck = { status: 'ok', reasons: [], enabled: [...active].sort() };
+  // The data sources belong to the insights dashboards: no check while that module is off
+  // (chapter 19: checks of features that are not there are left out; docs/adr/0055).
+  if (!active.has('insights')) return { modules };
+  return { modules, dataSources: await dataSourcesCheck(deps.db, now) };
 }
 
 /**
@@ -523,18 +533,27 @@ export async function systemStatus(deps: StatusDeps): Promise<SystemStatus> {
   const database = await databaseCheck(deps.db);
   const processes = await workerProcesses(deps.jobs, now);
   const worker = workerCheck(processes, now);
-  const [queues, backups, offsite, disk, webhooks, mail, storageSync, originCheck, modules] =
-    await Promise.all([
-      queuesCheck(deps, processes.alive, now, since),
-      backupsCheck(deps, now),
-      offsiteCheck(deps, now),
-      diskCheck(deps),
-      webhooksCheck(deps, since),
-      mailCheck(deps.db, since),
-      storageSyncCheck(deps.db, now),
-      originCheckCheck(deps.db),
-      modulesCheck(deps),
-    ]);
+  const [
+    queues,
+    backups,
+    offsite,
+    disk,
+    webhooks,
+    mail,
+    storageSync,
+    originCheck,
+    { modules, dataSources },
+  ] = await Promise.all([
+    queuesCheck(deps, processes.alive, now, since),
+    backupsCheck(deps, now),
+    offsiteCheck(deps, now),
+    diskCheck(deps),
+    webhooksCheck(deps, since),
+    mailCheck(deps.db, since),
+    storageSyncCheck(deps.db, now),
+    originCheckCheck(deps.db),
+    modulesCheck(deps, now),
+  ]);
   const checks = {
     database,
     worker,
@@ -546,6 +565,7 @@ export async function systemStatus(deps: StatusDeps): Promise<SystemStatus> {
     mail,
     storageSync,
     originCheck,
+    ...(dataSources ? { dataSources } : {}),
     modules,
     clientAddress: clientAddressCheck(deps.visitor ?? null),
   };

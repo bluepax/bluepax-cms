@@ -93,6 +93,22 @@ tracking:
   bodyCode: ''
   disabledEvents: []
   cspDomains: []
+insights:
+  # What the dashboards of the insights module start with. The default country or region is an
+  # ISO 3166-1 alpha-2 code such as US ('' for all countries). The brand terms are the site's
+  # (site.brandTerms). Credentials of data sources are entered in the admin, never here.
+  defaultCountry: ''
+  # Host names of AI assistants the AI referral panel counts on top of its built-in list
+  # (at most 50), such as chat.example.com.
+  aiSources: []
+  # Names of competitors citation monitoring looks for in the engines' answers (at most 20).
+  competitors: []
+  # Citation monitoring: weekly, biweekly or monthly, and the most it may cost in a UTC month
+  # in US dollars (an estimate). Without a limit (null) it does not run. API keys of the
+  # engines are entered in the admin, never here.
+  monitoring:
+    frequency: weekly
+    monthlyLimit: null
 regions:
   # Relation types of the regions module's offices; unused while the module is off.
   relationTypes: []

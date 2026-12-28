@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  crawlerListSchema,
   errorSchema,
   eventsResultSchema,
   feedSchema,
@@ -32,10 +33,12 @@ import {
 import { freshTestDatabase } from '@bluepax/db/testing';
 import { configFromPreset } from '@bluepax/presets';
 import { createLocalDriver } from '@bluepax/storage';
+import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { activeModules, initializeInstance } from '../instance.ts';
+import { switchModule } from '../module-switches.ts';
 import { migrationSetNames, registry } from '../modules.ts';
 import { previewSecret } from '../modules/api/frontend.ts';
 import { issueDeliveryToken } from '../modules/api/tokens.ts';
@@ -53,6 +56,8 @@ import {
 import { createAuthor } from '../modules/posts/authors.ts';
 import { createPost, savePost, type PostInput } from '../modules/posts/posts.ts';
 import { createTerm } from '../modules/posts/terms.ts';
+import { CrawlerVerifier, useCrawlerVerifier } from '../modules/seo/crawler-verify.ts';
+import { listCrawlers, saveCrawlerTicks } from '../modules/seo/crawlers.ts';
 import { saveRedirect } from '../modules/seo/redirects.ts';
 import { saveRobots, saveSeoDefaults } from '../modules/seo/settings.ts';
 import { SlidingWindowLimiter } from '../security/rate-limit.ts';
@@ -551,6 +556,141 @@ describe.skipIf(!baseUrl)('delivery api: seo data and events', { timeout: 60_000
       headers: { origin: 'https://evil.example' },
     });
     expect(elsewhere.status).toBe(403);
+  });
+
+  it('hands out the counted crawlers and stores their visits and the 301 hits (docs/adr/0057)', async () => {
+    // No lookup leaves the machine: the DNS of this test knows nobody.
+    useCrawlerVerifier(
+      new CrawlerVerifier({
+        dns: {
+          reverse: async () => {
+            throw Object.assign(new Error('none'), { code: 'ENOTFOUND' });
+          },
+          forward: async () => [],
+        },
+      }),
+    );
+    const send = (events: unknown[], token = tokens.all) =>
+      call('/events', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({ events }),
+        headers: { 'content-type': 'application/json' },
+      });
+    const list = await get('/seo/crawlers', crawlerListSchema);
+    expect(list.reporting).toBe(true);
+    expect(list.crawlers).toHaveLength(18);
+    expect(list.crawlers).toContainEqual({ token: 'GPTBot', match: 'GPTBot' });
+    expect(list.crawlers).toContainEqual({ token: 'Bingbot', match: 'bingbot' });
+    // Names that exist in robots.txt only cannot be looked for.
+    expect(list.crawlers.map((rule) => rule.token)).not.toContain('Google-Extended');
+    expect((await errorOf('/seo/crawlers', { token: tokens.events })).code).toBe(
+      'insufficient_scope',
+    );
+    // A crawler that is no longer counted leaves the list.
+    const all = await listCrawlers(db);
+    const tracked = all.filter((crawler) => crawler.tracked).map((crawler) => crawler.id);
+    const ccbot = all.find((crawler) => crawler.token === 'CCBot')!.id;
+    await saveCrawlerTicks(
+      db,
+      { tracked: tracked.filter((id) => id !== ccbot), blocked: [] },
+      actor,
+    );
+    expect(
+      (await get('/seo/crawlers', crawlerListSchema)).crawlers.map((rule) => rule.token),
+    ).not.toContain('CCBot');
+    await saveCrawlerTicks(db, { tracked, blocked: [] }, actor);
+
+    const gptbot = 'Mozilla/5.0 (compatible; GPTBot/1.3; +https://openai.com/gptbot)';
+    const events = [
+      {
+        type: 'crawler_visit',
+        path: '/en/about?x=1',
+        status: 200,
+        userAgent: gptbot,
+        ip: '20.171.206.5',
+      },
+      {
+        type: 'crawler_visit',
+        path: '/en/about',
+        status: 200,
+        userAgent: gptbot,
+        ip: '198.51.100.99',
+      },
+      {
+        type: 'crawler_visit',
+        path: '/en/about',
+        status: 200,
+        userAgent: 'Mozilla/5.0 Chrome/140',
+      },
+      { type: 'redirect_hit', path: '/Old-About/' },
+      { type: 'redirect_hit', path: '/closed' },
+      { type: 'not_found', path: '/nowhere-at-all' },
+    ];
+    const stored = await send(events);
+    expect(stored.status).toBe(202);
+    expect(eventsResultSchema.parse(stored.body)).toEqual({ accepted: 6, recorded: 4 });
+    const hits = await db.select().from(schema.crawlerHitsDaily);
+    expect(
+      hits
+        .map((row) => `${row.crawler} ${row.path} ${row.status} ${row.verified} ${row.hits}`)
+        .sort(),
+    ).toEqual(['GPTBot /en/about 200 false 1', 'GPTBot /en/about 200 true 1']);
+    expect(await db.$count(schema.crawlerVisits)).toBe(2);
+    expect(await db.select().from(schema.redirectHitsDaily)).toMatchObject([
+      { path: '/old-about', hits: 1 },
+    ]);
+    // One event the CMS cannot use is skipped alone (docs/adr/0062): the request is not
+    // refused for a status code out of range or of the wrong kind, a whole X-Forwarded-For
+    // chain as the address, or a time that is none — and the 404 of the same batch is stored.
+    const visits = await db.$count(schema.crawlerVisits);
+    const odd = await send([
+      { type: 'crawler_visit', path: '/en/about', status: 0, userAgent: gptbot },
+      { type: 'crawler_visit', path: '/en/about', status: 'ok', userAgent: gptbot },
+      { type: 'crawler_visit', path: '/en/about', status: 200.5, userAgent: gptbot },
+      {
+        type: 'crawler_visit',
+        path: '/en/odd',
+        status: 200,
+        userAgent: gptbot,
+        ip: Array.from({ length: 40 }, (_, i) => `203.0.113.${i}`).join(', '),
+        at: 20261224,
+      },
+      { type: 'redirect_hit', path: '/old-about', at: 'yesterday' },
+      { type: 'not_found', path: '/nowhere-at-all', status: 'gone', ip: 7 },
+    ]);
+    expect(odd.status).toBe(202);
+    expect(odd.body).toEqual({ accepted: 6, recorded: 3 });
+    expect(await db.$count(schema.crawlerVisits)).toBe(visits + 1);
+    const [kept] = await db
+      .select()
+      .from(schema.crawlerVisits)
+      .where(eq(schema.crawlerVisits.path, '/en/odd'));
+    expect(kept).toMatchObject({ ip: null, verified: false, reason: 'no_address' });
+    await db.delete(schema.crawlerVisits).where(eq(schema.crawlerVisits.path, '/en/odd'));
+    await db.delete(schema.crawlerHitsDaily).where(eq(schema.crawlerHitsDaily.path, '/en/odd'));
+    await db
+      .update(schema.redirectHitsDaily)
+      .set({ hits: 1 })
+      .where(eq(schema.redirectHitsDaily.path, '/old-about'));
+    // The body is still checked: a path is needed.
+    expect((await send([{ type: 'crawler_visit', status: 200 }])).body.error.code).toBe(
+      'invalid_body',
+    );
+    expect((await send(events, tokens.read)).status).toBe(403);
+
+    // While the module is off the frontend is told not to report, and what still arrives is
+    // answered like before and dropped; 404s are stored as ever.
+    await switchModule(db, registry, { id: 'insights', enabled: false }, actor);
+    expect(await get('/seo/crawlers', crawlerListSchema)).toMatchObject({ reporting: false });
+    const dropped = await send(events);
+    expect(dropped.status).toBe(202);
+    expect(dropped.body).toEqual({ accepted: 6, recorded: 1 });
+    expect(await db.$count(schema.crawlerVisits)).toBe(2);
+    expect(await db.select().from(schema.redirectHitsDaily)).toMatchObject([{ hits: 1 }]);
+    await switchModule(db, registry, { id: 'insights', enabled: true }, actor);
+    expect((await send(events)).body).toEqual({ accepted: 6, recorded: 4 });
+    expect(await db.$count(schema.crawlerVisits)).toBe(4);
   });
 
   it('falls back to the global defaults for the description and the share image (13b)', async () => {

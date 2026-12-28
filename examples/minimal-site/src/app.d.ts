@@ -29,6 +29,8 @@ declare global {
       tracking?: Site['tracking'];
       /** The attribution cookie was set: the response is for this visitor only. */
       visitNoted?: boolean;
+      /** The answer is a 301 from the CMS's redirect table, to be reported as a hit. */
+      redirectHit?: boolean;
     }
     interface PageData {
       site?: Site;

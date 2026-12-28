@@ -1,8 +1,8 @@
 // Instance configuration (docs/spec/README.md chapter 3, "实例配置项"): the YAML file in a
 // site's deployment repository and the admin settings are the same data. A config file can
 // initialise an empty instance unattended, and an instance can export its settings back.
-// Sections for modules that are not built yet (insights, ...) are added together with
-// those modules; unknown keys are rejected so typos never pass silently.
+// Sections for modules that are not built yet (ai) are added together with those modules;
+// unknown keys are rejected so typos never pass silently.
 import { isSlug, OPTIONAL_MODULES, type OptionalModuleId } from '@bluepax/core';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
@@ -21,6 +21,7 @@ import {
   routeTemplateIssues,
 } from './routes.ts';
 import { regionsConfigSchema, type RelationType } from './regions.ts';
+import { insightsConfigSchema } from './insights.ts';
 import { trackingConfigSchema } from './tracking.ts';
 
 export const CONFIG_VERSION = 1;
@@ -52,6 +53,10 @@ export const LOG_RETENTION_LIMITS = {
   notFoundDays: { min: 7, max: 3650 },
   auditDays: { min: 90, max: 3650 },
 } as const;
+/** Names the brand is known by (chapter 3, "站点"); the insights dashboards look for them. */
+export const BRAND_TERMS_MAX = 20;
+export const BRAND_TERM_MAX_LENGTH = 100;
+
 /** JSON-LD publisher: Organization (corporate default) or Person (blog default). */
 export const PUBLISHER_TYPES = ['organization', 'person'] as const;
 
@@ -327,7 +332,10 @@ export const instanceConfigSchema = z
         sameAs: z.array(httpUrl).default([]),
       }),
       /** Names the brand is known by, e.g. for brand-mention checks. */
-      brandTerms: z.array(z.string().trim().min(1).max(100)).default([]),
+      brandTerms: z
+        .array(z.string().trim().min(1).max(BRAND_TERM_MAX_LENGTH))
+        .max(BRAND_TERMS_MAX)
+        .default([]),
       im: instantMessaging.nullable().default(null),
     }),
     languages: z.strictObject({
@@ -348,6 +356,8 @@ export const instanceConfigSchema = z
     logs: logsConfigSchema,
     /** Chapter 3, "运营：追踪"; kept while the tracking module is off. */
     tracking: trackingConfigSchema,
+    /** Chapter 3, "运营：看板"; kept while the insights module is off (docs/adr/0055). */
+    insights: insightsConfigSchema,
     /** Chapter 3, "区域"; kept while the regions module is off (docs/adr/0036). */
     regions: regionsConfigSchema,
     /** Chapter 3, "目录"; kept while the catalog module is off (docs/adr/0037). */

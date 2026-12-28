@@ -15,6 +15,8 @@ import { RANGES_CHECK_MS } from './client-address.ts';
 import { instanceSettings } from './instance.ts';
 import { log } from './log.ts';
 import { runMailJob } from './mail/deliver.ts';
+import { inactiveModules, whileModuleActive } from './module-switches.ts';
+import { registry } from './modules.ts';
 import { cleanupMails, MAIL_RELAY_INTERVAL_MS, relayMails } from './mail/relay.ts';
 import { cleanupHoneypot } from './modules/inquiries/inquiries.ts';
 import {
@@ -32,6 +34,20 @@ import {
 import { runOriginCheck } from './modules/media/origin-check.ts';
 import { r2Driver } from './modules/media/r2.ts';
 import { runVerification } from './modules/media/verification.ts';
+import {
+  runContentScan,
+  SCAN_SCHEDULE,
+  syncScanSchedule,
+} from './modules/insights/content-scans.ts';
+import { cleanupCrawlerData } from './modules/insights/crawler-stats.ts';
+import { GA4_SCHEDULE, GA4_SYNC } from './modules/insights/ga4.ts';
+import { cleanupGa4Data, runGa4Sync } from './modules/insights/ga4-sync.ts';
+import { geoEndpoints } from './modules/insights/geo-engines.ts';
+import { cleanupGeoData, GEO_SCHEDULE, runGeoMonitor } from './modules/insights/geo-run.ts';
+import { GSC_SCHEDULE, GSC_SYNC } from './modules/insights/gsc.ts';
+import { cleanupGscData, runGscSync } from './modules/insights/gsc-sync.ts';
+import { googleEndpoints } from './modules/insights/google.ts';
+import { CRAWLER_RANGES_CHECK_MS } from './modules/seo/crawlers.ts';
 import { cleanupLogs } from './modules/seo/not-found.ts';
 import { cleanupResets } from './modules/users/password-reset.ts';
 import { offsiteDriver, offsiteSyncAllowed, requestOffsiteSync } from './offsite.ts';
@@ -87,6 +103,21 @@ export interface WorkerOptions {
    * out, the worker reads none.
    */
   refreshRanges?: () => Promise<unknown>;
+  /**
+   * Reads the address ranges of the crawlers that are due (docs/adr/0057); it never throws.
+   * Left out, the worker reads none.
+   */
+  refreshCrawlerRanges?: () => Promise<unknown>;
+  /** BLUEPAX_GOOGLE_ENDPOINT (development and tests): what is asked instead of Google. */
+  googleEndpoint?: string | undefined;
+  /** BLUEPAX_GEO_ENDPOINT (development and tests): what is asked instead of the engines. */
+  geoEndpoint?: string | undefined;
+  /**
+   * BLUEPAX_INSIGHTS_SCHEDULES (tests): false keeps the timed jobs of the dashboards from
+   * being started by the clock — the daily content scan, the two Google syncs, the daily
+   * look of citation monitoring. Jobs somebody asks for run as ever (docs/adr/0062).
+   */
+  insightsSchedules?: boolean | undefined;
 }
 
 export interface Worker {
@@ -105,6 +136,10 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     'mirror',
     'verify',
     'origin-check',
+    'content-scan',
+    'gsc-sync',
+    'ga4-sync',
+    'geo-monitor',
     'cleanup',
   ];
 
@@ -209,7 +244,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   // Daily: webhook deliveries and inquiry pushes (30 days), mails (90 days), old reset links,
   // inquiries the honeypot stopped (30 days), the 404 log and the
   // audit log (the `logs` section of the configuration, chapter 25: 90 and 365 days;
-  // docs/adr/0023); failed mirror objects are tried once more (docs/adr/0029).
+  // docs/adr/0023); failed mirror objects are tried once more (docs/adr/0029); the counts of
+  // crawler visits and 301 hits (400 days) and the single visits (30 days, docs/adr/0057).
   await jobs.work('cleanup', async () => {
     const webhookDeliveries = await cleanupWebhookDeliveries(db);
     const inquiryPushes = await cleanupInquiryWebhooks(db);
@@ -220,6 +256,14 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     const { logs } = await instanceSettings(db);
     const removed = await cleanupLogs(db, logs);
     const retried = await retryMirrorFailures(db, { daily: true });
+    // Also while the module is off: counts stay 400 days, single visits 30 (docs/adr/0057).
+    const crawlerData = await cleanupCrawlerData(db);
+    // The same for Search Console's daily rows: 490 days (docs/adr/0058).
+    const gscData = await cleanupGscData(db);
+    // And for GA4's daily rows, 490 days as well (docs/adr/0059).
+    const ga4Data = await cleanupGa4Data(db);
+    // Citation monitoring: answers and links 90 days, results 490 (docs/adr/0060).
+    const geoData = await cleanupGeoData(db);
     log('info', 'cleaned up', {
       webhookDeliveries,
       inquiryPushes,
@@ -229,8 +273,116 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       notFoundLog: removed.notFound,
       auditLog: removed.audit,
       mirrorRetried: retried.objects + retried.deletions,
+      ...crawlerData,
+      ...gscData,
+      ...ga4Data,
+      ...geoData,
     });
   });
+  // The content scan of the insights dashboards (docs/adr/0056): daily at 03:00 of the site's
+  // time zone, and whenever someone asks. While the module is off a job is taken and does
+  // nothing (chapter 4, "任务停用").
+  await jobs.work(
+    'content-scan',
+    whileModuleActive(db, registry, 'insights', async (job: { data: { scanId?: string } }) => {
+      await runContentScan({ db, registry }, job.data);
+    }),
+  );
+  const timed = options.insightsSchedules !== false;
+  if (timed) {
+    await every(SYNC_INTERVAL_MS, 'could not update the content scan schedule', () =>
+      syncScanSchedule(db, jobs),
+    );
+  } else {
+    // An end-to-end run is on its own clock: nothing of the dashboards starts by itself, and
+    // schedules an earlier start left in the database go.
+    await jobs.unschedule('content-scan', SCAN_SCHEDULE.key);
+    await jobs.unschedule('gsc-sync', GSC_SCHEDULE.key);
+    await jobs.unschedule('ga4-sync', GA4_SCHEDULE.key);
+    await jobs.unschedule('geo-monitor', GEO_SCHEDULE.key);
+    log('warn', 'the timed jobs of the dashboards are off (BLUEPAX_INSIGHTS_SCHEDULES=off)');
+  }
+  // The sync of Google Search Console (docs/adr/0058): daily at 05:15 UTC and whenever an admin
+  // asks; it does nothing while the source is not set up. While the module is off a job is
+  // taken and does nothing.
+  await jobs.work(
+    'gsc-sync',
+    whileModuleActive(db, registry, 'insights', async (job: { data: { backfill?: boolean } }) => {
+      await runGscSync({
+        backfill: job.data?.backfill === true,
+        db,
+        encryptionKey: options.encryptionKey,
+        endpoints: googleEndpoints(options.googleEndpoint),
+        registry,
+        storage: options.storage,
+        origin: options.mail.origin,
+      });
+    }),
+  );
+  if (timed) {
+    await jobs.schedule(
+      'gsc-sync',
+      GSC_SCHEDULE.cron,
+      {},
+      { key: GSC_SCHEDULE.key, tz: GSC_SCHEDULE.tz, singletonKey: GSC_SYNC, missed: 'once' },
+    );
+  }
+  // The sync of GA4 (docs/adr/0059): daily at 06:15 UTC and whenever an admin asks, under the
+  // same rules as Search Console's.
+  await jobs.work(
+    'ga4-sync',
+    whileModuleActive(db, registry, 'insights', async (job: { data: { backfill?: boolean } }) => {
+      await runGa4Sync({
+        backfill: job.data?.backfill === true,
+        db,
+        encryptionKey: options.encryptionKey,
+        endpoints: googleEndpoints(options.googleEndpoint),
+        registry,
+        storage: options.storage,
+        origin: options.mail.origin,
+      });
+    }),
+  );
+  if (timed) {
+    await jobs.schedule(
+      'ga4-sync',
+      GA4_SCHEDULE.cron,
+      {},
+      { key: GA4_SCHEDULE.key, tz: GA4_SCHEDULE.tz, singletonKey: GA4_SYNC, missed: 'once' },
+    );
+  }
+  // Citation monitoring (docs/adr/0060): a daily look at 07:15 UTC whether the frequency asks
+  // for a run, and whenever an admin asks. Every question costs money, so a job is never
+  // retried. While the module is off a job is taken and does nothing, and a run at work
+  // stops before its next question (docs/adr/0062).
+  await jobs.work(
+    'geo-monitor',
+    whileModuleActive(db, registry, 'insights', async (job: { data: { runId?: string } }) => {
+      await runGeoMonitor(
+        {
+          db,
+          encryptionKey: options.encryptionKey,
+          endpoints: geoEndpoints(options.geoEndpoint),
+          // Asked again before every question: switching the module off stops a run at work.
+          moduleActive: async () => !(await inactiveModules(db, registry)).has('insights'),
+        },
+        job.data,
+      );
+    }),
+  );
+  if (timed) {
+    await jobs.schedule(
+      'geo-monitor',
+      GEO_SCHEDULE.cron,
+      {},
+      {
+        key: GEO_SCHEDULE.key,
+        tz: GEO_SCHEDULE.tz,
+        singletonKey: GEO_SCHEDULE.key,
+        missed: 'once',
+      },
+    );
+  }
   await jobs.schedule(
     'cleanup',
     CLEANUP_SCHEDULE.cron,
@@ -322,6 +474,25 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     const refresh = options.refreshRanges;
     void refresh();
     const timer = setInterval(() => void refresh(), RANGES_CHECK_MS);
+    timer.unref();
+    timers.push(timer);
+  }
+
+  // The address ranges the crawlers' operators publish (docs/adr/0057): once a day per file,
+  // looked at every hour, only while the dashboards are on (chapter 4, "任务停用"). Not awaited,
+  // like Cloudflare's ranges above.
+  if (options.refreshCrawlerRanges) {
+    const refresh = whileModuleActive(db, registry, 'insights', async () => {
+      await options.refreshCrawlerRanges?.();
+    });
+    const run = () =>
+      void refresh().catch((error: unknown) => {
+        log('error', 'could not look at the address ranges of the crawlers', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    run();
+    const timer = setInterval(run, CRAWLER_RANGES_CHECK_MS);
     timer.unref();
     timers.push(timer);
   }
