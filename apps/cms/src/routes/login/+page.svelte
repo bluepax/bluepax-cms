@@ -51,7 +51,7 @@
       {/if}
 
       {#if totp}
-        <form method="POST" action="?/totp" use:enhance class="grid gap-4">
+        <form method="POST" action="?/totp" {@attach enhance()} class="grid gap-4">
           <input type="hidden" name="next" value={data.next} />
           <p class="text-muted-foreground text-sm">{m.login_totp_hint()}</p>
           <div class="grid gap-2">
@@ -68,7 +68,7 @@
           <Button type="submit" class="w-full">{m.login_totp_submit()}</Button>
         </form>
       {:else}
-        <form method="POST" action="?/password" use:enhance class="grid gap-4">
+        <form method="POST" action="?/password" {@attach enhance()} class="grid gap-4">
           <input type="hidden" name="next" value={data.next} />
           <div class="grid gap-2">
             <Label for="email">{m.login_email()}</Label>

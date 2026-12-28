@@ -1,7 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
   import PlusIcon from '@lucide/svelte/icons/plus';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
@@ -10,6 +9,7 @@
   import { statusClass, statusText } from '#lib/pages.ts';
   import { scheduleBadge, scheduleClass } from '#lib/schedules.ts';
   import { labelIn } from '#lib/posts.ts';
+  import { arrivalToast } from '#lib/toasts.svelte.ts';
   import { formatDate, selectClass } from '#lib/ui.ts';
   import PostsNav from './posts-nav.svelte';
   import type { PageProps } from './$types';
@@ -26,6 +26,10 @@
     const category = data.categories.find((c) => c.id === id);
     return category ? labelIn(category.names, data.filter.locale, data.primary) : '—';
   };
+
+  arrivalToast(() =>
+    page.url.searchParams.has('deleted') ? { error: false, text: m.posts_deleted() } : null,
+  );
 </script>
 
 <svelte:head>
@@ -44,12 +48,6 @@
 </div>
 
 <PostsNav current="/posts" />
-
-{#if page.url.searchParams.has('deleted')}
-  <Alert.Root class="mb-4 max-w-3xl" role="status">
-    <Alert.Description>{m.posts_deleted()}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <form method="GET" class="mb-4 flex flex-wrap items-end gap-3" role="search">
   <label class="grid gap-1 text-sm">
@@ -143,7 +141,7 @@
             <Table.Cell>
               <div class="flex flex-wrap gap-1">
                 {#each data.languages as language (language.code)}
-                  {@const version = item.languages.find((l) => l.locale === language.code)}
+                  {const version = $derived(item.languages.find((l) => l.locale === language.code))}
                   <a
                     href={editHref(item.id, language.code)}
                     class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs {statusClass(

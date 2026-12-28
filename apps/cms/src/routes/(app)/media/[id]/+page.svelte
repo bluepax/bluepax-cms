@@ -12,6 +12,7 @@
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { formatBytes, mediaErrorText, processingErrorText, watchProcessing } from '#lib/media.ts';
+  import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDate, keepValues, selectClass } from '#lib/ui.ts';
   import LocalizedField from '../../settings/localized-field.svelte';
   import type { PageProps } from './$types';
@@ -30,8 +31,6 @@
       details?: { limitMb?: number; existingId?: string; minSize?: number };
     } | null,
   );
-  const errorFor = (name: string) =>
-    result?.failed === name && result.error ? mediaErrorText(result.error, result.details) : null;
   const variantLabel = (variant: string) =>
     variant.startsWith('w') ? m.media_variant_width({ width: variant.slice(1) }) : variant;
   const absolute = (url: string) => new URL(url, data.origin).href;
@@ -42,6 +41,19 @@
     if (processing.status !== 'pending') return;
     return watchProcessing([media.id], () => void invalidateAll());
   });
+
+  resultToast(
+    () => form,
+    () => {
+      if (result?.failed) {
+        const text = result.error ? mediaErrorText(result.error, result.details) : null;
+        return { error: true, text: text ?? m.settings_invalid() };
+      }
+      if (result?.saved === 'reprocess') return { error: false, text: m.media_reprocess_done() };
+      return result?.saved ? { error: false, text: m.saved() } : null;
+    },
+  );
+  arrivalToast(() => (data.replaced ? { error: false, text: m.media_replaced() } : null));
 </script>
 
 <svelte:head>
@@ -56,20 +68,6 @@
   {parent ? parent.name : m.nav_media()}
 </a>
 <h1 class="mb-6 text-2xl font-semibold break-all">{media.name}</h1>
-
-{#if data.replaced}
-  <Alert.Root class="mb-6" role="status">
-    <Alert.Description>{m.media_replaced()}</Alert.Description>
-  </Alert.Root>
-{:else if result?.saved === 'update'}
-  <Alert.Root class="mb-6" role="status">
-    <Alert.Description>{m.saved()}</Alert.Description>
-  </Alert.Root>
-{:else if result?.failed === 'update'}
-  <Alert.Root variant="destructive" class="mb-6" role="alert">
-    <Alert.Description>{errorFor('update') ?? m.settings_invalid()}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <div class="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
   <div class="grid content-start gap-6">
@@ -141,10 +139,10 @@
         {:else}
           <ul class="grid gap-1 text-sm">
             {#each data.usages as usage, i (i)}
-              {@const text = usage.label
-                ? (messages[usage.label]?.() ?? usage.fallback)
-                : usage.fallback}
-              {@const label = usage.name ? `${text}「${usage.name}」` : text}
+              {const text = $derived(
+                usage.label ? (messages[usage.label]?.() ?? usage.fallback) : usage.fallback,
+              )}
+              {const label = $derived(usage.name ? `${text}「${usage.name}」` : text)}
               <li>
                 {#if usage.href}<a href={usage.href} class="hover:underline">
                     {label}
@@ -161,7 +159,7 @@
   </div>
 
   <div class="grid content-start gap-6">
-    <form method="POST" action="?/update" use:enhance={keepValues}>
+    <form method="POST" action="?/update" {@attach enhance(keepValues)}>
       <Card.Root>
         <Card.Header>
           <Card.Title>{m.media_details()}</Card.Title>
@@ -249,14 +247,14 @@
             <p class="text-muted-foreground text-sm">{m.media_processing_none()}</p>
           {/if}
           {#if processing.status === 'failed' || data.stalled}
-            <form method="POST" action="?/reprocess" use:enhance class="flex items-center gap-3">
+            <form
+              method="POST"
+              action="?/reprocess"
+              {@attach enhance()}
+              class="flex items-center gap-3"
+            >
               <Button type="submit" variant="outline">{m.media_reprocess()}</Button>
-              {#if errorFor('reprocess')}
-                <span class="text-destructive text-sm" role="alert">{errorFor('reprocess')}</span>
-              {/if}
             </form>
-          {:else if result?.saved === 'reprocess' && processing.status === 'pending'}
-            <p class="text-sm" role="status">{m.media_reprocess_done()}</p>
           {/if}
           {#if media.variants.length > 0}
             <Table.Root>
@@ -298,7 +296,7 @@
           method="POST"
           action="?/replace"
           enctype="multipart/form-data"
-          use:enhance
+          {@attach enhance()}
           class="flex flex-wrap items-center gap-2"
         >
           <input
@@ -311,15 +309,10 @@
           />
           <Button type="submit" variant="outline">{m.media_replace_submit()}</Button>
         </form>
-        {#if errorFor('replace')}
-          <p class="text-destructive text-sm" role="alert">
-            {errorFor('replace')}
-            {#if result?.details?.existingId}
-              <a href="/media/{result.details.existingId}" class="underline">
-                {m.media_open_existing()}
-              </a>
-            {/if}
-          </p>
+        {#if result?.failed === 'replace' && result.details?.existingId}
+          <a href="/media/{result.details.existingId}" class="text-sm underline">
+            {m.media_open_existing()}
+          </a>
         {/if}
       </Card.Content>
     </Card.Root>
@@ -335,15 +328,12 @@
         <form
           method="POST"
           action="?/delete"
-          use:enhance={({ cancel }) => {
+          {@attach enhance(({ cancel }) => {
             if (!confirm(m.media_delete_confirm())) cancel();
-          }}
+          })}
         >
           <Button type="submit" variant="destructive">{m.media_delete()}</Button>
         </form>
-        {#if errorFor('delete')}
-          <p class="text-destructive text-sm" role="alert">{errorFor('delete')}</p>
-        {/if}
       </Card.Content>
     </Card.Root>
   </div>

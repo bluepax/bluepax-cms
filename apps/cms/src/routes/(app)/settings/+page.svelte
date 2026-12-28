@@ -31,7 +31,7 @@
 <Notice {form} />
 
 <div class="grid max-w-3xl gap-6">
-  <form method="POST" action="?/general" use:enhance={keepValues}>
+  <form method="POST" action="?/general" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.settings_site_title()}</Card.Title>
@@ -161,7 +161,7 @@
     </Card.Root>
   </form>
 
-  <form method="POST" action="?/logs" use:enhance={keepValues}>
+  <form method="POST" action="?/logs" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.settings_logs()}</Card.Title>

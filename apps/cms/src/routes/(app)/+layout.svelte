@@ -15,11 +15,14 @@
   import SettingsIcon from '@lucide/svelte/icons/settings';
   import UserIcon from '@lucide/svelte/icons/user';
   import UsersIcon from '@lucide/svelte/icons/users';
+  import Toasts from '#lib/components/toasts/toasts.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { provideToasts } from '#lib/toasts.svelte.ts';
   import type { LayoutProps } from './$types';
 
   let { data, children }: LayoutProps = $props();
+  const toasts = provideToasts();
 
   // Menu labels are message keys declared in the module manifests.
   const messages = m as unknown as Record<string, (() => string) | undefined>;
@@ -60,9 +63,10 @@
       {#each nav as item (item.href)}
         <a
           href={item.href}
-          class="hover:bg-sidebar-accent flex items-center gap-2 rounded-md px-3 py-2 text-sm"
-          class:bg-sidebar-accent={active(item.href)}
-          class:font-medium={active(item.href)}
+          class={[
+            'hover:bg-sidebar-accent flex items-center gap-2 rounded-md px-3 py-2 text-sm',
+            { 'bg-sidebar-accent font-medium': active(item.href) },
+          ]}
           aria-current={active(item.href) ? 'page' : undefined}
         >
           <item.icon class="size-4" />
@@ -99,9 +103,10 @@
         {#each nav as item (item.href)}
           <a
             href={item.href}
-            class="shrink-0 rounded-md px-2 py-1"
-            class:bg-accent={active(item.href)}
-            class:font-medium={active(item.href)}
+            class={[
+              'shrink-0 rounded-md px-2 py-1',
+              { 'bg-accent font-medium': active(item.href) },
+            ]}
             aria-current={active(item.href) ? 'page' : undefined}
           >
             {item.label}
@@ -109,9 +114,7 @@
         {/each}
         <a
           href="/account"
-          class="shrink-0 rounded-md px-2 py-1"
-          class:bg-accent={active('/account')}
-          class:font-medium={active('/account')}
+          class={['shrink-0 rounded-md px-2 py-1', { 'bg-accent font-medium': active('/account') }]}
           aria-current={active('/account') ? 'page' : undefined}
         >
           {m.nav_account()}
@@ -121,5 +124,6 @@
     <main class="mx-auto w-full max-w-6xl flex-1 p-6">
       {@render children()}
     </main>
+    <Toasts {toasts} />
   </div>
 </div>

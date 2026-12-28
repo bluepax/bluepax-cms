@@ -111,7 +111,7 @@
             </h3>
             <p class="text-muted-foreground text-xs">{m.backups_offsite_test_hint()}</p>
           </div>
-          <form method="POST" action="?/offsiteTest" use:enhance={submit}>
+          <form method="POST" action="?/offsiteTest" {@attach enhance(submit)}>
             <Button type="submit" variant="outline">{m.backups_offsite_test()}</Button>
           </form>
         </div>
@@ -121,7 +121,7 @@
           </p>
           <ul class="grid gap-2 text-sm" data-testid="offsite-steps">
             {#each test.steps as step (step.step)}
-              {@const why = reason(step)}
+              {const why = $derived(reason(step))}
               <li class="flex gap-2">
                 {#if step.status === 'ok'}
                   <CircleCheckIcon class="mt-0.5 size-4 shrink-0 text-emerald-600" />
@@ -151,19 +151,19 @@
           </div>
           <div class="flex flex-wrap gap-2">
             {#if s.enabled}
-              <form method="POST" action="?/offsiteSync" use:enhance>
+              <form method="POST" action="?/offsiteSync" {@attach enhance()}>
                 <Button type="submit" variant="outline" disabled={!s.tested || !backupsEnabled}>
                   <CloudUploadIcon class="size-4" />
                   {m.backups_offsite_sync()}
                 </Button>
               </form>
-              <form method="POST" action="?/offsiteDisable" use:enhance>
+              <form method="POST" action="?/offsiteDisable" {@attach enhance()}>
                 <Button type="submit" variant="outline" onclick={confirmDisable}>
                   {m.backups_offsite_disable()}
                 </Button>
               </form>
             {:else}
-              <form method="POST" action="?/offsiteEnable" use:enhance>
+              <form method="POST" action="?/offsiteEnable" {@attach enhance()}>
                 <Button type="submit" disabled={!s.tested}>{m.backups_offsite_enable()}</Button>
               </form>
             {/if}
@@ -194,7 +194,7 @@
       </section>
     {/if}
 
-    <form method="POST" action="?/offsiteSave" use:enhance={submit} class="grid gap-4">
+    <form method="POST" action="?/offsiteSave" {@attach enhance(submit)} class="grid gap-4">
       <div class="grid gap-4 sm:grid-cols-[2fr_1fr]">
         <div class="grid content-start gap-2">
           <Label for="offsite-account">{m.media_r2_account_id()}</Label>

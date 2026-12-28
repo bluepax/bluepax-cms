@@ -64,7 +64,7 @@
 <div class="grid gap-2" role="group" aria-labelledby="{id}-label">
   <span id="{id}-label" class="text-sm font-medium">{label}</span>
   {#if value.length > 0}
-    <ul class="grid gap-1" class:text-destructive={invalid}>
+    <ul class={['grid gap-1', { 'text-destructive': invalid }]}>
       {#each value as key, index (key)}
         <li class="bg-muted/50 flex items-center gap-1 rounded-md border px-2 py-1 text-sm">
           {#if ordered}

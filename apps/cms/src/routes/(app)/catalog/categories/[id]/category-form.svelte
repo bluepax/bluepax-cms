@@ -71,7 +71,7 @@
   const invalid = $derived(failedIn(form));
   const act = (action: string) => `?/${action}&locale=${encodeURIComponent(locale)}`;
   const schema = (shown: SchemaBase) => ({ '@type': 'CollectionPage', ...shown });
-  /** use:enhance ignores a cancelled `onsubmit`, so the button itself asks. */
+  /** {@attach enhance()} ignores a cancelled `onsubmit`, so the button itself asks. */
   const ask = (message: string) => (event: MouseEvent) => {
     if (!confirm(message)) event.preventDefault();
   };
@@ -80,7 +80,7 @@
 <form
   method="POST"
   action={act('save')}
-  use:enhance={keepValues}
+  {@attach enhance(keepValues)}
   class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]"
 >
   <input type="hidden" name="locale" value={locale} />

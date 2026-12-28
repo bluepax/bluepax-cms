@@ -25,12 +25,13 @@
   ← {m.regions_title()}
 </a>
 <Notice
-  form={form ?? (data.created ? { saved: 'create' } : null)}
+  {form}
+  arrived={data.created && 'create'}
   texts={{ create: m.regions_office_created() }}
   reasonText={regionsReason}
 />
 
-<form method="POST" action="?/update" use:enhance={keepValues} class="max-w-3xl">
+<form method="POST" action="?/update" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
     <Card.Header><Card.Title>{title}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">

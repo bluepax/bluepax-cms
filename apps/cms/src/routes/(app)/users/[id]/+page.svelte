@@ -1,6 +1,5 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -8,6 +7,7 @@
   import { Label } from '#lib/components/ui/label/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
   import { errorText, formatDate, selectClass } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
@@ -15,10 +15,9 @@
   const user = $derived(data.user);
 
   const notice = $derived.by(() => {
-    if (form?.error) return { error: true, text: errorText(form.error) };
-    const saved = form && 'saved' in form ? form.saved : data.created ? 'users.create' : null;
+    if (form?.error) return { error: true, text: errorText(form.error) ?? '' };
+    const saved = form && 'saved' in form ? form.saved : null;
     const texts: Record<string, string> = {
-      'users.create': m.users_created(),
       'users.update': m.saved(),
       'users.disable': m.users_disabled_done(),
       'users.enable': m.users_enabled_done(),
@@ -27,6 +26,12 @@
     };
     return saved && texts[saved] ? { error: false, text: texts[saved] } : null;
   });
+
+  resultToast(
+    () => form,
+    () => notice,
+  );
+  arrivalToast(() => (data.created && !form ? { error: false, text: m.users_created() } : null));
 </script>
 
 <svelte:head>
@@ -40,12 +45,6 @@
   {#if user.locked}<Badge variant="destructive">{m.users_locked()}</Badge>{/if}
 </div>
 
-{#if notice}
-  <Alert.Root variant={notice.error ? 'destructive' : 'default'} class="mb-6 max-w-2xl">
-    <Alert.Description>{notice.text}</Alert.Description>
-  </Alert.Root>
-{/if}
-
 <div class="grid max-w-2xl gap-6">
   <Card.Root>
     <Card.Header>
@@ -55,7 +54,7 @@
       </Card.Description>
     </Card.Header>
     <Card.Content>
-      <form method="POST" action="?/update" use:enhance class="grid gap-4">
+      <form method="POST" action="?/update" {@attach enhance()} class="grid gap-4">
         <div class="grid gap-2">
           <Label for="displayName">{m.users_name()}</Label>
           <Input id="displayName" name="displayName" value={user.displayName} required />
@@ -92,7 +91,12 @@
       <Card.Title>{m.users_reset_password()}</Card.Title>
     </Card.Header>
     <Card.Content>
-      <form method="POST" action="?/password" use:enhance class="flex flex-wrap items-end gap-3">
+      <form
+        method="POST"
+        action="?/password"
+        {@attach enhance()}
+        class="flex flex-wrap items-end gap-3"
+      >
         <div class="grid min-w-64 flex-1 gap-2">
           <Label for="password">{m.users_new_password()}</Label>
           <Input
@@ -113,7 +117,7 @@
     <Card.Header class="flex flex-row items-center justify-between">
       <Card.Title>{m.users_sessions()}</Card.Title>
       {#if data.sessions.length > 0}
-        <form method="POST" action="?/endAllSessions" use:enhance>
+        <form method="POST" action="?/endAllSessions" {@attach enhance()}>
           <Button type="submit" variant="outline" size="sm">{m.users_session_end_all()}</Button>
         </form>
       {/if}
@@ -142,7 +146,7 @@
                   {session.userAgent ?? '—'}
                 </Table.Cell>
                 <Table.Cell>
-                  <form method="POST" action="?/endSession" use:enhance>
+                  <form method="POST" action="?/endSession" {@attach enhance()}>
                     <input type="hidden" name="session" value={session.id} />
                     <Button type="submit" variant="ghost" size="sm">{m.users_session_end()}</Button>
                   </form>
@@ -158,16 +162,16 @@
   {#if !data.isSelf}
     <div class="flex flex-wrap gap-2">
       {#if user.locked}
-        <form method="POST" action="?/unlock" use:enhance>
+        <form method="POST" action="?/unlock" {@attach enhance()}>
           <Button type="submit" variant="outline">{m.users_unlock()}</Button>
         </form>
       {/if}
       {#if user.disabledAt}
-        <form method="POST" action="?/enable" use:enhance>
+        <form method="POST" action="?/enable" {@attach enhance()}>
           <Button type="submit" variant="outline">{m.users_enable()}</Button>
         </form>
       {:else}
-        <form method="POST" action="?/disable" use:enhance>
+        <form method="POST" action="?/disable" {@attach enhance()}>
           <Button type="submit" variant="destructive">{m.users_disable()}</Button>
         </form>
       {/if}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { enhance, type SubmitFunction } from '$app/forms';
   import { invalidateAll } from '$app/navigation';
-  import * as Alert from '#lib/components/ui/alert/index.js';
+  import ResultDetails from '#lib/components/result-details.svelte';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -16,6 +16,7 @@
   } from '#lib/mail-labels.ts';
   import { untrack } from 'svelte';
   import { m } from '#lib/paraglide/messages.js';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDate, selectClass } from '#lib/ui.ts';
   import Notice from '../notice.svelte';
   import type { PageProps } from './$types';
@@ -102,15 +103,30 @@
         ? m.settings_mail_test_limited({ minutes: String(test.minutes) })
         : m.settings_mail_test_failed({ reason: mailErrorLabel(test.error ?? '') }),
   );
+
+  // The test mail and the queued mails; `Notice` shows the rest.
+  resultToast(
+    () => (test || resent ? form : null),
+    () => {
+      if (resent) return { error: resent.error, text: resent.lines };
+      return test
+        ? {
+            error: !test.ok,
+            text: testFailure ?? m.settings_mail_test_ok(),
+            details: !!test.detail,
+          }
+        : null;
+    },
+  );
 </script>
 
 <svelte:head>
   <title>{m.settings_email()} · {m.app_name()}</title>
 </svelte:head>
 
-<Notice {form} texts={{ clear: m.settings_smtp_cleared() }} />
+<Notice form={test || resent ? null : form} texts={{ clear: m.settings_smtp_cleared() }} />
 
-<form method="POST" action="?/save" use:enhance={submit} class="max-w-3xl">
+<form method="POST" action="?/save" {@attach enhance(submit)} class="max-w-3xl">
   <Card.Root>
     <Card.Header>
       <Card.Title class="flex items-center gap-2">
@@ -219,24 +235,19 @@
 </form>
 
 {#if smtp}
-  <form method="POST" action="?/test" use:enhance={submitTest} class="mt-6 max-w-3xl">
+  <form method="POST" action="?/test" {@attach enhance(submitTest)} class="mt-6 max-w-3xl">
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.settings_mail_test()}</Card.Title>
         <Card.Description>{m.settings_mail_test_hint()}</Card.Description>
       </Card.Header>
       <Card.Content class="grid gap-4">
-        {#if test && !sending}
-          <Alert.Root variant={test.ok ? 'default' : 'destructive'} role="status">
-            <Alert.Description>
-              <p>{test.ok ? m.settings_mail_test_ok() : testFailure}</p>
-              {#if test.detail}
-                <p class="text-xs break-words">
-                  {m.settings_mail_server_said({ detail: test.detail })}
-                </p>
-              {/if}
-            </Alert.Description>
-          </Alert.Root>
+        {#if test?.detail && !sending}
+          <ResultDetails title={testFailure ?? m.settings_mail_test_ok()} error={!test.ok}>
+            <p class="text-xs break-words">
+              {m.settings_mail_server_said({ detail: test.detail })}
+            </p>
+          </ResultDetails>
         {/if}
         <div class="grid gap-2">
           <Label for="to">{m.settings_mail_test_to()}</Label>
@@ -278,18 +289,11 @@
         {m.settings_mail_log_failed()}
       </a>
     </nav>
-    {#if resent}
-      <Alert.Root variant={resent.error ? 'destructive' : 'default'} role="status">
-        <Alert.Description>
-          {#each resent.lines as line (line)}<p>{line}</p>{/each}
-        </Alert.Description>
-      </Alert.Root>
-    {/if}
     {#if smtp && data.mails.failed > 0}
       <form
         method="POST"
         action="?/resendAll"
-        use:enhance={submitResend}
+        {@attach enhance(submitResend)}
         class="flex flex-wrap items-center gap-x-3 gap-y-1"
       >
         <Button type="submit" variant="outline" disabled={resending} onclick={confirmResend}>

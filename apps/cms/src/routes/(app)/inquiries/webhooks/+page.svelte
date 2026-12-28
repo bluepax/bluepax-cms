@@ -20,7 +20,6 @@
 
   let { data, form }: PageProps = $props();
   const result = $derived(form as { saved?: string; result?: unknown } | null | undefined);
-  const notice = $derived(form ?? (data.deleted ? { saved: 'deleted' } : null));
   const texts = $derived({
     deleted: m.inquiries_webhook_deleted(),
     resend: m.inquiries_push_resent(),
@@ -62,7 +61,7 @@
   manage={data.inquiriesNav.manage}
 />
 
-<Notice form={notice} {texts} reasonText={inquiriesReason} />
+<Notice {form} arrived={data.deleted && 'deleted'} {texts} reasonText={inquiriesReason} />
 
 <p class="text-muted-foreground mb-4 max-w-3xl text-sm">
   {m.inquiries_webhooks_hint({ max: WEBHOOK_LIMIT })}
@@ -144,7 +143,7 @@
       <form
         method="POST"
         action="?/resendAll"
-        use:enhance
+        {@attach enhance()}
         title={m.inquiries_push_resend_all_hint()}
       >
         <Button type="submit" variant="outline" size="sm">{m.inquiries_push_resend_all()}</Button>
@@ -203,7 +202,12 @@
               </Table.Cell>
               <Table.Cell>
                 {#if push.resendable}
-                  <form method="POST" action="?/resend" use:enhance class="flex justify-end">
+                  <form
+                    method="POST"
+                    action="?/resend"
+                    {@attach enhance()}
+                    class="flex justify-end"
+                  >
                     <input type="hidden" name="id" value={push.id} />
                     <Button type="submit" variant="outline" size="sm">
                       {m.api_delivery_resend()}

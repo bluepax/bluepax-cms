@@ -9,6 +9,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { FakeSmtp } from '../apps/cms/src/lib/server/mail/fake-smtp.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
+import { expectToast, expectToastWith } from './toast.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -70,7 +71,7 @@ async function startSite(key = formKey, cms: string = E2E.cms): Promise<{ stop: 
 /** Who the default rule tells: an address without an account. */
 const DESK = 'desk@e2e.example.com';
 
-const saved = (page: Page) => expect(page.getByRole('status')).toHaveText('Saved.');
+const saved = (page: Page) => expectToast(page, 'Saved.');
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
 const form = (page: Page) => page.locator('form.inquiry-form');
 const send = (page: Page) => form(page).getByRole('button', { name: 'Send inquiry' }).click();
@@ -97,7 +98,7 @@ test('the admin sets who gets which inquiry', async ({ page }) => {
     .locator('li[data-module="inquiries"]')
     .getByRole('button', { name: 'Switch on Inquiries' })
     .click();
-  await expect(page.getByRole('status')).toHaveText('The module is on.');
+  await expectToast(page, 'The module is on.');
   await page.goto('/integration');
   await page.getByRole('button', { name: 'Replace form key' }).click();
   formKey = (await page.getByTestId('form-key').innerText()).trim();
@@ -123,7 +124,7 @@ test('the admin sets who gets which inquiry', async ({ page }) => {
   await page.getByLabel('Required').check();
   await page.getByLabel('Spare parts').check();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Field created.');
+  await expectToast(page, 'Field created.');
 
   // A blog starts with nobody to tell, and there is no mail server yet: the page says both.
   await page.goto('/inquiries');
@@ -150,15 +151,15 @@ test('the admin sets who gets which inquiry', async ({ page }) => {
   await page.getByRole('link', { name: 'New rule' }).click();
   await page.getByLabel('Spare parts').check();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Enter at least one e-mail address.');
+  await expectToast(page, 'Enter at least one e-mail address.');
   // What was chosen is still there.
   await expect(page.getByLabel('Spare parts')).toBeChecked();
   await page.locator('#emails').fill('parts@e2e.example.com\nnot an address');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('not an address');
+  await expectToastWith(page, 'not an address');
   await page.locator('#emails').fill('parts@e2e.example.com');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Rule created.');
+  await expectToast(page, 'Rule created.');
   const rule = page.locator('main table tbody tr');
   await expect(rule).toHaveCount(1);
   await expect(rule).toContainText('Business type: Spare parts');
@@ -168,7 +169,7 @@ test('the admin sets who gets which inquiry', async ({ page }) => {
   await page.goto('/inquiries/business-types');
   await page.getByRole('button', { name: 'Remove' }).first().click();
   await save(page);
-  await expect(page.getByRole('status')).toContainText('parts');
+  await expectToastWith(page, 'parts');
 });
 
 test('an inquiry from a page reaches the right people, with where it came from', async ({
@@ -189,7 +190,7 @@ test('an inquiry from a page reaches the right people, with where it came from',
   await blocks.getByLabel('Show the inquiry form').check();
   await blocks.getByLabel('Default business type').selectOption({ label: 'Spare parts' });
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
 
   const site = await startSite();
   const context = await browser.newContext({ locale: 'en-US' });
@@ -405,7 +406,7 @@ test('Turnstile guards the form, and the policy opens only where the widget is',
     .locator('form[action="?/turnstile"]')
     .getByRole('button', { name: 'Save', exact: true })
     .click();
-  await expect(page.getByRole('status')).toContainText('saved');
+  await expectToastWith(page, 'saved');
 
   const site = await startSite();
   const context = await browser.newContext({ locale: 'en-US' });

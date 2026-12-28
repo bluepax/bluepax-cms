@@ -1,6 +1,5 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { inquiriesReason } from '#lib/inquiries.ts';
@@ -26,14 +25,14 @@
 <a href="/inquiries/fields" class="text-muted-foreground mb-4 inline-block text-sm">
   ← {m.inquiries_nav_fields()}
 </a>
-{#if data.created && !form}
-  <Alert.Root class="mb-6 max-w-3xl" role="status">
-    <Alert.Description>{m.inquiries_field_created()}</Alert.Description>
-  </Alert.Root>
-{/if}
-<Notice {form} reasonText={inquiriesReason} />
+<Notice
+  {form}
+  arrived={data.created && 'create'}
+  texts={{ create: m.inquiries_field_created() }}
+  reasonText={inquiriesReason}
+/>
 
-<form method="POST" action="?/update" use:enhance={keepValues} class="max-w-3xl">
+<form method="POST" action="?/update" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
     <Card.Header>
       <Card.Title>{data.field.label[data.primaryLanguage] ?? data.field.key}</Card.Title>
@@ -52,7 +51,7 @@
     </Card.Content>
   </Card.Root>
 </form>
-<form method="POST" action="?/delete" use:enhance class="mt-6 grid max-w-3xl gap-2">
+<form method="POST" action="?/delete" {@attach enhance()} class="mt-6 grid max-w-3xl gap-2">
   <div>
     <Button type="submit" variant="destructive" onclick={confirmDelete}>
       {m.inquiries_field_delete()}

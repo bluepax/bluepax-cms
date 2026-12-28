@@ -1,20 +1,30 @@
 <script lang="ts">
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { arrivalToast, resultToast, type ToastMessage } from '#lib/toasts.svelte.ts';
 
-  // Result of a settings form action: `{ saved }`, or `{ failed, invalid }` / `{ failed, error }`.
+  // Announces the result of a settings form action as a toast (docs/adr/0067): `{ saved }`, or
+  // `{ failed, invalid }` / `{ failed, error }`. It renders nothing where it stands.
   // `errorText` names an error code, when the page knows its codes; `reasonText` the reason a
   // service gave for refusing (`{ failed, invalid, reason, details }`), when the page knows it.
+  // `arrived` is the result of an action that redirected here, named like `saved`; `details`
+  // says that the page shows more about the result in a `ResultDetails`, `silent` that it shows
+  // this answer itself, such as a question or a secret shown once.
   let {
     form,
+    arrived,
     texts = {},
     errorText,
     reasonText,
+    details = false,
+    silent = false,
   }: {
     form: unknown;
+    arrived?: string | false | null | undefined;
     texts?: Record<string, string>;
     errorText?: (code: string) => string;
     reasonText?: (reason: string, details: Record<string, unknown>) => string | undefined;
+    details?: boolean;
+    silent?: boolean;
   } = $props();
 
   type Result = {
@@ -24,26 +34,22 @@
     reason?: string;
     details?: Record<string, unknown>;
   };
-  const notice = $derived.by(() => {
-    const result = form as Result | null | undefined;
-    if (result?.failed) {
-      const text =
-        (result.error && errorText ? errorText(result.error) : undefined) ??
-        (result.reason ? reasonText?.(result.reason, result.details ?? {}) : undefined) ??
-        m.settings_invalid();
-      return { error: true, text };
-    }
-    if (result?.saved) return { error: false, text: texts[result.saved] ?? m.saved() };
-    return null;
-  });
-</script>
+  const savedText = (saved: string) => texts[saved] ?? m.saved();
 
-{#if notice}
-  <Alert.Root
-    variant={notice.error ? 'destructive' : 'default'}
-    class="mb-6 max-w-3xl"
-    role="status"
-  >
-    <Alert.Description>{notice.text}</Alert.Description>
-  </Alert.Root>
-{/if}
+  resultToast(
+    () => form,
+    (): ToastMessage | null => {
+      if (silent) return null;
+      const result = form as Result;
+      if (result.failed) {
+        const text =
+          (result.error && errorText ? errorText(result.error) : undefined) ??
+          (result.reason ? reasonText?.(result.reason, result.details ?? {}) : undefined) ??
+          m.settings_invalid();
+        return { error: true, text, details };
+      }
+      return result.saved ? { error: false, text: savedText(result.saved) } : null;
+    },
+  );
+  arrivalToast(() => (arrived && !form ? { error: false, text: savedText(arrived) } : null));
+</script>

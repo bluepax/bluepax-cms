@@ -77,7 +77,7 @@
       <a class="underline underline-offset-4" href="/integration">{m.nav_api()}</a>
     </p>
 
-    <form method="POST" action="?/checkStart" use:enhance={keepValues} class="grid gap-2">
+    <form method="POST" action="?/checkStart" {@attach enhance(keepValues)} class="grid gap-2">
       <Label for="check-urls">{m.media_check_urls()}</Label>
       <textarea
         id="check-urls"

@@ -137,13 +137,13 @@
           {/if}
         {/if}
         <div class="flex flex-wrap gap-2">
-          <form method="POST" action="?/googleConnect" use:enhance={toGoogle}>
+          <form method="POST" action="?/googleConnect" {@attach enhance(toGoogle)}>
             <Button type="submit" variant={grant && !grant.lostAt ? 'outline' : 'default'}>
               {grant ? m.insights_google_reconnect() : m.insights_google_connect()}
             </Button>
           </form>
           {#if grant}
-            <form method="POST" action="?/googleDisconnect" use:enhance>
+            <form method="POST" action="?/googleDisconnect" {@attach enhance()}>
               <Button type="submit" variant="outline" onclick={confirmDisconnect}>
                 {m.insights_google_disconnect()}
               </Button>
@@ -159,7 +159,7 @@
     <form
       method="POST"
       action="?/googleClientSave"
-      use:enhance
+      {@attach enhance()}
       class="grid gap-3 {auth.client ? 'border-t pt-4' : ''}"
     >
       {#if auth.client}<h3 class="font-medium">{m.insights_google_client_replace()}</h3>{/if}
@@ -190,7 +190,7 @@
       </div>
     </form>
     {#if auth.client}
-      <form method="POST" action="?/googleClientRemove" use:enhance>
+      <form method="POST" action="?/googleClientRemove" {@attach enhance()}>
         <Button type="submit" variant="outline" onclick={confirmClientRemove}>
           {m.insights_google_client_remove()}
         </Button>
@@ -212,7 +212,7 @@
         {m.insights_google_error_scope_missing()}
       </p>
     {:else}
-      <form method="POST" action="?/gscTest" use:enhance={afterTest} class="grid gap-2">
+      <form method="POST" action="?/gscTest" {@attach enhance(afterTest)} class="grid gap-2">
         <div><Button type="submit" variant="outline">{m.insights_gsc_test()}</Button></div>
         <p class="text-muted-foreground text-xs" data-testid="gsc-test-state">
           {#if google.testError}
@@ -229,7 +229,12 @@
         {#if google.properties.length === 0}
           <p data-testid="gsc-no-properties">{m.insights_gsc_no_properties()}</p>
         {:else}
-          <form method="POST" action="?/gscProperty" use:enhance={keepValues} class="grid gap-3">
+          <form
+            method="POST"
+            action="?/gscProperty"
+            {@attach enhance(keepValues)}
+            class="grid gap-3"
+          >
             <Label for="gscProperty">{m.insights_gsc_property()}</Label>
             <select id="gscProperty" name="property" class="{selectClass} max-w-lg" required>
               {#if !google.property}
@@ -280,12 +285,12 @@
             </p>
           {/if}
           <div class="flex flex-wrap gap-2">
-            <form method="POST" action="?/gscSync" use:enhance={keepValues}>
+            <form method="POST" action="?/gscSync" {@attach enhance(keepValues)}>
               <Button type="submit" variant="outline" disabled={!google.testedAt}>
                 {m.insights_gsc_sync_now()}
               </Button>
             </form>
-            <form method="POST" action="?/gscBackfill" use:enhance={keepValues}>
+            <form method="POST" action="?/gscBackfill" {@attach enhance(keepValues)}>
               <Button
                 type="submit"
                 variant="outline"

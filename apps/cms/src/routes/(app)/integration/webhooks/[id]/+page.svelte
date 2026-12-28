@@ -1,11 +1,11 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { formatDate } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
@@ -40,6 +40,11 @@
     if (reason === 'in_progress') return m.api_webhook_in_progress();
     return null;
   });
+
+  resultToast(
+    () => form,
+    () => (notice ? { error: true, text: notice } : null),
+  );
 </script>
 
 <svelte:head>
@@ -53,12 +58,6 @@
   {m.api_delivery_title()}
   <Badge variant={variant(delivery.state)}>{states[delivery.state]?.() ?? delivery.state}</Badge>
 </h1>
-
-{#if notice}
-  <Alert.Root variant="destructive" class="mb-6 max-w-3xl" role="status">
-    <Alert.Description>{notice}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <div class="grid max-w-3xl gap-6">
   <Card.Root>
@@ -88,7 +87,7 @@
         <dd>{errorLabel(delivery.error)}</dd>
       </dl>
       {#if delivery.state === 'delivered' || delivery.state === 'failed'}
-        <form method="POST" action="?/resend" use:enhance>
+        <form method="POST" action="?/resend" {@attach enhance()}>
           <Button type="submit" variant="outline">{m.api_delivery_resend()}</Button>
         </form>
       {/if}

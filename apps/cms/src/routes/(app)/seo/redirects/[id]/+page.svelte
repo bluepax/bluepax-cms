@@ -1,9 +1,9 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDate, keepValues } from '#lib/ui.ts';
   import { seoErrorText, sourceLabel } from '../../seo-text.ts';
   import RedirectForm from '../redirect-form.svelte';
@@ -14,10 +14,15 @@
   const result = $derived(form as { failed?: string; error?: string } | null);
   const bad = $derived(failedFields(form, 'save'));
 
-  // On the button: `use:enhance` submits whatever a submit listener does.
+  // On the button: `enhance` submits whatever a submit listener does.
   function confirmDelete(event: MouseEvent) {
     if (!confirm(m.seo_redirect_delete_confirm({ from: entry.from }))) event.preventDefault();
   }
+
+  resultToast(
+    () => form,
+    () => (result?.failed ? { error: true, text: seoErrorText(result.error) } : null),
+  );
 </script>
 
 <svelte:head>
@@ -27,14 +32,9 @@
 <a href="/seo/redirects" class="text-muted-foreground mb-4 inline-block text-sm">
   ← {m.seo_redirects()}
 </a>
-{#if result?.failed}
-  <Alert.Root variant="destructive" class="mb-4 max-w-2xl" role="alert">
-    <Alert.Description>{seoErrorText(result.error)}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <div class="grid max-w-2xl gap-6">
-  <form method="POST" action="?/save" use:enhance={keepValues}>
+  <form method="POST" action="?/save" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header>
         <Card.Title class="font-mono">{entry.from}</Card.Title>
@@ -59,7 +59,7 @@
     </Card.Root>
   </form>
 
-  <form method="POST" action="?/delete" use:enhance>
+  <form method="POST" action="?/delete" {@attach enhance()}>
     <Button type="submit" variant="destructive" onclick={confirmDelete}>
       {m.seo_redirect_delete()}
     </Button>

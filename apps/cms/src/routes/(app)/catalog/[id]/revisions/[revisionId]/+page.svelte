@@ -44,7 +44,7 @@
   <form
     method="POST"
     action="/catalog/{data.item.id}?/rollback&locale={encodeURIComponent(data.locale)}"
-    use:enhance={confirmFirst}
+    {@attach enhance(confirmFirst)}
   >
     <input type="hidden" name="locale" value={data.locale} />
     <input type="hidden" name="revisionId" value={revision.id} />

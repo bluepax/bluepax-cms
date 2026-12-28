@@ -43,7 +43,7 @@ export const textareaClass =
   'border-input bg-background min-h-20 w-full rounded-md border px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive';
 
 /**
- * `use:enhance` that keeps what is in the form after saving. Settings forms show the stored
+ * `enhance` that keeps what is in the form after saving. Settings forms show the stored
  * values, which the reloaded data brings back; resetting would show the first page load's.
  */
 export const keepValues: SubmitFunction =
@@ -60,4 +60,9 @@ export function failedFields(form: unknown, name: string): (field: string) => bo
   const result = form as { failed?: string; invalid?: string[] } | null | undefined;
   const fields = result?.failed === name ? (result.invalid ?? []) : [];
   return (field) => fields.some((f) => f === field || f.startsWith(`${field}.`));
+}
+
+/** Attachment: scrolls what just appeared into view, unless it is already there. */
+export function reveal(element: Element): void {
+  element.scrollIntoView({ block: 'nearest' });
 }

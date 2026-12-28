@@ -122,8 +122,10 @@
         <li>
           <button
             type="button"
-            class="hover:border-primary focus-visible:border-primary block w-full overflow-hidden rounded-md border text-left"
-            class:border-primary={selectedId === item.id}
+            class={[
+              'hover:border-primary focus-visible:border-primary block w-full overflow-hidden rounded-md border text-left',
+              { 'border-primary': selectedId === item.id },
+            ]}
             onclick={() => choose(item)}
           >
             <span class="bg-muted flex aspect-square items-center justify-center">

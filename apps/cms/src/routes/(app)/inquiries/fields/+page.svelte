@@ -3,16 +3,18 @@
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
   import PlusIcon from '@lucide/svelte/icons/plus';
   import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { businessTypeName, FIELD_TYPE_TEXT } from '#lib/inquiries.ts';
   import { m } from '#lib/paraglide/messages.js';
   import InquiriesNav from '../inquiries-nav.svelte';
+  import { arrivalToast } from '#lib/toasts.svelte.ts';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
+
+  arrivalToast(() => (data.deleted ? { error: false, text: m.inquiries_field_deleted() } : null));
 </script>
 
 <svelte:head>
@@ -31,12 +33,6 @@
   view={data.inquiriesNav.view}
   manage={data.inquiriesNav.manage}
 />
-
-{#if data.deleted}
-  <Alert.Root class="mb-6 max-w-5xl" role="status">
-    <Alert.Description>{m.inquiries_field_deleted()}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <p class="text-muted-foreground mb-4 max-w-3xl text-sm">
   {m.inquiries_fields_hint()}
@@ -86,7 +82,12 @@
               </div>
             </Table.Cell>
             <Table.Cell>
-              <form method="POST" action="?/move" use:enhance class="flex justify-end gap-1">
+              <form
+                method="POST"
+                action="?/move"
+                {@attach enhance()}
+                class="flex justify-end gap-1"
+              >
                 <input type="hidden" name="key" value={field.key} />
                 <Button
                   type="submit"

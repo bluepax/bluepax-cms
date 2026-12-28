@@ -17,6 +17,7 @@
   import * as Table from '#lib/components/ui/table/index.js';
   import { formatBytes } from '#lib/media.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDateIn, keepValues } from '#lib/ui.ts';
   import Offsite from './offsite.svelte';
   import type { PageProps } from './$types';
@@ -87,7 +88,7 @@
     return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
   }
 
-  // On the button: `use:enhance` submits whatever a submit listener does.
+  // On the button: `enhance` submits whatever a submit listener does.
   function confirmDelete(name: string) {
     return (event: MouseEvent) => {
       if (!confirm(m.backups_delete_confirm({ name }))) event.preventDefault();
@@ -97,21 +98,16 @@
   function confirmSwitchOff(event: MouseEvent) {
     if (!confirm(m.backups_switch_off_confirm())) event.preventDefault();
   }
+
+  resultToast(
+    () => form,
+    () => notice,
+  );
 </script>
 
 <svelte:head>
   <title>{m.settings_backups()} · {m.app_name()}</title>
 </svelte:head>
-
-{#if notice}
-  <Alert.Root
-    variant={notice.error ? 'destructive' : 'default'}
-    class="mb-6 max-w-4xl"
-    role="status"
-  >
-    <Alert.Description>{notice.text}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <div class="grid max-w-4xl gap-6">
   <Card.Root>
@@ -145,7 +141,7 @@
           <RefreshCwIcon class="size-4" />
           {m.backups_refresh()}
         </Button>
-        <form method="POST" action="?/toggle" use:enhance>
+        <form method="POST" action="?/toggle" {@attach enhance()}>
           <input type="hidden" name="enabled" value={switchedOn ? 'false' : 'true'} />
           {#if switchedOn}
             <Button type="submit" variant="outline" size="sm" onclick={confirmSwitchOff}>
@@ -159,7 +155,7 @@
             </Button>
           {/if}
         </form>
-        <form method="POST" action="?/run" use:enhance>
+        <form method="POST" action="?/run" {@attach enhance()}>
           <Button type="submit" size="sm" disabled={!o.enabled}>
             <DatabaseBackupIcon class="size-4" />
             {m.backups_run_now()}
@@ -216,7 +212,7 @@
     </Card.Content>
   </Card.Root>
 
-  <form method="POST" action="?/settings" use:enhance={keepValues}>
+  <form method="POST" action="?/settings" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.backups_settings_title()}</Card.Title>
@@ -331,7 +327,7 @@
                       <DownloadIcon class="size-4" />
                       {m.backups_download()}
                     </a>
-                    <form method="POST" action="?/delete" use:enhance>
+                    <form method="POST" action="?/delete" {@attach enhance()}>
                       <input type="hidden" name="name" value={file.name} />
                       <Button
                         type="submit"

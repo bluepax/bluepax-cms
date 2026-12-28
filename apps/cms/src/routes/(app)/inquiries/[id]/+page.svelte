@@ -174,7 +174,7 @@
         <form
           method="POST"
           action="?/update"
-          use:enhance={handle}
+          {@attach enhance(handle)}
           autocomplete="off"
           class="grid gap-4"
         >
@@ -236,7 +236,7 @@
           <p class="text-muted-foreground text-sm">{m.inquiries_notes_none()}</p>
         {/each}
         {#if data.may.edit}
-          <form method="POST" action="?/note" use:enhance class="grid gap-2">
+          <form method="POST" action="?/note" {@attach enhance()} class="grid gap-2">
             <Label for="note">{m.inquiries_note_new()}</Label>
             <textarea
               id="note"
@@ -278,7 +278,7 @@
     {/if}
 
     {#if data.may.delete}
-      <form method="POST" action="?/delete" use:enhance class="grid gap-2">
+      <form method="POST" action="?/delete" {@attach enhance()} class="grid gap-2">
         <div>
           <Button type="submit" variant="destructive" onclick={confirmDelete}>
             {m.inquiries_delete()}

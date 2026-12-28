@@ -29,12 +29,13 @@
   manage={data.catalogNav.manage}
 />
 <Notice
-  form={form ?? (data.created ? { saved: 'create' } : null)}
+  {form}
+  arrived={data.created && 'create'}
   texts={{ create: m.catalog_brands_created() }}
   errorText={(code) => definitionError(code, form)}
 />
 
-<form method="POST" action="?/update" use:enhance={keepValues} class="max-w-3xl">
+<form method="POST" action="?/update" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
     <Card.Header><Card.Title>{title}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">

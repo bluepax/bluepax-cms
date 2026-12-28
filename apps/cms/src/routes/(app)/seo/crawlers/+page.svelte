@@ -1,11 +1,11 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
   import { page } from '$app/state';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
   import { formatDate, keepValues } from '#lib/ui.ts';
   import { seoErrorText } from '../seo-text.ts';
   import type { PageProps } from './$types';
@@ -24,33 +24,34 @@
   const messages = m as unknown as Record<string, (() => string) | undefined>;
   const purpose = (key: string) => messages[`seo_crawler_purpose_${key}`]?.() ?? key;
   const rangesError = (code: string) => messages[`seo_crawler_ranges_error_${code}`]?.() ?? code;
-  const notice = $derived.by(() => {
-    if (result?.saved === 'refresh') {
-      return m.seo_crawlers_refreshed({
-        updated: String(result.updated ?? 0),
-        failed: String(result.failedFiles ?? 0),
-      });
-    }
-    if (result?.saved === 'save') return m.saved();
-    if (page.url.searchParams.has('saved')) return m.seo_crawler_saved();
-    if (page.url.searchParams.has('deleted')) return m.seo_crawler_deleted();
-    return null;
+
+  resultToast(
+    () => form,
+    () => {
+      if (result?.failed) return { error: true, text: seoErrorText(result.error) };
+      if (result?.saved === 'refresh') {
+        return {
+          error: false,
+          text: m.seo_crawlers_refreshed({
+            updated: String(result.updated ?? 0),
+            failed: String(result.failedFiles ?? 0),
+          }),
+        };
+      }
+      return result?.saved === 'save' ? { error: false, text: m.saved() } : null;
+    },
+  );
+  arrivalToast(() => {
+    if (page.url.searchParams.has('saved')) return { error: false, text: m.seo_crawler_saved() };
+    return page.url.searchParams.has('deleted')
+      ? { error: false, text: m.seo_crawler_deleted() }
+      : null;
   });
 </script>
 
 <svelte:head>
   <title>{m.seo_crawlers()} · {m.app_name()}</title>
 </svelte:head>
-
-{#if result?.failed}
-  <Alert.Root variant="destructive" class="mb-4 max-w-5xl" role="alert">
-    <Alert.Description>{seoErrorText(result.error)}</Alert.Description>
-  </Alert.Root>
-{:else if notice}
-  <Alert.Root class="mb-4 max-w-5xl" role="status">
-    <Alert.Description>{notice}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 <Card.Root class="max-w-5xl">
   <Card.Header>
@@ -65,7 +66,12 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class="grid grid-cols-1 gap-4">
-    <form method="POST" action="?/save" use:enhance={keepValues} class="grid grid-cols-1 gap-4">
+    <form
+      method="POST"
+      action="?/save"
+      {@attach enhance(keepValues)}
+      class="grid grid-cols-1 gap-4"
+    >
       <div class="overflow-x-auto">
         <table class="w-full min-w-[44rem] text-left text-sm" data-testid="crawlers">
           <thead>
@@ -195,7 +201,7 @@
       {#if data.custom < data.maxCustom}
         <Button href="/seo/crawlers/new" variant="outline">{m.seo_crawler_add()}</Button>
       {/if}
-      <form method="POST" action="?/refresh" use:enhance>
+      <form method="POST" action="?/refresh" {@attach enhance()}>
         <Button type="submit" variant="outline">{m.seo_crawlers_refresh()}</Button>
       </form>
       <span class="text-muted-foreground text-xs">

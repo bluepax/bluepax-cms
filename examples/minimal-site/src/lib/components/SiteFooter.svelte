@@ -28,7 +28,7 @@
     {#if site.social.length > 0}
       <ul class="social">
         {#each site.social as link (link.url)}
-          {@const href = safeHref(link.url)}
+          {const href = $derived(safeHref(link.url))}
           {#if href}
             <li><a {href} rel="me noopener noreferrer" target="_blank">{link.network}</a></li>
           {/if}

@@ -1,11 +1,11 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { failedIn, pageErrorText, type PageFormResult } from '#lib/pages.ts';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { keepValues, selectClass } from '#lib/ui.ts';
   import TranslationFields from '#lib/components/translation-fields.svelte';
   import type { PageProps } from './$types';
@@ -16,6 +16,12 @@
   let locale = $state(data.locale);
   const result = $derived(form as PageFormResult | null);
   const dir = $derived(data.languages.find((l) => l.code === locale)?.dir ?? 'ltr');
+
+  resultToast(
+    () => form,
+    () =>
+      result?.error ? { error: true, text: pageErrorText(result.error, result.details) } : null,
+  );
 </script>
 
 <svelte:head>
@@ -27,13 +33,7 @@
   <h1 class="mt-2 text-2xl font-semibold">{m.pages_new()}</h1>
 </div>
 
-{#if result?.error}
-  <Alert.Root variant="destructive" class="mb-6 max-w-2xl" role="alert">
-    <Alert.Description>{pageErrorText(result.error, result.details)}</Alert.Description>
-  </Alert.Root>
-{/if}
-
-<form method="POST" action="?/create" use:enhance={keepValues} class="max-w-2xl">
+<form method="POST" action="?/create" {@attach enhance(keepValues)} class="max-w-2xl">
   <Card.Root>
     <Card.Header>
       <Card.Title>{m.pages_new()}</Card.Title>

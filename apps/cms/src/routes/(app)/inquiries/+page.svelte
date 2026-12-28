@@ -8,6 +8,7 @@
   import * as Table from '#lib/components/ui/table/index.js';
   import { businessTypeName, INQUIRY_STATUS_TEXT, inquiryStatusClass } from '#lib/inquiries.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { arrivalToast } from '#lib/toasts.svelte.ts';
   import { formatDateIn, selectClass } from '#lib/ui.ts';
   import InquiriesNav from './inquiries-nav.svelte';
   import type { PageProps } from './$types';
@@ -28,6 +29,10 @@
       to: data.filter.to,
       q: data.filter.query,
     })}`,
+  );
+
+  arrivalToast(() =>
+    page.url.searchParams.has('deleted') ? { error: false, text: m.inquiries_deleted() } : null,
   );
 </script>
 
@@ -55,12 +60,6 @@
   view={data.inquiriesNav.view}
   manage={data.inquiriesNav.manage}
 />
-
-{#if page.url.searchParams.has('deleted')}
-  <Alert.Root class="mb-4 max-w-3xl" role="status">
-    <Alert.Description>{m.inquiries_deleted()}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 {#if data.failedPushes > 0}
   <Alert.Root class="mb-4 max-w-3xl" data-failed-pushes>

@@ -11,6 +11,7 @@ import { systemStatusSchema, type SystemStatus } from '../packages/cms-client/sr
 import { createPool } from '../packages/db/src/index.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
+import { expectToastWith } from './toast.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -49,7 +50,7 @@ test('the admin changes the schedule, downloads and deletes a backup', async ({ 
   await page.locator('input[name=keepDaily]').fill('10');
   // The page has a second form, the off-site backup's (docs/adr/0032).
   await page.locator('form[action="?/settings"]').getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Saved; the backup schedule is updated.')).toBeVisible();
+  await expectToastWith(page, 'Saved; the backup schedule is updated.');
   await expect(page.getByText('Every day at 04:30 (UTC)')).toBeVisible();
   await expect(page.getByText('The latest 10 daily backups are kept')).toBeVisible();
   // The settings are part of the exported instance configuration.
@@ -68,7 +69,7 @@ test('the admin changes the schedule, downloads and deletes a backup', async ({ 
 
   page.once('dialog', (dialog) => void dialog.accept());
   await row.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByText('Backup deleted.')).toBeVisible();
+  await expectToastWith(page, 'Backup deleted.');
   await expect(page.getByRole('row').filter({ hasText: BACKUP })).toHaveCount(0);
   expect((await page.request.get(`/settings/backups/${BACKUP}`)).status()).toBe(404);
 });
@@ -105,7 +106,7 @@ test('a published page changes only when published, and a rollback only fills th
     .getByLabel('Title', { exact: true });
   await heroTitle.fill('Edited after publishing');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Saved as unpublished changes')).toBeVisible();
+  await expectToastWith(page, 'Saved as unpublished changes');
   // Shown in the status bar and on the language tab.
   const changes = page.getByText('Unpublished changes', { exact: true });
   await expect(changes).toHaveCount(2);
@@ -114,7 +115,7 @@ test('a published page changes only when published, and a rollback only fills th
 
   // Published: now it is live, and the history has a snapshot more.
   await page.getByRole('button', { name: 'Publish changes' }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
   expect(await liveHero()).toBe('Edited after publishing');
   const history = page.getByRole('region', { name: 'Version history' });
   const load = history.getByRole('button', { name: 'Load into working copy' });
@@ -122,14 +123,14 @@ test('a published page changes only when published, and a rollback only fills th
 
   // Rolling back to the first version only fills the working copy.
   await load.nth(1).click();
-  await expect(page.getByText('The version was loaded into the working copy')).toBeVisible();
+  await expectToastWith(page, 'The version was loaded into the working copy');
   await expect(heroTitle).toHaveValue('Notes from an end-to-end test');
   await expect(changes).toHaveCount(2);
   expect(await liveHero()).toBe('Edited after publishing');
 
   // Published again: the first version is live, and the history keeps all three.
   await page.getByRole('button', { name: 'Publish changes' }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
   expect(await liveHero()).toBe('Notes from an end-to-end test');
   await expect(load).toHaveCount(3);
 });
@@ -288,7 +289,7 @@ test('a scheduled page goes live at its time, a cancelled one never, and writers
   const job = await scheduleJob(otherId);
   await page.getByText('Reschedule…').click();
   await page.getByRole('button', { name: 'Cancel schedule' }).click();
-  await expect(page.getByText('The scheduled publication was cancelled.')).toBeVisible();
+  await expectToastWith(page, 'The scheduled publication was cancelled.');
   await expect(page.getByText(/^Goes live at /)).toHaveCount(0);
   expect(await jobState(job)).toBe('cancelled');
   expect((await delivery('/pages/never-shown?locale=en')).status()).toBe(404);
@@ -423,7 +424,7 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
   await settings.locator('input[name=webhookUrl]').fill(`${E2E.receiver}/hook`);
   await settings.locator('input[name=allowPrivate]').check();
   await settings.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Webhook settings saved.')).toBeVisible();
+  await expectToastWith(page, 'Webhook settings saved.');
   await page.locator('main form[action="?/webhookSecret"]').getByRole('button').click();
   const secret = ((await page.getByTestId('webhook-secret').textContent()) ?? '').trim();
   expect(secret).toMatch(/^bpxw_/);
@@ -494,10 +495,10 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
       .getByLabel('Title', { exact: true });
     await heroTitle.fill('Announced by a webhook');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText('Saved as unpublished changes')).toBeVisible();
+    await expectToastWith(page, 'Saved as unpublished changes');
     before = await webhookDeliveryIds();
     await page.getByRole('button', { name: 'Publish changes' }).click();
-    await expect(page.getByText('Saved and published.')).toBeVisible();
+    await expectToastWith(page, 'Saved and published.');
     const published = await newWebhookDelivery('content.published', before);
     await settled(published.id, 'delivered');
     const announcements = relayedOf(published.id);
@@ -650,13 +651,13 @@ test('robots and the verification tags are for admins only, in the UI and the AP
   await page.locator('input[name=blockedAiCrawlers][value=GPTBot]').check();
   await page.locator('textarea[name=extra]').fill('User-agent: *\nDisallow: /search');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Saved.')).toBeVisible();
+  await expectToastWith(page, 'Saved.');
   await expect(page.locator('main pre')).toContainText(/User-agent: GPTBot\s+Disallow: \//);
 
   await page.goto('/seo/verification');
   await page.locator('input[name=google]').fill('e2e-google-verification');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Saved.')).toBeVisible();
+  await expectToastWith(page, 'Saved.');
 
   // The editor has the SEO area without these two tabs, and the server refuses them.
   await page.context().clearCookies();
@@ -703,7 +704,7 @@ test('moved and deleted content answer 301 and 410, and the redirect table impor
     await page.locator('.ProseMirror').first().click();
     await page.keyboard.type('A post that moves and is deleted.');
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
-    await expect(page.getByText('Saved and published.')).toBeVisible();
+    await expectToastWith(page, 'Saved and published.');
     expect((await frontend('/en/blog/moving-day')).status).toBe(200);
 
     await page.locator('input[name=slug]').fill('moved-day');
@@ -732,7 +733,7 @@ test('moved and deleted content answer 301 and 410, and the redirect table impor
     await importCsv(
       'from,to,status\n/old-hello,/en/blog/hello-world,301\n/en/blog/hello-world,/elsewhere,301\n/loop,/loop,301\n',
     );
-    await expect(page.getByText('The CSV file cannot be imported.')).toBeVisible();
+    await expectToastWith(page, 'The CSV file cannot be imported.');
     await expect(
       page.getByText(/Line 3: the source is the address of published content/),
     ).toBeVisible();
@@ -767,7 +768,7 @@ test('moved and deleted content answer 301 and 410, and the redirect table impor
     // Deleting the post: its address and the redirect to it answer 410.
     await page.goto(editor);
     await page.getByRole('button', { name: 'Delete post' }).click();
-    await expect(page.getByText('The post was deleted.')).toBeVisible();
+    await expectToastWith(page, 'The post was deleted.');
     expect((await frontend('/en/blog/moved-day')).status).toBe(410);
     expect((await frontend('/en/blog/moving-day')).status).toBe(410);
     await page.goto('/seo/redirects?status=410');
@@ -854,7 +855,7 @@ test('the example frontend serves the SEO files and reports its 404s to the 404 
     await expect(page.locator('input[name=from]')).toHaveValue('/en/never-was-here');
     await page.locator('input[name=to]').fill('/en');
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByText('Redirect saved.')).toBeVisible();
+    await expectToastWith(page, 'Redirect saved.');
     expect(await frontend('/en/never-was-here')).toEqual({ status: 301, location: '/en' });
     expect(site.log()).not.toContain('[404] reports');
   } finally {
@@ -880,12 +881,12 @@ test('visitors search the published content of the example frontend in English a
     await body.click();
     await page.keyboard.type('Bitter oranges make the best marmalade.');
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
-    await expect(page.getByText('Saved and published.')).toBeVisible();
+    await expectToastWith(page, 'Saved and published.');
     await body.click();
     await page.keyboard.press('End');
     await page.keyboard.type(' Quince jelly is next.');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText('Saved as unpublished changes')).toBeVisible();
+    await expectToastWith(page, 'Saved as unpublished changes');
     // The admin list finds it regardless of case and accents.
     await page.goto('/posts?q=MARMALÄDE');
     await expect(page.getByRole('link', { name: 'Marmalade notes' })).toBeVisible();
@@ -900,7 +901,7 @@ test('visitors search the published content of the example frontend in English a
     await page.locator('.ProseMirror').first().click();
     await page.keyboard.type('用双字切分实现中文全文检索。');
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
-    await expect(page.getByText('Saved and published.')).toBeVisible();
+    await expectToastWith(page, 'Saved and published.');
 
     // A visitor searches from the header of the English home page.
     await page.goto(`${E2E.site}/en`);
@@ -1125,7 +1126,7 @@ test('editors cannot issue Management Tokens or see the system status', async ({
 
 /**
  * Clicks a button that asks first and answers Cancel: the question is the expected one and the
- * page sends nothing. (A question in a submit listener did not stop `use:enhance`, which sent the
+ * page sends nothing. (A question in a submit listener did not stop `enhance`, which sent the
  * form anyway; see apps/cms/src/routes/forms.test.ts.)
  */
 async function clickAndCancel(page: Page, button: Locator, question: string): Promise<void> {
@@ -1185,7 +1186,7 @@ test('Cancel in a confirmation changes nothing, and OK goes ahead', async ({ pag
   await expect(backupRow).toBeVisible();
   expect(await readFile(join(E2E.backupsDir, backup), 'utf8')).toBe('PGDMP kept by Cancel');
   await clickAndConfirm(page, backupRow.getByRole('button', { name: 'Delete' }));
-  await expect(page.getByText('Backup deleted.')).toBeVisible();
+  await expectToastWith(page, 'Backup deleted.');
   await expect(backupRow).toHaveCount(0);
   expect((await page.request.get(`/settings/backups/${backup}`)).status()).toBe(404);
 
@@ -1273,7 +1274,7 @@ test('Cancel in a confirmation changes nothing, and OK goes ahead', async ({ pag
     page,
     redirectRow('/confirm-check-list').getByRole('button', { name: 'Delete' }),
   );
-  await expect(page.getByText('Redirect deleted.')).toBeVisible();
+  await expectToastWith(page, 'Redirect deleted.');
   await expect(redirectRow('/confirm-check-list')).toHaveCount(0);
 
   await redirectRow('/confirm-check-page')
@@ -1290,7 +1291,7 @@ test('Cancel in a confirmation changes nothing, and OK goes ahead', async ({ pag
   await expect(page.locator('input[name=from]')).toHaveValue('/confirm-check-page');
   await clickAndConfirm(page, page.getByRole('button', { name: 'Delete redirect' }));
   await expect(page).toHaveURL(`${E2E.cms}/seo/redirects?deleted`);
-  await expect(page.getByText('Redirect deleted.')).toBeVisible();
+  await expectToastWith(page, 'Redirect deleted.');
   await expect(redirectRow('/confirm-check-page')).toHaveCount(0);
   expect((await page.goto(entry))?.status()).toBe(404);
 });

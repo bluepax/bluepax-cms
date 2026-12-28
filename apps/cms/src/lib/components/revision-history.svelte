@@ -90,7 +90,7 @@
                   <form
                     method="POST"
                     action="{base}?/rollback&locale={encodeURIComponent(locale)}"
-                    use:enhance={confirmFirst}
+                    {@attach enhance(confirmFirst)}
                   >
                     <input type="hidden" name="locale" value={locale} />
                     <input type="hidden" name="revisionId" value={revision.id} />

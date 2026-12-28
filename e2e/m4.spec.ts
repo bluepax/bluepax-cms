@@ -15,6 +15,7 @@ import {
 } from '../packages/cms-client/src/contract.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
+import { expectToast, expectToastWith } from './toast.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -118,9 +119,7 @@ test('the admin sets up tracking and the example frontend outputs it under its p
   await page.locator('#gtmContainerId').fill('UA-12345-6');
   await page.locator('#cspDomains').fill('px.example.com\nhttp://plain.example.com\n*');
   await saveTracking(page);
-  await expect(page.getByRole('status')).toHaveText(
-    'Some fields are not valid. Please check the highlighted inputs.',
-  );
+  await expectToast(page, 'Some fields are not valid. Please check the highlighted inputs.');
   await expect(page.locator('#gtmContainerId')).toHaveAttribute('aria-invalid', 'true');
   await expect(
     page.getByText('These lines are not valid https hosts: http://plain.example.com, *'),
@@ -134,7 +133,7 @@ test('the admin sets up tracking and the example frontend outputs it under its p
   await page.getByLabel('Phone click').uncheck();
   await page.locator('#cspDomains').fill('px.example.com\n*.Example.org');
   await saveTracking(page);
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   await page.reload();
   await expect(page.locator('#gtmContainerId')).toHaveValue(GTM_ID);
   await expect(page.locator('#headCode')).toHaveValue(HEAD_CODE);
@@ -169,7 +168,7 @@ test('the admin sets up tracking and the example frontend outputs it under its p
   await expect(warning).toBeVisible();
   await page.locator('#bodyCode').fill(BODY_CODE);
   await saveTracking(page);
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   await expect(warning).toHaveCount(0);
 
   const site = await startSite();
@@ -316,7 +315,7 @@ test('switching tracking off removes it everywhere, and switching it on brings i
 
     await page.goto('/settings/modules');
     await row('tracking').getByRole('button', { name: 'Switch off Tracking' }).click();
-    await expect(page.getByRole('status')).toHaveText('The module is off. Its data is kept.');
+    await expectToast(page, 'The module is off. Its data is kept.');
     await expect(row('tracking').getByText('Off', { exact: true })).toBeVisible();
     await expect(page.locator('nav a[href="/tracking"]')).toHaveCount(0);
 
@@ -342,7 +341,7 @@ test('switching tracking off removes it everywhere, and switching it on brings i
     // On again: the settings are still there, for the admin, the API and the frontend.
     await page.goto('/settings/modules');
     await row('tracking').getByRole('button', { name: 'Switch on Tracking' }).click();
-    await expect(page.getByRole('status')).toHaveText('The module is on.');
+    await expectToast(page, 'The module is on.');
     await page.locator('nav a[href="/tracking"]').first().click();
     await expect(page.locator('#gtmContainerId')).toHaveValue(GTM_ID);
     await expect(page.locator('#headCode')).toHaveValue(HEAD_CODE);
@@ -374,7 +373,7 @@ test('switching tracking off removes it everywhere, and switching it on brings i
     await page.locator('#cspDomains').fill('');
     await page.getByLabel('Phone click').check();
     await saveTracking(page);
-    await expect(page.getByRole('status')).toHaveText('Saved.');
+    await expectToast(page, 'Saved.');
     expect(policy(Object.fromEntries((await fetch(`${E2E.site}/en`)).headers))['script-src']).toBe(
       "'self'",
     );
@@ -405,8 +404,9 @@ test('the admin enters regions and offices, and the example frontend shows the s
   await page.goto('/settings/modules');
   await moduleRow(page, 'regions').getByRole('button', { name: 'Switch on Regions' }).click();
   // A blog does not offer block 10; the first switch-on adds it to the available blocks.
-  await expect(page.getByRole('status')).toContainText('The module is on.');
-  await expect(page.getByRole('status')).toContainText(
+  await expectToastWith(
+    page,
+    'The module is on.',
     'These blocks were added to the available blocks: Service network',
   );
   expect(regionListSchema.parse(await (await fromApi(page, '/regions')).json())).toEqual({
@@ -428,13 +428,13 @@ test('the admin enters regions and offices, and the example frontend shows the s
     await page.locator('input[name="label.en"]').nth(index).fill(label!);
   }
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
 
   // A region and two offices.
   await page.goto('/regions/new');
   await page.locator('#name-en').fill('Europe');
   await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('status')).toHaveText('Region created.');
+  await expectToast(page, 'Region created.');
   const regionUrl = page.url().replace('?created', '');
   await page.goto('/regions');
   await page.getByRole('link', { name: 'New office' }).click();
@@ -450,7 +450,7 @@ test('the admin enters regions and offices, and the example frontend shows the s
   await page.locator('#linkType').selectOption('contact');
   await page.locator('#sortOrder').fill('1');
   await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('status')).toHaveText('Office created.');
+  await expectToast(page, 'Office created.');
   const officeUrl = page.url().replace('?created', '');
 
   await page.goto('/regions');
@@ -462,13 +462,11 @@ test('the admin enters regions and offices, and the example frontend shows the s
   await page.locator('#linkUrl').fill('ftp://partner.example.com');
   await page.locator('#sortOrder').fill('2');
   await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('status')).toHaveText(
-    'Some fields are not valid. Please check the highlighted inputs.',
-  );
+  await expectToast(page, 'Some fields are not valid. Please check the highlighted inputs.');
   await expect(page.locator('#linkUrl')).toHaveAttribute('aria-invalid', 'true');
   await page.locator('#linkUrl').fill('https://partner.example.com/fr');
   await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('status')).toHaveText('Office created.');
+  await expectToast(page, 'Office created.');
 
   // Live once saved: the API has both, in order.
   const list = regionListSchema.parse(await (await fromApi(page, '/regions')).json());
@@ -497,13 +495,15 @@ test('the admin enters regions and offices, and the example frontend shows the s
   // What is in use cannot go: a region with offices, a relation type of an office.
   await page.goto(regionUrl);
   await page.getByRole('button', { name: 'Delete region' }).click();
-  await expect(page.getByRole('status')).toHaveText(
+  await expectToast(
+    page,
     'This region still has offices (count: 2). Move them to another region or delete them first.',
   );
   await page.goto('/regions/relation-types');
   await page.getByRole('button', { name: 'Remove this type' }).first().click();
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('status')).toHaveText(
+  await expectToast(
+    page,
     'Offices still use these relation types, so they cannot be removed or renamed: branch',
   );
 
@@ -522,7 +522,7 @@ test('the admin enters regions and offices, and the example frontend shows the s
   await blocks.getByLabel('Only these regions').selectOption({ label: 'Europe' });
   await expect(blocks.getByText('Europe', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
   const delivered = pageSchema.parse(await (await fromApi(page, '/pages/network')).json());
   expect(delivered.blocks[0]!.regions!.map((region) => region.name)).toEqual(['Europe']);
   expect(delivered.blocks[0]!.legalEntities).toEqual([]);
@@ -559,7 +559,7 @@ test('the admin enters regions and offices, and the example frontend shows the s
     await page.goto(officeUrl);
     await page.locator('#name-en').fill('Berlin head office');
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByRole('status')).toHaveText('Saved.');
+    await expectToast(page, 'Saved.');
     await page.goto(`${E2E.site}/en/network`);
     await expect(page.getByRole('heading', { name: 'Berlin head office' })).toBeVisible();
   } finally {
@@ -616,7 +616,7 @@ test('switching regions off asks about the content in use, hides it, and keeps t
   try {
     await page.goto('/settings/modules');
     await moduleRow(page, 'regions').getByRole('button', { name: 'Switch off Regions' }).click();
-    const question = page.getByRole('alert');
+    const question = page.getByRole('main').getByRole('alert');
     await expect(question).toContainText('Content uses blocks of “Regions”');
     await expect(question).toContainText('Page language versions using these blocks: 1.');
     // Not switched yet.
@@ -624,7 +624,7 @@ test('switching regions off asks about the content in use, hides it, and keeps t
     expect((await fromApi(page, '/regions')).status()).toBe(200);
 
     await question.getByRole('button', { name: 'Switch off anyway' }).click();
-    await expect(page.getByRole('status')).toHaveText('The module is off. Its data is kept.');
+    await expectToast(page, 'The module is off. Its data is kept.');
     await expect(page.locator('nav a[href="/regions"]')).toHaveCount(0);
     expect((await page.goto('/regions'))?.status()).toBe(404);
     expect((await post(page, '/regions/new', { 'name.en': 'While off' })).status()).toBe(404);
@@ -647,7 +647,7 @@ test('switching regions off asks about the content in use, hides it, and keeps t
     // On again: nothing was lost.
     await page.goto('/settings/modules');
     await moduleRow(page, 'regions').getByRole('button', { name: 'Switch on Regions' }).click();
-    await expect(page.getByRole('status')).toHaveText('The module is on.');
+    await expectToast(page, 'The module is on.');
     await page.locator('nav a[href="/regions"]').first().click();
     await expect(page.getByRole('link', { name: 'Berlin head office' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Paris partner' })).toBeVisible();
@@ -684,14 +684,14 @@ test('the admin unticks an available block in use and ticks it again', async ({ 
   await expect(page.locator('li[data-block="catalog-list"]')).toContainText('Its module is off');
   await block.uncheck();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const question = page.getByRole('alert');
+  const question = page.getByRole('main').getByRole('alert');
   await expect(question).toContainText('Content uses blocks you unticked');
   await expect(question).toContainText('(working copies included): 1.');
   // Not saved yet.
   expect(await blocksOf()).toHaveLength(1);
 
   await page.getByRole('button', { name: 'Save anyway' }).click();
-  await expect(page.getByRole('status')).toContainText('The available blocks are saved.');
+  await expectToastWith(page, 'The available blocks are saved.');
   await expect(block).not.toBeChecked();
   expect(await blocksOf()).toEqual([]);
   await page.goto('/pages');
@@ -701,7 +701,7 @@ test('the admin unticks an available block in use and ticks it again', async ({ 
   await page.goto('/settings/modules');
   await block.check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('The available blocks are saved.');
+  await expectToastWith(page, 'The available blocks are saved.');
   expect(await blocksOf()).toHaveLength(1);
   // Reached without a full page load the boxes have no state to fall back to: saving leaves
   // every tick where it is (docs/adr/0038).
@@ -710,7 +710,7 @@ test('the admin unticks an available block in use and ticks it again', async ({ 
   const logos = page.locator('li[data-block="logos"]').getByRole('checkbox');
   await logos.uncheck();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('The available blocks are saved.');
+  await expectToastWith(page, 'The available blocks are saved.');
   await expect(logos).not.toBeChecked();
   await expect(block).toBeChecked();
   await expect(page.locator('li[data-block="hero"]').getByRole('checkbox')).toBeChecked();
@@ -752,13 +752,12 @@ test('the admin switches the catalog on and defines types, categories, specs and
   expect((await page.goto('/catalog/types'))?.status()).toBe(404);
   await page.goto('/settings/modules');
   await moduleRow(page, 'catalog').getByRole('button', { name: 'Switch on Catalog' }).click();
-  await expect(page.getByRole('status')).toContainText('The module is on.');
-  // The editor role gets the content permissions, not the definitions.
-  await expect(page.getByRole('status')).toContainText(
+  await expectToastWith(
+    page,
+    'The module is on.',
+    // The editor role gets the content permissions, not the definitions.
     'The Editor role got these permissions: catalog.categories, catalog.delete, catalog.edit, catalog.publish',
-  );
-  // Its two blocks join the available blocks (docs/adr/0040).
-  await expect(page.getByRole('status')).toContainText(
+    // Its two blocks join the available blocks (docs/adr/0040).
     'These blocks were added to the available blocks: Category entry, Catalog items',
   );
   await expect(page.locator('li[data-block="catalog-list"]').getByRole('checkbox')).toBeChecked();
@@ -775,7 +774,7 @@ test('the admin switches the catalog on and defines types, categories, specs and
   await page.locator('#key').fill('products');
   await page.locator('#name-en').fill('Products');
   await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('status')).toHaveText('Catalog type created.');
+  await expectToast(page, 'Catalog type created.');
   // Its key is taken now.
   const again = await post(page, '/catalog/types/new', { key: 'products', 'name.en': 'Again' });
   expect(again.status()).toBe(409);
@@ -796,14 +795,14 @@ test('the admin switches the catalog on and defines types, categories, specs and
   await page.locator('#unit').fill('m³/h');
   await page.locator('input[name=scopeType]').check();
   await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('status')).toHaveText('Spec created.');
+  await expectToast(page, 'Spec created.');
   await page.goto('/catalog/specs/new');
   await page.locator('#key').fill('material');
   await page.locator('#name-en').fill('Material');
   await page.locator('#type').selectOption('enum');
   await page.locator('input[name=scopeCategory]').check();
   await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('status')).toHaveText('Spec created.');
+  await expectToast(page, 'Spec created.');
   for (const [index, [key, label]] of [
     ['steel', 'Steel'],
     ['brass', 'Brass'],
@@ -811,9 +810,8 @@ test('the admin switches the catalog on and defines types, categories, specs and
     await page.locator('#key-new').fill(key!);
     await page.locator('#label-new-en').fill(label!);
     await page.getByRole('button', { name: 'Add', exact: true }).click();
-    // The notice of the option before is still there: wait for this one in the list.
     await expect(page.locator('form[action^="?/optionUpdate"]')).toHaveCount(index + 1);
-    await expect(page.getByRole('status')).toHaveText('Option added.');
+    await expectToast(page, 'Option added.');
   }
 
   // A second category, after the specs: the option spec above belongs to the first only.
@@ -832,7 +830,7 @@ test('the admin switches the catalog on and defines types, categories, specs and
   await page.locator('#key').fill('acme');
   await page.locator('#name-en').fill('Acme');
   await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('status')).toHaveText('Brand created.');
+  await expectToast(page, 'Brand created.');
   brandUrl = new URL(page.url()).pathname;
 
   await page.goto('/users/audit');
@@ -885,7 +883,7 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
   // The sort order is a number field: typing in it must not break saving (docs/adr/0038).
   await page.locator('#item-sort-order').fill('5');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').first()).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   await page.reload();
   await expect(page.locator('#item-sort-order')).toHaveValue('5');
   // Searching for a related item is no edit of this one.
@@ -915,11 +913,11 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
 
   // Published; from now on edits go into the working copy.
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  await expectToast(page, 'Saved and published.');
   await page.locator('input[name=name]').fill('Pump A100 Pro');
   await page.locator('#item-model').fill('A100-PRO');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').first()).toContainText('Saved as unpublished changes');
+  await expectToastWith(page, 'Saved as unpublished changes');
   await expect(page.getByText('The shared fields have unpublished changes')).toBeVisible();
   await page.goto('/catalog');
   const row = page.getByRole('row', { name: /pump-a100/ });
@@ -935,7 +933,7 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
 
   await page.goto(`${itemUrl}?locale=en`);
   await page.getByRole('button', { name: 'Publish changes' }).click();
-  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  await expectToast(page, 'Saved and published.');
   await page.goto('/catalog');
   await expect(page.getByRole('row', { name: /pump-a100/ })).toContainText('A100-PRO');
 
@@ -944,7 +942,7 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
   const views = page.getByRole('link', { name: 'View', exact: true });
   await expect(views).toHaveCount(2);
   await views.nth(1).click();
-  await expect(page.getByRole('status')).toHaveText(
+  await expect(page.getByRole('status').filter({ hasText: 'Differs from' })).toHaveText(
     'Differs from what you edit now in: Name, Item / model number.',
   );
   await expect(page.getByText('Flow: 12.5 m³/h')).toBeVisible();
@@ -954,14 +952,12 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
   await expect(page).toHaveURL(/\/revisions\//);
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Load into working copy' }).click();
-  await expect(page.getByRole('status').first()).toContainText(
-    'The version was loaded into the working copy.',
-  );
+  await expectToastWith(page, 'The version was loaded into the working copy.');
   await expect(page.locator('input[name=name]')).toHaveValue('Pump A100');
   await expect(page.locator('#item-model')).toHaveValue('A100');
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Discard changes' }).click();
-  await expect(page.getByRole('status').first()).toContainText('Changes discarded');
+  await expectToastWith(page, 'Changes discarded');
   await expect(page.locator('input[name=name]')).toHaveValue('Pump A100 Pro');
   await expect(page.locator('#item-model')).toHaveValue('A100-PRO');
 
@@ -978,9 +974,7 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
     'The chosen category has no zh-CN version yet',
   );
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByRole('alert').first()).toContainText(
-    'The category of this item has no version in zh-CN',
-  );
+  await expectToastWith(page, 'The category of this item has no version in zh-CN');
   await page.goto(`${pumpsUrl}?locale=zh-CN`);
   await page.locator('input[name=name]').fill('水泵');
   await page.locator('input[name=slug]').fill('pumps');
@@ -1003,12 +997,13 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
   await page.locator('[data-spec=flow] input').fill('14');
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  await expectToast(page, 'Saved and published.');
   // The live Chinese version needs the category's for its address, so that one stays.
   await page.goto(`${pumpsUrl}?locale=zh-CN`);
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete the zh-CN version' }).click();
-  await expect(page.getByRole('alert').first()).toContainText(
+  await expectToastWith(
+    page,
     'Published items in this language need this language version of the category',
   );
   await page.reload();
@@ -1025,7 +1020,7 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
   await expect(page.getByText('Unsaved changes')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Copy', exact: true }).click();
-  await expect(page.getByRole('status').first()).toContainText('Copied: this is the new item');
+  await expectToastWith(page, 'Copied: this is the new item');
   const copyUrl = new URL(page.url()).pathname;
   expect(copyUrl).not.toBe(itemUrl);
   await expect(page.locator('#item-category option:checked')).toContainText('Valves');
@@ -1043,7 +1038,7 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
   expect((await page.goto(`${copyUrl}?locale=en`))?.status()).toBe(200);
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete item' }).click();
-  await expect(page.getByRole('status')).toHaveText('The item was deleted.');
+  await expectToast(page, 'The item was deleted.');
   expect((await page.goto(`${copyUrl}?locale=en`))?.status()).toBe(404);
   expect((await page.goto(`${itemUrl}?locale=en`))?.status()).toBe(200);
 });
@@ -1098,7 +1093,7 @@ test('definitions in use stay, the brand switch hides the field, and switching t
   // Off: no menu, page or permission; on again: nothing was lost.
   await page.goto('/settings/modules');
   await moduleRow(page, 'catalog').getByRole('button', { name: 'Switch off Catalog' }).click();
-  await expect(page.getByRole('status')).toHaveText('The module is off. Its data is kept.');
+  await expectToast(page, 'The module is off. Its data is kept.');
   await expect(page.locator('nav a[href="/catalog"]')).toHaveCount(0);
   expect((await page.goto(`${itemUrl}?locale=en`))?.status()).toBe(404);
   expect((await page.goto('/catalog/types'))?.status()).toBe(404);
@@ -1108,7 +1103,7 @@ test('definitions in use stay, the brand switch hides the field, and switching t
   await expect(page.locator('input[name=permission][value="catalog.edit"]')).toHaveCount(0);
   await page.goto('/settings/modules');
   await moduleRow(page, 'catalog').getByRole('button', { name: 'Switch on Catalog' }).click();
-  await expect(page.getByRole('status')).toHaveText('The module is on.');
+  await expectToast(page, 'The module is on.');
   await page.goto(`${itemUrl}?locale=en`);
   await expect(page.locator('input[name=name]')).toHaveValue('Pump A100 Pro');
   await expect(page.locator('[data-spec=material] select option:checked')).toHaveText('Steel');
@@ -1147,7 +1142,7 @@ test('the catalog API lists, filters and finds items, and the editor shows their
   await page.getByLabel('Can be used as a filter').check();
   await page.getByLabel('Shown on cards').check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   await page.goto('/catalog/specs');
   await page.getByRole('link', { name: 'Material', exact: true }).click();
   await page.getByLabel('Can be used as a filter').check();
@@ -1156,14 +1151,14 @@ test('the catalog API lists, filters and finds items, and the editor shows their
     .locator('form[action="?/update"]')
     .getByRole('button', { name: 'Save', exact: true })
     .click();
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   await page.reload();
   await expect(page.getByLabel('Can be used as a filter')).toBeChecked();
   // The category shows them, and says where it is on the frontend.
   await page.goto(`${pumpsUrl}?locale=en`);
   await page.locator('input[name=showFilters]').check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').first()).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   await page.reload();
   await expect(page.locator('input[name=showFilters]')).toBeChecked();
   await expect(page.getByText(`${E2E.site}/en/products/pumps`, { exact: true })).toBeVisible();
@@ -1187,7 +1182,7 @@ test('the catalog API lists, filters and finds items, and the editor shows their
 
   // A draft has no address and is not in the API, but it has a preview.
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').first()).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   expect(await resolved(page, '/en/products/pumps/pump-b200')).toBe('404');
   expect(await itemSlugs(page, '')).toEqual(['pump-a100']);
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
@@ -1206,7 +1201,7 @@ test('the catalog API lists, filters and finds items, and the editor shows their
   });
 
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  await expectToast(page, 'Saved and published.');
   expect(await resolved(page, '/en/products/pumps/pump-b200')).toBe('200 catalogItem');
 
   // The type's categories, with the number of live items in this language.
@@ -1325,7 +1320,7 @@ test('a new key, slug or template leaves a 301 at every old catalog address', as
   );
   expect(await resolved(page, '/en/products/pumps/pump-b200')).toBe('200 catalogItem');
   await routes.getByRole('button', { name: 'Confirm the change' }).click();
-  await expect(page.getByRole('status')).toHaveText('Route templates saved.');
+  await expectToast(page, 'Route templates saved.');
   expect(await resolved(page, '/en/products/pumps/pump-b200')).toBe(
     '301 /en/products/pumps/item/pump-b200',
   );
@@ -1339,7 +1334,7 @@ test('a new key, slug or template leaves a 301 at every old catalog address', as
   await page.locator('#route-catalogItem').fill('/{locale}/{type}/{category}/{slug}');
   await routes.getByRole('button', { name: 'Save', exact: true }).click();
   await routes.getByRole('button', { name: 'Confirm the change' }).click();
-  await expect(page.getByRole('status')).toHaveText('Route templates saved.');
+  await expectToast(page, 'Route templates saved.');
   expect(await resolved(page, '/en/products/pumps/pump-b200')).toBe('200 catalogItem');
   expect(await resolved(page, '/en/products/pumps/item/pump-b200')).toBe(
     '301 /en/products/pumps/pump-b200',
@@ -1353,13 +1348,14 @@ test('a new key, slug or template leaves a 301 at every old catalog address', as
   const typeUrl = new URL(page.url()).pathname;
   await page.locator('#key').fill('blog');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText(
+  await expectToastWith(
+    page,
     'This key is a reserved slug of the frontend or a fixed segment of a route template',
   );
   await page.locator('#key').fill('goods');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   // The type page and the categories (2 + 3) and the live items (3).
-  const question = page.getByRole('alert');
+  const question = page.getByRole('main').getByRole('alert');
   await expect(question).toContainText('Changing the key moves 8 frontend addresses');
   await expect(question).toContainText('/en/products → /en/goods');
   await expect(question).toContainText(
@@ -1367,14 +1363,14 @@ test('a new key, slug or template leaves a 301 at every old catalog address', as
   );
   // Not confirmed: nothing has changed.
   await page.getByRole('button', { name: 'Discard changes' }).click();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
   expect((await fromApi(page, '/catalog/products/items')).status()).toBe(200);
   await page.goto(typeUrl);
   await expect(page.locator('#key')).toHaveValue('products');
   await page.locator('#key').fill('goods');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm the change' }).click();
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   await expect(page.locator('#key')).toHaveValue('goods');
   expect(await resolved(page, '/en/products')).toBe('301 /en/goods');
   expect(await resolved(page, '/en/products/pumps')).toBe('301 /en/goods/pumps');
@@ -1395,14 +1391,14 @@ test('a new key, slug or template leaves a 301 at every old catalog address', as
   await page.locator('input[name=title]').fill('Goods');
   await page.locator('input[name=slug]').fill('goods');
   await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByRole('alert').first()).toBeVisible();
+  await expectToastWith(page, /./);
   await expect(page).toHaveURL(/\/pages\/new/);
 
   // The slug of a category moves the category and its items.
   await page.goto(`${pumpsUrl}?locale=en`);
   await page.locator('input[name=slug]').fill('water-pumps');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').first()).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   expect(await resolved(page, '/en/goods/pumps')).toBe('301 /en/goods/water-pumps');
   expect(await resolved(page, '/en/goods/pumps/pump-b200')).toBe(
     '301 /en/goods/water-pumps/pump-b200',
@@ -1417,19 +1413,19 @@ test('a new key, slug or template leaves a 301 at every old catalog address', as
   await page.goto(`${secondUrl}?locale=en`);
   await page.locator('input[name=slug]').fill('pump-b200-mk2');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').first()).toContainText('Saved as unpublished changes');
+  await expectToastWith(page, 'Saved as unpublished changes');
   expect(await resolved(page, '/en/goods/water-pumps/pump-b200')).toBe('200 catalogItem');
   await page.getByRole('button', { name: 'Publish changes' }).click();
-  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  await expectToast(page, 'Saved and published.');
   expect(await resolved(page, '/en/goods/water-pumps/pump-b200')).toBe(
     '301 /en/goods/water-pumps/pump-b200-mk2',
   );
   // Another category is another address too.
   await page.locator('#item-category').selectOption({ label: 'Valves' });
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').first()).toContainText('Saved as unpublished changes');
+  await expectToastWith(page, 'Saved as unpublished changes');
   await page.getByRole('button', { name: 'Publish changes' }).click();
-  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  await expectToast(page, 'Saved and published.');
   expect(await resolved(page, '/en/goods/water-pumps/pump-b200-mk2')).toBe(
     '301 /en/goods/valves/pump-b200-mk2',
   );
@@ -1439,9 +1435,9 @@ test('a new key, slug or template leaves a 301 at every old catalog address', as
   // Back among the pumps for the frontend below.
   await page.locator('#item-category').selectOption({ label: 'Pumps' });
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').first()).toContainText('Saved as unpublished changes');
+  await expectToastWith(page, 'Saved as unpublished changes');
   await page.getByRole('button', { name: 'Publish changes' }).click();
-  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  await expectToast(page, 'Saved and published.');
   expect(await resolved(page, '/en/goods/valves/pump-b200-mk2')).toBe(
     '301 /en/goods/water-pumps/pump-b200-mk2',
   );
@@ -1461,7 +1457,7 @@ test('an item that is offline and a type that is disabled keep their old address
     await page.goto(`${pumpsUrl}?locale=en`);
     await page.locator('input[name=slug]').fill(slug);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('status').first()).toHaveText('Saved.');
+    await expectToast(page, 'Saved.');
   };
 
   // Offline while the category gets another slug: published again, the address from before
@@ -1469,12 +1465,12 @@ test('an item that is offline and a type that is disabled keep their old address
   await page.goto(`${secondUrl}?locale=en`);
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Take offline' }).click();
-  await expect(page.getByRole('status').first()).toHaveText('Saved and taken offline.');
+  await expectToast(page, 'Saved and taken offline.');
   expect(await resolved(page, '/en/goods/water-pumps/pump-b200-mk2')).toBe('404');
   await saveSlug('sea-pumps');
   await page.goto(`${secondUrl}?locale=en`);
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByRole('status').first()).toHaveText('Saved and published.');
+  await expectToast(page, 'Saved and published.');
   expect(await resolved(page, '/en/goods/sea-pumps/pump-b200-mk2')).toBe('200 catalogItem');
   expect(await resolved(page, '/en/goods/water-pumps/pump-b200-mk2')).toBe(
     '301 /en/goods/sea-pumps/pump-b200-mk2',
@@ -1493,7 +1489,7 @@ test('an item that is offline and a type that is disabled keep their old address
   await key.fill('wares');
   await enabled.uncheck();
   await save.click();
-  await expect(page.getByRole('alert')).toContainText(
+  await expect(page.getByRole('main').getByRole('alert')).toContainText(
     'Changing the key moves 8 frontend addresses',
   );
   await confirm.click();
@@ -1505,7 +1501,7 @@ test('an item that is offline and a type that is disabled keep their old address
   // Renamed back while it is disabled: asked about as well.
   await key.fill('goods');
   await save.click();
-  await expect(page.getByRole('alert')).toContainText(
+  await expect(page.getByRole('main').getByRole('alert')).toContainText(
     'Changing the key moves 8 frontend addresses',
   );
   await confirm.click();
@@ -1514,7 +1510,7 @@ test('an item that is offline and a type that is disabled keep their old address
   await expect(key).toHaveValue('goods');
   await enabled.check();
   await save.click();
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   expect(await resolved(page, '/en/wares/water-pumps/pump-b200-mk2')).toBe(
     '301 /en/goods/water-pumps/pump-b200-mk2',
   );
@@ -1650,7 +1646,7 @@ test('the example frontend shows the catalog: type page, filtered category, item
     await page.goto(`${secondUrl}?locale=en`);
     await page.locator('input[name=name]').fill('Pump B200 Mark 2');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('status').first()).toContainText('Saved as unpublished changes');
+    await expectToastWith(page, 'Saved as unpublished changes');
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     const link = page.getByRole('link', { name: 'Open preview' });
     await expect(link).toHaveAttribute('href', /\/preview\?token=/);
@@ -1668,7 +1664,7 @@ test('the example frontend shows the catalog: type page, filtered category, item
     // Module off: the catalog is gone from the API and the frontend; on again, it is back.
     await page.goto('/settings/modules');
     await moduleRow(page, 'catalog').getByRole('button', { name: 'Switch off Catalog' }).click();
-    await expect(page.getByRole('status')).toHaveText('The module is off. Its data is kept.');
+    await expectToast(page, 'The module is off. Its data is kept.');
     for (const path of [
       '/catalog/goods/categories',
       '/catalog/goods/items',
@@ -1689,7 +1685,7 @@ test('the example frontend shows the catalog: type page, filtered category, item
     });
     await page.goto('/settings/modules');
     await moduleRow(page, 'catalog').getByRole('button', { name: 'Switch on Catalog' }).click();
-    await expect(page.getByRole('status')).toHaveText('The module is on.');
+    await expectToast(page, 'The module is on.');
     expect(await resolved(page, '/en/goods/water-pumps/pump-a100')).toBe('200 catalogItem');
     expect((await page.request.get(`${E2E.site}/en/goods/water-pumps`)).status()).toBe(200);
   } finally {
@@ -1786,7 +1782,7 @@ test('an editor puts the catalog on a page: selector bar, category entry, catalo
   await expect(text.locator('.ProseMirror > *').first()).toHaveText('Our best seller:');
 
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
 
   let live = await delivered();
   expect(live.blocks.map((b) => b.type)).toEqual([
@@ -1858,7 +1854,7 @@ test('an editor puts the catalog on a page: selector bar, category entry, catalo
   await block(3).getByLabel('Number').fill('2');
   await chosen(block(2)).nth(1).getByRole('button', { name: 'Move up' }).click();
   await page.getByRole('button', { name: 'Publish changes' }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
   live = await delivered();
   expect(live.blocks[2]!.items!.map((i) => i.slug)).toEqual(['pump-b200-mk2', 'pump-a100']);
   expect(live.blocks[3]!.items!.map((i) => i.slug).sort()).toEqual(['pump-a100', 'pump-b200-mk2']);
@@ -1959,7 +1955,7 @@ test('an editor relates catalog items to a post and puts cards into a post and a
   await chosen(related).nth(1).getByRole('button', { name: 'Move up' }).click();
   await expect(chosen(related)).toHaveText([/Pump B200/, /Pump A100 Pro/]);
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
   let live = await delivered();
   expect(live.relatedItems.map((i) => i.slug)).toEqual(['pump-b200-mk2', 'pump-a100']);
   expect(Object.values(live.catalogItems).map((i) => i.slug)).toEqual(['pump-b200-mk2']);
@@ -1974,10 +1970,10 @@ test('an editor relates catalog items to a post and puts cards into a post and a
     .click();
   await expect(chosen(related)).toHaveText([/Pump A100 Pro/]);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').first()).toContainText('Saved as unpublished changes');
+  await expectToastWith(page, 'Saved as unpublished changes');
   expect((await delivered()).relatedItems).toHaveLength(2);
   await page.getByRole('button', { name: 'Publish changes' }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
   live = await delivered();
   expect(live.relatedItems.map((i) => i.slug)).toEqual(['pump-a100']);
 
@@ -1990,7 +1986,7 @@ test('an editor relates catalog items to a post and puts cards into a post and a
     'Catalog item card: Pump A100 Pro · A100-PRO',
   );
   await page.getByRole('button', { name: 'Publish changes' }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
   const item = catalogItemSchema.parse(
     await (await fromApi(page, '/catalog/goods/items/pump-b200-mk2')).json(),
   );
@@ -2039,12 +2035,12 @@ test('menus link to the catalog, and what is in use cannot be deleted', async ({
       .getAttribute('value');
     await form.locator('select[name=link]').selectOption(value!);
     await form.getByRole('button', { name: 'Add menu item' }).click();
-    // Not the notice alone: that of the item before is still there, and the form is emptied
-    // when the answer arrives, which would take what the next item has filled in by then.
+    // The form is emptied when the answer arrives, which would take what the next item has
+    // filled in by then.
     await expect(
       page.locator('summary', { has: page.getByText(label, { exact: true }) }),
     ).toHaveCount(1);
-    await expect(page.getByRole('status')).toHaveText('Menu item added.');
+    await expectToast(page, 'Menu item added.');
   };
   await addItem('Shop', 'Catalog types', /^\s*Products/);
   await addItem('Valve shop', 'Catalog categories', /^\s*Valves/);
@@ -2081,9 +2077,7 @@ test('menus link to the catalog, and what is in use cannot be deleted', async ({
   ]);
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete item' }).click();
-  await expect(page.getByRole('alert')).toContainText(
-    'It is still used in 4 place(s) and cannot be deleted.',
-  );
+  await expectToastWith(page, 'It is still used in 4 place(s) and cannot be deleted.');
   expect((await page.goto(`${itemUrl}?locale=en`))?.status()).toBe(200);
 
   // Taking it offline is not held back: it leaves the page, the post and the menu, and
@@ -2094,14 +2088,14 @@ test('menus link to the catalog, and what is in use cannot be deleted', async ({
       .blocks[2]!.items!.map((i) => i.slug);
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Take offline' }).click();
-  await expect(page.getByText('Saved and taken offline.')).toBeVisible();
+  await expectToastWith(page, 'Saved and taken offline.');
   expect(await listed()).toEqual(['pump-b200-mk2']);
   expect(
     postSchema.parse(await (await fromApi(page, '/posts/pump-news')).json()).relatedItems,
   ).toEqual([]);
   expect((await header('en')).map((entry) => entry[0])).not.toContain('Top pump');
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
   expect(await listed()).toEqual(['pump-b200-mk2', 'pump-a100']);
   expect((await header('en')).map((entry) => entry[0])).toContain('Top pump');
 
@@ -2111,9 +2105,7 @@ test('menus link to the catalog, and what is in use cannot be deleted', async ({
   await expect(uses.getByRole('listitem')).toHaveText(['Header menu: Valve shop']);
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete category' }).click();
-  await expect(page.getByRole('alert')).toContainText(
-    'It is still used in 1 place(s) and cannot be deleted.',
-  );
+  await expectToastWith(page, 'It is still used in 1 place(s) and cannot be deleted.');
   // Without the menu item it goes.
   await page.goto('/settings/navigation');
   const valveShop = page.locator('details', {
@@ -2128,7 +2120,7 @@ test('menus link to the catalog, and what is in use cannot be deleted', async ({
   await expect(uses).toHaveCount(0);
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete category' }).click();
-  await expect(page.getByRole('status')).toHaveText('The category was deleted.');
+  await expectToast(page, 'The category was deleted.');
 
   // The type: a selector bar and a category entry of the page, and the menu.
   await page.goto('/catalog/types');
@@ -2144,7 +2136,7 @@ test('menus link to the catalog, and what is in use cannot be deleted', async ({
   await page.locator('#key').fill('shop');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm the change' }).click();
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   const moved = pageSchema.parse(await (await fromApi(page, '/pages/catalog-home')).json());
   expect(moved.blocks[0]!.selector!.type).toMatchObject({ key: 'shop', path: '/en/shop' });
   expect(moved.blocks[1]!.catalogType).toMatchObject({ key: 'shop', path: '/en/shop' });
@@ -2161,12 +2153,12 @@ test('menus link to the catalog, and what is in use cannot be deleted', async ({
   // And it still saves: the stored key is one the catalog knows.
   await blocks.locator('> article').nth(0).getByLabel('Title', { exact: true }).fill('Find it');
   await page.getByRole('button', { name: 'Publish changes' }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
   await page.goto(typeUrl);
   await page.locator('#key').fill('goods');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm the change' }).click();
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
 
   const site = await startSite();
   try {

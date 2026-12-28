@@ -32,7 +32,7 @@
 <fieldset class="grid gap-2">
   <legend class="mb-2 text-sm font-medium">{label}</legend>
   {#each languages as language (language.code)}
-    {@const fieldName = `${name}.${language.code}`}
+    {const fieldName = $derived(`${name}.${language.code}`)}
     <div class="flex items-start gap-2">
       <label
         for="{id}-{language.code}"

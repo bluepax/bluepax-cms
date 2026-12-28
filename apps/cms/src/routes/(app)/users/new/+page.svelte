@@ -1,17 +1,22 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { errorText, selectClass } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
   const values = $derived(form?.values);
   const defaultRole = $derived(data.roles.find((r) => r.key === 'editor')?.id ?? data.roles[0]?.id);
+
+  resultToast(
+    () => form,
+    () => (form?.error ? { error: true, text: errorText(form.error) ?? '' } : null),
+  );
 </script>
 
 <svelte:head>
@@ -22,12 +27,7 @@
 
 <Card.Root class="max-w-xl">
   <Card.Content class="pt-6">
-    {#if form?.error}
-      <Alert.Root variant="destructive" class="mb-4">
-        <Alert.Description>{errorText(form.error)}</Alert.Description>
-      </Alert.Root>
-    {/if}
-    <form method="POST" use:enhance class="grid gap-4">
+    <form method="POST" {@attach enhance()} class="grid gap-4">
       <div class="grid gap-2">
         <Label for="email">{m.users_email()}</Label>
         <Input id="email" name="email" type="email" value={values?.email ?? ''} required />

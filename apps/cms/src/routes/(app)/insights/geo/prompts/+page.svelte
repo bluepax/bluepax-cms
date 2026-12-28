@@ -16,8 +16,6 @@
   let { data, form }: PageProps = $props();
 
   const texts = $derived({ 'prompt-added': m.insights_geo_prompt_added() });
-  // After a question was deleted on its own page.
-  const removed = $derived(page.url.searchParams.has('removed') && !form);
   const full = $derived(data.prompts.length >= data.max);
   const verdict = (result: LatestResult) =>
     result.error
@@ -39,7 +37,8 @@
 </a>
 
 <Notice
-  form={removed ? { saved: 'prompt-removed' } : form}
+  {form}
+  arrived={page.url.searchParams.has('removed') && 'prompt-removed'}
   texts={{ ...texts, 'prompt-removed': m.insights_geo_prompt_removed() }}
   errorText={promptErrorText}
 />
@@ -53,7 +52,7 @@
       </Card.Description>
     </Card.Header>
     <Card.Content class="grid grid-cols-1 gap-6">
-      <form method="POST" action="?/add" use:enhance class="grid gap-2">
+      <form method="POST" action="?/add" {@attach enhance()} class="grid gap-2">
         <Label for="promptText">{m.insights_geo_prompt_new()}</Label>
         <div class="flex flex-wrap gap-2">
           <Input

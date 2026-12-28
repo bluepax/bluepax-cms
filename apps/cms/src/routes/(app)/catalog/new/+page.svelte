@@ -1,7 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
   import TranslationFields from '#lib/components/translation-fields.svelte';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
@@ -9,6 +8,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { failedIn } from '#lib/pages.ts';
   import { labelIn } from '#lib/posts.ts';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { keepValues, selectClass } from '#lib/ui.ts';
   import { typeName } from '../categories/text.ts';
   import type { PageProps } from './$types';
@@ -29,6 +29,12 @@
       }))
       .filter((group) => group.categories.length > 0),
   );
+
+  resultToast(
+    () => form,
+    () =>
+      result?.error ? { error: true, text: catalogErrorText(result.error, result.details) } : null,
+  );
 </script>
 
 <svelte:head>
@@ -40,16 +46,10 @@
   <h1 class="mt-2 text-2xl font-semibold">{m.catalog_items_new()}</h1>
 </div>
 
-{#if result?.error}
-  <Alert.Root variant="destructive" class="mb-6 max-w-2xl" role="alert">
-    <Alert.Description>{catalogErrorText(result.error, result.details)}</Alert.Description>
-  </Alert.Root>
-{/if}
-
 {#if data.categories.length === 0}
   <p class="text-muted-foreground max-w-2xl text-sm">{m.catalog_items_no_categories()}</p>
 {:else}
-  <form method="POST" action="?/create" use:enhance={keepValues} class="max-w-2xl">
+  <form method="POST" action="?/create" {@attach enhance(keepValues)} class="max-w-2xl">
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.catalog_items_new()}</Card.Title>

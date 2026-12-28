@@ -106,7 +106,7 @@
             <h3 id="r2-test-title" class="text-sm font-medium">{m.media_r2_test()}</h3>
             <p class="text-muted-foreground text-xs">{m.media_r2_test_hint()}</p>
           </div>
-          <form method="POST" action="?/r2Test" use:enhance={submit}>
+          <form method="POST" action="?/r2Test" {@attach enhance(submit)}>
             <Button type="submit" variant="outline">{m.media_r2_test()}</Button>
           </form>
         </div>
@@ -116,7 +116,7 @@
           </p>
           <ul class="grid gap-2 text-sm" data-testid="r2-steps">
             {#each test.steps as step (step.step)}
-              {@const why = reason(step)}
+              {const why = $derived(reason(step))}
               <li class="flex gap-2">
                 {#if step.status === 'ok'}
                   <CircleCheckIcon class="mt-0.5 size-4 shrink-0 text-emerald-600" />
@@ -156,13 +156,13 @@
             <p class="text-muted-foreground text-xs">{m.media_mirror_hint()}</p>
           </div>
           {#if mirror.enabled}
-            <form method="POST" action="?/mirrorDisable" use:enhance>
+            <form method="POST" action="?/mirrorDisable" {@attach enhance()}>
               <Button type="submit" variant="outline" onclick={confirmDisable}>
                 {m.media_mirror_disable()}
               </Button>
             </form>
           {:else}
-            <form method="POST" action="?/mirrorEnable" use:enhance>
+            <form method="POST" action="?/mirrorEnable" {@attach enhance()}>
               <Button type="submit" disabled={!r2.tested}>{m.media_mirror_enable()}</Button>
             </form>
           {/if}
@@ -180,7 +180,7 @@
       </section>
     {/if}
 
-    <form method="POST" action="?/r2Save" use:enhance={submit} class="grid gap-4">
+    <form method="POST" action="?/r2Save" {@attach enhance(submit)} class="grid gap-4">
       <div class="grid gap-4 sm:grid-cols-[2fr_1fr]">
         <div class="grid gap-2">
           <Label for="r2-account">{m.media_r2_account_id()}</Label>

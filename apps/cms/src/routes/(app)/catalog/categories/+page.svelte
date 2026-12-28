@@ -2,7 +2,6 @@
   import { enhance } from '$app/forms';
   import { page } from '$app/state';
   import TranslationFields from '#lib/components/translation-fields.svelte';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
@@ -10,6 +9,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { failedIn } from '#lib/pages.ts';
   import { labelIn } from '#lib/posts.ts';
+  import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
   import { keepValues, selectClass } from '#lib/ui.ts';
   import CatalogNav from '../catalog-nav.svelte';
   import type { PageProps } from './$types';
@@ -27,6 +27,17 @@
   let locale = $state(data.primaryLanguage);
   const dir = $derived(data.languages.find((l) => l.code === locale)?.dir ?? 'ltr');
   const dirOf = (code: string) => data.languages.find((l) => l.code === code)?.dir ?? 'ltr';
+
+  arrivalToast(() =>
+    page.url.searchParams.has('deleted')
+      ? { error: false, text: m.catalog_categories_deleted() }
+      : null,
+  );
+  resultToast(
+    () => form,
+    () =>
+      result?.error ? { error: true, text: categoryErrorText(result.error, result.details) } : null,
+  );
 </script>
 
 <svelte:head>
@@ -40,12 +51,6 @@
   categories={data.catalogNav.categories}
   manage={data.catalogNav.manage}
 />
-
-{#if page.url.searchParams.has('deleted')}
-  <Alert.Root class="mb-4 max-w-3xl" role="status">
-    <Alert.Description>{m.catalog_categories_deleted()}</Alert.Description>
-  </Alert.Root>
-{/if}
 
 {#if data.types.length === 0}
   <div class="grid max-w-3xl gap-2 text-sm">
@@ -91,7 +96,7 @@
             </Table.Header>
             <Table.Body>
               {#each data.categories as item (item.id)}
-                {@const type = typeOf.get(item.catalogTypeId)}
+                {const type = $derived(typeOf.get(item.catalogTypeId))}
                 <Table.Row>
                   <Table.Cell>
                     <a
@@ -149,18 +154,13 @@
         {m.catalog_categories_no_enabled_types()}
       </p>
     {:else}
-      <form method="POST" action="?/create" use:enhance={keepValues} class="content-start">
+      <form method="POST" action="?/create" {@attach enhance(keepValues)} class="content-start">
         <Card.Root>
           <Card.Header>
             <Card.Title>{m.catalog_category_new()}</Card.Title>
             <Card.Description>{m.catalog_category_new_hint()}</Card.Description>
           </Card.Header>
           <Card.Content class="grid gap-4">
-            {#if result?.error}
-              <p class="text-destructive text-sm" role="alert">
-                {categoryErrorText(result.error, result.details)}
-              </p>
-            {/if}
             <div class="grid gap-2">
               <Label for="typeId">{m.catalog_categories_type()}</Label>
               <select

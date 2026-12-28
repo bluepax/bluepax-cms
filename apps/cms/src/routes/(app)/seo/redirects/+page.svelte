@@ -2,12 +2,13 @@
   import { enhance } from '$app/forms';
   import { page } from '$app/state';
   import { Badge } from '#lib/components/ui/badge/index.js';
-  import * as Alert from '#lib/components/ui/alert/index.js';
+  import ResultDetails from '#lib/components/result-details.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
   import { formatDate, selectClass } from '#lib/ui.ts';
   import { csvRowText, seoErrorText, sourceLabel } from '../seo-text.ts';
   import type { PageProps } from './$types';
@@ -27,43 +28,50 @@
     `/seo/redirects?${new URLSearchParams({ ...Object.fromEntries(page.url.searchParams), page: String(n) })}`;
   const megabytes = $derived(Math.round(data.maxBytes / 1024 / 1024));
 
-  // On the button: `use:enhance` submits whatever a submit listener does.
+  // On the button: `enhance` submits whatever a submit listener does.
   function confirmDelete(from: string) {
     return (event: MouseEvent) => {
       if (!confirm(m.seo_redirect_delete_confirm({ from }))) event.preventDefault();
     };
   }
+
+  /** The lines a refused import stumbled over. */
+  const badRows = $derived(result?.failed ? (result.details?.rows ?? []) : []);
+
+  resultToast(
+    () => form,
+    () => {
+      if (result?.failed) {
+        return {
+          error: true,
+          text: seoErrorText(result.error, result.details),
+          details: badRows.length > 0,
+        };
+      }
+      if (result?.imported) return { error: false, text: m.seo_import_done(result.imported) };
+      return result?.saved === 'delete' ? { error: false, text: m.seo_redirect_deleted() } : null;
+    },
+  );
+  arrivalToast(() => {
+    if (page.url.searchParams.has('saved')) return { error: false, text: m.seo_redirect_saved() };
+    return page.url.searchParams.has('deleted')
+      ? { error: false, text: m.seo_redirect_deleted() }
+      : null;
+  });
 </script>
 
 <svelte:head>
   <title>{m.seo_redirects()} · {m.app_name()}</title>
 </svelte:head>
 
-{#if page.url.searchParams.has('saved') || result?.saved === 'delete' || page.url.searchParams.has('deleted')}
-  <Alert.Root class="mb-4 max-w-4xl" role="status">
-    <Alert.Description>
-      {page.url.searchParams.has('saved') ? m.seo_redirect_saved() : m.seo_redirect_deleted()}
-    </Alert.Description>
-  </Alert.Root>
-{/if}
-{#if result?.imported}
-  <Alert.Root class="mb-4 max-w-4xl" role="status">
-    <Alert.Description>{m.seo_import_done(result.imported)}</Alert.Description>
-  </Alert.Root>
-{/if}
-{#if result?.failed}
-  <Alert.Root variant="destructive" class="mb-4 max-w-4xl" role="alert">
-    <Alert.Description>
-      <p>{seoErrorText(result.error, result.details)}</p>
-      {#if result.details?.rows?.length}
-        <ul class="mt-2 grid gap-0.5 text-sm">
-          {#each result.details.rows as row, i (i)}
-            <li>{m.seo_csv_line({ line: row.line })}{csvRowText(row.code)}</li>
-          {/each}
-        </ul>
-      {/if}
-    </Alert.Description>
-  </Alert.Root>
+{#if badRows.length > 0}
+  <ResultDetails title={seoErrorText(result?.error, result?.details)} class="mb-4 max-w-4xl">
+    <ul class="grid gap-0.5 text-sm">
+      {#each badRows as row, i (i)}
+        <li>{m.seo_csv_line({ line: row.line })}{csvRowText(row.code)}</li>
+      {/each}
+    </ul>
+  </ResultDetails>
 {/if}
 
 <div class="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
@@ -143,7 +151,7 @@
                   {formatDate(item.updatedAt)}{item.updatedBy ? ` · ${item.updatedBy}` : ''}
                 </Table.Cell>
                 <Table.Cell class="text-end">
-                  <form method="POST" action="?/delete" use:enhance>
+                  <form method="POST" action="?/delete" {@attach enhance()}>
                     <input type="hidden" name="id" value={item.id} />
                     <Button
                       type="submit"
@@ -181,7 +189,7 @@
     method="POST"
     action="?/import"
     enctype="multipart/form-data"
-    use:enhance
+    {@attach enhance()}
     class="content-start"
   >
     <Card.Root>

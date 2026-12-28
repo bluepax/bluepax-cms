@@ -59,7 +59,7 @@
       <Card.Description>{m.insights_geo_prompt_hint()}</Card.Description>
     </Card.Header>
     <Card.Content class="grid grid-cols-1 gap-4">
-      <form method="POST" action="?/edit" use:enhance={keepValues} class="grid gap-2">
+      <form method="POST" action="?/edit" {@attach enhance(keepValues)} class="grid gap-2">
         <Label for="promptText">{m.insights_geo_prompt_text()}</Label>
         <Input
           id="promptText"
@@ -72,13 +72,13 @@
         <div><Button type="submit">{m.insights_geo_prompt_save()}</Button></div>
       </form>
       <div class="flex flex-wrap gap-2 border-t pt-4">
-        <form method="POST" action="?/toggle" use:enhance>
+        <form method="POST" action="?/toggle" {@attach enhance()}>
           <input type="hidden" name="enabled" value={String(!data.prompt.enabled)} />
           <Button type="submit" variant="outline">
             {data.prompt.enabled ? m.insights_geo_prompt_pause() : m.insights_geo_prompt_resume()}
           </Button>
         </form>
-        <form method="POST" action="?/remove" use:enhance>
+        <form method="POST" action="?/remove" {@attach enhance()}>
           <Button type="submit" variant="outline" onclick={confirmRemove}>
             {m.insights_geo_prompt_remove()}
           </Button>
@@ -108,7 +108,7 @@
           <h3 class="font-medium">{GEO_ENGINE_INFO[group.engine].name}</h3>
           <ul class="grid grid-cols-1 gap-2">
             {#each group.results as result, index (result.id)}
-              {@const shown = verdict(result)}
+              {const shown = $derived(verdict(result))}
               <li class="rounded-md border" data-result={shown.state}>
                 <details open={index === 0}>
                   <summary

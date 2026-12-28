@@ -84,8 +84,8 @@
 
 <div class="grid gap-3 md:grid-cols-2" data-specs>
   {#each specs as spec (spec.id)}
-    {@const label = labelIn(spec.name, locale, primary)}
-    {@const bad = invalid(`specs.${spec.id}`)}
+    {const label = $derived(labelIn(spec.name, locale, primary))}
+    {const bad = $derived(invalid(`specs.${spec.id}`))}
     {#if spec.type === 'number'}
       <label class="grid gap-1 text-sm" data-spec={spec.key}>
         <span class="font-medium">
@@ -118,7 +118,7 @@
       </label>
     {:else if spec.multiple}
       <fieldset class="grid gap-1 text-sm" data-spec={spec.key}>
-        <legend class="font-medium" class:text-destructive={bad}>{label}</legend>
+        <legend class={['font-medium', { 'text-destructive': bad }]}>{label}</legend>
         <div class="flex flex-wrap gap-x-4 gap-y-1 pt-1">
           {#each spec.options as option (option.id)}
             <label class="flex items-center gap-1.5">

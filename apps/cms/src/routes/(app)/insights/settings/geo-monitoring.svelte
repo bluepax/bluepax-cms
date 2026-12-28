@@ -87,7 +87,7 @@
   </Card.Header>
   <Card.Content class="grid gap-6 text-sm">
     {#each geo.engines as engine (engine.key)}
-      {@const saved = engine.saved}
+      {const saved = $derived(engine.saved)}
       <section class="grid gap-3 border-b pb-6 last:border-0 last:pb-0" data-engine={engine.key}>
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="font-medium">{engine.name}</h3>
@@ -124,13 +124,13 @@
             {/if}
           </p>
           <div class="flex flex-wrap gap-2">
-            <form method="POST" action="?/geoEngineTest" use:enhance={afterTest}>
+            <form method="POST" action="?/geoEngineTest" {@attach enhance(afterTest)}>
               <input type="hidden" name="engine" value={engine.key} />
               <Button type="submit" variant="outline">
                 {m.insights_geo_engine_test({ name: engine.name })}
               </Button>
             </form>
-            <form method="POST" action="?/geoEngineRemove" use:enhance>
+            <form method="POST" action="?/geoEngineRemove" {@attach enhance()}>
               <input type="hidden" name="engine" value={engine.key} />
               <Button
                 type="submit"
@@ -150,7 +150,7 @@
           <form
             method="POST"
             action="?/geoEngineSave"
-            use:enhance={afterSave}
+            {@attach enhance(afterSave)}
             class="mt-3 grid gap-3"
           >
             <input type="hidden" name="engine" value={engine.key} />
@@ -230,7 +230,7 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class="grid gap-6 text-sm">
-    <form method="POST" action="?/geoMonitoring" use:enhance={keepValues} class="grid gap-3">
+    <form method="POST" action="?/geoMonitoring" {@attach enhance(keepValues)} class="grid gap-3">
       <div class="grid gap-1.5">
         <Label for="geoFrequency">{m.insights_geo_frequency()}</Label>
         <select
@@ -273,7 +273,7 @@
     <form
       method="POST"
       action="?/geoCompetitors"
-      use:enhance={keepValues}
+      {@attach enhance(keepValues)}
       class="grid gap-3 border-t pt-6"
     >
       <Label for="geoCompetitors">{m.insights_geo_competitors()}</Label>
@@ -359,7 +359,7 @@
           {errorText(`geo_${geo.problem}`)}
         </p>
       {/if}
-      <form method="POST" action="?/geoRun" use:enhance={keepValues}>
+      <form method="POST" action="?/geoRun" {@attach enhance(keepValues)}>
         <Button
           type="submit"
           variant="outline"

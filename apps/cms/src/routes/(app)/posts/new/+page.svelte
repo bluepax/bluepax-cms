@@ -1,13 +1,13 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
   import TranslationFields from '#lib/components/translation-fields.svelte';
-  import * as Alert from '#lib/components/ui/alert/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { failedIn } from '#lib/pages.ts';
   import { postErrorText, type PostFormResult } from '#lib/posts.ts';
+  import { resultToast } from '#lib/toasts.svelte.ts';
   import { keepValues, selectClass } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
@@ -17,6 +17,12 @@
   let locale = $state(data.locale);
   const result = $derived(form as PostFormResult | null);
   const dir = $derived(data.languages.find((l) => l.code === locale)?.dir ?? 'ltr');
+
+  resultToast(
+    () => form,
+    () =>
+      result?.error ? { error: true, text: postErrorText(result.error, result.details) } : null,
+  );
 </script>
 
 <svelte:head>
@@ -28,13 +34,7 @@
   <h1 class="mt-2 text-2xl font-semibold">{m.posts_new()}</h1>
 </div>
 
-{#if result?.error}
-  <Alert.Root variant="destructive" class="mb-6 max-w-2xl" role="alert">
-    <Alert.Description>{postErrorText(result.error, result.details)}</Alert.Description>
-  </Alert.Root>
-{/if}
-
-<form method="POST" action="?/create" use:enhance={keepValues} class="max-w-2xl">
+<form method="POST" action="?/create" {@attach enhance(keepValues)} class="max-w-2xl">
   <Card.Root>
     <Card.Header>
       <Card.Title>{m.posts_new()}</Card.Title>

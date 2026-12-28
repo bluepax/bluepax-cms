@@ -94,10 +94,12 @@
   {:else}
     <ol class="grid gap-1">
       {#each value as postId, index (postId)}
-        {@const post = known[postId]}
+        {const post = $derived(known[postId])}
         <li
-          class="flex items-center gap-1 rounded-md border px-2 py-1 text-sm"
-          class:border-destructive={invalid(`postIds.${index}`)}
+          class={[
+            'flex items-center gap-1 rounded-md border px-2 py-1 text-sm',
+            { 'border-destructive': invalid(`postIds.${index}`) },
+          ]}
         >
           <span class="text-muted-foreground w-5 font-mono text-xs">{index + 1}</span>
           <span class="flex-1 truncate">
@@ -184,7 +186,7 @@
       {:else}
         <ul class="grid max-h-64 gap-1 overflow-y-auto">
           {#each results as post (post.id)}
-            {@const chosen = value.includes(post.id)}
+            {const chosen = $derived(value.includes(post.id))}
             <li>
               <button
                 type="button"

@@ -328,15 +328,17 @@
   label: string,
   path: string,
 )}
-  {@const ids = owner[key] ?? []}
+  {const ids = $derived(owner[key] ?? [])}
   <div class="grid gap-2 text-sm">
     <span class="font-medium">{label}</span>
     {#each ids as id, n (id)}
-      {@const option = options.find((o) => o.id === id)}
+      {const option = $derived(options.find((o) => o.id === id))}
       <div class="flex items-center gap-1">
         <span
-          class="flex-1 truncate rounded-md border px-3 py-1.5"
-          class:border-destructive={invalid(`${path}.${n}`)}
+          class={[
+            'flex-1 truncate rounded-md border px-3 py-1.5',
+            { 'border-destructive': invalid(`${path}.${n}`) },
+          ]}
         >
           {option ? labelIn(option.names, lang, primary) : m.blocks_network_missing()}
         </span>
@@ -411,11 +413,10 @@
 
 <section class="grid gap-4" aria-label={m.blocks_title()}>
   {#each blocks as block, i (block.id)}
-    {@const d = block.data}
-    {@const uid = `b-${block.id}`}
+    {const d = $derived(block.data)}
+    {const uid = $derived(`b-${block.id}`)}
     <article
-      class="bg-card rounded-lg border"
-      class:border-destructive={blockFailed(i)}
+      class={['bg-card rounded-lg border', { 'border-destructive': blockFailed(i) }]}
       aria-labelledby="{uid}-title"
     >
       <header class="flex items-center justify-between gap-2 border-b px-4 py-2">

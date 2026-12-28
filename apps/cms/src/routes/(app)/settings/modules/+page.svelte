@@ -6,7 +6,8 @@
   import * as Card from '#lib/components/ui/card/index.js';
   import { blockName } from '#lib/pages.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { keepValues } from '#lib/ui.ts';
+  import { resultToast } from '#lib/toasts.svelte.ts';
+  import { keepValues, reveal } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
@@ -49,42 +50,41 @@
   const saved = $derived(form && 'saved' in form ? form : null);
   const granted = $derived(saved?.granted ?? []);
   const blocksAdded = $derived(saved?.blocksAdded ?? []);
+
+  resultToast(
+    () => form,
+    () => {
+      if (errorText) return { error: true, text: errorText };
+      if (!saved) return null;
+      const lines = [
+        saved.saved === 'blocks'
+          ? m.modules_blocks_saved()
+          : saved.saved === 'blocks_unchanged'
+            ? m.modules_blocks_unchanged()
+            : saved.saved === 'enabled'
+              ? m.modules_enabled_notice()
+              : m.modules_disabled_notice(),
+      ];
+      if (granted.length > 0) lines.push(m.modules_granted({ permissions: granted.join(', ') }));
+      if (blocksAdded.length > 0) {
+        lines.push(m.modules_blocks_added({ blocks: blocksAdded.map(blockName).join(', ') }));
+      }
+      return { error: false, text: lines };
+    },
+  );
 </script>
 
 <svelte:head>
   <title>{m.settings_modules()} · {m.app_name()}</title>
 </svelte:head>
 
-{#if errorText}
-  <Alert.Root variant="destructive" class="mb-6 max-w-3xl" role="status">
-    <Alert.Description>{errorText}</Alert.Description>
-  </Alert.Root>
-{/if}
-{#if saved}
-  <Alert.Root class="mb-6 max-w-3xl" role="status">
-    <Alert.Description>
-      {#if saved.saved === 'blocks'}
-        {m.modules_blocks_saved()}
-      {:else if saved.saved === 'blocks_unchanged'}
-        {m.modules_blocks_unchanged()}
-      {:else}
-        {saved.saved === 'enabled' ? m.modules_enabled_notice() : m.modules_disabled_notice()}
-      {/if}
-      {#if granted.length > 0}
-        {m.modules_granted({ permissions: granted.join(', ') })}
-      {/if}
-      {#if blocksAdded.length > 0}
-        {m.modules_blocks_added({ blocks: blocksAdded.map(blockName).join(', ') })}
-      {/if}
-    </Alert.Description>
-  </Alert.Root>
-{/if}
 {#if question}
-  <Alert.Root class="mb-6 max-w-3xl" role="alert">
+  <!-- The switch may be far below: a question nobody sees is of no use. -->
+  <Alert.Root class="mb-6 max-w-3xl" role="alert" {@attach reveal}>
     <Alert.Title>{m.modules_confirm_title({ module: name(question.module) })}</Alert.Title>
     <Alert.Description>
       <p>{m.modules_confirm_text({ count: question.count })}</p>
-      <form method="POST" action="?/switch" use:enhance class="mt-3">
+      <form method="POST" action="?/switch" {@attach enhance()} class="mt-3">
         <input type="hidden" name="id" value={question.module} />
         <input type="hidden" name="enabled" value="false" />
         <input type="hidden" name="confirm" value={question.count} />
@@ -137,7 +137,7 @@
             {/if}
           </div>
           {#if module.available}
-            <form method="POST" action="?/switch" use:enhance class="shrink-0">
+            <form method="POST" action="?/switch" {@attach enhance()} class="shrink-0">
               <input type="hidden" name="id" value={module.id} />
               <input type="hidden" name="enabled" value={module.enabled ? 'false' : 'true'} />
               <Button
@@ -166,7 +166,7 @@
   <Card.Content>
     <!-- Kept after saving: a reset would untick what the first page load did not have ticked
          (and tick what it had), while the stored list is what was just saved. -->
-    <form method="POST" action="?/blocks" use:enhance={keepValues} class="grid gap-4">
+    <form method="POST" action="?/blocks" {@attach enhance(keepValues)} class="grid gap-4">
       <ul class="grid gap-2 sm:grid-cols-2">
         {#each data.blocks as block (block.key)}
           <li data-block={block.key}>

@@ -19,7 +19,7 @@
 </script>
 
 {#each blocks as raw (raw.id)}
-  {@const block = knownBlock(raw)}
+  {const block = $derived(knownBlock(raw))}
   {#if block?.type === 'hero'}
     <Hero {block} {ctx} />
   {:else if block?.type === 'text-media'}

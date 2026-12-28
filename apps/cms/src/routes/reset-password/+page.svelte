@@ -44,7 +44,7 @@
             <Alert.Description>{problem}</Alert.Description>
           </Alert.Root>
         {/if}
-        <form method="POST" use:enhance class="grid gap-4">
+        <form method="POST" {@attach enhance()} class="grid gap-4">
           <p class="text-muted-foreground text-sm break-all">
             {m.reset_for({ email: data.email ?? '' })}
           </p>

@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { E2E } from './config.ts';
+import { expectToastWith } from './toast.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -169,11 +170,11 @@ test('the editor publishes a home page and a post', async ({ page }) => {
     .getByLabel('Title', { exact: true })
     .fill('Notes from an end-to-end test');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+  await expectToastWith(page, 'Saved.');
   await page.getByRole('button', { name: 'Make home page' }).click();
   await expect(page.getByText('This is now the home page.')).toBeVisible();
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
 
   await page.goto('/posts/new');
   await page.locator('input[name=title]').fill('Hello world');
@@ -183,7 +184,7 @@ test('the editor publishes a home page and a post', async ({ page }) => {
   await page.locator('.ProseMirror').first().click();
   await page.keyboard.type('Written by the end-to-end test.');
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
 });
 
 test('the admin issues a Delivery Token and the API serves what was published', async ({
