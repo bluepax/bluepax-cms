@@ -61,7 +61,7 @@ test('a success leaves by itself, not while it is pointed at; three stack at mos
   await expect(toasts(page)).toHaveCount(0);
 
   // From here the clock stands still, so that none leaves while a slow machine gets to the end.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
   // Those that were there are marked: the fourth leaves the number at three, and going on before
   // it shows would close an older one.
   const shown = page.locator('[data-testid="toast"]:not([data-older])');
