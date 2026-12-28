@@ -22,7 +22,7 @@ packages/cms-blocks/ block and rich text schemas, published as @bluepax/cms-bloc
 packages/cms-client/ typed SDK for frontends and the Management API, and the API contract, published as @bluepax/cms-client
 examples/config/     fictional instance config files
 examples/minimal-site/ minimal SvelteKit frontend that only uses @bluepax/cms-client (private)
-deploy/              image (Dockerfile), docker compose quick start, gateway examples (deploy/README.md)
+deploy/              image (Dockerfile), docker compose files, Caddy gateway (deploy/README.md)
 deploy/dev/          development database and S3 emulator for R2 (docker compose)
 docs/                architecture overview and frontend integration guide
 docs/spec/           the specification

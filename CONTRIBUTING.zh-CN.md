@@ -20,7 +20,7 @@ packages/cms-blocks/ 区块与富文本的 schema，发布为 @bluepax/cms-block
 packages/cms-client/ 前台与 Management API 用的类型化 SDK，以及接口契约，发布为 @bluepax/cms-client
 examples/config/     虚构的实例配置文件
 examples/minimal-site/ 只使用 @bluepax/cms-client 的最小 SvelteKit 前台（不发布）
-deploy/              镜像（Dockerfile）、docker compose 快速开始、网关示例（deploy/README.zh-CN.md）
+deploy/              镜像（Dockerfile）、docker compose 文件、Caddy 网关（deploy/README.zh-CN.md）
 deploy/dev/          开发用的数据库与代替 R2 的 S3 模拟服务（docker compose）
 docs/                架构说明与前台接入指南
 docs/spec/           设计规范

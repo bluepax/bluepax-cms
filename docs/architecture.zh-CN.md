@@ -31,22 +31,22 @@ flowchart LR
 
 pnpm workspace，一个仓库放下全部代码：
 
-| 路径                    | 内容                                                                                                      |
-| ----------------------- | --------------------------------------------------------------------------------------------------------- |
-| `apps/cms`              | CMS 本体：SvelteKit 应用（adapter-node），含管理界面、全部接口与 worker 的入口                            |
-| `packages/core`         | 模块表、模块清单（manifest）与注册表、slug 规则                                                           |
-| `packages/db`           | Drizzle 的表结构（按模块分文件）、按模块分开的迁移、备份（`pg_dump`）与全文检索的查询                     |
-| `packages/jobs`         | pg-boss 队列的定义与任务处理的外壳，备份任务                                                              |
-| `packages/storage`      | 存储抽象 `StorageDriver`，内置 `local` 与 `r2` 两个驱动                                                   |
-| `packages/presets`      | 企业 / 博客两种预设、实例配置文件的格式、默认路由模板与各模块的默认值                                     |
-| `packages/cms-blocks`   | **发布到 npmjs**：13 种标准区块与富文本的 Zod schema、类型与 JSON Schema                                  |
-| `packages/cms-client`   | **发布到 npmjs**：类型化 SDK（Delivery / Management 客户端、Webhook 验签、询盘、访客地址等）              |
-| `examples/minimal-site` | 只依赖 `@bluepax/cms-client` 的最小 SvelteKit 前台，接入的参考实现                                        |
-| `examples/config`       | 实例配置文件示例（`corporate.yaml`、`blog.yaml`）                                                         |
-| `deploy`                | `Dockerfile`、`docker-compose.yml`、`.env.example`、网关示例（Caddy / OpenResty / cloudflared）与部署说明 |
-| `docs`                  | 设计规范（`spec`）、架构决策记录（`adr`）、各里程碑的验收记录（`acceptance`）、本文与前台接入指南         |
-| `e2e`                   | Playwright 端到端测试，按里程碑分文件                                                                     |
-| `scripts`               | 许可证检查、第三方声明、发布脚本                                                                          |
+| 路径                    | 内容                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------- |
+| `apps/cms`              | CMS 本体：SvelteKit 应用（adapter-node），含管理界面、全部接口与 worker 的入口                    |
+| `packages/core`         | 模块表、模块清单（manifest）与注册表、slug 规则                                                   |
+| `packages/db`           | Drizzle 的表结构（按模块分文件）、按模块分开的迁移、备份（`pg_dump`）与全文检索的查询             |
+| `packages/jobs`         | pg-boss 队列的定义与任务处理的外壳，备份任务                                                      |
+| `packages/storage`      | 存储抽象 `StorageDriver`，内置 `local` 与 `r2` 两个驱动                                           |
+| `packages/presets`      | 企业 / 博客两种预设、实例配置文件的格式、默认路由模板与各模块的默认值                             |
+| `packages/cms-blocks`   | **发布到 npmjs**：13 种标准区块与富文本的 Zod schema、类型与 JSON Schema                          |
+| `packages/cms-client`   | **发布到 npmjs**：类型化 SDK（Delivery / Management 客户端、Webhook 验签、询盘、访客地址等）      |
+| `examples/minimal-site` | 只依赖 `@bluepax/cms-client` 的最小 SvelteKit 前台，接入的参考实现                                |
+| `examples/config`       | 实例配置文件示例（`corporate.yaml`、`blog.yaml`）                                                 |
+| `deploy`                | `Dockerfile`、`docker-compose.yml`、`.env.example`、Caddy 网关容器与部署说明                      |
+| `docs`                  | 设计规范（`spec`）、架构决策记录（`adr`）、各里程碑的验收记录（`acceptance`）、本文与前台接入指南 |
+| `e2e`                   | Playwright 端到端测试，按里程碑分文件                                                             |
+| `scripts`               | 许可证检查、第三方声明、发布脚本                                                                  |
 
 `apps/cms/src` 里，`routes/(app)` 是管理界面的页面，`routes/api` 是三组接口（`delivery/v1`、`inquiry/v1`、`manage/v1`）与
 健康检查，`lib/server` 是服务端逻辑：`modules/<模块>` 放各模块自己的读写，`delivery`、`manage`、`inquiry` 放接口的实现，
@@ -59,6 +59,8 @@ pnpm workspace，一个仓库放下全部代码：
 ### 一个镜像，两种角色
 
 部署出来只有两个容器：`cms`（镜像 `ghcr.io/bluepax/bluepax-cms`）与 `postgres`。不用 Redis，也没有别的中间件。
+前面是负责 HTTPS 的网关，也是容器：与 `cms` 接在同一个 Docker 网络上，按容器名转发，所以 CMS 不在服务器上开放端口。只支持
+容器部署（ADR [0068](adr/0068-docker-only-deployment.md)）。
 
 `cms` 进程里有两种角色，由环境变量 `BLUEPAX_ROLES` 决定启动哪些（默认 `web,worker`）：
 
