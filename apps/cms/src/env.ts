@@ -85,6 +85,49 @@ export const variables = defineEnvVars({
       .optional()
       .or(z.literal('').transform(() => undefined)),
   },
+  BLUEPAX_CRAWLER_RANGES_ENDPOINT: {
+    description:
+      "Development and tests only: address asked instead of the crawlers' operators for their " +
+      'address ranges, with the official address as `?source=` (docs/adr/0057)',
+    schema: z
+      .string()
+      .regex(/^https?:\/\/[^\s]+$/, 'must be an http(s) URL')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+  },
+  BLUEPAX_GEO_ENDPOINT: {
+    description:
+      'Development and tests only: address asked instead of the monitoring engines of citation ' +
+      'monitoring (OpenAI, Anthropic, Perplexity, Google Gemini, DeepSeek), e.g. a local ' +
+      'stand-in http://127.0.0.1:4177/engines (docs/adr/0060, 0063)',
+    schema: z
+      .string()
+      .regex(/^https?:\/\/[^\s]+$/, 'must be an http(s) URL')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+  },
+  BLUEPAX_INSIGHTS_SCHEDULES: {
+    description:
+      'Tests only: `off` keeps the worker from starting the timed jobs of the dashboards by ' +
+      'itself (the daily content scan, the Search Console and GA4 syncs, the daily look of ' +
+      'citation monitoring), so a test run cannot meet one of them; what is started by hand ' +
+      'still runs (docs/adr/0062)',
+    schema: z
+      .enum(['on', 'off'])
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+  },
+  BLUEPAX_GOOGLE_ENDPOINT: {
+    description:
+      'Development and tests only: address asked instead of Google (the token endpoint, Search ' +
+      'Console) for the data sources of the dashboards, e.g. a local stand-in ' +
+      'http://127.0.0.1:4177/google (docs/adr/0058)',
+    schema: z
+      .string()
+      .regex(/^https?:\/\/[^\s]+$/, 'must be an http(s) URL')
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+  },
   BLUEPAX_TURNSTILE_ENDPOINT: {
     description:
       'Development and tests only: address asked instead of ' +

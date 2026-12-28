@@ -19,6 +19,12 @@ export default defineConfig({
     tailwindcss(),
     sveltekit({
       compilerOptions: {
+        // Svelte 5.62 deprecates `use:`, `class:` and `{@const}`. They still work; until the components
+        // are migrated, these warnings must not fail svelte-check (--fail-on-warnings).
+        warningFilter: ({ code }) =>
+          !['action_deprecated', 'class_directive_deprecated', 'const_tag_deprecated'].includes(
+            code,
+          ),
         // Force runes mode for the project, except for libraries. Can be removed in svelte 6.
         runes: ({ filename }) =>
           filename.split(/[/\\]/).includes('node_modules') ? undefined : true,

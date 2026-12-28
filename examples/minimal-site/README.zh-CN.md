@@ -5,22 +5,26 @@
 [BluePax CMS](../../README.zh-CN.md) 的最小 SvelteKit 前台。它只依赖公开 SDK
 [`@bluepax/cms-client`](../../packages/cms-client/README.zh-CN.md)，从 Delivery API 渲染首页、区块页、文章、分类、
 标签、作者、搜索结果、404 页与预览。样式刻意保持最少：请把它当作起点，而不是主题。它也输出 sitemap、
-robots.txt、llms.txt 与 RSS，并把 404 上报给 CMS。
+robots.txt、llms.txt 与 RSS，并把 404、爬虫访问与 301 命中上报给 CMS。
 
 [前台接入指南](../../docs/frontend-integration.zh-CN.md)不分框架地讲了这个示例做的每一步；本页说明每一步在这里是怎么做的。
 
 - **只在服务端运行。** 页面在服务端渲染（`csr = false`）；Delivery Token 在 `src/lib/server/` 中从
   `$app/env/private` 读取，绝不会进入浏览器。服务端调用不需要 CORS。
 - **一个通配路由。** 所有路径都交给 `GET /routes/resolve`：301 就重定向；410 或 404 渲染错误页并返回对应状态码；
-  200 按类型渲染页面、文章、分类、标签或作者。地址一律来自 CMS 的路由模板。CMS 的重定向表也在这里生效：301 可以指向
+  200 按类型渲染页面、文章、分类、标签、作者、目录类型、目录品类或目录项。地址一律来自 CMS 的路由模板。CMS 的重定向表也在这里生效：301 可以指向
   外站（`redirectTarget` 保留访客的查询参数，目标自带查询参数时除外），已删除的内容返回 410。
 - **SEO 文件**（`src/routes/`）：`/sitemap.xml`（索引，robots.txt 里写的就是它）与
   `/sitemaps/{type}-{page}.xml`，由 `getSitemapIndex` / `getSitemapSegment` 取数、SDK 的 `sitemapIndexXml` /
   `sitemapXml` 生成；`/robots.txt` 与 `/llms.txt` 直接输出 CMS 拼好的文本（`getRobots().text`、`getLlms().text`）；
   每种语言一个 RSS：`/{locale}/feed.xml`（`getFeed` + `rssXml`），该语言的每个页面都带链接。可缓存 5 分钟。
-- **404 上报**：hooks.server.ts 把每个 404 页面经 Event API（`reportEvents`）报给 CMS 的 404 日志，每 10 秒最多
-  一批 100 个，远低于每个 Token 每分钟 120 次的上限。上报尽力而为：CMS 收不了时丢弃并记一条警告；Token 没有
-  `events:write` 时警告一次后不再上报。
+- **向 CMS 上报**（`src/hooks.server.ts`、`src/lib/server/cms.ts`、`src/lib/server/event-reports.ts`）：三种事件都经
+  Event API（`reportEvents`）上报。每个 404 页面报给 CMS 的 404 日志（`reportNotFound`）。CMS 为 1.1 及以上时，
+  `reportVisit` 还上报 CMS 要统计的爬虫发来的请求（`createCrawlerMatcher` 向 CMS 读爬虫列表并保留 1 小时），带上
+  路径、状态码、User-Agent 与访客地址，以及 CMS 重定向表里 301 条目的命中；它们显示在看板里（AI 爬虫访问在 GEO
+  页签，301 命中在 SEO 页签的技术健康里）。它在响应之后运行，不会抛错。看板模块关闭或 CMS 早于 1.1 时，这两种都
+  不上报。三种事件共用一个队列，每 10 秒最多一批 100 个，远低于每个 Token 每分钟 120 次的上限。上报尽力而为：CMS
+  收不了时丢弃并记一条警告；Token 没有 `events:write` 时警告一次后不再上报。
 - **`<head>` 来自 `seo` 对象**：title、description、canonical、robots、Open Graph、hreflang 与 JSON-LD
   （`jsonLdScript` 转义了 `<`、`>`、`&`，数据无法闭合 `<script>` 元素）。布局另外输出 `/site` 里的搜索引擎站点验证
   标签（`verification`）。
@@ -31,6 +35,12 @@ robots.txt、llms.txt 与 RSS，并把 404 上报给 CMS。
   （`selector`）是一个普通的 GET 表单，提交到目录类型的页面，字段为 `category` 与 `spec.<标识>`：带了品类就跳到该品类的
   列表并保留筛选条件，只带规格就列出整个类型里符合条件的目录项。富文本里的目录项卡片在接口的 HTML 里
   （`aside.catalog-item-card`，样式在 `app.css`）；文章用卡片显示它的 `relatedItems`。
+- **目录**（`src/lib/components/catalog/`）：CMS 的目录模块开启时才有。目录类型的页面列出它的品类
+  （`listCatalogCategories`），品类页列出它的目录项（`listCatalogItems`），目录项页显示目录项的全部内容
+  （`getCatalogItem`）：图库、规格、应用、描述、资料下载与相关项。显示筛选的品类有一个普通的 GET 表单，字段名就是
+  接口的参数名（`brand`、`spec.<标识>`、`spec.<标识>.min`、`spec.<标识>.max`、`q`），按列表的 `filters` 生成，所以
+  筛选后的列表是一个不需要 JavaScript 也能用的地址；`catalogListQuery(url.searchParams)` 把查询串转交给接口。列表
+  没有的筛选条件（旧地址或手写的地址）返回 400。
 - **站内搜索**：`/search?q=…&locale=…`（`search` + `snippetParts`）。每个页面的页头有一个纯 HTML 的 GET 表单，
   搜当前语言，不需要脚本。结果显示类型、标题与片段，命中词用 `<mark>` 标出，每页 10 条。表单的 `maxlength` 拦住大部分
   CMS 会拒绝的查询，CMS 的 `400 query_too_long` 显示为提示。该页 `noindex`、`Cache-Control: private, no-store`，切换
@@ -66,11 +76,11 @@ robots.txt、llms.txt 与 RSS，并把 404 上报给 CMS。
 
 ## 在本仓库中运行
 
-1. 启动 CMS（见 [CONTRIBUTING.md](../../CONTRIBUTING.md)），例如 `http://localhost:5173`。
+1. 启动 CMS（见[贡献指南](../../CONTRIBUTING.zh-CN.md)），例如 `http://localhost:5173`。
 2. 在 CMS 中打开 **接入与 API**（仅管理员）：
    - 把 **前台基础 URL** 设为 `http://localhost:5180`，canonical、hreflang 与预览链接都会指向这里；
-   - **签发 Token**：签发带 `delivery:read` 与 `events:write` 权限的 Delivery Token（后者用于上报 404），它只显示
-     一次；
+   - **签发 Token**：签发带 `delivery:read` 与 `events:write` 权限的 Delivery Token（后者用于上报 404、爬虫访问与 301 命中），
+     它只显示一次；
    - 可选：**更换预览密钥** 并复制，`/preview` 就会先自行校验链接；
    - 可选：在 **Webhook** 中把地址设为 `http://localhost:5180/api/bluepax-webhook`，勾选 **允许内网地址**（否则 CMS
      拒绝投递到 localhost），保存，再 **生成密钥** 并复制。**发送测试事件** 可检查配置，投递记录列在下方。
@@ -93,8 +103,4 @@ ORIGIN=https://www.example.com BLUEPAX_CMS_URL=https://cms.example.com BLUEPAX_D
 
 `ORIGIN` 是本前台的公开地址（adapter-node 需要）。轮换 Token：在 CMS 中先签发新 Token，前台换用后再吊销旧的。
 生产环境的 Webhook 地址是公网地址（`https://www.example.com/api/bluepax-webhook`），**允许内网地址** 保持关闭。缓存与
-投递 ID 都存在进程内：前台运行多个实例时，请换成共享的 `ResponseCache` 与 `WebhookDeliveryStore`（例如 Redis）。待上报的 404 也在进程内最多等 10 秒，进程停止时还没发出的会丢失。
-
-## 暂未包含
-
-经 Event API 上报 AI 爬虫访问（1.1）。
+投递 ID 都存在进程内：前台运行多个实例时，请换成共享的 `ResponseCache` 与 `WebhookDeliveryStore`（例如 Redis）。待上报的事件也在进程内最多等 10 秒，进程停止时还没发出的会丢失。

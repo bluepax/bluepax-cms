@@ -1,7 +1,9 @@
 // The admin home (chapter 5, "仪表盘"; docs/adr/0050): read only, worked out when the page is
 // opened. Cards: language versions in review, scheduled publications, recent publications and
 // the inquiries of the last seven days; and reminders of what keeps inquiries from reaching
-// anyone or the system from running well, each for those who can fix it.
+// anyone or the system from running well, each for those who can fix it. Since 1.1 the insights
+// module adds three cards of its own (chapter 14, "仪表盘上的看板卡片"; docs/adr/0061): they
+// are worked out by the module (`modules/insights/cards.ts`) and only placed here.
 //
 // Which cards appear depends only on the active modules and the account's permissions: a kind
 // of content shows up for those who may open its list, a switched-off module is neither shown
@@ -10,7 +12,7 @@
 //
 // Every query has a bound: counts read an index per content language, lists stop at
 // `DASHBOARD_LIST_SIZE`, recent publications walk the revisions newest first and stop after
-// `RECENT_SCAN_LIMIT` rows.
+// `RECENT_SCAN_LIMIT` rows; the insights cards read a fixed number of sums and short lists.
 import type { ModuleId } from '@bluepax/core';
 import type { Database } from '@bluepax/db';
 import { PRESETS, textDirection, type SiteType } from '@bluepax/presets';
@@ -22,6 +24,8 @@ import { CATALOG_EDIT } from './modules/catalog/manifest.ts';
 import { listInquiries } from './modules/inquiries/inquiries.ts';
 import { INQUIRIES_MANAGE, INQUIRIES_VIEW } from './modules/inquiries/manifest.ts';
 import { defaultRuleEmpty } from './modules/inquiries/routing.ts';
+import type { InsightsCards } from './modules/insights/cards.ts';
+import { INSIGHTS_MANAGE, INSIGHTS_VIEW } from './modules/insights/settings.ts';
 import { failedInquiryDeliveries } from './modules/inquiries/webhooks/addresses.ts';
 import { PAGES_EDIT } from './modules/pages/manifest.ts';
 import { POSTS_EDIT } from './modules/posts/manifest.ts';
@@ -39,12 +43,15 @@ export const RECENT_SCAN_LIMIT = 500;
 export const CONTENT_KINDS = ['page', 'post', 'catalog_item'] as const;
 export type ContentKind = (typeof CONTENT_KINDS)[number];
 
-/** The cards there are; the presets order them (and name the insights cards of 1.1). */
+/** The cards there are; the presets order them. The last three come from `insights`. */
 export const DASHBOARD_CARDS = [
   'pending-drafts',
   'new-inquiries',
   'scheduled',
   'recent-published',
+  'search-summary',
+  'conversion-summary',
+  'popular-posts',
 ] as const;
 export type DashboardCard = (typeof DASHBOARD_CARDS)[number];
 
@@ -167,6 +174,10 @@ export interface Dashboard {
   scheduled: ScheduledCard | null;
   recent: RecentCard | null;
   inquiries: InquiryCard | null;
+  /** The cards of the insights module; null when it is off or the account may not see it. */
+  insights: InsightsCards | null;
+  /** Whether the popular posts link to their editors (the account may edit posts). */
+  postsEditable: boolean;
   reminders: Reminder[];
   timeZone: string;
 }
@@ -181,6 +192,11 @@ export interface DashboardInput {
   primary: string;
   /** The overall system status, asked only for admins (`api.manage`). */
   systemStatus: () => Promise<{ status: 'ok' | 'warn' | 'fail' }>;
+  /**
+   * The cards of the insights module (`insightsCards`), asked only while the module is active
+   * and for accounts that may see the dashboards (`insights.view`).
+   */
+  insights: (options: { manage: boolean; now: Date }) => Promise<InsightsCards>;
   now?: Date;
 }
 
@@ -190,6 +206,11 @@ export function cardOrder(siteType: SiteType): DashboardCard[] {
     (DASHBOARD_CARDS as readonly string[]).includes(key),
   );
   return [...named, ...DASHBOARD_CARDS.filter((key) => !named.includes(key))];
+}
+
+/** Kinds of content whose module is active, whoever asks. */
+export function activeKinds(active: ReadonlySet<ModuleId>): ContentKind[] {
+  return CONTENT_KINDS.filter((kind) => active.has(KINDS[kind].module));
 }
 
 /** Kinds of content the account may list, among the active modules. */
@@ -370,6 +391,24 @@ async function scheduledCard(
  * enough are found or `RECENT_SCAN_LIMIT` revisions were read.
  */
 async function recentCard(ctx: Context, kinds: ContentKind[]): Promise<RecentCard> {
+  return {
+    latest: await latestPublications(ctx, kinds, { limit: DASHBOARD_LIST_SIZE }),
+    links: kinds.map((kind) => ({ kind, href: listHref(kind, ctx.locales[0]!, 'published') })),
+  };
+}
+
+/**
+ * The newest publications whose language is still live, one per language version, newest
+ * first: at most `limit`, and with `since` only those published from then on. Also what the
+ * insights dashboards list (docs/adr/0055).
+ */
+export async function latestPublications(
+  ctx: { db: Database; locales: string[]; dirs: Map<string, 'ltr' | 'rtl'> },
+  kinds: ContentKind[],
+  options: { limit: number; since?: Date },
+): Promise<DashboardEntry[]> {
+  if (kinds.length === 0 || ctx.locales.length === 0) return [];
+  const { limit, since } = options;
   const joins = kinds.map((kind, n) => {
     const def = KINDS[kind];
     const alias = sql.raw(`t${n}`);
@@ -384,7 +423,7 @@ async function recentCard(ctx: Context, kinds: ContentKind[]): Promise<RecentCar
   const found = new Map<string, DashboardEntry>();
   const seen = new Set<string>();
   let before: { cursor: string; id: string } | null = null;
-  for (let read = 0; read < RECENT_SCAN_LIMIT && found.size < DASHBOARD_LIST_SIZE;) {
+  for (let read = 0; read < RECENT_SCAN_LIMIT && found.size < limit;) {
     const rows: {
       id: string;
       entity_type: ContentKind;
@@ -413,6 +452,7 @@ async function recentCard(ctx: Context, kinds: ContentKind[]): Promise<RecentCar
             sql` `,
           )}
          where r.entity_type in (${list(kinds)}) and r.locale in (${list(ctx.locales)})
+           ${since ? sql`and r.published_at >= ${since.toISOString()}::timestamptz` : sql``}
            ${
              before
                ? sql`and (r.published_at, r.id) < (${before.cursor}::timestamptz, ${before.id}::uuid)`
@@ -427,7 +467,7 @@ async function recentCard(ctx: Context, kinds: ContentKind[]): Promise<RecentCar
       // Only the newest publication of a language version counts, live or not.
       if (seen.has(key)) continue;
       seen.add(key);
-      if (row.live && found.size < DASHBOARD_LIST_SIZE) {
+      if (row.live && found.size < limit) {
         found.set(key, entry(ctx, row.entity_type, { ...row, title: row.title ?? '' }));
       }
     }
@@ -436,10 +476,7 @@ async function recentCard(ctx: Context, kinds: ContentKind[]): Promise<RecentCar
     // The exact stored time (microseconds), not the rounded milliseconds.
     before = { cursor: last.cursor, id: last.id };
   }
-  return {
-    latest: [...found.values()],
-    links: kinds.map((kind) => ({ kind, href: listHref(kind, ctx.locales[0]!, 'published') })),
-  };
+  return [...found.values()];
 }
 
 /** Today in a time zone, `YYYY-MM-DD`. */
@@ -525,11 +562,19 @@ export async function dashboard(input: DashboardInput): Promise<Dashboard> {
   const scheduled = hasKinds ? await scheduledCard(ctx, kinds, now) : null;
   const recent = hasKinds ? await recentCard(ctx, kinds) : null;
   const inquiries = inquiriesOn ? await inquiryCard(ctx, input.timeZone, now) : null;
+  // A module that is off is neither shown nor read; neither is one the account may not see.
+  const insights =
+    input.active.has('insights') && can(input.user, INSIGHTS_VIEW)
+      ? await input.insights({ manage: can(input.user, INSIGHTS_MANAGE), now })
+      : null;
   const visible: Record<DashboardCard, boolean> = {
     'pending-drafts': pending !== null,
     scheduled: scheduled !== null,
     'recent-published': recent !== null,
     'new-inquiries': inquiries !== null,
+    'search-summary': insights !== null,
+    'conversion-summary': insights !== null,
+    'popular-posts': insights !== null,
   };
   return {
     cards: cardOrder(input.siteType).filter((card) => visible[card]),
@@ -538,6 +583,8 @@ export async function dashboard(input: DashboardInput): Promise<Dashboard> {
     scheduled,
     recent,
     inquiries,
+    insights,
+    postsEditable: kinds.includes('post'),
     reminders: await reminders(input, input.active.has('inquiries')),
     timeZone: input.timeZone,
   };

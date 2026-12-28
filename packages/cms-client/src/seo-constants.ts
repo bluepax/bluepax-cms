@@ -35,6 +35,12 @@ export const EVENTS_RATE_LIMIT = 120;
 /** Largest Event API body, in bytes. */
 export const MAX_EVENTS_BODY_BYTES = 256 * 1024;
 
-/** Event types v1 records; others are accepted and ignored. */
-export const EVENT_TYPES = ['not_found'] as const;
+/**
+ * Event types v1 records; others are accepted and ignored. `crawler_visit` and `redirect_hit`
+ * (since 1.1, docs/adr/0057) are only stored while the CMS's insights module is on.
+ */
+export const EVENT_TYPES = ['not_found', 'crawler_visit', 'redirect_hit'] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
+
+/** How long a frontend keeps the list of `GET /seo/crawlers` before asking again. */
+export const CRAWLERS_TTL_MS = 60 * 60 * 1000;

@@ -4,6 +4,7 @@ import * as api from './schema/api.ts';
 import * as catalog from './schema/catalog.ts';
 import * as core from './schema/core.ts';
 import * as inquiries from './schema/inquiries.ts';
+import * as insights from './schema/insights.ts';
 import * as media from './schema/media.ts';
 import * as pages from './schema/pages.ts';
 import * as posts from './schema/posts.ts';
@@ -54,8 +55,12 @@ export type { ContentStatus, SeoFields } from './schema/pages.ts';
 export type { PostSource, RichTextJson } from './schema/posts.ts';
 export { OFFICE_LINK_TYPES, type OfficeLinkType } from './schema/regions.ts';
 export {
+  CRAWLER_PURPOSES,
+  CRAWLER_VERIFY_METHODS,
   REDIRECT_SOURCES,
   REDIRECT_STATUSES,
+  type CrawlerPurpose,
+  type CrawlerVerifyMethod,
   type RedirectSource,
   type RedirectStatus,
 } from './schema/seo.ts';
@@ -72,6 +77,7 @@ export const fullSchema = {
   ...regions,
   ...catalog,
   ...inquiries,
+  ...insights,
 };
 export type Database = NodePgDatabase<typeof fullSchema>;
 /** A database or a transaction on it; functions that write take this so callers can group writes. */

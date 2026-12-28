@@ -39,6 +39,8 @@ import { changeItemStatus, createItem, listItems } from './modules/catalog/items
 import { CATALOG_EDIT } from './modules/catalog/manifest.ts';
 import { inquiryFilter, listInquiries } from './modules/inquiries/inquiries.ts';
 import { INQUIRIES_MANAGE, INQUIRIES_VIEW } from './modules/inquiries/manifest.ts';
+import { insightsCards } from './modules/insights/cards.ts';
+import { INSIGHTS_MANAGE, INSIGHTS_VIEW } from './modules/insights/settings.ts';
 import type { MediaContext } from './modules/media/library.ts';
 import type { BlockOffer } from './modules/pages/blocks.ts';
 import { PAGES_EDIT } from './modules/pages/manifest.ts';
@@ -64,6 +66,8 @@ const baseUrl = process.env.TEST_DATABASE_URL;
 const migrations = fileURLToPath(new URL('../../../../../packages/db/migrations', import.meta.url));
 const ZONE = 'Asia/Shanghai';
 const DAY = 86_400_000;
+/** The cards of the insights module, in the corporate order (docs/adr/0061). */
+const INSIGHTS = ['search-summary', 'conversion-summary', 'popular-posts'];
 const doc = (text: string) => ({
   type: 'doc',
   content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
@@ -76,12 +80,18 @@ describe('card order', () => {
       'new-inquiries',
       'scheduled',
       'recent-published',
+      'search-summary',
+      'conversion-summary',
+      'popular-posts',
     ]);
     expect(cardOrder('blog')).toEqual([
       'pending-drafts',
       'recent-published',
       'scheduled',
       'new-inquiries',
+      'popular-posts',
+      'search-summary',
+      'conversion-summary',
     ]);
   });
 
@@ -121,6 +131,7 @@ describe.skipIf(!baseUrl)('dashboard', { timeout: 60_000 }, () => {
       languages: LANGUAGES,
       primary: 'en',
       systemStatus: okStatus,
+      insights: ({ manage, now }) => insightsCards(db, { country: '', manage, now }),
       ...input,
     });
   }
@@ -176,7 +187,12 @@ describe.skipIf(!baseUrl)('dashboard', { timeout: 60_000 }, () => {
 
   it('shows empty cards on an empty instance, and no scheduled card', async () => {
     const empty = await board();
-    expect(empty.cards).toEqual(['pending-drafts', 'new-inquiries', 'recent-published']);
+    expect(empty.cards).toEqual([
+      'pending-drafts',
+      'new-inquiries',
+      'recent-published',
+      ...INSIGHTS,
+    ]);
     expect(empty.pending).toEqual({ total: 0, counts: [], latest: [] });
     expect(empty.scheduled).toBeNull();
     expect(empty.recent!.latest).toEqual([]);
@@ -478,6 +494,7 @@ describe.skipIf(!baseUrl)('dashboard', { timeout: 60_000 }, () => {
           'new-inquiries',
           'scheduled',
           'recent-published',
+          ...INSIGHTS,
         ]);
         expect(full.kinds).toEqual(['page', 'post', 'catalog_item']);
         // No SMTP and an empty default rule in a new instance (docs/adr/0047).
@@ -495,6 +512,9 @@ describe.skipIf(!baseUrl)('dashboard', { timeout: 60_000 }, () => {
           'recent-published',
           'scheduled',
           'new-inquiries',
+          'popular-posts',
+          'search-summary',
+          'conversion-summary',
         ]);
       });
 
@@ -512,7 +532,11 @@ describe.skipIf(!baseUrl)('dashboard', { timeout: 60_000 }, () => {
           'new-inquiries',
           'scheduled',
           'recent-published',
+          ...INSIGHTS,
         ]);
+        // Editors see the dashboards' cards, without the way to their settings.
+        expect(editor.insights!.settings).toBeNull();
+        expect(editor.postsEditable).toBe(true);
         expect(editor.reminders).toEqual([]);
         expect(asked).toBe(false);
       });
@@ -545,6 +569,37 @@ describe.skipIf(!baseUrl)('dashboard', { timeout: 60_000 }, () => {
           inquiries: null,
           reminders: [],
         });
+      });
+
+      it('gives the insights cards to those who may see the dashboards, and only them', async () => {
+        const viewer = await board({ user: testUser('insights-viewer', [INSIGHTS_VIEW]) });
+        expect(viewer.cards).toEqual(INSIGHTS);
+        expect(viewer.kinds).toEqual([]);
+        expect(viewer.postsEditable).toBe(false);
+        // Nothing is set up in this instance: each card says so instead of showing numbers.
+        expect(viewer.insights).toMatchObject({
+          days: 28,
+          settings: null,
+          search: { hasData: false, standing: { configured: false } },
+          conversions: { hasData: false, standing: { configured: false } },
+          popular: { hasData: false, posts: [] },
+        });
+        const manager = await board({
+          user: testUser('insights-manager', [INSIGHTS_VIEW, INSIGHTS_MANAGE]),
+        });
+        expect(manager.insights!.settings).toBe('/insights/settings');
+        // The settings permission alone does not open the dashboards (docs/adr/0055).
+        let asked = false;
+        const blind = await board({
+          user: testUser('insights-settings-only', [INSIGHTS_MANAGE, PAGES_EDIT]),
+          insights: async (options) => {
+            asked = true;
+            return insightsCards(db, { country: '', ...options });
+          },
+        });
+        expect(asked).toBe(false);
+        expect(blind.insights).toBeNull();
+        expect(blind.cards).toEqual(['pending-drafts', 'scheduled', 'recent-published']);
       });
 
       it('gives inquiry readers only the inquiries card, and inquiry managers their reminders', async () => {
@@ -603,7 +658,12 @@ describe.skipIf(!baseUrl)('dashboard', { timeout: 60_000 }, () => {
         const queries = await recordQueries(async () => {
           result = await board({ active, systemStatus: async () => ({ status: 'warn' }) });
         });
-        expect(result!.cards).toEqual(['pending-drafts', 'scheduled', 'recent-published']);
+        expect(result!.cards).toEqual([
+          'pending-drafts',
+          'scheduled',
+          'recent-published',
+          ...INSIGHTS,
+        ]);
         expect(result!.kinds).toEqual(['page', 'post']);
         expect(result!.inquiries).toBeNull();
         // The system status is still there; the inquiry reminders are not.
@@ -612,6 +672,47 @@ describe.skipIf(!baseUrl)('dashboard', { timeout: 60_000 }, () => {
         for (const query of queries) {
           expect(query).not.toMatch(/inquir|catalog_item|smtp/);
         }
+      });
+
+      it('neither shows nor reads the insights cards while the module is off', async () => {
+        const active = new Set(await activeModules(db, registry));
+        active.delete('insights' as ModuleId);
+        let asked = false;
+        let result: Awaited<ReturnType<typeof board>> | undefined;
+        const queries = await recordQueries(async () => {
+          result = await board({
+            active,
+            insights: async (options) => {
+              asked = true;
+              return insightsCards(db, { country: '', ...options });
+            },
+          });
+        });
+        expect(asked).toBe(false);
+        expect(result!.insights).toBeNull();
+        expect(result!.cards).toEqual([
+          'pending-drafts',
+          'new-inquiries',
+          'scheduled',
+          'recent-published',
+        ]);
+        for (const query of queries) {
+          expect(query).not.toMatch(/gsc_|ga4_|data_source_syncs|insights\./);
+        }
+      });
+
+      it('follows the real switch of the insights module', async () => {
+        await switchModule(db, registry, { id: 'insights', enabled: false }, actor);
+        try {
+          const off = await board({ user: defaultEditor() });
+          expect(off.cards).not.toContain('search-summary');
+          expect(off.insights).toBeNull();
+        } finally {
+          await switchModule(db, registry, { id: 'insights', enabled: true }, actor);
+        }
+        expect((await board({ user: defaultEditor() })).cards).toEqual(
+          expect.arrayContaining(INSIGHTS),
+        );
       });
 
       it('follows the real switch of the inquiries module', async () => {
@@ -635,8 +736,9 @@ describe.skipIf(!baseUrl)('dashboard', { timeout: 60_000 }, () => {
         expect(query.trimStart()).toMatch(/^(select|\(select)/i);
       }
       // A bounded number of statements, whatever the data: per kind two for review, two for
-      // schedules, one or more steps of recent publications, two for inquiries, three reminders.
-      expect(queries.length).toBeLessThanOrEqual(20);
+      // schedules, one or more steps of recent publications, two for inquiries, three reminders;
+      // and at most twelve for the three insights cards (see ga4.test.ts).
+      expect(queries.length).toBeLessThanOrEqual(32);
     });
 
     it('reads recent publications and copies in review through their indexes', async () => {

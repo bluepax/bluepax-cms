@@ -1,0 +1,1 @@
+CREATE INDEX "crawler_visits_crawler_at_idx" ON "crawler_visits" USING btree ("crawler","at" DESC NULLS LAST);

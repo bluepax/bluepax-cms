@@ -142,6 +142,24 @@ going back to an older version means restoring the backup taken before the upgra
 On `docker compose stop` the worker stops taking jobs and gives running ones 20 seconds; a job
 still running then (a long backup, say) is stopped and retried later.
 
+### Upgrading from 1.0 to 1.1
+
+The steps above are all it takes: set `BLUEPAX_IMAGE` to the 1.1 image (`ghcr.io/bluepax/bluepax-cms:1.1.0`, for
+example) and run `docker compose up -d`. The backup before the migrations is taken as usual. This is what the
+upgrade does:
+
+- **The dashboards (module `insights`) are off.** An upgrade changes neither the interface nor the permissions; an
+  admin switches the module on under "Settings → Modules" (see "[Insights](#insights)").
+- **At most 20 brand terms of the site.** A longer list under "Settings → Site" keeps its first 20; the terms taken
+  off are written to the audit log ("Users → Audit log"), so you can see what went and choose again.
+- **The AI crawlers blocked in robots moved to the list of crawlers.** The AI crawlers that were ticked as blocked in
+  the robots rules are now the "Blocked in robots" ticks of their rows under "SEO → Crawlers", in the same order; the
+  robots.txt the frontend gets reads the same as before the upgrade.
+- **AI crawler visits and 301 hits need the frontend.** The frontend reports both: it has to move to
+  `@bluepax/cms-client` 1.1 and send the reports (see the
+  [frontend integration guide](../docs/frontend-integration.md)). With a frontend that was not upgraded the CMS works
+  as before; these two places just stay without data.
+
 ### PostgreSQL extensions
 
 The migrations of the catalog module run `CREATE EXTENSION IF NOT EXISTS pg_trgm`: the model
@@ -377,7 +395,7 @@ rua=mailto:<a mailbox you read>` to receive reports without affecting delivery, 
 
 With the inquiries module on (corporate preset, or "Settings → Modules"):
 
-1. Create the form key under "接入与 API" and put it into the frontend's server environment. It is
+1. Create the form key under "Integration & API" and put it into the frontend's server environment. It is
    shown once. There is only one: replacing it stops the old one at once, so change the frontend right
    after.
 2. Business types, custom fields, built-in fields and the limit per visitor are under "Inquiries"
@@ -448,6 +466,331 @@ signature, keyword, deleted bot); they are flagged on the push page, on the inqu
 system status, and can be sent again from the push record (kept 30 days). Disabling or deleting an
 address stops its pushes still waiting. A push sent again carries the inquiry as it is then; a
 deleted inquiry is not sent again.
+
+## Insights
+
+The dashboards (module `insights`, from 1.1) give the admin interface two tabs, SEO and GEO, with ten panels between
+them (technical health is one of the panels of the SEO tab), a "Settings" tab for admins, and three cards on the admin
+home: a search summary, a conversion summary and the popular posts. The module is optional:
+
+- **An instance installed with 1.1** has it on where the preset says so. **An instance upgraded from 1.0 has it off**:
+  an upgrade changes neither the interface nor the permissions. An admin switches it on under "Settings → Modules";
+  the first time, the editor role is given the permission to view the dashboards. Their settings stay with admins.
+  What else an upgrade does is under "[Upgrading from 1.0 to 1.1](#upgrading-from-10-to-11)".
+- It works without any outside data source: the content audit, content readiness, technical health, AI crawler visits
+  and 301 hits use the instance's own data only. Each of the other panels needs a data source, described in the next
+  four sections; a panel without one says so and the others are not affected.
+- The dashboards read only what is already in the instance. The worker brings outside data back once a day, and
+  opening a dashboard never asks Google or an engine; without a running worker the numbers do not move.
+- Switching the module off stops the menu entry, the cards on the home, the daily syncs and monitoring, and the
+  recording of crawler visits. The data stays and is used again when the module is switched back on.
+- Of the settings, the default country, the AI referral sources, the competitor terms, the monitoring frequency and
+  the monthly limit belong to the instance configuration and are exported with it; no key is.
+
+The content audit scans all online content every day at 03:00 in the site's time zone, and "Scan again now" on the
+panel does it at once; it reads the database only and never requests the frontend.
+
+The numbers of **AI crawler visits** come from the frontend: it recognizes crawler requests with the SDK and reports
+them, and the CMS checks whether each one really came from that operator (see the
+[frontend integration guide](../docs/frontend-integration.md)). For a deployment this means:
+
+- The gateway has to hand the visitor's real address to the frontend as described under
+  [The visitor's address and Cloudflare](#the-visitors-address-and-cloudflare); otherwise the frontend sees the gateway's
+  address and every visit counts as unverified.
+- A visit is verified against the address ranges the operator publishes, or by reverse DNS. Ranges ship with each
+  version, and the worker reads them again from the operators' sites once a day (`openai.com`, `claude.com`,
+  `www.perplexity.ai`, `developers.google.com`, `search.developer.apple.com`, `duckduckgo.com`, `mistral.ai`,
+  `index.commoncrawl.org`, `amzndevresources.com`, all on port 443). When a file cannot be read, the previous ranges
+  or the shipped ones stay in use and the statistics go on; "SEO → Crawlers" shows where each crawler's ranges came
+  from and why the latest read failed, and has a "Read address ranges now" button.
+- Reverse DNS (Bingbot, for example) needs a server that can do reverse lookups; a visit that cannot be looked up
+  counts as unverified.
+- Visit counts are kept for 400 days, the detail for 30 days.
+
+A server in mainland China usually cannot reach Google or the engines other than DeepSeek: those panels stay without data and the
+others work as usual. The dashboards do not support a separate proxy for these requests.
+
+## Data source of the dashboards: authorizing a Google account
+
+The dashboards (module `insights`) read data from Google Search Console and Google Analytics 4, and both share **one
+authorization of a Google account**: an admin clicks "Sign in with Google" under Insights → Settings and agrees with
+a Google account that can read both. The CMS asks for read-only access only (and for the account's e-mail address, to
+show who authorized). Without Google, the five panels that depend on it say that it is not connected; the other
+panels are not affected.
+
+The authorization needs an **OAuth client**, which you create in a Google Cloud project of your own (free of
+charge). The CMS ships no shared client: reading a site's data is a sensitive permission, a shared client would have
+to pass Google's app verification, and every site would share one quota.
+
+**Why not a service account.** The other common way to read both is a service account whose e-mail address is added
+as a user in Search Console and GA4. Since late April 2026, newly created service accounts often cannot be added in either place
+— the page says the address cannot be found. Google's product experts confirmed in the help community that the fault
+is on Google's side ([one](https://support.google.com/webmasters/thread/429020059),
+[two](https://support.google.com/webmasters/thread/429294699),
+[three](https://support.google.com/webmasters/thread/440146857)). It appeared to be fixed around June; around
+2026-12-20 a [new thread](https://support.google.com/webmasters/thread/482190528) reported it again, and people still
+reported failures on 2026-12-26. We found no official statement by Google and cannot tell when it will be fixed, so
+the CMS uses the authorization of an account and does not support service accounts.
+
+### Preparation in Google Cloud (about fifteen minutes)
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com/) and pick a project, or create one.
+2. Under "APIs & Services → Library", search for and **enable** two APIs: the **Google Search Console API** and the
+   **Google Analytics Data API** (only the one you need if you connect one data source).
+3. Open "Google Auth Platform" (formerly "OAuth consent screen"). Its menu on the left reads "Branding", "Audience",
+   "Clients", "Data Access" and "Verification Center". Under "Branding" enter the app name and the user support
+   address, **and also the "Application home page" and the "Application privacy policy link"**: neither is marked
+   as required, but without them the "Publish app" button of step 5 stays grey. Both addresses have to be under a
+   domain entered as an "Authorized domain" on the same page (the home page and the privacy policy of your own site
+   will do). **Do not upload an app logo**: with a logo Google asks for the app to be submitted for verification.
+   Choose **External** as the audience; "Internal" is possible when the project belongs to a Google Workspace
+   organization and only accounts of that organization authorize.
+4. "Data Access → Add or remove scopes": add the two read-only scopes
+   `https://www.googleapis.com/auth/webmasters.readonly` and `https://www.googleapis.com/auth/analytics.readonly`.
+5. Under "Audience", click **"Publish app"** so that the publishing status changes from "Testing" to **"In
+   production"**. Do not skip this: for an app left in "Testing" an authorization **ends after 7 days**, and the
+   dashboards would stop every week. The confirmation mentions that sensitive scopes need verification: the app can
+   be published without submitting it, so just confirm. While the button is grey, hovering over it shows why —
+   usually the home page or the privacy policy address of the step before is missing.
+6. "Clients → Create client", type **Web application**. Under "Authorized redirect URIs" enter the **callback
+   address** the settings page of the CMS shows, exactly as it is
+   (`https://your-cms-domain/insights/settings/google/callback`).
+7. Note the **client ID** and the **client secret**. The full secret is shown only once, when the client is created:
+   save it right away.
+
+Things to know:
+
+- The callback address has to use HTTPS and a domain name, not an IP address (`localhost` excepted). The CMS builds
+  it from the environment variable `ORIGIN`; when the CMS is reached by IP address or over HTTP, the settings page
+  says that the authorization cannot be completed.
+- An app that is in production but was not submitted to Google for verification shows a page "Google hasn't verified
+  this app" first: continue with the link "Go to … (unsafe)" on that page (some accounts have to click "Advanced"
+  to see it). That warning is meant for strangers; here the app is yours and so is the data. An unverified app can
+  be authorized by 100 accounts in total, which is plenty when only admins authorize. "Internal" apps show no such
+  page.
+- On the page that follows, the two read-only permissions are two separate checkboxes, not necessarily ticked:
+  **tick both** before you continue.
+- No app verification is needed, and these APIs cost nothing.
+- The menu names and steps above were walked through in the real Google Cloud console on 2026-12-27. Google's
+  pages keep changing; where they differ, its own documentation decides:
+  [Using OAuth 2.0 for Web Server Applications](https://developers.google.com/identity/protocols/oauth2/web-server),
+  [Manage OAuth Clients](https://support.google.com/cloud/answer/15549257) and
+  [Manage App Audience](https://support.google.com/cloud/answer/15549945).
+
+### Authorizing in the CMS (Insights → Settings, admins only)
+
+1. Under "Google account authorization", enter the client ID and the client secret and click "Save client".
+2. Click "Sign in with Google". The browser goes to Google: choose a Google account that **can read the Search
+   Console property and the GA4 property**, tick both read-only permissions and agree.
+3. Back on the settings page you see the authorized Google account's address, which admin authorized and when, and
+   whether each of the two permissions was granted. The CMS tests the connection once right away.
+
+After that:
+
+- The client secret and the credential Google sends back (the refresh token) are stored encrypted with
+  `ENCRYPTION_KEY`, are never shown again and are not part of the exported configuration, the logs or the audit log;
+  the pages show the client ID, the last four characters of the client secret and the authorized account's address
+  only. Save the client and authorize again after changing `ENCRYPTION_KEY` or rebuilding the instance from a
+  configuration.
+- When the **authorization ends**, the sync stops and is not retried forever: the settings page says why and offers
+  "Authorize again", "Data source sync" in the system status warns, and the panels keep showing what was brought
+  back. The usual reasons: the app is still in "Testing" (7 days), the account revoked it under
+  [third-party connections](https://myaccount.google.com/connections) of its Google account, the OAuth client was
+  deleted or its secret replaced, or the account was closed.
+- Any admin can click "Authorize again" to put a Google account of their own in place (when the colleague who
+  authorized has left, say). While the new account can still read the chosen properties, what was brought back
+  stays and the sync carries on where it stopped.
+- If a permission was left unticked, its data source says that the read-only permission was not ticked: authorize
+  again and tick it.
+- "Disconnect" revokes the authorization at Google and deletes the stored credential; nothing is synced any more and
+  the data stays until it expires. Replacing or removing the client disconnects first as well.
+- The server of the CMS has to reach port 443 of `oauth2.googleapis.com` (to exchange and revoke tokens); the admin's
+  browser has to be able to open `accounts.google.com`.
+
+## Data source of the dashboards: Google Search Console
+
+The search performance, opportunity and indexing panels of the dashboards read data from Google Search Console, with
+the Google account authorization of the previous section.
+
+Preparation:
+
+1. The **Google Search Console API** is enabled in the Google Cloud project of the previous section.
+2. The Google account that authorizes is a user of the site's property in
+   [Search Console](https://search.google.com/search-console) ("Settings → Users and permissions" lists it; owner,
+   "Full" or "Restricted" all do). Only an owner of the property can add users, see
+   [Managing owners, users, and permissions](https://support.google.com/webmasters/answer/7687615). "Restricted" was
+   not tried for real, and Google's documentation does not say whether it is enough to read the index status. If the
+   connection test passes
+   and the indexing panel stays empty, change the permission to "Full" and try again.
+
+Then in the CMS (Insights → Settings, admins only):
+
+1. After the authorization the CMS has tested the connection already, and "Google Search Console" lists the
+   site properties the account can read (URL-prefix and domain properties; the "creator profiles" of Search
+   Console are not sites and are left out); "Test connection" does it again.
+2. Choose the property the frontend belongs to and save. The first sync starts at once and brings back the latest 90
+   days.
+
+After that:
+
+- The worker syncs once a day (05:15 UTC); "Sync now" on the settings page does it at once. Google's data is usually
+  2–3 days behind, and the CMS takes final data only, so the panels show nearly the numbers Search Console itself
+  shows a few days later (they can differ by one or two). What was brought back is kept for 16 months.
+- The index status is checked for the addresses the sitemap lists, at most 200 a day, in turn; a site with many
+  addresses takes several days for one round. The frontend's address has to be within the chosen property, or there
+  is search data and the state of the sitemaps but no index status.
+- The server of the CMS has to reach port 443 of `oauth2.googleapis.com`, `www.googleapis.com` and
+  `searchconsole.googleapis.com`. Where it cannot (a server in mainland China, for example) the sync fails: the panels
+  keep showing what was brought back before, and "Data source sync" in the system status warns.
+- A failed sync is retried three times; the settings page shows why the latest one failed. After 60 hours without a
+  successful sync the system status warns as well. Failures no retry gets past — an authorization that ended, no
+  access — are not retried; see the previous section.
+- After a new authorization the CMS tests the connection again by itself. Choosing another property clears the data
+  brought back so far (it belongs to another site). Disconnecting stops the sync; the data stays until it expires.
+
+## Data source of the dashboards: Google Analytics 4
+
+The traffic and conversions panel and the AI referral panel of the dashboards read data from Google Analytics 4,
+with the same Google account authorization and read-only access. Without this data source the two panels say that
+GA4 is not connected; the other panels are not affected.
+
+Preparation, on Google's side:
+
+1. The **Google Analytics Data API** is enabled in the Google Cloud project from above.
+2. The Google account that authorizes has at least the role "Viewer" for the property in
+   [Google Analytics](https://analytics.google.com/) ("Access Management" in the Property column of "Admin").
+3. Note the **property ID**: a number such as `123456789`, found in the details of the property in "Admin". It is
+   not the measurement ID that starts with `G-`.
+4. Mark the events that count as conversions as **key events** ("Admin → Data display → Events", the star next to
+   the event; this needs the Editor role or above): an inquiry sent, a click on the chat button, and so on. The
+   panel counts exactly these.
+
+Of these places only that of the property ID was checked for real on 2026-12-27; the rest follows Google's
+documentation. Google's pages change, and where they differ its own documentation decides:
+[Add, edit, and delete users](https://support.google.com/analytics/answer/9305788),
+[key events](https://support.google.com/analytics/answer/13128484) and the
+[Data API quickstart](https://developers.google.com/analytics/devguides/reporting/data/v1/quickstart).
+
+Then in the CMS (Insights → Settings, admins only):
+
+1. With the Google account authorized (see above), enter the property ID under "Google Analytics 4" and save.
+2. Click "Test connection". When it passes, the first sync starts at once and brings back the latest 90 days.
+
+After that:
+
+- The worker syncs once a day (06:15 UTC); "Sync now" does it at once. Days are counted in the property's own
+  reporting time zone, up to yesterday; the latest three days are fetched again each time, because GA4 keeps
+  adjusting its numbers for a day or two. What was brought back is kept for 16 months.
+- Conversions are GA4's key events. Users cannot be added up over days, so the panel shows the daily average.
+- AI referrals are sessions whose source is the host name of an AI assistant: a list that ships with the CMS
+  (ChatGPT, Perplexity, Gemini, Copilot, Claude and others), plus host names of your own under "AI referral
+  sources" on the same page. A change of the list re-sorts the data already brought back. AI Overviews and AI Mode
+  in Google Search count as organic search at Google and cannot be told apart.
+- The popular posts are the page paths GA4 reports that match the address of a live post; the frontend therefore
+  has to send page views under the addresses the CMS gives it.
+- The server of the CMS has to reach port 443 of `oauth2.googleapis.com` and `analyticsdata.googleapis.com`. Where
+  it cannot, the sync fails, the panels keep showing what was brought back before, and "Data source sync" in the
+  system status warns. A failed sync is retried three times; 60 hours without a success warn as well.
+- After a new authorization the CMS tests the connection again by itself. Another property ID clears the GA4 data
+  brought back so far (it belongs to another site). Removing the property or disconnecting stops the sync; the data
+  stays until it expires.
+
+## Data source of the dashboards: the five engines of citation monitoring
+
+The "Citation monitoring" panel of the GEO tab puts the questions of the question library to AI engines at
+regular intervals, with web search on, and records whether each answer mentions the brand, cites this site,
+and which competitors it mentions. Five engines are built in: OpenAI, Anthropic, Perplexity, Google
+Gemini and DeepSeek. Connect one or several; with none the panel says that no monitoring engine is set up, and the other
+panels are not affected. **This feature costs money**: every question is billed by the engine by usage, to
+the account you hold with it.
+
+Preparation (at each engine you want to use):
+
+| Engine        | Where the key is made                                                        | Mind                                                                                            |
+| ------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| OpenAI        | [platform.openai.com](https://platform.openai.com/)                          | The account needs credit; a restricted key has to be allowed to call the Responses API          |
+| Anthropic     | [platform.claude.com](https://platform.claude.com/)                          | The account needs credit; an organisation admin has to allow the web search tool                |
+| Perplexity    | The API settings of your [perplexity.ai](https://www.perplexity.ai/) account | The account needs credit                                                                        |
+| Google Gemini | [Google AI Studio](https://aistudio.google.com/)                             | Check that the key's project may use the Google Search tool (usually: billing enabled)          |
+| DeepSeek      | [platform.deepseek.com](https://platform.deepseek.com/)                      | The account needs credit; keep the built-in model `deepseek-flash` (the only one that searches) |
+
+OpenAI, Google Gemini and DeepSeek were connected for real on 2026-12-27: top up the account first (US$5 each is enough to try it), then create a key — nothing else had to be enabled; Anthropic and Perplexity were not tried. Where a provider's key page is and how it bills may change; where it differs, its own documentation decides. These keys
+have nothing to do with the Google account authorization, nor with the AI providers of the later `ai` module
+(for writing and translation). Make a key of its own for monitoring and give it a spending limit at the
+engine.
+
+Then in the CMS (Insights → Settings, admins only):
+
+1. Under "Monitoring engines", open the engine, paste the key and save. Leave the model and the prices empty
+   to use the built-in values (shown in grey in the fields).
+2. Press the engine's own test button ("Test OpenAI" and the like). The test lists the engine's models and
+   costs nothing; the engine is asked only once it has passed.
+3. Under "Citation monitoring", pick the frequency (weekly, every two weeks, monthly), enter the **monthly
+   cost limit** in US dollars and save. Without a limit monitoring does not run.
+4. To count competitors, enter the competitor terms in the same card (one per line, at most 20). The brand
+   terms are those of Settings → Site.
+5. Open the question library (Insights → GEO → "Manage the question library"; editors can keep it too) and
+   add the questions to monitor, at most 50. A question is sent as it is written, in the language it is
+   written in.
+6. Press "Monitor now" for a first run, or wait for the worker to run it by the frequency.
+
+After that:
+
+- The worker looks once a day (07:15 UTC) whether a run is due: once a full interval (7, 14 or 30 days) has
+  passed since the last run, every active question is put to every engine that passed its test. The
+  engines are asked side by side, one question at a time each. A run of 50 questions and four or five engines usually
+  takes twenty to thirty minutes.
+- **Costs are estimates**, computed from the token and search counts each engine reports and the prices on
+  the settings page (Perplexity reports the cost of each call, which is used as it is). DeepSeek does not
+  bill its web searches; what they find counts as input tokens. Its prices depend on the hour: the built-in
+  ones are the peak-hour prices (Monday to Friday, 01:00–04:00 and 06:00–10:00 UTC), and other hours cost
+  half, so the estimate is never too low: a scheduled run on a working day falls into the peak hours and the estimate
+  is close, while at weekends, or for a manual run outside the peak hours, it is about twice the real cost. Models and prices
+  change; the built-in model names and prices are those found on 2026-12-24, so check them against each
+  engine's price list and correct them on the settings page. **The engines' invoices are what counts**, and
+  they may differ from the estimate.
+- **How the limit works**: before each question its highest expected cost is set aside (5 searches, 60,000
+  input tokens and 4,096 output tokens — about US$0.02–0.09 a question at the built-in prices). If that no
+  longer fits under the limit the question is not asked, the run is marked "stopped at the cost limit" and
+  nothing more runs until the next calendar month (UTC) or until the limit is raised. The real cost is
+  usually far below the reservation. Where a single answer costs more than was set aside, the real figure is
+  counted, so the total can pass the limit by that difference.
+- Failed questions: a refusal by the engine or a connection that fails costs nothing; a timeout counts the
+  whole reservation (the engine may have billed it); an answer without usable content counts by the usage
+  reported. A rate limit or an outage is tried once more after 5 seconds; after a rejected key, an empty
+  balance or an unknown model the engine is left alone for the rest of the run. A run is never repeated
+  automatically, so nothing is paid twice.
+- A rough budget: with the built-in models the estimate for a question is less than US$0.01 at DeepSeek, about
+  US$0.01 at OpenAI and about US$0.04 at Google Gemini. These three figures are estimates computed on 2026-12-27 from
+  the usage the real APIs reported and the built-in prices, not invoices. Against the invoices: OpenAI billed about
+  what was estimated; DeepSeek billed about half the estimate (the built-in prices are the peak-hour ones); the
+  Gemini estimate prices every search (it usually searches three times for one question), while Google's usage page
+  appears to count requests with search, in which case the real cost may be only about a third of it — its invoice
+  had not arrived when the acceptance ended and was not checked. Anthropic and Perplexity were not tried, and by
+  their price lists should be close to OpenAI. Twenty questions, OpenAI plus Gemini plus
+  DeepSeek, once a week come to about US$5 a month; a limit of US$15 is a sensible start. The invoices are
+  what counts.
+- The server of the CMS has to reach port 443 of the engines you use: `api.openai.com`, `api.anthropic.com`,
+  `api.perplexity.ai`, `generativelanguage.googleapis.com`, `api.deepseek.com`. Where it cannot (a server in
+  mainland China usually reaches none of the first four; DeepSeek is a service from mainland China and is
+  usually reachable there), the questions fail: the panel keeps showing what it has, and "Data source
+  sync" in the system status warns. The CMS has no proxy setting of its own for these requests.
+- "Data source sync" warns when the latest run failed or stopped at the limit, and when no run has finished
+  for one interval and three days more. Without an engine that passed its test, or without a limit, the item
+  is not listed.
+- The text of the answers and their links are kept for 90 days, the verdicts and costs for 490. A deleted
+  question's results keep counting in the trend.
+- Google Gemini names its sources by redirect links of Google's (`vertexaisearch.cloud.google.com/…`), not
+  by the page's own address, and puts the site's host name in the title of the link: the CMS judges by that
+  host name which site is cited, and counts the most cited domains by it; the link still leads to the page.
+- This is a trend indicator only: what an engine's API answers is not exactly what people see in its app, and
+  the answer to one question differs from one asking to the next. The searches of Gemini and DeepSeek take no country; the
+  other three are asked from the default country of the dashboard settings. DeepSeek cannot be made to search:
+  its model decides for itself, and the pages it finds may lean towards Chinese sites.
+- Keys are stored encrypted with `ENCRYPTION_KEY`, never shown again and not part of the exported
+  configuration; the pages show their last four characters. After changing `ENCRYPTION_KEY`, or after
+  rebuilding the instance from its configuration, paste and test them again. The frequency, the limit and
+  the competitor terms are instance configuration and are exported with it.
 
 ## Cloudflare R2
 

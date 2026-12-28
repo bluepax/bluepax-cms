@@ -115,6 +115,20 @@ const status: SystemStatus = {
         },
       },
     },
+    dataSources: {
+      status: 'warn',
+      reasons: ['sync_failed'],
+      sources: [
+        {
+          key: 'gsc',
+          status: 'warn',
+          reasons: ['sync_failed'],
+          lastSuccessAt: '2026-12-08T03:10:00.000Z',
+          lastAttemptAt: '2026-12-09T03:10:00.000Z',
+          error: 'quota_exceeded',
+        },
+      ],
+    },
     modules: { status: 'ok', reasons: [], enabled: ['api', 'media', 'site'] },
     clientAddress: {
       status: 'ok',

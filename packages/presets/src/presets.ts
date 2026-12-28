@@ -19,7 +19,8 @@ export interface Preset {
   publisher: 'organization' | 'person';
   /**
    * Dashboard cards in order (chapter 5, "仪表盘"): only the order; whether a card shows depends
-   * on the active modules and the account. The insights cards arrive with 1.1.
+   * on the active modules and the account. The last three come from `insights`
+   * (docs/adr/0061).
    */
   dashboard: readonly string[];
 }
@@ -38,6 +39,7 @@ export const PRESETS: Readonly<Record<SiteType, Preset>> = {
       'recent-published',
       'search-summary',
       'conversion-summary',
+      'popular-posts',
     ],
   },
   blog: {
@@ -54,6 +56,7 @@ export const PRESETS: Readonly<Record<SiteType, Preset>> = {
       'new-inquiries',
       'popular-posts',
       'search-summary',
+      'conversion-summary',
     ],
   },
 };

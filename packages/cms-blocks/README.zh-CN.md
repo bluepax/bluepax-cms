@@ -26,13 +26,22 @@ pnpm add @bluepax/cms-blocks
 ```
 
 包的版本号与 CMS 一致：安装与你运行的 CMS 相同的版本（`GET /api/health` 会返回版本号），如
-`pnpm add @bluepax/cms-blocks@1.0.0`。npm 与 Yarn 用法相同（`npm install @bluepax/cms-blocks`）。正式版的 dist-tag 是
+`pnpm add @bluepax/cms-blocks@1.1.0`。npm 与 Yarn 用法相同（`npm install @bluepax/cms-blocks`）。正式版的 dist-tag 是
 `latest`；有预发布版本时用 `beta`。
 
 由发布工作流发布的版本带 npm 来源证明（provenance）：包页面会显示构建它的提交与 GitHub Actions 运行，
 `npm audit signatures` 可以校验。
 
 ## 用法
+
+```ts
+import type { BlockData } from '@bluepax/cms-blocks';
+import { BLOCK_KEYS, isBlockKey } from '@bluepax/cms-blocks/keys'; // 不依赖 Zod
+
+function hero(data: BlockData<'hero'>) {
+  return data.title;
+}
+```
 
 - `blockSchemas`、`richTextSchema`：Zod schema；`BlockData<K>` 是类型为 `K` 的区块在 Delivery API 中的数据（已补全默认值）。
   `richTextWithCardsSchema` 是可以含目录项卡片的富文本（`{ type: 'catalogItem', attrs: { itemId } }`，只能在顶层，最多
