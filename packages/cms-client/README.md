@@ -415,7 +415,7 @@ await inquiries.submit(body, { ip: address ?? '', userAgent: request.headers.get
 ```
 
 - `address` is where the request came from as the server knows it: the connection's remote address,
-  or behind a gateway on the same host the one address the gateway reports (in SvelteKit:
+  or behind a gateway the one address the gateway reports (in SvelteKit:
   `ADDRESS_HEADER=X-Forwarded-For`, `XFF_DEPTH=1`). Never pass the `CF-Connecting-IP` header itself.
 - When the CMS cannot be reached, or is an older version without `GET /network`, the last ranges
   read stay in use, at first the ones shipped with the SDK (`CLOUDFLARE_RANGES`). The function never

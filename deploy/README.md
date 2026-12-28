@@ -3,41 +3,137 @@
 English | [简体中文](README.zh-CN.md)
 
 One instance per site: the `cms` container (admin UI, every API and the background roles in one
-Node.js process) and PostgreSQL, run with docker compose. HTTPS ends at a gateway in front of it.
-Background and decisions: chapters 2 and 21–23 of the [specification](../docs/spec/README.md) and
-[ADR 0015](../docs/adr/0015-image-compose-and-startup.md).
+Node.js process) and PostgreSQL, run with docker compose. Docker containers are the only supported
+way to deploy: the gateway that handles HTTPS is a container too. It shares a Docker network with
+`cms` and forwards to it by container name, so no port of the server is opened for the CMS.
+Background and decisions: chapters 2 and 21–23 of the [specification](../docs/spec/README.md),
+[ADR 0015](../docs/adr/0015-image-compose-and-startup.md) and
+[ADR 0068](../docs/adr/0068-docker-only-deployment.md).
 
-| File                 | Purpose                                                    |
-| -------------------- | ---------------------------------------------------------- |
-| `docker-compose.yml` | `cms` + `postgres`, volumes `pgdata`, `uploads`, `backups` |
-| `.env.example`       | every setting, copy to `.env`                              |
-| `gateway/`           | Caddy, OpenResty and Cloudflare Tunnel examples            |
-| `Dockerfile`         | the image `ghcr.io/bluepax/bluepax-cms`                    |
-| `dev/`               | development database only, not for production              |
+| File                       | Purpose                                                    |
+| -------------------------- | ---------------------------------------------------------- |
+| `docker-compose.yml`       | `cms` + `postgres`, volumes `pgdata`, `uploads`, `backups` |
+| `.env.example`             | every setting, copy to `.env`                              |
+| `gateway/`                 | the gateway: a Caddy container and its `conf/Caddyfile`    |
+| `docker-compose.local.yml` | only for a try on your own computer                        |
+| `Dockerfile`               | the image `ghcr.io/bluepax/bluepax-cms`                    |
+| `dev/`                     | development database only, not for production              |
 
 ## Quick start
 
-Needs Docker with the compose plugin. In an empty folder:
+From an empty server to the admin over HTTPS. You need:
+
+- a Linux server with Docker and the compose plugin (`docker compose version` prints a version,
+  2.24.4 or later);
+- a host name for the CMS, `cms.example.com` say, with an A record pointing at the server. With
+  Cloudflare, switch the proxy of that record off first (grey cloud) and on again once everything
+  works (see [The visitor's address and Cloudflare](#the-visitors-address-and-cloudflare));
+- ports 80 and 443 of the server open to the internet (in your provider's security group too) and
+  not used by another program. If a Caddy container already holds them, follow the same steps and
+  read [With a Caddy container you already have](#with-a-caddy-container-you-already-have) in
+  place of step 3.
+
+### 1. Create the shared network
+
+The gateway and the CMS find each other on this network. Once per server:
 
 ```bash
+docker network create caddy-gateway
+```
+
+If it says the network already exists, that is fine: use it.
+
+### 2. Start the CMS
+
+Fetch the files:
+
+```bash
+mkdir -p ~/bluepax-cms && cd ~/bluepax-cms
 curl -fsSLO https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/docker-compose.yml
 curl -fsSL -o .env https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/.env.example
 ```
 
-Fill in `.env`: `ORIGIN` (the CMS's public URL; `http://localhost:3001` for a local try) and the
-four secrets, each with the `openssl` command written next to it. Then:
+Generate the four secrets and write them to `.env` (values already filled in are left alone):
+
+```bash
+sed -i.bak \
+  -e "s|^POSTGRES_PASSWORD=$|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" \
+  -e "s|^APP_SECRET=$|APP_SECRET=$(openssl rand -base64 48)|" \
+  -e "s|^ENCRYPTION_KEY=$|ENCRYPTION_KEY=$(openssl rand -base64 32)|" \
+  -e "s|^BLUEPAX_INSTALL_TOKEN=$|BLUEPAX_INSTALL_TOKEN=$(openssl rand -hex 16)|" \
+  .env && rm .env.bak && chmod 600 .env
+```
+
+Then open `.env` and set `ORIGIN` to the CMS's public URL, `https://cms.example.com` say (with
+`https://`, without a trailing slash). Start it:
 
 ```bash
 docker compose up -d
 ```
 
-The first start creates the database and applies every migration; `docker compose ps` shows the
-`cms` service as `healthy` once it serves. Open `ORIGIN`, enter `BLUEPAX_INSTALL_TOKEN` in the setup
-wizard, choose the corporate or blog preset and create the first administrator.
+The first start creates the database and applies every migration. The CMS is ready when
+`docker compose ps` shows `cms` as `healthy`; a browser cannot open it yet, that takes the gateway
+of the next step.
+
+### 3. Start the gateway
+
+The gateway lives in a folder of its own; a server needs only one:
+
+```bash
+mkdir -p ~/caddy-gateway/conf && cd ~/caddy-gateway
+curl -fsSLO https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/gateway/docker-compose.yml
+curl -fsSL -o conf/Caddyfile https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/gateway/conf/Caddyfile
+```
+
+Open `conf/Caddyfile`, replace `cms.example.com` with your host name (the one in `ORIGIN`) and
+start it:
+
+```bash
+docker compose up -d
+```
+
+Caddy gets and renews the certificate by itself, the first time usually within a minute. If the
+page does not open, read `docker compose logs caddy`: most often the host name does not point at
+this server yet, or ports 80 / 443 are not open.
+
+### 4. Set it up
+
+Look up the install token:
+
+```bash
+grep BLUEPAX_INSTALL_TOKEN ~/bluepax-cms/.env
+```
+
+Open `ORIGIN` in a browser, enter the token in the setup wizard, choose the corporate or blog
+preset and create the first administrator. Finally keep a copy of `ENCRYPTION_KEY` from `.env`
+outside the server: restoring a backup needs it.
 
 To initialise an empty instance unattended instead, put an instance config file in `./config/`,
 uncomment the `./config:/config:ro` mount in `docker-compose.yml` and set
 `BLUEPAX_CONFIG_FILE=/config/<file>.yaml` (examples in `examples/config/`).
+
+### Try it on your own computer
+
+Without a domain or a gateway, one more file opens the CMS at `http://localhost:3001` on your
+computer; other computers cannot reach it. Do not use this on a server: there is no HTTPS. It needs
+neither the network nor the gateway: fetch the files and generate the secrets as in step 2, then
+fetch the extra file:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/docker-compose.local.yml
+```
+
+Open `.env` and remove the `# ` in front of these two lines (on Windows, write `;` instead of `:`
+between the file names):
+
+```
+COMPOSE_FILE=docker-compose.yml:docker-compose.local.yml
+ORIGIN=http://localhost:3001
+```
+
+Then run `docker compose up -d` and open `http://localhost:3001`. If port 3001 is taken, add a line
+`BLUEPAX_PORT=3002` to `.env` and use the same port in `ORIGIN`. The "About" page notes that the
+visitor address is a private one; for a try that is expected.
 
 ## Settings
 
@@ -50,7 +146,8 @@ All settings are environment variables in `.env`; secrets live nowhere else.
 | `APP_SECRET`, `ENCRYPTION_KEY` | Required. Keep a copy of `ENCRYPTION_KEY` outside the server: a restored backup needs the same key to read stored credentials, and off-site backups are encrypted with a key derived from it. |
 | `BLUEPAX_INSTALL_TOKEN`        | Required. Asked for by the setup wizard.                                                                                                                                                      |
 | `BLUEPAX_IMAGE`                | Image and tag. Pin a version in production and change it to upgrade.                                                                                                                          |
-| `BLUEPAX_BIND`, `BLUEPAX_PORT` | Where the CMS listens on the host, `127.0.0.1:3001` by default.                                                                                                                               |
+| `BLUEPAX_GATEWAY_NETWORK`      | Docker network shared with the gateway, `caddy-gateway` by default; it must exist beforehand.                                                                                                 |
+| `BLUEPAX_CONTAINER_NAME`       | Name of the CMS's container, `bluepax-cms` by default; the gateway forwards to it. A second instance on the same server needs another name, see "Several instances on one server".            |
 | `ADDRESS_HEADER`, `XFF_DEPTH`  | Header with the visitor's IP, set by the gateway (see "Gateway"). Cloudflare is recognised by the CMS itself.                                                                                 |
 | `BODY_SIZE_LIMIT`              | Largest request body, `256M`. Must exceed the largest upload limit (video 200 MB by default); other requests are held to 10 MB.                                                               |
 | `BLUEPAX_ROLES`                | `web`, `worker` or both (default); see "Roles and a separate worker".                                                                                                                         |
@@ -64,19 +161,84 @@ Volumes: `pgdata` (database), `uploads` (local media storage, `/data/uploads`) a
 
 ## Gateway
 
-The CMS listens on `127.0.0.1` only; a gateway on the same host terminates HTTPS and forwards to
-it. Examples:
+The gateway terminates HTTPS and forwards requests over the shared network to `bluepax-cms:3001`.
+Forward to the container's name, never to its IP address: that changes when the container is
+recreated.
 
-- [`gateway/Caddyfile`](gateway/Caddyfile): automatic certificates. `.env`:
-  `ADDRESS_HEADER=X-Forwarded-For`, `XFF_DEPTH=1`.
-- [`gateway/openresty.conf`](gateway/openresty.conf): OpenResty or nginx. Same `.env` values;
-  raise `client_max_body_size` (1 MB by default).
-- [`gateway/cloudflared.yml`](gateway/cloudflared.yml): Cloudflare Tunnel, no open ports.
-  `.env`: `ADDRESS_HEADER=CF-Connecting-IP`. Cloudflare caps request bodies by plan (100 MB on
-  Free and Pro).
+- [`gateway/docker-compose.yml`](gateway/docker-compose.yml): the Caddy container. It publishes
+  ports 80 and 443 and keeps the certificates in the volume `data`.
+- [`gateway/conf/Caddyfile`](gateway/conf/Caddyfile): the forwarding rule. It overwrites
+  `X-Forwarded-For` with the one address the gateway sees, so the CMS trusts exactly one proxy
+  (`ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH=1`, the defaults in `.env`), and lets uploads up
+  to 256 MB through.
 
-Both proxy examples overwrite `X-Forwarded-For` with the one address the gateway sees, so the CMS
-trusts exactly one proxy.
+After changing the `Caddyfile`, run this in the gateway's folder; visitors notice nothing:
+
+```bash
+docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
+Every container on the shared network can reach the CMS around the gateway, and can then name any
+visitor address: connect only containers you trust. The database is not on this network.
+
+### With a Caddy container you already have
+
+When a Caddy container already holds ports 80 / 443, do not start a second one; it only has to share
+a network with the CMS:
+
+1. See which networks it is on (put your container's name in place of `caddy`):
+
+   ```bash
+   docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' caddy
+   ```
+
+2. If it is on a network meant for the gateway already, set `BLUEPAX_GATEWAY_NETWORK` in the CMS's
+   `.env` to that name. If not, add `caddy-gateway` to that Caddy's own compose file (as a network
+   with `external: true`) and start it again.
+3. Add the site block of the [example](gateway/conf/Caddyfile) to its Caddyfile and reload it.
+
+If you manage Caddy in a web interface such as [CaddyUI](https://github.com/X4Applegate/caddyui),
+create a "Proxy Host" there instead of step 3:
+
+| Field               | Value                                                 |
+| ------------------- | ----------------------------------------------------- |
+| Domain names        | the host name in `ORIGIN`, `cms.example.com` say      |
+| Scheme              | `http`                                                |
+| Forward Host / IP   | `bluepax-cms` (the value of `BLUEPAX_CONTAINER_NAME`) |
+| Port                | `3001`                                                |
+| Auto SSL, Force SSL | both ticked (the default)                             |
+| Max request body    | `0` (unlimited, the default) or at least `256`        |
+
+Leave the rest as it is. No request header has to be added: Caddy writes `X-Forwarded-For` itself.
+
+### Another gateway
+
+There are no examples for other reverse proxies and they are not tested. One has to: be a container
+on the shared network; forward to `bluepax-cms:3001`; keep the original `Host`; overwrite (not
+append to) `X-Forwarded-For` with the one address it sees; accept request bodies of 256 MB.
+
+### A frontend on the same server
+
+Connect the frontend's container to the `caddy-gateway` network as well, and give the gateway a
+rule for its host name that forwards to the frontend's container name and port. On the server side
+the frontend may call the CMS at `http://bluepax-cms:3001`, without the detour over the internet;
+`https://cms.example.com` works too. The frontend's own `ORIGIN` is its public URL, and its settings
+for the visitor's address are the same as the CMS's (in SvelteKit `ADDRESS_HEADER=X-Forwarded-For`,
+`XFF_DEPTH=1`). Register the frontend's public URL as the webhook address in the CMS. How to build
+one is in the [frontend integration guide](../docs/frontend-integration.md).
+
+### Several instances on one server
+
+Each instance has a folder and a `.env` of its own. In the second one's `.env` set two more names;
+the gateway forwards to each by its container name:
+
+```
+COMPOSE_PROJECT_NAME=second-cms
+BLUEPAX_CONTAINER_NAME=second-cms
+```
+
+Set both before the first start: `COMPOSE_PROJECT_NAME` names the volumes, and an instance with the
+same name as another would use its database.
 
 ### The visitor's address and Cloudflare
 
@@ -89,11 +251,10 @@ list of Cloudflare's addresses to copy into the gateway:
 
 So one configuration works before and after you put Cloudflare in front:
 
-| Deployment                                                               | `.env`                                          |
-| ------------------------------------------------------------------------ | ----------------------------------------------- |
-| Gateway on the same host (Caddy / OpenResty), with or without Cloudflare | `ADDRESS_HEADER=X-Forwarded-For`, `XFF_DEPTH=1` |
-| No gateway, the CMS faces the network itself (not advised: no HTTPS)     | leave `ADDRESS_HEADER` empty                    |
-| Cloudflare Tunnel                                                        | `ADDRESS_HEADER=CF-Connecting-IP`               |
+| Deployment                                    | `.env`                                                       |
+| --------------------------------------------- | ------------------------------------------------------------ |
+| Gateway container, with or without Cloudflare | `ADDRESS_HEADER=X-Forwarded-For`, `XFF_DEPTH=1`, the default |
+| A try on your own computer (no gateway)       | nothing, the extra file takes care of it                     |
 
 - The worker reads the ranges (those of Cloudflare's China Network included) from Cloudflare's
   official API at `api.cloudflare.com` once a day. When that fails, the last ranges it read stay in
@@ -103,17 +264,23 @@ So one configuration works before and after you put Cloudflare in front:
 - The system status on the admin's "About" page has an entry "Visitor address": whether the
   request that opened the page came through Cloudflare, your address as the CMS sees it, and where
   the ranges come from and when they were updated. Look at it once after deploying: the address
-  should be your own public one. `127.0.0.1` or a private address means the gateway does not pass
-  the visitor on; check `ADDRESS_HEADER`.
-- Without a tunnel, do not set `ADDRESS_HEADER=CF-Connecting-IP`: anyone who can reach the origin
-  directly could then name their own address. An existing deployment set up that way keeps working
-  as before, but is better changed to the table above.
-- Once Cloudflare is in front, let your firewall admit only Cloudflare's ranges to ports 80 / 443
-  of the origin (or turn on Authenticated Origin Pulls). The ranges only tell that a request came
+  should be your own public one. A private address (`172.18.0.1`, say) means the visitor's is not
+  passed on; check `ADDRESS_HEADER`, then the next point.
+- If the host name has an AAAA record (IPv6), the shared network needs IPv6 as well, or every
+  visitor who comes over IPv6 shows up as a private address of Docker's: in step 1 use
+  `docker network create --ipv6 caddy-gateway`. With an A record only there is nothing to do.
+- Do not set `ADDRESS_HEADER=CF-Connecting-IP`: anyone who can reach the origin directly could then
+  name their own address.
+- Turning on Cloudflare's proxy (orange cloud): install with the grey cloud until HTTPS works, then
+  switch to orange and set Cloudflare's SSL/TLS encryption mode to "Full (strict)". "Flexible"
+  redirects without end. Cloudflare caps request bodies by plan (100 MB on Free and Pro), so larger
+  videos cannot be uploaded.
+- Once Cloudflare is in front, admit only Cloudflare's ranges to ports 80 / 443
+  of the origin (or turn on Authenticated Origin Pulls). Do it in your provider's security group:
+  ports published by Docker bypass the rules of ufw on the server. The ranges only tell that a request came
   from Cloudflare's network: someone whose traffic leaves from those ranges (Cloudflare WARP, for
   example) can still send their own `CF-Connecting-IP` when connecting to the origin directly.
-- A gateway already set up with `trusted_proxies` / `set_real_ip_from` as the earlier examples
-  showed needs no change; the result is the same.
+- A gateway already set up with `trusted_proxies` needs no change; the result is the same.
 
 The CMS answers `X-Robots-Tag: noindex` on every response and serves a `robots.txt` that disallows
 everything; do not block AI crawlers at the gateway. The admin UI may sit behind Cloudflare Access
@@ -136,7 +303,9 @@ and unhealthy, and `docker compose logs cms` ends with `startup failed, not serv
 upgrade keeps failing, every restart reuses the backup of the first attempt instead of taking a
 new one; the next successful start ends that.
 
-To upgrade, change `BLUEPAX_IMAGE` and run `docker compose up -d`. Migrations only move forward:
+To upgrade, change `BLUEPAX_IMAGE` in the CMS's `.env` and run `docker compose up -d` in that folder;
+if it says `latest`, run `docker compose pull` first. Only the image changes, there is no need to
+fetch `docker-compose.yml` again. Migrations only move forward:
 going back to an older version means restoring the backup taken before the upgrade.
 
 On `docker compose stop` the worker stops taking jobs and gives running ones 20 seconds; a job
@@ -229,7 +398,7 @@ List the backups:
 docker compose run --rm --no-deps --entrypoint ls cms -l /data/backups
 ```
 
-Restore one in place (replaces the whole database; after an upgrade, also go back to the image
+Run the following in the CMS's folder. Restore one in place (replaces the whole database; after an upgrade, also go back to the image
 that was running when the backup was taken):
 
 ```bash
@@ -244,21 +413,28 @@ docker compose up -d
 
 Restore on a new server, from a file downloaded in Settings → Backups:
 
-1. Copy `docker-compose.yml` and the old `.env` (the same `ENCRYPTION_KEY`, or stored
-   credentials cannot be read; the same `APP_SECRET` keeps sessions and signed links valid).
+1. Create the shared network (step 1 of "Quick start") and copy `docker-compose.yml` and the old
+   `.env` (the same `ENCRYPTION_KEY`, or stored credentials cannot be read; the same `APP_SECRET` keeps sessions and signed links valid).
 2. `docker compose up -d postgres`, then restore the file into the empty database:
 
    ```bash
    docker compose exec -T postgres pg_restore -U bluepax -d bluepax --no-owner < daily-20261129-190000Z.dump
    ```
 
-3. Put the media back into the `uploads` volume (from your copy of the old volume), e.g.:
+3. Put the media back into the `uploads` volume. To copy them out, on the old server:
+
+   ```bash
+   docker compose run --rm --no-deps -T --entrypoint tar cms -c -C /data/uploads . > uploads.tar
+   ```
+
+   To put them back:
 
    ```bash
    docker compose run --rm --no-deps -T --entrypoint tar cms -x -C /data/uploads < uploads.tar
    ```
 
-4. `docker compose up -d`. The instance starts where the backup left it; no setup wizard. Its
+4. `docker compose up -d`, then start the gateway (step 3 of "Quick start"). The instance starts
+   where the backup left it; no setup wizard. Its
    Settings → Backups lists the run that took the backup as running until the job times out
    (4 hours) and is marked interrupted, and for about 90 seconds it also lists the old
    instance's worker (its registration is in the backup too) until three missed heartbeats
@@ -315,8 +491,8 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 (For an EU or FedRAMP bucket also `BLUEPAX_OFFSITE_JURISDICTION=eu` or `fedramp`.) On a new
 server:
 
-1. Copy `docker-compose.yml` and the old `.env` (the same `ENCRYPTION_KEY`: it decrypts the
-   copies and the stored credentials).
+1. Create the shared network (step 1 of "Quick start") and copy `docker-compose.yml` and the old
+   `.env` (the same `ENCRYPTION_KEY`: it decrypts the copies and the stored credentials).
 2. Check the key and list the copies:
 
    ```bash
@@ -938,6 +1114,28 @@ same `uploads` and `backups` volumes (the worker makes the derived images and wr
 files, the web role serves them), so they run on the same host. A worker-only container answers
 only `/api/health` (everything else is 404).
 
+Put a file `docker-compose.worker.yml` next to `docker-compose.yml`:
+
+```yaml
+services:
+  cms:
+    environment:
+      BLUEPAX_ROLES: web
+  worker:
+    extends:
+      file: docker-compose.yml
+      service: cms
+    container_name: ${BLUEPAX_CONTAINER_NAME:-bluepax-cms}-worker
+    environment:
+      BLUEPAX_ROLES: worker
+    networks: !override
+      - default
+```
+
+Add the line `COMPOSE_FILE=docker-compose.yml:docker-compose.worker.yml` to `.env` and run
+`docker compose up -d`. The worker is not on the gateway's network; `docker compose logs worker`
+shows its log. When you restore a backup in place, stop both: `docker compose stop cms worker`.
+
 Limits that count per process are kept by each `web` container on its own: with several `web`
 containers the Management API's search runs at most 2 searches at once in each of them, not 2
 for the whole instance. The limits per token and per minute are not affected.
@@ -956,8 +1154,19 @@ pending, and System status reports that no worker is running.
 commit, the same as the admin's About page. The image's health check calls it.
 
 ```bash
-curl -s http://127.0.0.1:3001/api/health
+curl -s https://cms.example.com/api/health
 ```
+
+To ask the container itself, around the gateway (before the gateway is up, or to tell which side a
+problem is on), run this in the CMS's folder:
+
+```bash
+docker compose exec cms wget -qO- http://127.0.0.1:3001/api/health
+```
+
+If the container is healthy and the public URL is not (a 502, say), the problem is on the gateway's
+side: check that both containers are on the same network and that the rule names the right
+container.
 
 ## Building the image
 

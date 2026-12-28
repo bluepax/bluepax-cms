@@ -47,7 +47,7 @@ A pnpm workspace with all the code in one repository:
 | `packages/cms-client`   | **Published on npmjs**: the typed SDK (Delivery and Management clients, webhook verification, inquiries, …)       |
 | `examples/minimal-site` | A minimal SvelteKit frontend that depends on `@bluepax/cms-client` only: the reference integration                |
 | `examples/config`       | Example instance config files (`corporate.yaml`, `blog.yaml`)                                                     |
-| `deploy`                | `Dockerfile`, `docker-compose.yml`, `.env.example`, gateway examples (Caddy, OpenResty, cloudflared), the guide   |
+| `deploy`                | `Dockerfile`, `docker-compose.yml`, `.env.example`, the Caddy gateway container, the guide                        |
 | `docs`                  | The specification (`spec`), ADRs (`adr`), acceptance records per milestone (`acceptance`), this text, the guide   |
 | `e2e`                   | Playwright end-to-end tests, a file per milestone                                                                 |
 | `scripts`               | Licence check, third-party notices, release scripts                                                               |
@@ -66,7 +66,10 @@ The other packages are internal and built into the image.
 ### One image, two roles
 
 A deployment has two containers: `cms` (the image `ghcr.io/bluepax/bluepax-cms`) and `postgres`.
-There is no Redis and no other middleware.
+There is no Redis and no other middleware. In front of them is a gateway for HTTPS, a container
+too: it shares a Docker network with `cms` and forwards by container name, so the CMS publishes no
+port on the server. Containers are the only supported way to deploy
+(ADR [0068](adr/0068-docker-only-deployment.md)).
 
 The `cms` process has two roles; the environment variable `BLUEPAX_ROLES` says which of them it
 starts (`web,worker` by default):

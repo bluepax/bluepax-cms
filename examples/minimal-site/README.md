@@ -72,7 +72,7 @@ takes, in a framework-neutral way; this page says where the step is done here.
   address and passes it on with the form key; mistakes come back field by field with 422. The
   visitor's address comes from `createClientAddressResolver` (`src/lib/server/cms.ts`): Cloudflare
   is recognised automatically, with the ranges read from the CMS and kept for an hour. Only behind
-  a gateway on the same host set `ADDRESS_HEADER=X-Forwarded-For`, or all visitors share one limit. With
+  a gateway set `ADDRESS_HEADER=X-Forwarded-For`, or all visitors share one limit. With
   Turnstile set up in the CMS the widget is shown in the page's language (`turnstileLanguage`); it
   does need JavaScript, and the policy allows
   `challenges.cloudflare.com` on pages with a form only. Every form has a number of its own, so a

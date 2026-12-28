@@ -26,7 +26,7 @@ BluePax CMS 是开源（MIT）的通用 Headless CMS，面向企业官网与博�
 | 技术栈 | SvelteKit + Node.js（TypeScript）；禁止 PHP |
 | 数据 | PostgreSQL；不使用 Redis 或外部托管数据库 |
 | 文件 | 抽象存储层；默认本地，可加 Cloudflare R2 作镜像与分发源，本地始终保留完整副本 |
-| 部署 | 全部容器化，docker compose |
+| 部署 | 全部容器化（含网关），docker compose；不提供其他部署方式 |
 | 语言 | 管理界面 zh / en；内容语言由实例配置（BCP 47 代码），支持 RTL |
 | 契约 | 接口与区块 JSON Schema 按版本发布，是对外唯一契约 |
 
@@ -38,7 +38,7 @@ BluePax CMS 是开源（MIT）的通用 Headless CMS，面向企业官网与博�
 
 | 容器 | 说明 |
 | --- | --- |
-| `cms` | SvelteKit（adapter-node）：管理界面 + 全部 API + 后台任务（pg-boss 队列：图片变体、R2 同步与回填、邮件、Webhook、AI、指标拉取、定时发布、备份）；端口默认绑定 `127.0.0.1:3001` |
+| `cms` | SvelteKit（adapter-node）：管理界面 + 全部 API + 后台任务（pg-boss 队列：图片变体、R2 同步与回填、邮件、Webhook、AI、指标拉取、定时发布、备份）；监听容器内的 3001 端口，默认不在宿主机上发布端口，由网关容器经共用的 Docker 网络访问（第 21 章） |
 | `postgres` | PostgreSQL 16+，仅内网 |
 
 **接口与后台任务**：代码层隔离、部署层合一。任务处理位于 `packages/jobs`，只经队列调用，不依赖请求上下文；启动入口按环境变量 `BLUEPAX_ROLES`（默认 `web,worker`）决定本进程启动哪些角色。部署时一个镜像、一个容器、同一生命周期；sharp 图片处理在 libuv 线程池中执行，不阻塞接口，任务并发可配置（图片处理默认 2，由环境变量 `BLUEPAX_IMAGE_CONCURRENCY` 按 worker 进程设置）。负载变大时可用同一镜像另起一个 `BLUEPAX_ROLES=worker` 的容器，不改代码。
@@ -484,8 +484,9 @@ slug 修改自动写入 301；301 表保存与导入时拒绝循环、合并多�
 - 启动顺序：先取得 PostgreSQL advisory lock，再检查待执行的迁移；有则先做一次数据库全量备份、再执行迁移；释放锁后启动接口与后台任务。任一步失败则容器退出、不对外服务。迁移只向前，降级通过恢复升级前的备份完成。未初始化时任何请求都跳转初始化向导。
 - 密钥只放环境变量：`DATABASE_URL`、`APP_SECRET`（会话与签名）、`ENCRYPTION_KEY`（加密存储的第三方凭据、SMTP 密码、R2 密钥、AI Key，并派生异地备份的加密密钥）。
 
-**网关要求**（仓库提供 OpenResty / Caddy / Cloudflare 示例）
+**网关要求**（仓库提供 Caddy 容器的示例）
 
+- 只支持 Docker 容器部署：网关也在容器里，与 `cms` 接在同一个事先建好的 Docker 网络上（默认 `caddy-gateway`），按容器名转发到 `bluepax-cms:3001`；网络名与容器名都可在 `.env` 中修改，一台服务器可装多个实例。`postgres` 不接入这个网络。网络里的容器都能直接访问 CMS，只接入可信的容器。没有域名的本机试用另有一个附加的 compose 文件，只在宿主机的 `127.0.0.1` 上发布端口，不用于正式部署。
 - HTTPS 终止在网关。访客地址自动判断，没有开关：网关给出的地址（没有网关时是连接的对端地址）属于 Cloudflare 官方地址段时取 `CF-Connecting-IP`，否则就用这个地址，所以不经 Cloudflare 的请求自带的 `CF-Connecting-IP` 不被采信；网关的 `X-Forwarded-For` 仍只信任配置的代理，已填的 `ADDRESS_HEADER` 照旧生效。地址段（含 Cloudflare 中国网络的）由 worker 每天从 Cloudflare 官方接口取一次并存库，取不到时沿用上次取到的，从未取到过则用随版本内置的一份，都不产生警告。后台的限速、审计与各 API 用的都是这样得到的地址；前台经 Delivery API 的 `GET /network` 取同一份地址段，SDK 提供取访客地址的函数并内置一份兜底。
 - 管理界面可加 Cloudflare Access 或 IP 白名单，但 `/api/*` 与媒体路径不在其内。
 - CMS 域名整体 `noindex`，包括媒体文件（见第 10 章“缓存与收录”）；不要在网关拦截 AI 爬虫（由前台站点自行决定）。

@@ -744,10 +744,10 @@ export async function visitorAddress(peerAddress: string, request: Request) {
 
 What to pass as `peerAddress` depends on how the frontend is deployed:
 
-| In front of the frontend                                                 | Pass as `peerAddress`                                                                                                |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Nothing, or Cloudflare only                                              | The connection's remote address (`socket.remoteAddress` in Node.js, `getClientAddress()` in SvelteKit)               |
-| A gateway on the same machine (Caddy, nginx), with or without Cloudflare | The one address the gateway writes to `X-Forwarded-For` (SvelteKit: `ADDRESS_HEADER=X-Forwarded-For`, `XFF_DEPTH=1`) |
+| In front of the frontend                                   | Pass as `peerAddress`                                                                                                |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Nothing, or Cloudflare only                                | The connection's remote address (`socket.remoteAddress` in Node.js, `getClientAddress()` in SvelteKit)               |
+| A gateway (Caddy, for example), with or without Cloudflare | The one address the gateway writes to `X-Forwarded-For` (SvelteKit: `ADDRESS_HEADER=X-Forwarded-For`, `XFF_DEPTH=1`) |
 
 **Never** pass the request's `CF-Connecting-IP` header as the visitor's address yourself: that is
 exactly what this function guards against.

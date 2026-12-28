@@ -670,10 +670,10 @@ export async function visitorAddress(peerAddress: string, request: Request) {
 
 `peerAddress` 传什么，看前台是怎么部署的：
 
-| 前台前面有什么                                                   | `peerAddress` 传什么                                                                                    |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| 什么都没有，或只有 Cloudflare                                    | 连接的对端地址（Node.js 的 `socket.remoteAddress`，SvelteKit 的 `getClientAddress()`）                  |
-| 同一台机器上的网关（Caddy、nginx），前面有没有 Cloudflare 都一样 | 网关写在 `X-Forwarded-For` 里的那一个地址（SvelteKit：`ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1`） |
+| 前台前面有什么                                   | `peerAddress` 传什么                                                                                    |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| 什么都没有，或只有 Cloudflare                    | 连接的对端地址（Node.js 的 `socket.remoteAddress`，SvelteKit 的 `getClientAddress()`）                  |
+| 网关（例如 Caddy），前面有没有 Cloudflare 都一样 | 网关写在 `X-Forwarded-For` 里的那一个地址（SvelteKit：`ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1`） |
 
 **不要**直接把请求头里的 `CF-Connecting-IP` 当访客地址传过去：那正是这个函数要防的事。
 

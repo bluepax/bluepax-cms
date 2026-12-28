@@ -277,7 +277,7 @@ const { address, viaCloudflare } = await visitor({
 await inquiries.submit(body, { ip: address ?? '', userAgent: request.headers.get('user-agent') });
 ```
 
-- `address` 传服务器知道的“请求从哪里来”：没有网关时是连接的对端地址；前面有同机网关时是网关给出的那一个地址
+- `address` 传服务器知道的“请求从哪里来”：没有网关时是连接的对端地址；前面有网关时是网关给出的那一个地址
   （SvelteKit 用 `ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1`）。不要直接传请求头里的 `CF-Connecting-IP`。
 - CMS 连不上，或是没有 `GET /network` 的旧版本时，用上次取到的地址段，最初是随 SDK 内置的一份（`CLOUDFLARE_RANGES`）；
   这个函数不会抛错。

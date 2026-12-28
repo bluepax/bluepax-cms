@@ -47,7 +47,8 @@ M1 的最后一项是镜像与部署：规范第 9 章给出了容器、卷、�
 - `deploy/docker-compose.yml`（项目名 `bluepax-cms`）+ `deploy/.env.example`：服务 `cms` 与 `postgres`
   （`postgres:18-alpine`，与开发库、CI 一致；不对外发布端口），卷 `pgdata`、`uploads`、`backups`。
   `cms` 端口发布为 `${BLUEPAX_BIND:-127.0.0.1}:${BLUEPAX_PORT:-3001}:3001`：容器内监听所有地址，宿主机上默认只绑定
-  `127.0.0.1:3001`，由同机网关对外（第 9 章“端口默认绑定 127.0.0.1:3001”）。
+  `127.0.0.1:3001`，由同机网关对外（第 9 章“端口默认绑定 127.0.0.1:3001”）。（2026-12-28：不再在宿主机上发布端口，
+  网关容器经共用网络按容器名访问，`BLUEPAX_BIND` 取消，见 [0068](0068-docker-only-deployment.md)。）
 - 必填项用 compose 的 `${VAR:?…}`：`ORIGIN`、`POSTGRES_PASSWORD`、`APP_SECRET`、`ENCRYPTION_KEY`、
   `BLUEPAX_INSTALL_TOKEN` 缺一个 compose 就拒绝启动。`DATABASE_URL` 由 compose 用 `POSTGRES_PASSWORD` 拼出，所以
   密码要 URL 安全（示例用 `openssl rand -hex`）。
@@ -99,7 +100,8 @@ M1 的最后一项是镜像与部署：规范第 9 章给出了容器、卷、�
 
 ### 网关
 
-- `deploy/gateway/` 提供 Caddy、OpenResty 与 Cloudflare Tunnel 示例。HTTPS 在网关终止。
+- `deploy/gateway/` 提供 Caddy、OpenResty 与 Cloudflare Tunnel 示例。HTTPS 在网关终止。（2026-12-28：只留 Caddy 容器一种，
+  网关不再装在宿主机上，见 [0068](0068-docker-only-deployment.md)。）
 - 真实 IP 用 adapter-node 的 `ADDRESS_HEADER` / `XFF_DEPTH`：CMS 只监听 `127.0.0.1`，能连上它的只有同机网关，所以
   只信任网关写入的头。Caddy 与 OpenResty 示例都**覆盖**（而不是追加）`X-Forwarded-For` 为网关看到的访客地址，
   配合 `ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1`；Cloudflare Tunnel 用 `ADDRESS_HEADER=CF-Connecting-IP`。
