@@ -2,6 +2,31 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.1.1 - 2026-12-28
+
+### Bug fixes
+
+- **cms:** Show results of actions as floating messages
+- **cms:** Move the results of every admin page to the floating messages
+- **cms:** Write refusals that stand without the list after them
+
+### Refactoring
+
+- **minimal-site:** Replace the deprecated const tags with declaration tags
+- **cms:** Replace the deprecated svelte actions, class directives and const tags
+
+### Documentation
+
+- **cms:** Record the merge into dev and the release of 1.1.0
+- Describe the floating results of the admin
+- Name 1.1.1 in the install examples and explain the upgrade from 1.1.0
+
+### Other
+
+- **deps:** Bump the minor-and-patch group with 18 updates
+- **cms:** Ignore the deprecation warnings of svelte 5.62
+- Read results of actions from the floating messages
+
 ## 1.1.0 - 2026-12-28
 
 ### Features
