@@ -71,7 +71,7 @@
         <Card.Description>{m.roles_users()}: {role.users}</Card.Description>
       </Card.Header>
       <Card.Content>
-        <form method="POST" action="?/update" use:enhance class="grid gap-4">
+        <form method="POST" action="?/update" {@attach enhance()} class="grid gap-4">
           <input type="hidden" name="id" value={role.id} />
           <div class="grid gap-2">
             <Label for="name-{role.id}">{m.roles_name()}</Label>
@@ -101,7 +101,7 @@
   <Card.Root>
     <Card.Header><Card.Title>{m.roles_new()}</Card.Title></Card.Header>
     <Card.Content>
-      <form method="POST" action="?/create" use:enhance class="grid gap-4">
+      <form method="POST" action="?/create" {@attach enhance()} class="grid gap-4">
         <div class="grid gap-2">
           <Label for="new-key">{m.roles_key()}</Label>
           <Input id="new-key" name="key" pattern="[a-z][a-z0-9_-]{'{1,31}'}" required />

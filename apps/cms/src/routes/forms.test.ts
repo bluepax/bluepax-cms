@@ -1,4 +1,4 @@
-// SvelteKit's `use:enhance` cancels the native submit itself and sends the form, whatever other
+// SvelteKit's `enhance` cancels the native submit itself and sends the form, whatever other
 // submit listeners did: a `confirm()` in a form's `onsubmit` does not stop it, so Cancel would
 // still delete or rotate. Ask on the submit button (`onclick` + `event.preventDefault()`) or in the
 // SubmitFunction (`cancel()`) instead. Without JavaScript neither runs and the form posts as is.
@@ -41,7 +41,8 @@ function formTags(source: string): string[] {
   }
 }
 
-const enhanced = (tag: string) => tag.includes('use:enhance');
+// The attachment, and the older action in case one comes back.
+const enhanced = (tag: string) => tag.includes('{@attach enhance(') || tag.includes('use:enhance');
 const submitListener = (tag: string) => tag.includes('onsubmit') || tag.includes('on:submit');
 
 describe('admin forms', () => {
@@ -49,17 +50,23 @@ describe('admin forms', () => {
     const tags = formTags(
       [
         '<formatted-text>not a form</formatted-text>',
-        '<form method="POST" action="?/a" use:enhance onsubmit={(e) => { if (!confirm(\'>\')) e.preventDefault(); }}>',
-        '<form\n  method="POST"\n  action={`?/${name}&x=>`}\n  use:enhance={submit}\n>',
+        '<form method="POST" action="?/a" {@attach enhance()} onsubmit={(e) => { if (!confirm(\'>\')) e.preventDefault(); }}>',
+        '<form\n  method="POST"\n  action={`?/${name}&x=>`}\n  {@attach enhance(({ cancel }) => { if (!confirm(\'>\')) cancel(); })}\n>',
+        '<form method="POST" use:enhance={submit} onsubmit={ask}>',
         '<form class="grid" onsubmit={upload}>',
       ].join('\n'),
     );
-    expect(tags).toHaveLength(3);
-    expect(tags.map((tag) => enhanced(tag) && submitListener(tag))).toEqual([true, false, false]);
-    expect(tags[1]).toContain('use:enhance={submit}');
+    expect(tags).toHaveLength(4);
+    expect(tags.map((tag) => enhanced(tag) && submitListener(tag))).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+    expect(tags[1]).toContain('cancel(); })}');
   });
 
-  it('never put a submit listener next to use:enhance', () => {
+  it('never put a submit listener next to enhance', () => {
     const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter(
       (file) => file.endsWith('.svelte') && !file.includes('paraglide'),
     );

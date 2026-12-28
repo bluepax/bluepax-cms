@@ -144,7 +144,7 @@
       <form
         method="POST"
         action="?/resendAll"
-        use:enhance
+        {@attach enhance()}
         title={m.inquiries_push_resend_all_hint()}
       >
         <Button type="submit" variant="outline" size="sm">{m.inquiries_push_resend_all()}</Button>
@@ -203,7 +203,12 @@
               </Table.Cell>
               <Table.Cell>
                 {#if push.resendable}
-                  <form method="POST" action="?/resend" use:enhance class="flex justify-end">
+                  <form
+                    method="POST"
+                    action="?/resend"
+                    {@attach enhance()}
+                    class="flex justify-end"
+                  >
                     <input type="hidden" name="id" value={push.id} />
                     <Button type="submit" variant="outline" size="sm">
                       {m.api_delivery_resend()}

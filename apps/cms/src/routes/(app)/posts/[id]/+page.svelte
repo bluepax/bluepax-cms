@@ -63,7 +63,7 @@
 
 <nav class="mb-6 flex flex-wrap gap-1 border-b" aria-label={m.pages_languages()}>
   {#each data.languages as language (language.code)}
-    {@const v = version(language.code)}
+    {const v = $derived(version(language.code))}
     <a
       href="?locale={encodeURIComponent(language.code)}"
       class="-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm {data.locale ===
@@ -150,7 +150,7 @@
     />
   </div>
 {:else}
-  <form method="POST" action="?/addTranslation" use:enhance={keepValues} class="max-w-2xl">
+  <form method="POST" action="?/addTranslation" {@attach enhance(keepValues)} class="max-w-2xl">
     <input type="hidden" name="locale" value={data.locale} />
     <Card.Root>
       <Card.Header>

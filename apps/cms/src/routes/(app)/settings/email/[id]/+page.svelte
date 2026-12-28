@@ -92,7 +92,7 @@
       {/if}
     </dl>
     {#if mail.resendable}
-      <form method="POST" action="?/resend" use:enhance class="grid gap-2">
+      <form method="POST" action="?/resend" {@attach enhance()} class="grid gap-2">
         <div><Button type="submit" variant="outline">{m.mail_log_resend()}</Button></div>
         <p class="text-muted-foreground text-xs">{m.mail_log_resend_hint()}</p>
       </form>

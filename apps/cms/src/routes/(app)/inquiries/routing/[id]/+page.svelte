@@ -24,7 +24,7 @@
 </a>
 <Notice {form} reasonText={inquiriesReason} />
 
-<form method="POST" action="?/rule" use:enhance={keepValues} class="max-w-3xl">
+<form method="POST" action="?/rule" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
     <Card.Header><Card.Title>{m.inquiries_routing_rule()}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">

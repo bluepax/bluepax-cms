@@ -29,7 +29,7 @@
 
 <Notice {form} />
 
-<form method="POST" action="?/verification" use:enhance={keepValues} class="max-w-3xl">
+<form method="POST" action="?/verification" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
     <Card.Header>
       <Card.Title>{m.seo_verification()}</Card.Title>

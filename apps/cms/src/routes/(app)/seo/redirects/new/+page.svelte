@@ -27,7 +27,7 @@
   </Alert.Root>
 {/if}
 
-<form method="POST" action="?/save" use:enhance={keepValues} class="max-w-2xl">
+<form method="POST" action="?/save" {@attach enhance(keepValues)} class="max-w-2xl">
   <Card.Root>
     <Card.Header><Card.Title>{m.seo_redirect_new()}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">

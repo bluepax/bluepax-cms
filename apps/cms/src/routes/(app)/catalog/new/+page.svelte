@@ -49,7 +49,7 @@
 {#if data.categories.length === 0}
   <p class="text-muted-foreground max-w-2xl text-sm">{m.catalog_items_no_categories()}</p>
 {:else}
-  <form method="POST" action="?/create" use:enhance={keepValues} class="max-w-2xl">
+  <form method="POST" action="?/create" {@attach enhance(keepValues)} class="max-w-2xl">
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.catalog_items_new()}</Card.Title>

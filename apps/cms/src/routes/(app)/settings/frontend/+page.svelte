@@ -201,7 +201,7 @@
 {/if}
 
 <div class="grid max-w-3xl gap-6">
-  <form method="POST" action="?/routes" use:enhance={keepValues}>
+  <form method="POST" action="?/routes" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.settings_routes()}</Card.Title>
@@ -213,7 +213,7 @@
           <p class="font-mono text-sm" dir="ltr">{data.frontend.baseUrl}</p>
         </div>
         {#each ROUTE_KINDS as kind (kind)}
-          {@const issue = issueOf(kind)}
+          {const issue = $derived(issueOf(kind))}
           <div class="grid gap-1.5">
             <Label for="route-{kind}">{LABELS[kind]()}</Label>
             <Input
@@ -289,7 +289,7 @@
     </Card.Root>
   </form>
 
-  <form method="POST" action="?/reserved" use:enhance={keepValues}>
+  <form method="POST" action="?/reserved" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.settings_frontend_reserved()}</Card.Title>

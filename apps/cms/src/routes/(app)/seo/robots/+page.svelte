@@ -21,7 +21,7 @@
 <Notice {form} />
 
 <div class="grid max-w-5xl grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-  <form method="POST" action="?/robots" use:enhance={keepValues}>
+  <form method="POST" action="?/robots" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.seo_robots_txt()}</Card.Title>

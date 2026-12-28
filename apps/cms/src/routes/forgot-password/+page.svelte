@@ -36,7 +36,7 @@
             </Alert.Description>
           </Alert.Root>
         {/if}
-        <form method="POST" use:enhance class="grid gap-4">
+        <form method="POST" {@attach enhance()} class="grid gap-4">
           <p class="text-muted-foreground text-sm">{m.forgot_hint()}</p>
           <div class="grid gap-2">
             <Label for="email">{m.login_email()}</Label>

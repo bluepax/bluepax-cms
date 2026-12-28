@@ -21,7 +21,7 @@
 
 <Notice {form} />
 
-<form method="POST" action="?/defaults" use:enhance={keepValues} class="max-w-3xl">
+<form method="POST" action="?/defaults" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
     <Card.Header>
       <Card.Title>{m.seo_defaults()}</Card.Title>

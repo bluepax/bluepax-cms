@@ -247,7 +247,7 @@
 <form
   method="POST"
   action={act('save')}
-  use:enhance={submit}
+  {@attach enhance(submit)}
   oninput={markDirty}
   class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]"
 >

@@ -141,10 +141,10 @@
         {:else}
           <ul class="grid gap-1 text-sm">
             {#each data.usages as usage, i (i)}
-              {@const text = usage.label
-                ? (messages[usage.label]?.() ?? usage.fallback)
-                : usage.fallback}
-              {@const label = usage.name ? `${text}「${usage.name}」` : text}
+              {const text = $derived(
+                usage.label ? (messages[usage.label]?.() ?? usage.fallback) : usage.fallback,
+              )}
+              {const label = $derived(usage.name ? `${text}「${usage.name}」` : text)}
               <li>
                 {#if usage.href}<a href={usage.href} class="hover:underline">
                     {label}
@@ -161,7 +161,7 @@
   </div>
 
   <div class="grid content-start gap-6">
-    <form method="POST" action="?/update" use:enhance={keepValues}>
+    <form method="POST" action="?/update" {@attach enhance(keepValues)}>
       <Card.Root>
         <Card.Header>
           <Card.Title>{m.media_details()}</Card.Title>
@@ -249,7 +249,12 @@
             <p class="text-muted-foreground text-sm">{m.media_processing_none()}</p>
           {/if}
           {#if processing.status === 'failed' || data.stalled}
-            <form method="POST" action="?/reprocess" use:enhance class="flex items-center gap-3">
+            <form
+              method="POST"
+              action="?/reprocess"
+              {@attach enhance()}
+              class="flex items-center gap-3"
+            >
               <Button type="submit" variant="outline">{m.media_reprocess()}</Button>
               {#if errorFor('reprocess')}
                 <span class="text-destructive text-sm" role="alert">{errorFor('reprocess')}</span>
@@ -298,7 +303,7 @@
           method="POST"
           action="?/replace"
           enctype="multipart/form-data"
-          use:enhance
+          {@attach enhance()}
           class="flex flex-wrap items-center gap-2"
         >
           <input
@@ -335,9 +340,9 @@
         <form
           method="POST"
           action="?/delete"
-          use:enhance={({ cancel }) => {
+          {@attach enhance(({ cancel }) => {
             if (!confirm(m.media_delete_confirm())) cancel();
-          }}
+          })}
         >
           <Button type="submit" variant="destructive">{m.media_delete()}</Button>
         </form>

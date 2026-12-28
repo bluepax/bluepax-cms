@@ -124,7 +124,7 @@
             <Table.Cell>
               <div class="flex flex-wrap gap-1">
                 {#each data.languages as language (language.code)}
-                  {@const version = item.languages.find((l) => l.locale === language.code)}
+                  {const version = $derived(item.languages.find((l) => l.locale === language.code))}
                   <a
                     href={editHref(item.id, language.code)}
                     class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs {statusClass(

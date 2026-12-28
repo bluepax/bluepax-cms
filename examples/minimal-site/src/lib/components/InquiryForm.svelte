@@ -75,7 +75,7 @@
 </svelte:head>
 
 {#if form}
-  {@const rules = businessTypeRules(form, id)}
+  {const rules = $derived(businessTypeRules(form, id))}
   {#if rules}<svelte:element this={'style'}>{rules}</svelte:element>{/if}
   <form {id} class="inquiry-form" method="post" action="/inquiry?locale={site.locale}">
     <fieldset class="fields" disabled={preview}>
@@ -114,16 +114,17 @@
       </div>
 
       {#each form.fields as field (field.name)}
-        {@const inputId = `${id}-${field.name.replace('.', '-')}`}
-        {@const label = field.label || (t.inquiryFields[field.name] ?? field.name)}
-        {@const error = errorOf(field.name)}
-        {@const limited = field.businessTypes.length > 0}
-        {@const invalid = error ? ('true' as const) : undefined}
-        {@const describedBy =
+        {const inputId = $derived(`${id}-${field.name.replace('.', '-')}`)}
+        {const label = $derived(field.label || (t.inquiryFields[field.name] ?? field.name))}
+        {const error = $derived(errorOf(field.name))}
+        {const limited = $derived(field.businessTypes.length > 0)}
+        {const invalid = $derived(error ? ('true' as const) : undefined)}
+        {const describedBy = $derived(
           [field.hint && `${inputId}-hint`, error && `${inputId}-error`]
             .filter(Boolean)
-            .join(' ') || undefined}
-        {@const common = {
+            .join(' ') || undefined,
+        )}
+        {const common = $derived({
           id: inputId,
           name: field.name,
           required: field.required && !limited,
@@ -131,7 +132,7 @@
           'aria-required': field.required && limited ? ('true' as const) : undefined,
           'aria-invalid': invalid,
           'aria-describedby': describedBy,
-        }}
+        })}
         <div
           class="field"
           data-field={field.name}
@@ -187,10 +188,11 @@
               <textarea {...common} rows="5" maxlength={field.max} value={value(field.name)}
               ></textarea>
             {:else if field.type === 'select' || field.type === 'country'}
-              {@const options =
+              {const options = $derived(
                 field.type === 'country'
                   ? countries
-                  : field.options.map((option) => ({ code: option.key, name: option.label }))}
+                  : field.options.map((option) => ({ code: option.key, name: option.label })),
+              )}
               <select {...common} autocomplete={COMPLETE[field.name]}>
                 <option value="">{t.inquiryChoose}</option>
                 {#each options as option (option.code)}

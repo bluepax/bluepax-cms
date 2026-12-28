@@ -11,7 +11,7 @@
   {#if block.data.title}<h2>{block.data.title}</h2>{/if}
   <div class="grid" style:--columns={block.data.columns}>
     {#each block.data.cards as card, i (i)}
-      {@const href = safeHref(card.url)}
+      {const href = $derived(safeHref(card.url))}
       <article class="card">
         <MediaImage media={mediaOf(ctx, card.icon)} locale={ctx.locale} class="icon" sizes="64px" />
         {#if card.title}

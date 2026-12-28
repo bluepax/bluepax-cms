@@ -36,7 +36,7 @@
   </Alert.Root>
 {/if}
 
-<form method="POST" action="?/create" use:enhance={keepValues} class="max-w-2xl">
+<form method="POST" action="?/create" {@attach enhance(keepValues)} class="max-w-2xl">
   <Card.Root>
     <Card.Header>
       <Card.Title>{m.posts_author_new()}</Card.Title>

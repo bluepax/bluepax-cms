@@ -34,7 +34,7 @@
 
 <Notice {form} />
 
-<form method="POST" use:enhance={keepValues} class="max-w-3xl">
+<form method="POST" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
     <Card.Header>
       <Card.Title>{m.settings_content_languages()}</Card.Title>

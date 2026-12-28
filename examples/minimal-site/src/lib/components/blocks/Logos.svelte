@@ -11,8 +11,8 @@
   {#if block.data.title}<h2>{block.data.title}</h2>{/if}
   <ul>
     {#each block.data.logos as logo, i (i)}
-      {@const href = safeHref(logo.url)}
-      {@const image = mediaOf(ctx, logo.image)}
+      {const href = $derived(safeHref(logo.url))}
+      {const image = $derived(mediaOf(ctx, logo.image))}
       <li>
         {#if href}
           <a {href} rel="noopener noreferrer" title={logo.name}>

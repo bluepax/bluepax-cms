@@ -29,7 +29,7 @@
       : (form ?? (data.created ? { saved: 'created' } : null)),
   );
 
-  // On the buttons: `use:enhance` submits whatever a submit listener does.
+  // On the buttons: `enhance` submits whatever a submit listener does.
   const confirmDelete = (event: MouseEvent) => {
     if (!confirm(m.inquiries_webhook_delete_confirm())) event.preventDefault();
   };
@@ -52,7 +52,7 @@
 />
 
 <div class="grid max-w-3xl gap-6">
-  <form method="POST" action="?/save" use:enhance={keepValues}>
+  <form method="POST" action="?/save" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header><Card.Title>{m.inquiries_webhook()}</Card.Title></Card.Header>
       <Card.Content class="grid gap-4">
@@ -88,7 +88,7 @@
           </p>
         {/if}
         {#if secret}<SecretNotice {secret} />{/if}
-        <form method="POST" action="?/secret" use:enhance>
+        <form method="POST" action="?/secret" {@attach enhance()}>
           <Button type="submit" variant="outline" onclick={confirmRotate}>
             {m.inquiries_webhook_secret_rotate()}
           </Button>
@@ -115,7 +115,7 @@
           </Alert.Description>
         </Alert.Root>
       {/if}
-      <form method="POST" action="?/test" use:enhance>
+      <form method="POST" action="?/test" {@attach enhance()}>
         <Button type="submit" variant="outline">{m.inquiries_webhook_test()}</Button>
       </form>
     </Card.Content>

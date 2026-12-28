@@ -47,7 +47,7 @@
 />
 
 <div class="grid max-w-3xl gap-6">
-  <form method="POST" action="?/update" use:enhance={keepValues}>
+  <form method="POST" action="?/update" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header><Card.Title>{title}</Card.Title></Card.Header>
       <Card.Content class="grid gap-4">
@@ -79,11 +79,11 @@
       <Card.Header><Card.Title>{m.catalog_specs_options()}</Card.Title></Card.Header>
       <Card.Content class="grid gap-6">
         {#each data.spec.options as option (option.id)}
-          {@const badOption = failedFields(form, `option:${option.id}`)}
+          {const badOption = $derived(failedFields(form, `option:${option.id}`))}
           <form
             method="POST"
             action="?/optionUpdate&option={option.id}"
-            use:enhance={keepValues}
+            {@attach enhance(keepValues)}
             class="grid gap-3 border-b pb-6"
           >
             <input type="hidden" name="optionId" value={option.id} />
@@ -127,7 +127,7 @@
           <p class="text-muted-foreground text-sm">{m.catalog_specs_options_none()}</p>
         {/each}
 
-        <form method="POST" action="?/optionAdd" use:enhance class="grid gap-3">
+        <form method="POST" action="?/optionAdd" {@attach enhance()} class="grid gap-3">
           <h3 class="text-sm font-medium">{m.catalog_specs_option_new()}</h3>
           <KeyField id="key-new" invalid={badNew('key')} />
           <LocalizedField

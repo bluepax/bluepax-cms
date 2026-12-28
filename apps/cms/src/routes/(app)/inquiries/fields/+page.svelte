@@ -86,7 +86,12 @@
               </div>
             </Table.Cell>
             <Table.Cell>
-              <form method="POST" action="?/move" use:enhance class="flex justify-end gap-1">
+              <form
+                method="POST"
+                action="?/move"
+                {@attach enhance()}
+                class="flex justify-end gap-1"
+              >
                 <input type="hidden" name="key" value={field.key} />
                 <Button
                   type="submit"

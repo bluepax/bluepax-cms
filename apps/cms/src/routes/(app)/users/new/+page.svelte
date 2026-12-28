@@ -27,7 +27,7 @@
         <Alert.Description>{errorText(form.error)}</Alert.Description>
       </Alert.Root>
     {/if}
-    <form method="POST" use:enhance class="grid gap-4">
+    <form method="POST" {@attach enhance()} class="grid gap-4">
       <div class="grid gap-2">
         <Label for="email">{m.users_email()}</Label>
         <Input id="email" name="email" type="email" value={values?.email ?? ''} required />

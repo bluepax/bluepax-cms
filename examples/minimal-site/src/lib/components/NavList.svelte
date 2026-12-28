@@ -10,7 +10,7 @@
 
 <ul>
   {#each items as item (item.id)}
-    {@const href = safeHref(item.href)}
+    {const href = $derived(safeHref(item.href))}
     <li>
       {#if href}
         <a

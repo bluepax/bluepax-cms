@@ -102,7 +102,7 @@
     {form}
   />
 
-  <form method="POST" action="?/save" use:enhance={keepValues}>
+  <form method="POST" action="?/save" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.media_cache_and_limits()}</Card.Title>

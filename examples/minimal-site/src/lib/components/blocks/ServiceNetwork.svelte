@@ -57,7 +57,9 @@
         <h3>{region.name}</h3>
         <ul class="offices">
           {#each region.offices as office (office.id)}
-            {@const href = office.link.type === 'external' ? safeHref(office.link.url) : null}
+            {const href = $derived(
+              office.link.type === 'external' ? safeHref(office.link.url) : null,
+            )}
             <li data-office={office.id}>
               {#if office.logo}
                 <MediaImage media={office.logo} locale={ctx.locale} sizes="120px" />

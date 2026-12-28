@@ -88,7 +88,7 @@
         <dd>{errorLabel(delivery.error)}</dd>
       </dl>
       {#if delivery.state === 'delivered' || delivery.state === 'failed'}
-        <form method="POST" action="?/resend" use:enhance>
+        <form method="POST" action="?/resend" {@attach enhance()}>
           <Button type="submit" variant="outline">{m.api_delivery_resend()}</Button>
         </form>
       {/if}

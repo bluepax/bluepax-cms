@@ -84,7 +84,7 @@
     <Alert.Title>{m.modules_confirm_title({ module: name(question.module) })}</Alert.Title>
     <Alert.Description>
       <p>{m.modules_confirm_text({ count: question.count })}</p>
-      <form method="POST" action="?/switch" use:enhance class="mt-3">
+      <form method="POST" action="?/switch" {@attach enhance()} class="mt-3">
         <input type="hidden" name="id" value={question.module} />
         <input type="hidden" name="enabled" value="false" />
         <input type="hidden" name="confirm" value={question.count} />
@@ -137,7 +137,7 @@
             {/if}
           </div>
           {#if module.available}
-            <form method="POST" action="?/switch" use:enhance class="shrink-0">
+            <form method="POST" action="?/switch" {@attach enhance()} class="shrink-0">
               <input type="hidden" name="id" value={module.id} />
               <input type="hidden" name="enabled" value={module.enabled ? 'false' : 'true'} />
               <Button
@@ -166,7 +166,7 @@
   <Card.Content>
     <!-- Kept after saving: a reset would untick what the first page load did not have ticked
          (and tick what it had), while the stored list is what was just saved. -->
-    <form method="POST" action="?/blocks" use:enhance={keepValues} class="grid gap-4">
+    <form method="POST" action="?/blocks" {@attach enhance(keepValues)} class="grid gap-4">
       <ul class="grid gap-2 sm:grid-cols-2">
         {#each data.blocks as block (block.key)}
           <li data-block={block.key}>

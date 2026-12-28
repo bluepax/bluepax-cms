@@ -53,7 +53,7 @@
       </Card.Description>
     </Card.Header>
     <Card.Content class="grid grid-cols-1 gap-6">
-      <form method="POST" action="?/add" use:enhance class="grid gap-2">
+      <form method="POST" action="?/add" {@attach enhance()} class="grid gap-2">
         <Label for="promptText">{m.insights_geo_prompt_new()}</Label>
         <div class="flex flex-wrap gap-2">
           <Input

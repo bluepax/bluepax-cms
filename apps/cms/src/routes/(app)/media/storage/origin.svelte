@@ -36,7 +36,7 @@
           : null,
   );
 
-  // On the button: `use:enhance` submits whatever a submit listener does.
+  // On the button: `enhance` submits whatever a submit listener does.
   function confirmSwitch(event: MouseEvent) {
     const text = onR2 ? m.media_origin_confirm_local() : m.media_origin_confirm_r2();
     if (!confirm(text)) event.preventDefault();
@@ -58,13 +58,13 @@
   <Card.Content class="grid gap-3 text-sm">
     <div class="flex flex-wrap items-center gap-3">
       {#if onR2}
-        <form method="POST" action="?/originLocal" use:enhance>
+        <form method="POST" action="?/originLocal" {@attach enhance()}>
           <Button type="submit" variant="outline" onclick={confirmSwitch}>
             {m.media_origin_to_local()}
           </Button>
         </form>
       {:else}
-        <form method="POST" action="?/originR2" use:enhance>
+        <form method="POST" action="?/originR2" {@attach enhance()}>
           <Button type="submit" disabled={!!blocked} onclick={confirmSwitch}>
             {m.media_origin_to_r2()}
           </Button>

@@ -40,7 +40,7 @@
 </svelte:head>
 
 {#snippet locationFields(location: Location | undefined, invalid: (field: string) => boolean)}
-  {@const key = location?.id ?? 'new'}
+  {const key = $derived(location?.id ?? 'new')}
   <LocalizedField
     id="name-{key}"
     name="name"
@@ -179,7 +179,7 @@
 />
 
 <div class="grid max-w-3xl gap-6">
-  <form method="POST" action="?/update" use:enhance={keepValues}>
+  <form method="POST" action="?/update" {@attach enhance(keepValues)}>
     <Card.Root>
       <Card.Header><Card.Title>{title}</Card.Title></Card.Header>
       <Card.Content class="grid gap-4">
@@ -222,7 +222,7 @@
           <form
             method="POST"
             action="?/updateLocation"
-            use:enhance={keepValues}
+            {@attach enhance(keepValues)}
             class="grid gap-4 border-t p-4"
           >
             <input type="hidden" name="location" value={location.id} />
@@ -250,7 +250,12 @@
         <summary class="cursor-pointer px-4 py-3 text-sm font-medium">
           {m.settings_location_add()}
         </summary>
-        <form method="POST" action="?/addLocation" use:enhance class="grid gap-4 border-t p-4">
+        <form
+          method="POST"
+          action="?/addLocation"
+          {@attach enhance()}
+          class="grid gap-4 border-t p-4"
+        >
           {@render locationFields(undefined, failedFields(form, 'location:new'))}
           <div><Button type="submit" size="sm">{m.settings_location_add()}</Button></div>
         </form>

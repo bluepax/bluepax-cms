@@ -22,7 +22,7 @@
 </a>
 <Notice {form} reasonText={regionsReason} />
 
-<form method="POST" use:enhance={keepValues} class="max-w-3xl">
+<form method="POST" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
     <Card.Header><Card.Title>{m.regions_region_new()}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">

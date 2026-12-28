@@ -66,10 +66,12 @@
   {:else}
     <ol class="grid gap-1" data-list={id}>
       {#each value as mediaId, index (mediaId)}
-        {@const item = media[mediaId]}
+        {const item = $derived(media[mediaId])}
         <li
-          class="flex flex-wrap items-center gap-2 rounded-md border px-2 py-1 text-sm"
-          class:border-destructive={invalid}
+          class={[
+            'flex flex-wrap items-center gap-2 rounded-md border px-2 py-1 text-sm',
+            { 'border-destructive': invalid },
+          ]}
         >
           <span class="text-muted-foreground w-5 font-mono text-xs">{index + 1}</span>
           <span

@@ -33,7 +33,7 @@
 {/if}
 <Notice {form} reasonText={inquiriesReason} />
 
-<form method="POST" action="?/update" use:enhance={keepValues} class="max-w-3xl">
+<form method="POST" action="?/update" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
     <Card.Header>
       <Card.Title>{data.field.label[data.primaryLanguage] ?? data.field.key}</Card.Title>
@@ -52,7 +52,7 @@
     </Card.Content>
   </Card.Root>
 </form>
-<form method="POST" action="?/delete" use:enhance class="mt-6 grid max-w-3xl gap-2">
+<form method="POST" action="?/delete" {@attach enhance()} class="mt-6 grid max-w-3xl gap-2">
   <div>
     <Button type="submit" variant="destructive" onclick={confirmDelete}>
       {m.inquiries_field_delete()}
