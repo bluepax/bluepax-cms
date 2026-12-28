@@ -8,6 +8,7 @@ import { createFakeEngines } from './fake-engines.ts';
 import { FAKE_OAUTH_CLIENT } from './fake-google-oauth.ts';
 import { createFakeGoogle, FAKE_GA4_PROPERTY, FAKE_GA4_TIME_ZONE } from './fake-google.ts';
 import { logIn } from './login.ts';
+import { expectToast, expectToastWith } from './toast.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -166,7 +167,7 @@ test('the content panels list a problem and drop it at the next scan after the f
   await expect(page).toHaveURL(/\/pages\/[0-9a-f-]{36}/);
   const editor = new URL(page.url()).pathname;
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
 
   await page.goto('/insights?days=7');
   const audit = page.locator('[data-panel="content-audit"]');
@@ -206,7 +207,7 @@ test('the content panels list a problem and drop it at the next scan after the f
   await expect(page).toHaveURL(new RegExp(`${editor}\\?locale=en$`));
   await page.locator('textarea[name="seo.metaDescription"]').fill('A page the audit looked at.');
   await page.getByRole('button', { name: 'Publish changes' }).click();
-  await expect(page.getByText('Saved and published.')).toBeVisible();
+  await expectToastWith(page, 'Saved and published.');
 
   // Still listed until the next scan; then gone, and only that.
   await page.goto('/insights?days=7');
@@ -239,7 +240,7 @@ test('the settings of the dashboards are for admins; editors see the panels only
   await page.goto('/insights/settings');
   await page.locator('select[name=defaultCountry]').selectOption('DE');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toBeVisible();
+  await expectToast(page, 'Saved.');
   await page.reload();
   await expect(page.locator('select[name=defaultCountry]')).toHaveValue('DE');
   // Not a country: refused, the stored one stays.
@@ -292,7 +293,7 @@ test('the settings of the dashboards are for admins; editors see the panels only
   await expect(page.locator('select[name=defaultCountry]')).toHaveValue('DE');
   await page.locator('select[name=defaultCountry]').selectOption('');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toBeVisible();
+  await expectToast(page, 'Saved.');
 });
 
 let eventsToken = '';
@@ -326,9 +327,7 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
 
   // No request leaves the machine here: the files cannot be read, the shipped ranges stay.
   await page.getByRole('button', { name: 'Read address ranges now' }).click();
-  await expect(page.getByRole('status')).toContainText(
-    /Address ranges read: 0 files updated, \d+ failed/,
-  );
+  await expectToastWith(page, /Address ranges read: 0 files updated, \d+ failed/);
   await expect(row('GPTBot').locator('[data-ranges="builtin"]')).toBeVisible();
   await expect(row('GPTBot').locator('[data-ranges-error]')).toBeVisible();
 
@@ -339,7 +338,7 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
   await page.locator('input[name=blocked]').check();
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page).toHaveURL(`${E2E.cms}/seo/crawlers?saved`);
-  await expect(page.getByRole('status')).toHaveText('Crawler saved.');
+  await expectToast(page, 'Crawler saved.');
   await expect(list.locator('tbody tr')).toHaveCount(21);
   await page.goto('/seo/robots');
   await expect(page.locator('input[name=blockedAiCrawlers][value=E2EBot]')).toBeChecked();
@@ -348,7 +347,7 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
   await page.goto('/seo/crawlers/new');
   await page.locator('input[name=token]').fill('e2ebot');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('alert')).toHaveText('The list already has a crawler of this name.');
+  await expectToast(page, 'The list already has a crawler of this name.');
 
   // A 301 entry, and a token for the frontend.
   await page.goto('/seo/redirects/new');
@@ -475,7 +474,7 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
   await row('E2EBot').getByRole('link', { name: 'E2EBot' }).click();
   await page.getByRole('button', { name: 'Delete this crawler' }).click();
   await expect(page).toHaveURL(`${E2E.cms}/seo/crawlers?deleted`);
-  await expect(page.getByRole('status')).toHaveText('Crawler deleted; its counts stay.');
+  await expectToast(page, 'Crawler deleted; its counts stay.');
   await expect(list.locator('tbody tr')).toHaveCount(20);
   await page.goto('/seo/robots');
   await expect(page.locator('main pre')).not.toContainText('E2EBot');
@@ -554,7 +553,7 @@ test('Search Console: the authorization, a property, a sync and the three panels
     await key.locator('input[name=clientId]').fill('not-a-client-id');
     await key.locator('input[name=clientSecret]').fill(FAKE_OAUTH_CLIENT.secret);
     await key.getByRole('button', { name: 'Save client' }).click();
-    await expect(page.getByRole('status')).toContainText('This is not a client ID');
+    await expectToastWith(page, 'This is not a client ID');
     await expect(page.getByTestId('google-client-id')).toHaveCount(0);
     // Nothing to authorize with yet.
     expect((await post(page, '/insights/settings?/googleConnect', {})).status()).toBe(400);
@@ -573,7 +572,7 @@ test('Search Console: the authorization, a property, a sync and the three panels
     google.oauth.consent.deny = true;
     await key.getByRole('button', { name: 'Sign in with Google' }).click();
     await expect(page).toHaveURL(/[?&]google=denied/);
-    await expect(page.getByRole('status').first()).toContainText('cancelled or refused at Google');
+    await expectToastWith(page, 'cancelled or refused at Google');
     await expect(page.getByTestId('google-email')).toHaveCount(0);
     google.oauth.consent.deny = false;
     // An answer to an authorization nobody started is turned away, and nothing is exchanged.
@@ -590,9 +589,7 @@ test('Search Console: the authorization, a property, a sync and the three panels
     google.oauth.consent.email = 'search-owner@example.com';
     await key.getByRole('button', { name: 'Sign in with Google' }).click();
     await expect(page).toHaveURL(/[?&]google=connected/);
-    await expect(page.getByRole('status').first()).toContainText(
-      'The Google account is authorized',
-    );
+    await expectToastWith(page, 'The Google account is authorized');
     await expect(page.getByTestId('google-email')).toHaveText('search-owner@example.com');
     await expect(page.getByTestId('google-connected-by')).toContainText(E2E.admin.name);
     await expect(page.getByTestId('google-scopes')).toContainText('granted');
@@ -718,7 +715,7 @@ test('Search Console: the authorization, a property, a sync and the three panels
     google.state.denied = true;
     await page.goto('/insights/settings');
     await gsc.getByRole('button', { name: 'Sync now' }).click();
-    await expect(page.getByRole('status').first()).toBeVisible();
+    await expectToastWith(page, 'The sync has started');
     await synced();
     await expect(page.getByTestId('gsc-sync-error')).toContainText('Google refused');
     await page.goto('/about');
@@ -732,7 +729,7 @@ test('Search Console: the authorization, a property, a sync and the three panels
     const inspected = google.state.requests.inspect;
     await page.goto('/insights/settings');
     await gsc.getByRole('button', { name: 'Sync now' }).click();
-    await expect(page.getByRole('status').first()).toBeVisible();
+    await expectToastWith(page, 'The sync has started');
     await synced();
     await expect(page.getByTestId('gsc-sync-error')).toHaveCount(0);
     await page.goto('/about');
@@ -747,7 +744,7 @@ test('Search Console: the authorization, a property, a sync and the three panels
     google.oauth.revokeAll();
     await page.goto('/insights/settings');
     await gsc.getByRole('button', { name: 'Sync now' }).click();
-    await expect(page.getByRole('status').first()).toBeVisible();
+    await expectToastWith(page, 'The sync has started');
     await synced();
     await expect(page.getByTestId('gsc-sync-error')).toContainText('has ended or was revoked');
     await expect(page.getByTestId('google-lost')).toContainText('Authorize again');
@@ -761,7 +758,7 @@ test('Search Console: the authorization, a property, a sync and the three panels
     const refreshes = google.oauth.requests.refresh;
     await page.goto('/insights/settings');
     await gsc.getByRole('button', { name: 'Sync now' }).click();
-    await expect(page.getByRole('status').first()).toBeVisible();
+    await expectToastWith(page, 'The sync has started');
     await synced();
     await expect(page.getByTestId('gsc-sync-error')).toContainText('has ended or was revoked');
     expect(google.oauth.requests.refresh).toBe(refreshes);
@@ -839,7 +836,6 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
   const key = page.getByTestId('insights-google');
   const ga4 = page.getByTestId('insights-ga4');
   const ai = page.getByTestId('insights-ai-sources');
-  const notice = (text: string | RegExp) => page.getByRole('status').filter({ hasText: text });
   /** Reloads the settings until the latest sync has ended. */
   const synced = async () => {
     await expect(async () => {
@@ -882,10 +878,10 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     // A property the account is no user of: the test says why.
     await ga4.locator('input[name=property]').fill('999999999');
     await ga4.getByRole('button', { name: 'Save property' }).click();
-    await expect(notice('The property is saved')).toBeVisible();
+    await expectToastWith(page, 'The property is saved');
     await expect(page.getByTestId('ga4-test-state')).toContainText('Not tested yet');
     await ga4.getByRole('button', { name: 'Test connection' }).click();
-    await expect(notice('Google refused the request')).toBeVisible();
+    await expectToastWith(page, 'Google refused the request');
     await expect(page.getByTestId('ga4-test-state')).toContainText('did not pass');
     await expect(page.getByTestId('ga4-sync-state')).toHaveCount(0);
 
@@ -893,10 +889,10 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     expect(dialogs).toEqual([]);
     await ga4.locator('input[name=property]').fill(FAKE_GA4_PROPERTY);
     await ga4.getByRole('button', { name: 'Save property' }).click();
-    await expect(notice('The property is saved')).toBeVisible();
+    await expectToastWith(page, 'The property is saved');
     expect(dialogs).toHaveLength(1);
     await ga4.getByRole('button', { name: 'Test connection' }).click();
-    await expect(notice('The first sync has started')).toBeVisible();
+    await expectToastWith(page, 'The first sync has started');
     await expect(page.getByTestId('ga4-sync-state')).toContainText(FAKE_GA4_TIME_ZONE);
     await synced();
     await expect(page.getByTestId('ga4-last-success')).not.toHaveText('None yet');
@@ -962,7 +958,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     await expect(ai.getByRole('alert')).toContainText('host name');
     await ai.locator('textarea[name=aiSources]').fill('https://Assistant.Example/chat\n');
     await ai.getByRole('button', { name: 'Save sources' }).click();
-    await expect(notice('The AI referral sources are saved')).toBeVisible();
+    await expectToastWith(page, 'The AI referral sources are saved');
     await page.reload();
     await expect(ai.locator('textarea[name=aiSources]')).toHaveValue('assistant.example');
     await page.goto('/insights/geo');
@@ -988,7 +984,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     google.state.denied = true;
     await page.goto('/insights/settings');
     await ga4.getByRole('button', { name: 'Sync now' }).click();
-    await expect(notice('The sync has started')).toBeVisible();
+    await expectToastWith(page, 'The sync has started');
     await synced();
     await expect(page.getByTestId('ga4-sync-error')).toContainText('Google refused the request');
     await page.goto('/about');
@@ -1000,7 +996,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     await page.goto('/insights/settings');
     await ga4.getByRole('button', { name: 'Sync now' }).click();
     // Without this wait the next step leaves the page before the request is sent.
-    await expect(notice('The sync has started')).toBeVisible();
+    await expectToastWith(page, 'The sync has started');
     await synced();
     await expect(page.getByTestId('ga4-sync-error')).toHaveCount(0);
     await page.goto('/about');
@@ -1014,7 +1010,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     // Removing the property is confirmed; it stops the sync and keeps what was brought back.
     await page.goto('/insights/settings');
     await ga4.getByRole('button', { name: 'Remove property' }).click();
-    await expect(notice('The property is removed')).toBeVisible();
+    await expectToastWith(page, 'The property is removed');
     expect(dialogs).toHaveLength(2);
     await expect(ga4.locator('input[name=property]')).toHaveValue('');
     await expect(page.getByTestId('ga4-sync-state')).toHaveCount(0);
@@ -1030,7 +1026,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     await page.goto('/insights/settings');
     await ai.locator('textarea[name=aiSources]').fill('');
     await ai.getByRole('button', { name: 'Save sources' }).click();
-    await expect(notice('The AI referral sources are saved')).toBeVisible();
+    await expectToastWith(page, 'The AI referral sources are saved');
     await key.getByRole('button', { name: 'Remove client' }).click();
     await expect(page.getByTestId('ga4-needs-key')).toBeVisible();
     expect(google.oauth.grants.size).toBe(0);
@@ -1087,7 +1083,7 @@ test('the home shows the search, conversion and popular post cards with their pa
   await page.goto('/insights/settings');
   await page.locator('select[name=defaultCountry]').selectOption('DE');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toBeVisible();
+  await expectToast(page, 'Saved.');
   try {
     await page.goto('/insights');
     await expect(search.locator('select[name=country]')).toHaveValue('DE');
@@ -1100,7 +1096,7 @@ test('the home shows the search, conversion and popular post cards with their pa
     await page.goto('/insights/settings');
     await page.locator('select[name=defaultCountry]').selectOption('');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('status')).toBeVisible();
+    await expectToast(page, 'Saved.');
   }
 
   // Editors see the same numbers.
@@ -1128,7 +1124,6 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     dialogs.push(dialog.message());
     void dialog.accept();
   });
-  const notice = (text: string | RegExp) => page.getByRole('status').filter({ hasText: text });
   const card = page.getByTestId('insights-geo-engines');
   const monitoring = page.getByTestId('insights-geo-monitoring');
   const engine = (key: string) => card.locator(`[data-engine="${key}"]`);
@@ -1141,14 +1136,14 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     }
     await section.locator('input[name=apiKey]').fill(apiKey);
     await section.getByRole('button', { name: `Save ${name}`, exact: true }).click();
-    await expect(notice('Engine saved')).toBeVisible();
+    await expectToastWith(page, 'Engine saved');
     await section.getByRole('button', { name: `Test ${name}`, exact: true }).click();
   };
   /** Starts a run and reloads the settings until it has ended. */
   const monitor = async () => {
     await page.goto('/insights/settings');
     await monitoring.getByRole('button', { name: 'Monitor now' }).click();
-    await expect(notice('Monitoring started')).toBeVisible();
+    await expectToastWith(page, 'Monitoring started');
     await expect(async () => {
       await page.goto('/insights/settings');
       await expect(page.getByTestId('geo-running')).toHaveCount(0, { timeout: 500 });
@@ -1161,7 +1156,7 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     await page.goto('/settings');
     await page.locator('#brandTerms').fill(value);
     await page.locator('form:has(#brandTerms) button[type=submit]').click();
-    await expect(page.getByRole('status')).toBeVisible();
+    await expectToast(page, 'Saved.');
   };
 
   try {
@@ -1182,11 +1177,11 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     await expect(card.locator('[data-engine]')).toHaveCount(5);
     await expect(engine('openai').locator('[data-engine-state]')).toHaveText('Not set up');
     await setUp('openai', 'OpenAI', 'sk-bad-key-e2e-0001');
-    await expect(notice('The engine rejected the API key')).toBeVisible();
+    await expectToastWith(page, 'The engine rejected the API key');
     await expect(engine('openai').locator('[data-engine-test]')).toContainText('did not pass');
     await expect(engine('openai').locator('[data-engine-state]')).toHaveText('Not tested');
     await setUp('openai', 'OpenAI', 'sk-e2e-openai-key-A1B2');
-    await expect(notice('Test passed')).toBeVisible();
+    await expectToastWith(page, 'Test passed');
     await expect(engine('openai').locator('[data-engine-state]')).toHaveText('In use');
     await expect(engine('openai').locator('[data-engine-key]')).toHaveText('••••A1B2');
     await setUp('anthropic', 'Anthropic', 'sk-ant-e2e-key-C3D4');
@@ -1208,10 +1203,10 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     await engine('perplexity').locator('summary').click();
     await engine('perplexity').locator('input[name=search]').fill('lots');
     await engine('perplexity').getByRole('button', { name: 'Save Perplexity' }).click();
-    await expect(notice('Prices must be numbers')).toBeVisible();
+    await expectToastWith(page, 'Prices must be numbers');
     await engine('perplexity').locator('input[name=search]').fill('2');
     await engine('perplexity').getByRole('button', { name: 'Save Perplexity' }).click();
-    await expect(notice('Engine saved')).toBeVisible();
+    await expectToastWith(page, 'Engine saved');
     await expect(engine('perplexity').locator('[data-engine-state]')).toHaveText('In use');
 
     // No question, then no limit: monitoring cannot start, and says why.
@@ -1229,10 +1224,10 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     };
     const listed = (text: string) => page.getByRole('link', { name: text, exact: true });
     await add('Which pump brand is best?');
-    await expect(notice('Question added')).toBeVisible();
+    await expectToastWith(page, 'Question added');
     await expect(listed('Which pump brand is best?')).toBeVisible();
     await add('which PUMP brand is best?');
-    await expect(notice('already in the library')).toBeVisible();
+    await expectToastWith(page, 'already in the library');
     await add('Does nobody know a valve maker?');
     await expect(listed('Does nobody know a valve maker?')).toBeVisible();
     await add('A question to delete');
@@ -1244,14 +1239,14 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     await expect(page.getByTestId('results-empty')).toBeVisible();
     await page.locator('#promptText').fill('A question to delete soon');
     await page.getByRole('button', { name: 'Save question' }).click();
-    await expect(notice('Question saved')).toBeVisible();
+    await expectToastWith(page, 'Question saved');
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
     await expect(page.getByTestId('prompt-state')).toHaveText('Paused');
     await page.getByRole('button', { name: 'Resume', exact: true }).click();
     await expect(page.getByTestId('prompt-state')).toHaveText('Active');
     await page.getByRole('button', { name: 'Delete question' }).click();
     await expect(page).toHaveURL(`${E2E.cms}/insights/geo/prompts?removed=1`);
-    await expect(notice('Question deleted')).toBeVisible();
+    await expectToastWith(page, 'Question deleted');
     await expect(page.getByTestId('prompts').locator('tbody tr')).toHaveCount(2);
 
     // The limit, the frequency and the competitor terms; the brand term is the site's.
@@ -1263,10 +1258,10 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     await monitoring.locator('select[name=frequency]').selectOption('biweekly');
     await monitoring.locator('input[name=monthlyLimit]').fill('5');
     await monitoring.getByRole('button', { name: 'Save frequency and limit' }).click();
-    await expect(notice('Frequency and limit saved')).toBeVisible();
+    await expectToastWith(page, 'Frequency and limit saved');
     await monitoring.locator('textarea[name=competitors]').fill('Rivalco\nNobody Inc\n');
     await monitoring.getByRole('button', { name: 'Save competitor terms' }).click();
-    await expect(notice('Competitor terms saved')).toBeVisible();
+    await expectToastWith(page, 'Competitor terms saved');
     await expect(page.getByTestId('geo-problem')).toHaveCount(0);
     await expect(page.getByTestId('geo-month-cost')).toHaveText('US$0.00 of US$5.00 this month.');
     await brandTerms(BRAND);
@@ -1378,7 +1373,7 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     await page.goto('/insights/settings');
     await monitoring.locator('input[name=monthlyLimit]').fill('0.1');
     await monitoring.getByRole('button', { name: 'Save frequency and limit' }).click();
-    await expect(notice('Frequency and limit saved')).toBeVisible();
+    await expectToastWith(page, 'Frequency and limit saved');
     const before = engines.state.asked.length;
     await monitor();
     await expect(page.getByTestId('geo-latest-run')).toHaveAttribute('data-status', 'stopped');
@@ -1402,10 +1397,10 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     await expect(panel.getByRole('link', { name: /settings/i })).toHaveCount(0);
     await panel.getByRole('link', { name: 'Manage the question library' }).click();
     await add('Asked by an editor?');
-    await expect(notice('Question added')).toBeVisible();
+    await expectToastWith(page, 'Question added');
     await page.getByRole('link', { name: 'Asked by an editor?' }).click();
     await page.getByRole('button', { name: 'Delete question' }).click();
-    await expect(notice('Question deleted')).toBeVisible();
+    await expectToastWith(page, 'Question deleted');
     for (const action of [
       'geoEngineSave',
       'geoEngineTest',
@@ -1428,15 +1423,15 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     await page.goto('/insights/settings');
     for (const name of ['OpenAI', 'Anthropic', 'Perplexity', 'DeepSeek']) {
       await card.getByRole('button', { name: `Remove ${name}`, exact: true }).click();
-      await expect(notice('Engine removed')).toBeVisible();
+      await expectToastWith(page, 'Engine removed');
     }
     await expect(card.locator('[data-engine-state]')).toHaveText(Array(5).fill('Not set up'));
     await monitoring.locator('input[name=monthlyLimit]').fill('');
     await monitoring.getByRole('button', { name: 'Save frequency and limit' }).click();
-    await expect(notice('Frequency and limit saved')).toBeVisible();
+    await expectToastWith(page, 'Frequency and limit saved');
     await monitoring.locator('textarea[name=competitors]').fill('');
     await monitoring.getByRole('button', { name: 'Save competitor terms' }).click();
-    await expect(notice('Competitor terms saved')).toBeVisible();
+    await expectToastWith(page, 'Competitor terms saved');
     await brandTerms('');
     await page.goto('/about');
     await expect(sources).toContainText('No data source is configured yet');
@@ -1458,7 +1453,7 @@ test('switching insights off removes the dashboards for everyone, and on brings 
   const row = page.locator('li[data-module="insights"]');
   await expect(row.getByText('On', { exact: true })).toBeVisible();
   await row.getByRole('button', { name: 'Switch off Insights' }).click();
-  await expect(page.getByRole('status')).toHaveText('The module is off. Its data is kept.');
+  await expectToast(page, 'The module is off. Its data is kept.');
   try {
     await expect(page.locator('aside nav a[href="/insights"]')).toHaveCount(0);
     // The home loses the dashboards' cards and keeps the others (docs/adr/0061).
@@ -1516,7 +1511,7 @@ test('switching insights off removes the dashboards for everyone, and on brings 
   } finally {
     await page.goto('/settings/modules');
     await row.getByRole('button', { name: 'Switch on Insights' }).click();
-    await expect(page.getByRole('status')).toHaveText('The module is on.');
+    await expectToast(page, 'The module is on.');
   }
   expect(
     await (

@@ -7,6 +7,7 @@ import { createInquiryClient, type InquiryRequest } from '../packages/cms-client
 import { siteSchema } from '../packages/cms-client/src/contract.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
+import { expectToast, expectToastWith } from './toast.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -62,7 +63,7 @@ test('the admin defines business types and a custom field', async ({ page }) => 
     await page.locator('input[name="typeLabel.en"]').nth(index).fill(name!);
   }
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
 
   await page.goto('/inquiries/fields');
   await page.getByRole('link', { name: 'New field' }).click();
@@ -77,7 +78,7 @@ test('the admin defines business types and a custom field', async ({ page }) => 
   await page.getByLabel('Required').check();
   await page.getByLabel('Spare parts').check();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Field created.');
+  await expectToast(page, 'Field created.');
   await expect(page.locator('#key')).toBeDisabled();
 
   const given = (await form(page))!;
@@ -136,19 +137,19 @@ test('a visitor’s inquiry arrives and an editor handles it', async ({ page }) 
   await page.locator('#status').selectOption('in_progress');
   await page.locator('#assigneeId').selectOption({ label: E2E.admin.name });
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   await other.locator('#status').selectOption('done');
   await other.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(other.getByRole('status')).toContainText('someone else changed this');
+  await expectToastWith(other, 'someone else changed this');
   // It shows what the other one chose, and what is chosen after that is saved.
   await expect(other.locator('#status')).toHaveValue('in_progress');
   await expect(other.locator('#assigneeId').locator('option:checked')).toHaveText(E2E.admin.name);
   await other.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(other.getByRole('status')).toHaveText('Saved.');
+  await expectToast(other, 'Saved.');
   await other.close();
   await page.locator('#note').fill('Sent a quotation.');
   await page.getByRole('button', { name: 'Add note' }).click();
-  await expect(page.getByRole('status')).toHaveText('Note added.');
+  await expectToast(page, 'Note added.');
   await expect(page.getByText('Sent a quotation.')).toBeVisible();
   await expect(page.locator('#note')).toHaveValue('');
   await page.reload();
@@ -191,22 +192,22 @@ test('what inquiries use stays until they are gone', async ({ page }) => {
   page.on('dialog', (dialog) => dialog.accept());
   await page.goto('/inquiries/fields/size');
   await page.getByRole('button', { name: 'Delete field' }).click();
-  await expect(page.getByRole('status')).toContainText('cannot be deleted');
+  await expectToastWith(page, 'cannot be deleted');
   await page.getByLabel('In the form').uncheck();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   expect((await form(page))!.fields.some((f) => f.name === 'fields.size')).toBe(false);
 
   await page.goto(detailUrl);
   await expect(page.getByText('small one')).toBeVisible();
   await expect(page.getByText(visitor.ip)).toBeVisible();
   await page.getByRole('button', { name: 'Delete inquiry' }).click();
-  await expect(page.getByRole('status')).toHaveText('Inquiry deleted.');
+  await expectToast(page, 'Inquiry deleted.');
   expect((await page.goto(detailUrl))?.status()).toBe(404);
 
   await page.goto('/inquiries/fields/size');
   await page.getByRole('button', { name: 'Delete field' }).click();
-  await expect(page.getByRole('status')).toHaveText('Field deleted.');
+  await expectToast(page, 'Field deleted.');
 });
 
 test('a replaced key stops at once, and so does everything while the module is off', async ({

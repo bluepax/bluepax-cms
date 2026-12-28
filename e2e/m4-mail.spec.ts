@@ -7,6 +7,7 @@ import { totpCode } from '../apps/cms/src/lib/server/security/totp.ts';
 import { createPool } from '../packages/db/src/index.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
+import { expectToast, expectToastWith } from './toast.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -85,28 +86,29 @@ test('the admin sets up SMTP and sends test mails', async ({ page }) => {
   await page.locator('#password').fill('a wrong password');
   await page.locator('#fromAddress').fill('cms@e2e.example.com');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
 
   // Saved first, tested later: the mail server refuses the password, and the page says so.
   await expect(page.locator('#to')).toHaveValue(E2E.admin.email);
   await page.locator('#to').fill('inbox@e2e.example.com');
   await page.getByRole('button', { name: 'Send test mail' }).click();
-  await expect(page.getByRole('status')).toContainText('Logging in to the mail server failed');
-  await expect(page.getByRole('status')).toContainText('535 5.7.8 bad login');
+  await expectToastWith(page, 'Logging in to the mail server failed');
+  // What the server itself said stays on the page.
+  await expect(page.locator('#result-details')).toContainText('535 5.7.8 bad login');
   await expect(log(page)).toHaveCount(1);
   expect(smtp.mails).toHaveLength(0);
 
   // Corrected and saved once more; the password is not shown again.
   await page.locator('#password').fill(SMTP_LOGIN.password);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   await expect(page.locator('#password')).toHaveValue('');
   // The address of the last try is still there. What is typed above but not saved is neither used
   // for the test nor lost by it.
   await expect(page.locator('#to')).toHaveValue('inbox@e2e.example.com');
   await page.locator('#host').fill('unsaved.example.com');
   await page.getByRole('button', { name: 'Send test mail' }).click();
-  await expect(page.getByRole('status')).toContainText('The mail server accepted the test mail.');
+  await expectToastWith(page, 'The mail server accepted the test mail.');
   await expect(page.locator('#to')).toHaveValue('inbox@e2e.example.com');
   await expect(page.locator('#host')).toHaveValue('unsaved.example.com');
   expect(smtp.mails).toMatchObject([
@@ -212,17 +214,19 @@ test('the log has pages, and all failed mails are sent again at once', async ({ 
     const button = page.getByRole('button', { name: 'Send all failed again' });
     page.once('dialog', (dialog) => dialog.accept());
     await button.click();
-    const result = page.locator('main').getByRole('status');
-    await expect(result).toContainText('Mails to be sent again: 3.');
     // The notice of the test before was sent again, and the test mail is none to repeat.
-    await expect(result).toContainText('they were sent again before: 1.');
-    await expect(result).toContainText('test mails are not sent again: 1.');
+    await expectToastWith(
+      page,
+      'Mails to be sent again: 3.',
+      'they were sent again before: 1.',
+      'test mails are not sent again: 1.',
+    );
     for (const name of ['again1', 'again2', 'again3']) {
       await mailTo(`${name}@e2e.example.com`, 'Your password was changed', 1);
     }
     page.once('dialog', (dialog) => dialog.accept());
     await button.click();
-    await expect(result).toContainText('There is nothing to send again.');
+    await expectToastWith(page, 'There is nothing to send again.');
     expect(smtp.mails.filter((mail) => mail.to[0]!.startsWith('again'))).toHaveLength(3);
   } finally {
     await query(`delete from notification_log where recipient ~ '^(old|again)[0-9]+@'`);

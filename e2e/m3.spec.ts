@@ -18,6 +18,7 @@ import {
 } from '../packages/storage/src/testing.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
+import { expectToast } from './toast.ts';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -51,17 +52,13 @@ test('the admin connects R2 and tests the connection', async ({ page }) => {
   await page.getByLabel('Bucket', { exact: true }).fill(bucket.name);
   await page.getByLabel('Public domain').fill(bucket.publicBaseUrl);
   await save.click();
-  await expect(page.getByRole('status')).toHaveText(
-    'Some fields are not valid. Please check the highlighted inputs.',
-  );
+  await expectToast(page, 'Some fields are not valid. Please check the highlighted inputs.');
   await expect(page.getByLabel('Account ID')).toHaveAttribute('aria-invalid', 'true');
   await expect(state).toHaveText('Not connected');
 
   await page.getByLabel('Account ID').fill(ACCOUNT_ID);
   await save.click();
-  await expect(page.getByRole('status')).toHaveText(
-    'R2 settings saved. Please test the connection.',
-  );
+  await expectToast(page, 'R2 settings saved. Please test the connection.');
   await expect(state).toHaveText('Saved, not tested');
   // The Secret is never shown again.
   await expect(page.getByLabel('Secret Access Key')).toHaveValue('');
@@ -151,13 +148,12 @@ test('the admin mirrors the media to R2', async ({ page }) => {
   await page.goto('/media/storage');
   const state = page.getByTestId('mirror-state');
   const mode = page.getByTestId('storage-mode');
-  const notice = page.getByRole('status');
   await expect(state).toHaveText('Off');
   await expect(mode).toHaveText('Local only');
   const days = Number(await page.getByLabel('Cache lifetime (days)').inputValue());
 
   await page.getByRole('button', { name: 'Enable mirroring' }).click();
-  await expect(notice).toHaveText('Mirroring is on; files are copied to R2 in the background.');
+  await expectToast(page, 'Mirroring is on; files are copied to R2 in the background.');
   await expect(state).toHaveText('On');
   await expect(mode).toHaveText('Local + R2 mirror');
   // The bucket is fixed while mirroring, and the settings stay.
@@ -233,7 +229,7 @@ test('the admin mirrors the media to R2', async ({ page }) => {
   await expect(page.getByText(/The R2 settings changed and have not passed a test/)).toBeVisible();
   await page.getByLabel('Cache lifetime (days)').fill('30');
   await page.locator('form[action="?/save"]').getByRole('button', { name: 'Save' }).click();
-  await expect(notice).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
   await page.waitForTimeout(3_000);
   expect((await fromBucket(key)).headers.get('cache-control')).toBe(cacheControl(days));
   await page.getByRole('button', { name: 'Test connection' }).click();
@@ -245,7 +241,7 @@ test('the admin mirrors the media to R2', async ({ page }) => {
   expect((await fromBucket(key)).headers.get('content-disposition')).toBe('attachment');
   await page.getByLabel('Cache lifetime (days)').fill(String(days));
   await page.locator('form[action="?/save"]').getByRole('button', { name: 'Save' }).click();
-  await expect(notice).toHaveText('Saved.');
+  await expectToast(page, 'Saved.');
 
   // A photo: its derived files follow once the worker made them, and deleting it deletes them
   // all on R2.
@@ -283,7 +279,7 @@ test('the admin mirrors the media to R2', async ({ page }) => {
   // Switching off keeps the files on R2; the settings may go again.
   await page.goto('/media/storage');
   await page.getByRole('button', { name: 'Disable mirroring' }).click();
-  await expect(notice).toHaveText('Mirroring is off. The files on R2 stay as they are.');
+  await expectToast(page, 'Mirroring is off. The files on R2 stay as they are.');
   await expect(state).toHaveText('Off');
   await expect(mode).toHaveText('Local only');
   expect(await onR2(key)).toEqual([key]);
@@ -375,7 +371,6 @@ test('the admin switches the media origin to R2 and verifies both sides', async 
 
   await page.goto('/media/storage');
   const origin = page.getByTestId('origin-state');
-  const notice = page.getByRole('status');
   const toR2 = page.getByRole('button', { name: 'Switch to R2' });
   await expect(origin).toHaveText('This server');
   await expect(toR2).toBeDisabled();
@@ -410,7 +405,7 @@ test('the admin switches the media origin to R2 and verifies both sides', async 
   // Switching sends the webhook; the public domain is fixed now.
   const before = await originChanges();
   await toR2.click();
-  await expect(notice).toHaveText('Media URLs now point at R2.');
+  await expectToast(page, 'Media URLs now point at R2.');
   await expect(origin).toHaveText('R2');
   await expect(page.getByLabel('Public domain')).toHaveAttribute('readonly', '');
   await expect(
@@ -451,7 +446,8 @@ test('the admin switches the media origin to R2 and verifies both sides', async 
   expect((await page.request.get(`/uploads/${icon.key}`)).status()).toBe(404);
   await page.goto('/media/storage');
   await page.getByRole('button', { name: 'Start full verification' }).click();
-  await expect(notice).toHaveText(
+  await expectToast(
+    page,
     'The full verification is queued; its progress shows under Storage status.',
   );
   // The page follows the run without a reload.
@@ -467,7 +463,7 @@ test('the admin switches the media origin to R2 and verifies both sides', async 
 
   // Back to this server, then to R2 again, and disabling the mirror switches back too.
   await page.getByRole('button', { name: 'Switch back to this server' }).click();
-  await expect(notice).toHaveText('Media URLs now point at this server.');
+  await expectToast(page, 'Media URLs now point at this server.');
   await expect(origin).toHaveText('This server');
   await brand(photo.id);
   current = await site();
@@ -476,7 +472,7 @@ test('the admin switches the media origin to R2 and verifies both sides', async 
   await toR2.click();
   await expect(origin).toHaveText('R2');
   await page.getByRole('button', { name: 'Disable mirroring' }).click();
-  await expect(notice).toHaveText('Mirroring is off. The files on R2 stay as they are.');
+  await expectToast(page, 'Mirroring is off. The files on R2 stay as they are.');
   await expect(origin).toHaveText('This server');
   await expect(page.getByLabel('Public domain')).not.toHaveAttribute('readonly', '');
   expect((await site()).mediaOrigin).toMatchObject({ driver: 'local' });
@@ -534,13 +530,13 @@ test('the admin checks where the frontend takes its media from', async ({ page }
   const photo = await uploadMedia(page, 'e2e-check.png', 'image/png', png(40, 30, [200, 60, 60]));
 
   const card = page.getByTestId('origin-check');
-  const notice = page.getByRole('status');
   const count = (name: string) => card.getByTestId(`check-count-${name}`);
   const start = async (urls = '') => {
     await page.goto('/media/storage');
     await page.getByLabel('Pages to check (optional)').fill(urls);
     await card.getByRole('button', { name: 'Start check' }).click();
-    await expect(notice).toHaveText(
+    await expectToast(
+      page,
       'The origin check is queued; its result shows under Frontend origin check.',
     );
     // The page follows the check without a reload.
@@ -721,7 +717,7 @@ test('the admin removes the R2 settings', async ({ page }) => {
   await logIn(page, E2E.admin);
   await page.goto('/media/storage');
   await page.getByRole('button', { name: 'Remove R2 settings' }).click();
-  await expect(page.getByRole('status')).toHaveText('R2 settings removed.');
+  await expectToast(page, 'R2 settings removed.');
   await expect(page.getByTestId('r2-state')).toHaveText('Not connected');
   await expect(page.getByLabel('Account ID')).toHaveValue('');
 });
@@ -834,15 +830,13 @@ test('the admin copies the daily backups to a private bucket, encrypted', async 
     await card.getByLabel('Secret Access Key').fill(s3!.secretAccessKey);
     await card.getByLabel('Bucket', { exact: true }).fill(offsite.name);
     await card.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByRole('status')).toHaveText('Saved. Test the connection.');
+    await expectToast(page, 'Saved. Test the connection.');
     await expect(state).toHaveText('Off');
     await expect(card.getByLabel('Secret Access Key')).toHaveValue('');
     await expect(card.getByRole('button', { name: 'Switch on off-site backup' })).toBeDisabled();
 
     await card.getByRole('button', { name: 'Test connection' }).click();
-    await expect(page.getByRole('status')).toHaveText(
-      'Test finished; see the steps under Off-site backup.',
-    );
+    await expectToast(page, 'Test finished; see the steps under Off-site backup.');
     const steps = page.getByTestId('offsite-steps').getByRole('listitem');
     await expect(steps).toContainText([
       'Write a test file · Passed',
@@ -853,9 +847,7 @@ test('the admin copies the daily backups to a private bucket, encrypted', async 
     expect(await copies()).toEqual([]);
 
     await card.getByRole('button', { name: 'Switch on off-site backup' }).click();
-    await expect(page.getByRole('status')).toHaveText(
-      'The off-site backup is on; the first sync is queued.',
-    );
+    await expectToast(page, 'The off-site backup is on; the first sync is queued.');
     await expect(state).toHaveText('On');
 
     // The worker copies the daily backups only, each as the backup + 44 bytes, under the key whose
@@ -888,9 +880,7 @@ test('the admin copies the daily backups to a private bucket, encrypted', async 
 
     // "立即同步" queues one more; nothing new to copy.
     await card.getByRole('button', { name: 'Sync now' }).click();
-    await expect(page.getByRole('status')).toHaveText(
-      'Sync queued for the worker; click Refresh later to see the result.',
-    );
+    await expectToast(page, 'Sync queued for the worker; click Refresh later to see the result.');
 
     // "关于" reports the newest copy.
     await page.goto('/about');
@@ -902,7 +892,7 @@ test('the admin copies the daily backups to a private bucket, encrypted', async 
     // The switch of the daily backup: off stops the daily backup and the sync.
     await page.goto('/settings/backups');
     await clickAndConfirm(page, page.getByRole('button', { name: 'Switch off daily backups' }));
-    await expect(page.getByRole('status')).toHaveText('Daily backups are switched off.');
+    await expectToast(page, 'Daily backups are switched off.');
     await expect(page.getByTestId('backups-switched-off')).toBeVisible();
     await expect(page.getByText('Switched off', { exact: true })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Sync now' })).toBeDisabled();
@@ -920,9 +910,7 @@ test('the admin copies the daily backups to a private bucket, encrypted', async 
 
     await page.goto('/settings/backups');
     await page.getByRole('button', { name: 'Switch on daily backups' }).click();
-    await expect(page.getByRole('status')).toHaveText(
-      'Daily backups are switched on; the schedule is back within a minute.',
-    );
+    await expectToast(page, 'Daily backups are switched on; the schedule is back within a minute.');
     await expect(page.getByTestId('backups-switched-off')).toHaveCount(0);
 
     // Editors can do none of it.
@@ -950,11 +938,9 @@ test('the admin copies the daily backups to a private bucket, encrypted', async 
     await page.goto('/settings/backups');
     await expect(card.getByRole('button', { name: 'Remove settings' })).toHaveCount(0);
     await clickAndConfirm(page, card.getByRole('button', { name: 'Switch off off-site backup' }));
-    await expect(page.getByRole('status')).toHaveText(
-      'The off-site backup is off; backups in R2 are kept.',
-    );
+    await expectToast(page, 'The off-site backup is off; backups in R2 are kept.');
     await card.getByRole('button', { name: 'Remove settings' }).click();
-    await expect(page.getByRole('status')).toHaveText('Off-site backup settings removed.');
+    await expectToast(page, 'Off-site backup settings removed.');
     await expect(state).toHaveText('Not set up');
     expect(await copies()).toHaveLength(dailies.length);
   } finally {
