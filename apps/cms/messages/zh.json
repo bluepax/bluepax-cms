@@ -330,7 +330,7 @@
   "settings_lines_url_hint": "每行一个 http(s) 地址。",
   "settings_site_title": "站点信息",
   "settings_type": "站点类型",
-  "settings_type_hint": "修改类型不会开关模块，也不会删除数据。",
+  "settings_type_hint": "只影响首页卡片的顺序，以及提供给前台的站点类型。不会开关模块（在“模块”页开关），也不会改动可用区块、发布者和已有内容。",
   "settings_timezone": "前台显示时区",
   "settings_timezone_hint": "前台显示日期与时间所用的时区；数据一律按 UTC 存储。",
   "settings_brand_terms": "品牌词",

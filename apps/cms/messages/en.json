@@ -330,7 +330,7 @@
   "settings_lines_url_hint": "One http(s) address per line.",
   "settings_site_title": "Site",
   "settings_type": "Site type",
-  "settings_type_hint": "Changing the type does not switch modules on or off and deletes nothing.",
+  "settings_type_hint": "Only sets the order of the cards on Home and the site type given to the frontend. Modules (switched on the Modules page), available blocks, the publisher and existing content stay as they are.",
   "settings_timezone": "Display time zone",
   "settings_timezone_hint": "Time zone the frontend shows dates in; data is always stored in UTC.",
   "settings_brand_terms": "Brand terms",
