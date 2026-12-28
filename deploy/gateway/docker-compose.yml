@@ -1,0 +1,34 @@
+# Caddy as the gateway in front of BluePax CMS, see deploy/README.md ("Quick start"). Lives in a
+# folder of its own, next to conf/Caddyfile: one gateway serves every site on the server.
+#   docker network create caddy-gateway    # once per server, shared with the CMS
+#   docker compose up -d
+# After a change to conf/Caddyfile:
+#   docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+name: caddy-gateway
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - 80:80
+      - 443:443
+      - 443:443/udp
+    volumes:
+      # The folder, not the file: an editor that replaces the file would leave the container with
+      # the old one.
+      - ./conf:/etc/caddy:ro
+      # Certificates. Keep this volume: Let's Encrypt limits how often it issues them again.
+      - data:/data
+      - config:/config
+    networks:
+      - gateway
+
+networks:
+  gateway:
+    name: caddy-gateway
+    external: true
+
+volumes:
+  data:
+  config:

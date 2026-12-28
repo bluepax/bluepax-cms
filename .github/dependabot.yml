@@ -43,11 +43,12 @@ updates:
       - dependency-name: node
         update-types: [version-update:semver-major]
 
-  # PostgreSQL in the compose files (production quick start and development database) and the
+  # PostgreSQL in the compose files (production quick start and development database), Caddy and the
   # S3 emulator of the development compose file (the CI jobs pin the same tag by hand).
   - package-ecosystem: docker-compose
     directories:
       - /deploy
+      - /deploy/gateway
       - /deploy/dev
     schedule:
       interval: weekly
@@ -59,4 +60,6 @@ updates:
       include: scope
     ignore:
       - dependency-name: postgres
+        update-types: [version-update:semver-major]
+      - dependency-name: caddy
         update-types: [version-update:semver-major]
