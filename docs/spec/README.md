@@ -638,7 +638,7 @@ bluepax-cms/
 
 **发布流程**（所有者执行）
 
-1. 所有者在 dev 上直接提交 `chore(release): vX.Y.Z[-beta.N]`（不开 PR），只包含 git-cliff 生成的 `CHANGELOG.md` 更新；beta 的 N 就是这次提交后的 build 号（当前 build 号 + 1）。push 后等 dev 的 CI 全部通过再进入下一步；main 上不修改任何文件。
+1. 所有者在 dev 上直接提交 `chore(release): vX.Y.Z[-beta.N]`（不开 PR），只包含 git-cliff 生成的 `CHANGELOG.md` 更新；beta 的 N 就是这次提交后的 build 号（当前 build 号 + 1）。push 后等 dev 的 CI 全部通过再进入下一步（这次推送只改了文档时没有 CI，见保护规则）；main 上不修改任何文件。
 2. 在 main 上执行 `git merge --no-ff --no-commit dev`，检查无误后提交，提交信息为：
 
 ```
@@ -662,7 +662,7 @@ Fix ... #121
 **保护规则**
 
 - main 与 dev 开启分支保护：禁止 force push 与删除，禁止改写历史（不使用 `reset`、不对共享分支 rebase）。
-- dev：用仓库规则集保护，其他人只能经 PR 合入（CI 通过、分支已包含最新 dev）；所有者列为绕过者，可直接 push（含热修复的本地合并）。直接 push 没有 CI 预检，push 前由本地 pre-push 钩子跑 lint、类型检查、单元测试与生产构建（只在生产构建中出现的问题，如样式或依赖解析，在本地拦住）；push 后 CI 照常运行，未通过的提交不得发布。单人维护期间必需批准数设为 0（GitHub 不允许批准自己的 PR），有协作者后改为 1 并要求 CODEOWNERS 审核。main：只有所有者可推送。
+- dev：用仓库规则集保护，其他人只能经 PR 合入（CI 通过、分支已包含最新 dev）；所有者列为绕过者，可直接 push（含热修复的本地合并）。直接 push 没有 CI 预检，push 前由本地 pre-push 钩子跑 lint、类型检查、单元测试与生产构建（只在生产构建中出现的问题，如样式或依赖解析，在本地拦住）；push 后 CI 照常运行，未通过的提交不得发布；一次推送只改了文档（Markdown 文件与 docs 目录）时不运行 CI 与 CodeQL，由 pre-push 钩子把关，标签触发的发布流程仍跑全部检查。单人维护期间必需批准数设为 0（GitHub 不允许批准自己的 PR），有协作者后改为 1 并要求 CODEOWNERS 审核。main：只有所有者可推送。
 - push 前先 pull；只对自己负责的部分 push 和发起 PR。
 
 **相对原版的调整**
