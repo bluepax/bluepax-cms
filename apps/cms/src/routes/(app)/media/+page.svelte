@@ -350,8 +350,9 @@
           <div class="p-2 text-xs">
             <p class="truncate font-medium group-hover:underline" title={item.name}>{item.name}</p>
             <p class="text-muted-foreground">
-              {formatBytes(item.size)}{#if item.width && item.height}
-                · {item.width}×{item.height}{/if}
+              {formatBytes(item.size)}{item.width && item.height
+                ? ` · ${item.width}×${item.height}`
+                : ''}
             </p>
           </div>
         </a>
