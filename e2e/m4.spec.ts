@@ -13,6 +13,7 @@ import {
   regionListSchema,
   siteSchema,
 } from '../packages/cms-client/src/contract.ts';
+import { acceptConfirms, answerConfirm } from './confirm.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
 import { expectToast, expectToastWith } from './toast.ts';
@@ -394,7 +395,7 @@ test('the admin enters regions and offices, and the example frontend shows the s
   page,
 }) => {
   test.setTimeout(90_000);
-  page.on('dialog', (dialog) => dialog.accept());
+  await acceptConfirms(page);
   await logIn(page, E2E.admin);
 
   // Off in a blog: no menu, no page, no endpoint.
@@ -871,7 +872,7 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
   await page.getByRole('button', { name: 'Create' }).click();
   await expect(page).toHaveURL(/\/catalog\/[0-9a-f-]{36}\?locale=en$/);
   itemUrl = new URL(page.url()).pathname;
-  const bar = page.locator('form[action^="?/save"] .bg-card').first();
+  const bar = page.locator('.action-bar');
   await expect(bar.getByText('Draft', { exact: true })).toBeVisible();
 
   // The specs of its category, its brand and its other fields.
@@ -947,16 +948,16 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
   );
   await expect(page.getByText('Flow: 12.5 m³/h')).toBeVisible();
   await expect(page.getByText('Material: Steel')).toBeVisible();
-  page.once('dialog', (dialog) => dialog.dismiss());
   await page.getByRole('button', { name: 'Load into working copy' }).click();
+  await answerConfirm(page, false);
   await expect(page).toHaveURL(/\/revisions\//);
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Load into working copy' }).click();
+  await answerConfirm(page);
   await expectToastWith(page, 'The version was loaded into the working copy.');
   await expect(page.locator('input[name=name]')).toHaveValue('Pump A100');
   await expect(page.locator('#item-model')).toHaveValue('A100');
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Discard changes' }).click();
+  await answerConfirm(page);
   await expectToastWith(page, 'Changes discarded');
   await expect(page.locator('input[name=name]')).toHaveValue('Pump A100 Pro');
   await expect(page.locator('#item-model')).toHaveValue('A100-PRO');
@@ -984,24 +985,20 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
   await expect(bar.getByText('Draft', { exact: true })).toBeVisible();
   await expect(page.locator('[data-category-language]')).toHaveCount(0);
   await page.locator('[data-spec=flow] input').fill('14');
-  let asked = '';
-  page.once('dialog', (dialog) => {
-    asked = dialog.message();
-    void dialog.dismiss();
-  });
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect.poll(() => asked).toContain('will go live in en too');
+  const asked = await answerConfirm(page, false);
+  expect(asked).toContain('will go live in en too');
   await page.reload();
   await expect(bar.getByText('Draft', { exact: true })).toBeVisible();
   await expect(page.locator('[data-spec=flow] input')).toHaveValue('12.5');
   await page.locator('[data-spec=flow] input').fill('14');
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await answerConfirm(page);
   await expectToast(page, 'Saved and published.');
   // The live Chinese version needs the category's for its address, so that one stays.
   await page.goto(`${pumpsUrl}?locale=zh-CN`);
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete the zh-CN version' }).click();
+  await answerConfirm(page);
   await expectToastWith(
     page,
     'Published items in this language need this language version of the category',
@@ -1032,12 +1029,12 @@ test('an editor writes, publishes, revises, copies and deletes a catalog item', 
 
   // Deleting asks first: cancelled, nothing happens; confirmed, the copy is gone.
   await page.goto(`${copyUrl}?locale=en`);
-  page.once('dialog', (dialog) => dialog.dismiss());
   await page.getByRole('button', { name: 'Delete item' }).click();
+  await answerConfirm(page, false);
   await expect(page).toHaveURL(new RegExp(`${copyUrl}\\?locale=en$`));
   expect((await page.goto(`${copyUrl}?locale=en`))?.status()).toBe(200);
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete item' }).click();
+  await answerConfirm(page);
   await expectToast(page, 'The item was deleted.');
   expect((await page.goto(`${copyUrl}?locale=en`))?.status()).toBe(404);
   expect((await page.goto(`${itemUrl}?locale=en`))?.status()).toBe(200);
@@ -1050,8 +1047,8 @@ test('definitions in use stay, the brand switch hides the field, and switching t
 
   // A brand that items use cannot be deleted.
   await page.goto(brandUrl);
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete brand' }).click();
+  await answerConfirm(page);
   await expect(page.getByText('Items still use it, so it cannot be deleted.')).toBeVisible();
 
   // The brand dictionary off: items have no brand field; on again: the brand is still chosen.
@@ -1463,8 +1460,8 @@ test('an item that is offline and a type that is disabled keep their old address
   // Offline while the category gets another slug: published again, the address from before
   // leads to the new one (docs/adr/0041).
   await page.goto(`${secondUrl}?locale=en`);
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Take offline' }).click();
+  await answerConfirm(page);
   await expectToast(page, 'Saved and taken offline.');
   expect(await resolved(page, '/en/goods/water-pumps/pump-b200-mk2')).toBe('404');
   await saveSlug('sea-pumps');
@@ -2075,8 +2072,8 @@ test('menus link to the catalog, and what is in use cannot be deleted', async ({
     /^Description of a catalog item \(en\): Pump B200/,
     'Header menu: Top pump',
   ]);
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete item' }).click();
+  await answerConfirm(page);
   await expectToastWith(page, 'It is still used in 4 place(s) and cannot be deleted.');
   expect((await page.goto(`${itemUrl}?locale=en`))?.status()).toBe(200);
 
@@ -2086,8 +2083,8 @@ test('menus link to the catalog, and what is in use cannot be deleted', async ({
     pageSchema
       .parse(await (await fromApi(page, '/pages/catalog-home')).json())
       .blocks[2]!.items!.map((i) => i.slug);
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Take offline' }).click();
+  await answerConfirm(page);
   await expectToastWith(page, 'Saved and taken offline.');
   expect(await listed()).toEqual(['pump-b200-mk2']);
   expect(
@@ -2103,8 +2100,8 @@ test('menus link to the catalog, and what is in use cannot be deleted', async ({
   await page.goto('/catalog/categories');
   await page.getByRole('link', { name: 'Valves', exact: true }).click();
   await expect(uses.getByRole('listitem')).toHaveText(['Header menu: Valve shop']);
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete category' }).click();
+  await answerConfirm(page);
   await expectToastWith(page, 'It is still used in 1 place(s) and cannot be deleted.');
   // Without the menu item it goes.
   await page.goto('/settings/navigation');
@@ -2112,14 +2109,14 @@ test('menus link to the catalog, and what is in use cannot be deleted', async ({
     has: page.locator('summary', { hasText: 'Valve shop' }),
   });
   await valveShop.locator('> summary').click();
-  page.once('dialog', (dialog) => dialog.accept());
   await valveShop.getByRole('button', { name: 'Remove' }).click();
+  await answerConfirm(page);
   await expect(page.locator('summary', { hasText: 'Valve shop' })).toHaveCount(0);
   await page.goto('/catalog/categories');
   await page.getByRole('link', { name: 'Valves', exact: true }).click();
   await expect(uses).toHaveCount(0);
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Delete category' }).click();
+  await answerConfirm(page);
   await expectToast(page, 'The category was deleted.');
 
   // The type: a selector bar and a category entry of the page, and the menu.

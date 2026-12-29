@@ -21,7 +21,7 @@
       return page;
     }
   };
-  const th = 'py-1.5 pr-3 font-normal whitespace-nowrap';
+  const th = 'py-1.5 pr-3 text-xs font-medium whitespace-nowrap';
   const td = 'py-1.5 pr-3 text-right tabular-nums';
 </script>
 
@@ -51,7 +51,7 @@
         listed: String(report.listed.length),
       })}
     </p>
-    <div class="overflow-x-auto">
+    <div class="relative overflow-x-auto">
       <table class="w-full text-left text-sm">
         <thead>
           <tr class="text-muted-foreground border-b">
@@ -60,7 +60,10 @@
             <th scope="col" class="{th} text-right">{m.insights_gsc_clicks()}</th>
             <th scope="col" class="{th} text-right">{m.insights_gsc_ctr()}</th>
             <th scope="col" class="{th} text-right">{m.insights_gsc_position()}</th>
-            <th scope="col" class="hidden w-1/2 py-1.5 font-normal whitespace-nowrap sm:table-cell">
+            <th
+              scope="col"
+              class="hidden w-1/2 py-1.5 text-xs font-medium whitespace-nowrap sm:table-cell"
+            >
               {m.insights_gsc_top_page()}
             </th>
           </tr>

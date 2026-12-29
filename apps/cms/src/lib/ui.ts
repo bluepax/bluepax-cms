@@ -36,11 +36,11 @@ export function mailtoHref(address: string): string {
 
 /** Native <select> styled like the shadcn inputs. */
 export const selectClass =
-  'border-input bg-background h-9 w-full rounded-md border px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50';
+  'native-select border-input bg-background h-9 rounded-md border ps-2.5 pe-7 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30';
 
 /** Multi-line counterpart of the shadcn input. */
 export const textareaClass =
-  'border-input bg-background min-h-20 w-full rounded-md border px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive';
+  'border-input bg-background min-h-20 w-full rounded-md border px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 aria-invalid:border-destructive';
 
 /**
  * `enhance` that keeps what is in the form after saving. Settings forms show the stored

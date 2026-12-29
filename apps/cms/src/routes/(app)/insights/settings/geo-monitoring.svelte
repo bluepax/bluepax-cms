@@ -15,6 +15,7 @@
   import type { GeoEngineSettings } from '#lib/server/modules/insights/geo.ts';
   import type { GeoRunState } from '#lib/server/modules/insights/geo-run.ts';
   import { failedFields, formatDate, keepValues, selectClass, textareaClass } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
 
   interface Geo {
     engines: GeoEngineSettings[];
@@ -73,10 +74,10 @@
     };
 
   function confirmRemove(event: MouseEvent, name: string) {
-    if (!confirm(m.insights_geo_engine_remove_confirm({ name }))) event.preventDefault();
+    confirmSubmit(event, m.insights_geo_engine_remove_confirm({ name }));
   }
   function confirmRun(event: MouseEvent) {
-    if (!confirm(m.insights_geo_run_confirm())) event.preventDefault();
+    confirmSubmit(event, m.insights_geo_run_confirm());
   }
 </script>
 
@@ -91,7 +92,7 @@
       <section class="grid gap-3 border-b pb-6 last:border-0 last:pb-0" data-engine={engine.key}>
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="font-medium">{engine.name}</h3>
-          <Badge variant={saved?.testedAt ? 'default' : 'secondary'} data-engine-state>
+          <Badge variant={saved?.testedAt ? 'success' : 'neutral'} data-engine-state>
             {#if !saved}
               {m.insights_geo_engine_off()}
             {:else if saved.testedAt}
@@ -144,7 +145,7 @@
         {/if}
 
         <details open={!saved}>
-          <summary class="cursor-pointer text-sm underline underline-offset-4">
+          <summary class="link cursor-pointer text-sm">
             {saved ? m.insights_geo_engine_edit() : m.insights_geo_engine_setup()}
           </summary>
           <form
@@ -308,7 +309,7 @@
         <dt class="text-muted-foreground">{m.insights_geo_state_prompts()}</dt>
         <dd>
           {geo.prompts}
-          <a href="/insights/geo/prompts" class="ml-2 underline underline-offset-4">
+          <a href="/insights/geo/prompts" class="link ml-2">
             {m.insights_geo_prompts_open()}
           </a>
         </dd>

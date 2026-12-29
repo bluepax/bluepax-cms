@@ -8,6 +8,7 @@
   import type { OriginView } from '#lib/server/modules/media/origin.ts';
   import type { VerificationView } from '#lib/server/modules/media/verification.ts';
   import { formatDateIn } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import { verifySummary } from './verify-texts.ts';
 
   // "分发源" of chapter 10 (docs/adr/0030): where media URLs point, switching between this server
@@ -39,7 +40,7 @@
   // On the button: `enhance` submits whatever a submit listener does.
   function confirmSwitch(event: MouseEvent) {
     const text = onR2 ? m.media_origin_confirm_local() : m.media_origin_confirm_r2();
-    if (!confirm(text)) event.preventDefault();
+    confirmSubmit(event, text);
   }
 </script>
 
@@ -48,9 +49,9 @@
     <Card.Title class="flex items-center gap-2">
       {m.media_origin()}
       {#if onR2}
-        <Badge data-testid="origin-state">{m.media_origin_r2()}</Badge>
+        <Badge variant="success" data-testid="origin-state">{m.media_origin_r2()}</Badge>
       {:else}
-        <Badge variant="outline" data-testid="origin-state">{m.media_origin_local()}</Badge>
+        <Badge variant="neutral" data-testid="origin-state">{m.media_origin_local()}</Badge>
       {/if}
     </Card.Title>
     <Card.Description>{m.media_origin_hint()}</Card.Description>
@@ -76,7 +77,7 @@
     </div>
 
     {#if onR2 && stats.failed > 0}
-      <p class="text-amber-700 dark:text-amber-500" data-testid="origin-failed">
+      <p class="text-warning-text" data-testid="origin-failed">
         {m.media_origin_failed({ count: String(stats.failed) })}
       </p>
     {/if}

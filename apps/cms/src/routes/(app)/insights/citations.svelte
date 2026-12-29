@@ -73,7 +73,7 @@
             ? { state: 'mentioned', text: m.insights_geo_result_mentioned() }
             : { state: 'absent', text: m.insights_geo_result_absent() };
   const shownEngines = $derived(report.seen.length > 0 ? report.seen : report.engines);
-  const th = 'py-1.5 pr-3 font-normal whitespace-nowrap';
+  const th = 'py-1.5 pr-3 text-xs font-medium whitespace-nowrap';
   const td = 'py-1.5 pr-3 text-right tabular-nums';
 </script>
 
@@ -108,7 +108,7 @@
       </p>
       {#if settings && report.problem && report.problem !== 'no_prompts'}
         <p>
-          <a href="{settings}#geo-engines" class="underline underline-offset-4">
+          <a href="{settings}#geo-engines" class="link">
             {m.insights_gsc_open_settings()}
           </a>
         </p>
@@ -134,7 +134,7 @@
 
     <section class="grid min-w-0 grid-cols-1 gap-3">
       <h3 class="font-medium">{m.insights_geo_by_engine()}</h3>
-      <div class="overflow-x-auto">
+      <div class="relative overflow-x-auto">
         <table class="w-full text-left text-sm" data-testid="geo-engines">
           <thead>
             <tr class="text-muted-foreground border-b">
@@ -142,7 +142,7 @@
               <th scope="col" class="{th} text-right">{m.insights_geo_asked()}</th>
               <th scope="col" class="{th} text-right">{m.insights_geo_failed()}</th>
               <th scope="col" class="{th} text-right">{m.insights_geo_mention_rate()}</th>
-              <th scope="col" class="py-1.5 text-right font-normal whitespace-nowrap">
+              <th scope="col" class="py-1.5 text-right text-xs font-medium whitespace-nowrap">
                 {m.insights_geo_cite_rate()}
               </th>
             </tr>
@@ -173,7 +173,7 @@
               <thead>
                 <tr class="text-muted-foreground border-b">
                   <th scope="col" class="{th} w-full">{list.column}</th>
-                  <th scope="col" class="py-1.5 text-right font-normal whitespace-nowrap">
+                  <th scope="col" class="py-1.5 text-right text-xs font-medium whitespace-nowrap">
                     {m.insights_geo_answers()}
                   </th>
                 </tr>
@@ -200,7 +200,7 @@
   <section class="grid min-w-0 grid-cols-1 gap-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-medium">{m.insights_geo_prompts()}</h3>
-      <a href="/insights/geo/prompts" class="text-sm underline underline-offset-4">
+      <a href="/insights/geo/prompts" class="link text-sm">
         {m.insights_geo_prompts_manage()}
       </a>
     </div>
@@ -209,7 +209,7 @@
         {m.insights_geo_prompts_empty()}
       </p>
     {:else}
-      <div class="overflow-x-auto">
+      <div class="relative overflow-x-auto">
         <table class="w-full text-left text-sm" data-testid="geo-prompts">
           <thead>
             <tr class="text-muted-foreground border-b">
@@ -223,11 +223,11 @@
             {#each report.prompts as prompt (prompt.id)}
               <tr class="border-b align-top last:border-0">
                 <td class="py-1.5 pr-3">
-                  <a href="/insights/geo/prompts/{prompt.id}" class="underline underline-offset-4">
+                  <a href="/insights/geo/prompts/{prompt.id}" class="link">
                     {prompt.text}
                   </a>
                   {#if !prompt.enabled}
-                    <Badge variant="secondary" class="ml-1">{m.insights_geo_prompt_paused()}</Badge>
+                    <Badge variant="neutral" class="ml-1">{m.insights_geo_prompt_paused()}</Badge>
                   {/if}
                 </td>
                 {#each shownEngines as engine (engine)}
@@ -245,7 +245,7 @@
                         : undefined}
                   >
                     {#if shown.state === 'cited' || shown.state === 'mentioned'}
-                      <Badge variant={shown.state === 'cited' ? 'default' : 'secondary'}>
+                      <Badge variant={shown.state === 'cited' ? 'success' : 'neutral'}>
                         {shown.text}
                       </Badge>
                     {:else}

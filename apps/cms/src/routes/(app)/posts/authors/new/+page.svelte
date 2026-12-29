@@ -33,7 +33,7 @@
   <a href="/posts/authors" class="text-muted-foreground text-sm hover:underline">
     ← {m.posts_authors()}
   </a>
-  <h1 class="mt-2 text-2xl font-semibold">{m.posts_author_new()}</h1>
+  <h1 class="mt-2 page-title">{m.posts_author_new()}</h1>
 </div>
 
 <form method="POST" action="?/create" {@attach enhance(keepValues)} class="max-w-2xl">

@@ -94,6 +94,7 @@
   import { onMount } from 'svelte';
   import { m } from '#lib/paraglide/messages.js';
   import { statusClass, statusText } from '#lib/pages.ts';
+  import { Button } from '#lib/components/ui/button/index.js';
   import { Input } from './ui/input/index.js';
   import type { PickedItem } from './item-picker.svelte';
   import MediaDialog, { type PickedMedia } from './media-dialog.svelte';
@@ -214,19 +215,25 @@
         .run();
   }
 
-  function editLink() {
-    const current = (editor?.getAttributes('link').href as string | undefined) ?? '';
-    const href = window.prompt(m.rich_text_link_prompt(), current);
-    if (href === null) return;
-    if (href.trim() === '') {
-      chain().extendMarkRange('link').unsetLink().run();
-      return;
-    }
-    if (!isLinkUrl(href.trim())) {
-      window.alert(m.rich_text_link_invalid());
-      return;
-    }
-    chain().extendMarkRange('link').setLink({ href: href.trim() }).run();
+  // The address of a link: one line under the toolbar, as for the cards.
+  let linking = $state(false);
+  let href = $state('');
+  let hrefInvalid = $state(false);
+
+  function toggleLink() {
+    linking = !linking;
+    picking = false;
+    hrefInvalid = false;
+    href = (editor?.getAttributes('link').href as string | undefined) ?? '';
+  }
+
+  function applyLink() {
+    const address = href.trim();
+    hrefInvalid = address !== '' && !isLinkUrl(address);
+    if (hrefInvalid) return;
+    const range = chain().extendMarkRange('link');
+    (address === '' ? range.unsetLink() : range.setLink({ href: address })).run();
+    linking = false;
   }
 
   function insertImage(item: PickedMedia) {
@@ -266,6 +273,7 @@
 
   function togglePicker() {
     picking = !picking;
+    linking = false;
     if (picking) void searchItems();
   }
 
@@ -287,7 +295,7 @@
 <div class="grid gap-2">
   <span class="text-sm font-medium" id="{id}-label">{label}</span>
   <div
-    class={['bg-background rounded-md border shadow-xs', { 'border-destructive': invalid }]}
+    class={['bg-background rounded-md border', { 'border-destructive': invalid }]}
     aria-invalid={invalid}
   >
     <!-- Buttons keep the editor's focus and selection (no focus change on mousedown). -->
@@ -333,7 +341,9 @@
         type="button"
         class={button}
         aria-pressed={isActive('link')}
-        onclick={editLink}
+        aria-expanded={linking}
+        aria-controls="{id}-link"
+        onclick={toggleLink}
         title={m.rich_text_link()}
       >
         {m.rich_text_link()}
@@ -445,6 +455,39 @@
         ↷
       </button>
     </div>
+    {#if linking}
+      <div id="{id}-link" class="grid gap-2 border-b p-3">
+        <div class="flex gap-2">
+          <Input
+            aria-label={m.rich_text_link()}
+            aria-describedby="{id}-link-hint"
+            aria-invalid={hrefInvalid}
+            placeholder="/about"
+            dir="ltr"
+            bind:value={href}
+            {@attach (input: HTMLInputElement) => input.focus()}
+            oninput={(event) => event.stopPropagation()}
+            onchange={(event) => event.stopPropagation()}
+            onkeydown={(event) => {
+              // Enter would submit the form around the editor.
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                applyLink();
+              } else if (event.key === 'Escape') {
+                event.stopPropagation();
+                linking = false;
+                editor?.commands.focus();
+              }
+            }}
+          />
+          <Button variant="outline" onclick={applyLink}>{m.rich_text_link_apply()}</Button>
+        </div>
+        {#if hrefInvalid}
+          <p class="text-destructive text-sm" role="alert">{m.rich_text_link_invalid()}</p>
+        {/if}
+        <p id="{id}-link-hint" class="text-muted-foreground text-xs">{m.rich_text_link_prompt()}</p>
+      </div>
+    {/if}
     {#if picking}
       <div id="{id}-cards" class="grid gap-2 border-b p-3">
         <Input
@@ -489,7 +532,7 @@
                       <span class="text-muted-foreground font-mono text-xs">({item.locale})</span>
                     {/if}
                   </span>
-                  <span class="rounded px-1.5 py-0.5 text-xs {statusClass(item.status)}">
+                  <span class={statusClass(item.status)}>
                     {item.status ? statusText(item.status) : m.pages_status_missing()}
                   </span>
                 </button>
@@ -500,7 +543,14 @@
         <p class="text-muted-foreground text-xs">{m.rich_text_card_hint({ max: MAX_CARDS })}</p>
       </div>
     {/if}
-    <div bind:this={element}></div>
+    <!-- A click on a link puts the cursor in it; SvelteKit would leave the page for its address. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div
+      bind:this={element}
+      onclick={(event) => {
+        if ((event.target as HTMLElement).closest('a')) event.preventDefault();
+      }}
+    ></div>
   </div>
 </div>
 

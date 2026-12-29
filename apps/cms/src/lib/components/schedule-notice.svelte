@@ -34,16 +34,13 @@
     </Alert.Description>
   </Alert.Root>
 {:else}
-  <div
-    class="rounded-md border border-violet-300 bg-violet-50 p-3 text-sm text-violet-950 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-100"
-    role="status"
-  >
+  <div class="border-info/30 bg-info/5 rounded-md border p-3 text-sm" role="status">
     <p class="font-medium">
       {m.schedule_info({ time, timeZone, name: schedule.scheduledBy ?? '—' })}
     </p>
     <p class="text-xs">{m.schedule_info_hint()}</p>
     {#if schedule.overdue}
-      <p class="mt-1 text-xs font-medium text-red-700 dark:text-red-300">
+      <p class="mt-1 text-xs font-medium text-destructive">
         {m.schedule_overdue()}
       </p>
     {/if}

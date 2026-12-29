@@ -44,7 +44,7 @@
   <title>{heading} · {m.app_name()}</title>
 </svelte:head>
 
-<h1 class="mb-4 text-2xl font-semibold">{m.nav_catalog()}</h1>
+<h1 class="mb-4 page-title">{m.nav_catalog()}</h1>
 <CatalogNav
   current="/catalog/categories"
   items={data.catalogNav.items}
@@ -67,14 +67,11 @@
   </p>
 </div>
 
-<nav class="mb-6 flex flex-wrap gap-1 border-b" aria-label={m.pages_languages()}>
+<nav class="mb-6 tabs" aria-label={m.pages_languages()}>
   {#each data.languages as language (language.code)}
     <a
       href="?locale={encodeURIComponent(language.code)}"
-      class="-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm {data.locale ===
-      language.code
-        ? 'border-primary font-medium'
-        : 'text-muted-foreground border-transparent'}"
+      class="tab"
       aria-current={data.locale === language.code ? 'page' : undefined}
     >
       <span class="font-mono">{language.code}</span>

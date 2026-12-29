@@ -11,6 +11,7 @@ import {
   type InquiryRequest,
 } from '../packages/cms-client/src/index.ts';
 import { siteSchema } from '../packages/cms-client/src/contract.ts';
+import { acceptConfirms } from './confirm.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
 import { expectToast } from './toast.ts';
@@ -92,9 +93,10 @@ async function submit(name: string) {
 
 test('the admin adds a push address and tests it', async ({ page }) => {
   await logIn(page, E2E.admin);
-  page.on('dialog', (dialog) => dialog.accept());
+  await acceptConfirms(page);
   await page.goto('/integration');
   await page.getByRole('button', { name: 'Replace form key' }).click();
+  await expect(page.getByTestId('form-key')).toBeVisible();
   formKey = (await page.getByTestId('form-key').innerText()).trim();
   // The specs before this one may have issued the ten Delivery Tokens an instance allows; they
   // are done with them, so the oldest goes.

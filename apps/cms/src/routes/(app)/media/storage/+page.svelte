@@ -52,7 +52,7 @@
   <ArrowLeftIcon class="size-4" />
   {m.nav_media()}
 </a>
-<h1 class="mb-6 text-2xl font-semibold">{m.media_storage()}</h1>
+<h1 class="mb-6 page-title">{m.media_storage()}</h1>
 
 <Notice
   {form}

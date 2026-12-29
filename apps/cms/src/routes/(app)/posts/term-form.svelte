@@ -66,12 +66,7 @@
   const invalid = $derived(failedIn(form));
   const act = (action: string) => `?/${action}&locale=${encodeURIComponent(locale)}`;
   const schema = (shown: SchemaBase) => ({ '@type': 'CollectionPage', ...shown });
-  const submit: SubmitFunction = ({ submitter, cancel }) => {
-    const message = submitter?.getAttribute('data-confirm');
-    if (message && !confirm(message)) {
-      cancel();
-      return;
-    }
+  const submit: SubmitFunction = () => {
     return async ({ update }) => update({ reset: false });
   };
 </script>
@@ -80,11 +75,11 @@
   method="POST"
   action={act('save')}
   {@attach enhance(submit)}
-  class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]"
+  class="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_22rem]"
 >
   <input type="hidden" name="locale" value={locale} />
   <input type="hidden" name="version" value={version} />
-  <div class="grid content-start gap-4">
+  <div class="grid grid-cols-1 content-start gap-4">
     {#if !translation}
       <p class="text-muted-foreground text-sm">{m.posts_term_add_language({ locale })}</p>
     {/if}

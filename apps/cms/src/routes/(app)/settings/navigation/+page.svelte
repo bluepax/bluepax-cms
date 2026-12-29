@@ -6,6 +6,7 @@
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { failedFields, keepValues, selectClass } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import LocalizedField from '../localized-field.svelte';
   import Notice from '../notice.svelte';
   import type { PageProps } from './$types';
@@ -84,7 +85,7 @@
     return nodes.filter((n) => !self?.subtree.includes(n.id) && n.depth + height <= data.maxDepth);
   }
   const confirmDelete = (event: Event) => {
-    if (!confirm(m.settings_nav_delete_confirm())) event.preventDefault();
+    confirmSubmit(event, m.settings_nav_delete_confirm());
   };
 </script>
 

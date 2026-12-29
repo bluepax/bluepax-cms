@@ -16,14 +16,14 @@
   <title>{m.inquiries_routing_new()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/inquiries/routing" class="text-muted-foreground mb-4 inline-block text-sm">
+<a href="/inquiries/routing" class="text-muted-foreground mb-2 inline-block text-sm">
   ← {m.inquiries_nav_routing()}
 </a>
+<h1 class="mb-6 page-title">{m.inquiries_routing_new()}</h1>
 <Notice {form} reasonText={inquiriesReason} />
 
 <form method="POST" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
-    <Card.Header><Card.Title>{m.inquiries_routing_new()}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">
       <RuleForm
         options={data.options}

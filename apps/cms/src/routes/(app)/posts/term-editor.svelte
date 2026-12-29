@@ -70,7 +70,7 @@
   <title>{heading} · {m.app_name()}</title>
 </svelte:head>
 
-<h1 class="mb-4 text-2xl font-semibold">{m.nav_posts()}</h1>
+<h1 class="mb-4 page-title">{m.nav_posts()}</h1>
 <PostsNav current={base} />
 
 <div class="mb-4">
@@ -80,7 +80,7 @@
   <h2 class="mt-2 text-xl font-semibold"><span {dir}>{heading}</span></h2>
   <p class="text-muted-foreground text-sm">
     {#if data.kind === 'category'}
-      <a href="/posts?category={data.term.id}" class="underline">
+      <a href="/posts?category={data.term.id}" class="link">
         {m.posts_post_count_text({ count: data.term.posts })}
       </a>
     {:else}
@@ -89,14 +89,11 @@
   </p>
 </div>
 
-<nav class="mb-6 flex flex-wrap gap-1 border-b" aria-label={m.pages_languages()}>
+<nav class="mb-6 tabs" aria-label={m.pages_languages()}>
   {#each data.languages as language (language.code)}
     <a
       href="?locale={encodeURIComponent(language.code)}"
-      class="-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm {data.locale ===
-      language.code
-        ? 'border-primary font-medium'
-        : 'text-muted-foreground border-transparent'}"
+      class="tab"
       aria-current={data.locale === language.code ? 'page' : undefined}
     >
       <span class="font-mono">{language.code}</span>

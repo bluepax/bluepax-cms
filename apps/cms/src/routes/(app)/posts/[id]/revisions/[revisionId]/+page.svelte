@@ -3,7 +3,6 @@
   // (docs/adr/0020).
   import { contentPath } from '@bluepax/presets/routes';
   import { enhance } from '$app/forms';
-  import type { SubmitFunction } from '$app/forms';
   import { Button } from '#lib/components/ui/button/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { fieldNames, richTextLines } from '#lib/revisions.ts';
@@ -15,9 +14,6 @@
   const revision = $derived(data.revision);
   const content = $derived(revision.content);
   const editor = $derived(`/posts/${data.post.id}?locale=${encodeURIComponent(data.locale)}`);
-  const confirmFirst: SubmitFunction = ({ cancel }) => {
-    if (!confirm(m.revisions_rollback_confirm())) cancel();
-  };
   const list = (items: string[]) => (items.length > 0 ? items.join(m.list_separator()) : '—');
 </script>
 
@@ -27,7 +23,7 @@
 
 <div class="mb-6 grid gap-2">
   <a href={editor} class="text-muted-foreground text-sm hover:underline">← {m.revision_back()}</a>
-  <h1 class="text-2xl font-semibold">
+  <h1 class="page-title">
     {m.revision_title({ time: formatDate(revision.publishedAt) })}
   </h1>
   <p class="text-muted-foreground text-sm">
@@ -45,13 +41,15 @@
   <form
     method="POST"
     action="/posts/{data.post.id}?/rollback&locale={encodeURIComponent(data.locale)}"
-    {@attach enhance(confirmFirst)}
+    {@attach enhance()}
   >
     <input type="hidden" name="locale" value={data.locale} />
     <input type="hidden" name="revisionId" value={revision.id} />
     <input type="hidden" name="version" value={data.version} />
     <input type="hidden" name="sharedVersion" value={data.sharedVersion} />
-    <Button type="submit" size="sm">{m.revisions_rollback()}</Button>
+    <Button data-confirm={m.revisions_rollback_confirm()} type="submit" size="sm">
+      {m.revisions_rollback()}
+    </Button>
   </form>
 </div>
 

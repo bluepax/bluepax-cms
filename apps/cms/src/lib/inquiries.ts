@@ -14,13 +14,13 @@ export const INQUIRY_STATUS_TEXT: Record<Status, () => string> = {
 export function inquiryStatusClass(status: Status): string {
   switch (status) {
     case 'new':
-      return 'bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200';
+      return 'status tone-info';
     case 'in_progress':
-      return 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200';
+      return 'status tone-warning';
     case 'done':
-      return 'bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200';
+      return 'status tone-success';
     case 'spam':
-      return 'bg-muted text-muted-foreground';
+      return 'status';
   }
 }
 

@@ -55,7 +55,7 @@
   {/if}
 {/snippet}
 
-<h1 class="mb-6 text-2xl font-semibold">{m.users_title()}</h1>
+<h1 class="mb-6 page-title">{m.users_title()}</h1>
 <UsersNav current="/users/roles" />
 
 <div class="grid max-w-3xl gap-6">

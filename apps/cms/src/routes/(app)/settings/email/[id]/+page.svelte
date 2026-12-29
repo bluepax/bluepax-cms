@@ -36,7 +36,7 @@
   <title>{m.mail_log_title()} · {m.settings_email()} · {m.app_name()}</title>
 </svelte:head>
 
-<a class="text-muted-foreground mb-4 inline-block text-sm underline" href="/settings/email">
+<a class="link text-muted-foreground mb-4 inline-block text-sm" href="/settings/email">
   ← {m.mail_log_back()}
 </a>
 <h2 class="mb-6 flex items-center gap-3 text-xl font-semibold">
@@ -62,7 +62,7 @@
       {#if mail.resendOf}
         <dt class="text-muted-foreground">{m.mail_log_resend_of()}</dt>
         <dd>
-          <a class="font-mono text-xs underline" href="/settings/email/{mail.resendOf}">
+          <a class="link font-mono text-xs" href="/settings/email/{mail.resendOf}">
             {mail.resendOf}
           </a>
         </dd>

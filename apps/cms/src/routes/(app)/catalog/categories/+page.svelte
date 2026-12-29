@@ -7,7 +7,7 @@
   import { Label } from '#lib/components/ui/label/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
-  import { failedIn } from '#lib/pages.ts';
+  import { failedIn, statusClass } from '#lib/pages.ts';
   import { labelIn } from '#lib/posts.ts';
   import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
   import { keepValues, selectClass } from '#lib/ui.ts';
@@ -44,7 +44,7 @@
   <title>{m.catalog_categories_title()} · {m.app_name()}</title>
 </svelte:head>
 
-<h1 class="mb-4 text-2xl font-semibold">{m.nav_catalog()}</h1>
+<h1 class="mb-4 page-title">{m.nav_catalog()}</h1>
 <CatalogNav
   current="/catalog/categories"
   items={data.catalogNav.items}
@@ -56,12 +56,12 @@
   <div class="grid max-w-3xl gap-2 text-sm">
     <p class="text-muted-foreground">{m.catalog_categories_no_types()}</p>
     {#if data.catalogNav.manage}
-      <p><a href="/catalog/types" class="underline">{m.catalog_categories_no_types_link()}</a></p>
+      <p><a href="/catalog/types" class="link">{m.catalog_categories_no_types_link()}</a></p>
     {/if}
   </div>
 {:else}
   <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
-    <div class="grid content-start gap-4">
+    <div class="grid grid-cols-1 content-start gap-4">
       <p class="text-muted-foreground text-sm">{m.catalog_categories_intro()}</p>
       <form method="GET" class="flex items-end gap-2">
         <label class="grid gap-1 text-sm">
@@ -121,15 +121,15 @@
                     {item.slugs[primary] ?? Object.values(item.slugs)[0] ?? '—'}
                   </Table.Cell>
                   <Table.Cell>
-                    <div class="flex flex-wrap gap-1">
+                    <div class="flex flex-wrap gap-x-3 gap-y-1">
                       {#each data.languages as language (language.code)}
                         <a
                           href="/catalog/categories/{item.id}?locale={encodeURIComponent(
                             language.code,
                           )}"
-                          class="rounded px-1.5 py-0.5 font-mono text-xs {item.names[language.code]
-                            ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
-                            : 'text-muted-foreground border border-dashed'}"
+                          class="font-mono hover:underline {statusClass(
+                            item.names[language.code] ? 'published' : null,
+                          )}"
                           title={item.names[language.code] ?? m.pages_status_missing()}
                         >
                           {language.code}

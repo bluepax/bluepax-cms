@@ -45,7 +45,7 @@
 </svelte:head>
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-4">
-  <h1 class="text-2xl font-semibold">{m.nav_catalog()}</h1>
+  <h1 class="page-title">{m.nav_catalog()}</h1>
   {#if canCreate}
     <a
       href="/catalog/new?locale={encodeURIComponent(data.filter.locale)}"
@@ -68,10 +68,10 @@
   <div class="mb-4 grid max-w-3xl gap-2 text-sm">
     <p class="text-muted-foreground">{m.catalog_items_no_categories()}</p>
     {#if data.types.length === 0 && data.catalogNav.manage}
-      <p><a href="/catalog/types" class="underline">{m.catalog_categories_no_types_link()}</a></p>
+      <p><a href="/catalog/types" class="link">{m.catalog_categories_no_types_link()}</a></p>
     {:else if data.catalogNav.categories}
       <p>
-        <a href="/catalog/categories" class="underline">{m.catalog_items_no_categories_link()}</a>
+        <a href="/catalog/categories" class="link">{m.catalog_items_no_categories_link()}</a>
       </p>
     {/if}
   </div>
@@ -158,37 +158,35 @@
               </Table.Cell>
               <Table.Cell class="font-mono text-xs">{item.model || '—'}</Table.Cell>
               <Table.Cell>
-                <span class="rounded px-2 py-0.5 text-xs {statusClass(item.status)}">
-                  {item.status ? statusText(item.status) : m.pages_status_missing()}
-                </span>
-                {#if item.copy}
-                  <span
-                    class="ms-1 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200"
-                  >
-                    {item.copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
+                <div class="grid justify-items-start gap-0.5">
+                  <span class={statusClass(item.status)}>
+                    {item.status ? statusText(item.status) : m.pages_status_missing()}
                   </span>
-                {/if}
-                {#if item.schedule}
-                  <span class="ms-1 rounded px-2 py-0.5 text-xs {scheduleClass(item.schedule)}">
-                    {scheduleBadge(item.schedule, data.timeZone)}
-                  </span>
-                {/if}
+                  {#if item.copy}
+                    <span class="status tone-warning">
+                      {item.copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
+                    </span>
+                  {/if}
+                  {#if item.schedule}
+                    <span class={scheduleClass(item.schedule)}>
+                      {scheduleBadge(item.schedule, data.timeZone)}
+                    </span>
+                  {/if}
+                </div>
               </Table.Cell>
               <Table.Cell class="max-w-48 truncate text-xs">
                 {categoryName(item.categoryId)}
                 <span class="text-muted-foreground">· {typeLabel(item.catalogTypeId)}</span>
               </Table.Cell>
               <Table.Cell>
-                <div class="flex flex-wrap gap-1">
+                <div class="flex gap-3">
                   {#each data.languages as language (language.code)}
                     {const version = $derived(
                       item.languages.find((l) => l.locale === language.code),
                     )}
                     <a
                       href={editHref(item.id, language.code)}
-                      class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs {statusClass(
-                        version?.status ?? null,
-                      )}"
+                      class="font-mono {statusClass(version?.status ?? null)}"
                       title="{language.code}: {version
                         ? statusText(version.status)
                         : m.pages_status_missing()}"
@@ -215,11 +213,11 @@
     {#if lastPage > 1}
       <nav class="mt-4 flex items-center gap-2 text-sm" aria-label={m.pages_pagination()}>
         {#if data.list.page > 1}
-          <a href={pageHref(data.list.page - 1)} class="underline">{m.pages_previous()}</a>
+          <a href={pageHref(data.list.page - 1)} class="link">{m.pages_previous()}</a>
         {/if}
         <span>{data.list.page} / {lastPage}</span>
         {#if data.list.page < lastPage}
-          <a href={pageHref(data.list.page + 1)} class="underline">{m.pages_next()}</a>
+          <a href={pageHref(data.list.page + 1)} class="link">{m.pages_next()}</a>
         {/if}
       </nav>
     {/if}

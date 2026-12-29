@@ -41,7 +41,7 @@
 </svelte:head>
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-4">
-  <h1 class="text-2xl font-semibold">{m.nav_inquiries()}</h1>
+  <h1 class="page-title">{m.nav_inquiries()}</h1>
   {#if data.canExport && data.list.total > 0}
     <a
       href={exportHref}
@@ -63,9 +63,9 @@
 
 {#if data.failedPushes > 0}
   <Alert.Root class="mb-4 max-w-3xl" data-failed-pushes>
-    <Alert.Description class="text-amber-700 dark:text-amber-400">
+    <Alert.Description class="text-warning-text">
       {m.inquiries_push_failed_notice({ count: data.failedPushes })}
-      <a href="/inquiries/webhooks?pushes=failed" class="underline">
+      <a href="/inquiries/webhooks?pushes=failed" class="link">
         {m.inquiries_push_failed_link()}
       </a>
     </Alert.Description>
@@ -73,10 +73,10 @@
 {/if}
 {#if data.nobodyTold}
   <Alert.Root class="mb-4 max-w-3xl" data-nobody>
-    <Alert.Description class="text-amber-700 dark:text-amber-400">
+    <Alert.Description class="text-warning-text">
       {m.inquiries_routing_nobody()}
       {#if data.inquiriesNav.manage}
-        <a href="/inquiries/routing" class="underline">{m.inquiries_routing_nobody_link()}</a>
+        <a href="/inquiries/routing" class="link">{m.inquiries_routing_nobody_link()}</a>
       {:else}
         {m.inquiries_routing_nobody_ask()}
       {/if}
@@ -180,7 +180,7 @@
                 : '—'}
             </Table.Cell>
             <Table.Cell class="whitespace-nowrap">
-              <span class="rounded px-2 py-0.5 text-xs {inquiryStatusClass(item.status)}">
+              <span class={inquiryStatusClass(item.status)}>
                 {INQUIRY_STATUS_TEXT[item.status]()}
               </span>
               {#if item.unverified}
@@ -196,11 +196,11 @@
   {#if lastPage > 1}
     <nav class="mt-4 flex items-center gap-2 text-sm" aria-label={m.pages_pagination()}>
       {#if data.list.page > 1}
-        <a href={pageHref(data.list.page - 1)} class="underline">{m.pages_previous()}</a>
+        <a href={pageHref(data.list.page - 1)} class="link">{m.pages_previous()}</a>
       {/if}
       <span>{data.list.page} / {lastPage}</span>
       {#if data.list.page < lastPage}
-        <a href={pageHref(data.list.page + 1)} class="underline">{m.pages_next()}</a>
+        <a href={pageHref(data.list.page + 1)} class="link">{m.pages_next()}</a>
       {/if}
     </nav>
   {/if}

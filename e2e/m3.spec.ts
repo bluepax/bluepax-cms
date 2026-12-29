@@ -16,6 +16,7 @@ import {
   s3TestServer,
   type TestBucket,
 } from '../packages/storage/src/testing.ts';
+import { acceptConfirms, answerConfirm } from './confirm.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
 import { expectToast } from './toast.ts';
@@ -270,8 +271,8 @@ test('the admin mirrors the media to R2', async ({ page }) => {
     })
     .toEqual(['w480.avif', 'w480.webp', 'w800.avif', 'w800.webp']);
   expect((await fromBucket(photo)).status).toBe(200);
-  page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('button', { name: 'Delete' }).click();
+  await answerConfirm(page);
   await expect(page).toHaveURL(/\/media(\?.*)?$/);
   await expect.poll(async () => (await fromBucket(photo)).status, { timeout: 30_000 }).toBe(404);
   await expect.poll(() => onR2(folder), { timeout: 30_000 }).toEqual([]);
@@ -322,7 +323,7 @@ test('the admin switches the media origin to R2 and verifies both sides', async 
   test.skip(!s3, 'needs the S3 emulator (TEST_S3_ENDPOINT)');
   test.setTimeout(240_000);
   const json = { origin: E2E.cms, 'x-sveltekit-action': 'true' };
-  page.on('dialog', (dialog) => void dialog.accept());
+  await acceptConfirms(page);
   await logIn(page, E2E.admin);
 
   // A Delivery Token to read what the frontend gets.
@@ -520,7 +521,7 @@ async function startSite(token: string): Promise<{ stop: () => Promise<void> }> 
 // on "关于" and through the Management API. Editors can do none of it.
 test('the admin checks where the frontend takes its media from', async ({ page }) => {
   test.setTimeout(180_000);
-  page.on('dialog', (dialog) => void dialog.accept());
+  await acceptConfirms(page);
   await logIn(page, E2E.admin);
   await page.goto('/integration');
   const issue = page.locator('main form[action="?/issue"]');
@@ -781,8 +782,8 @@ test('an uploaded image gets its derived files from the worker', async ({ page }
 
 /** Clicks a button that asks first and answers OK. */
 async function clickAndConfirm(page: Page, button: Locator): Promise<void> {
-  page.once('dialog', (dialog) => void dialog.accept());
   await button.click();
+  await answerConfirm(page);
 }
 
 /** The row of one check on "关于". */

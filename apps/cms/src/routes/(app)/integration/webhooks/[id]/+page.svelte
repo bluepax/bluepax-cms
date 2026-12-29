@@ -33,7 +33,7 @@
   };
   const errorLabel = (code: string | null) => (code ? (errors[code]?.() ?? code) : '—');
   const variant = (state: string) =>
-    state === 'delivered' ? 'secondary' : state === 'failed' ? 'destructive' : 'outline';
+    state === 'delivered' ? 'success' : state === 'failed' ? 'destructive' : 'warning';
   const notice = $derived.by(() => {
     const reason = (form as { reason?: string } | null)?.reason;
     if (reason === 'not_configured') return m.api_webhook_not_configured();
@@ -51,10 +51,10 @@
   <title>{m.api_delivery_title()} · {m.nav_api()} · {m.app_name()}</title>
 </svelte:head>
 
-<a class="text-muted-foreground mb-4 inline-block text-sm underline" href="/integration">
+<a class="link text-muted-foreground mb-4 inline-block text-sm" href="/integration">
   ← {m.api_delivery_back()}
 </a>
-<h1 class="mb-6 flex items-center gap-3 text-2xl font-semibold">
+<h1 class="mb-6 flex items-center gap-3 page-title">
   {m.api_delivery_title()}
   <Badge variant={variant(delivery.state)}>{states[delivery.state]?.() ?? delivery.state}</Badge>
 </h1>
@@ -76,7 +76,7 @@
         {#if delivery.resendOf}
           <dt class="text-muted-foreground">{m.api_delivery_resend_of()}</dt>
           <dd>
-            <a class="font-mono text-xs underline" href="/integration/webhooks/{delivery.resendOf}">
+            <a class="link font-mono text-xs" href="/integration/webhooks/{delivery.resendOf}">
               {delivery.resendOf}
             </a>
           </dd>

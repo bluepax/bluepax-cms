@@ -36,7 +36,7 @@
   function onkeydown(event: KeyboardEvent) {
     const newest = toasts.items[0];
     if (event.key !== 'Escape' || event.defaultPrevented || !newest) return;
-    if (document.querySelector('dialog[open]')) return;
+    if (document.querySelector('dialog[open], :popover-open')) return;
     close(newest.id);
   }
 </script>
@@ -62,7 +62,7 @@
 <!-- Both live regions are always there, so that screen readers announce what is added. The
      latest result comes first: a failure ends with the next result, so it is always the newest. -->
 <section
-  class="pointer-events-none fixed inset-x-0 top-4 z-50 mx-auto w-[calc(100%-2rem)] max-w-sm xl:max-w-md"
+  class="pointer-events-none fixed inset-x-0 top-(--toast-top) z-50 mx-auto w-[calc(100%-2rem)] max-w-sm xl:max-w-md"
   aria-label={m.toasts_label()}
   data-toasts
   onfocusin={rememberFocus}

@@ -80,7 +80,7 @@
         {:else if data.icon && iconFiles.length === 0 && iconProcessing?.status === 'failed'}
           <p class="text-destructive text-sm" role="alert">
             {m.settings_site_icon_failed({ reason: processingErrorText(iconProcessing.error) })}
-            <a href="/media/{data.icon.id}" class="underline">{m.settings_site_icon_open()}</a>
+            <a href="/media/{data.icon.id}" class="link">{m.settings_site_icon_open()}</a>
           </p>
         {/if}
         {#if iconFiles.length > 0}

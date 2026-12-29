@@ -20,16 +20,17 @@
   <title>{m.inquiries_webhooks_new()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/inquiries/webhooks" class="text-muted-foreground mb-4 inline-block text-sm">
+<a href="/inquiries/webhooks" class="text-muted-foreground mb-2 inline-block text-sm">
   ← {m.inquiries_nav_webhooks()}
 </a>
+<h1 class="mb-6 page-title">{m.inquiries_webhooks_new()}</h1>
 
 {#if created}
   <div class="grid max-w-3xl gap-4" data-created>
     <p class="text-sm">{m.inquiries_webhook_created()}</p>
     <SecretNotice secret={created.secret} />
     <p class="text-muted-foreground text-sm">{m.inquiries_webhook_generic_secret()}</p>
-    <a href="/inquiries/webhooks/{created.id}" class="text-primary text-sm underline">
+    <a href="/inquiries/webhooks/{created.id}" class="link text-sm">
       {m.inquiries_webhook_go()}
     </a>
   </div>
@@ -39,7 +40,6 @@
   <Notice {form} reasonText={inquiriesReason} />
   <form method="POST" action="?/create" {@attach enhance(keepValues)} class="max-w-3xl">
     <Card.Root>
-      <Card.Header><Card.Title>{m.inquiries_webhooks_new()}</Card.Title></Card.Header>
       <Card.Content class="grid gap-4">
         <WebhookForm
           values={{ name: '', template: 'generic', enabled: true, allowPrivate: false }}

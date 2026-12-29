@@ -10,13 +10,14 @@ import {
   managedPageSchema,
   managedSearchSchema,
 } from '../packages/cms-client/src/manage.ts';
+import { acceptConfirms } from './confirm.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
 
 test('a Management Token with content:read reads content and inquiries, and changes nothing', async ({
   page,
 }) => {
-  page.on('dialog', (dialog) => void dialog.accept());
+  await acceptConfirms(page);
   await logIn(page, E2E.admin);
   await page.goto('/integration');
   // The specs before this one may have issued the ten Management Tokens an instance allows.

@@ -108,13 +108,13 @@
               <span class="font-medium">{name(module.id)}</span>
               <code class="text-muted-foreground text-xs">{module.id}</code>
               {#if !module.available}
-                <Badge variant="outline">{m.modules_state_unavailable()}</Badge>
+                <Badge variant="neutral">{m.modules_state_unavailable()}</Badge>
               {:else if module.active}
-                <Badge variant="secondary">{m.modules_state_on()}</Badge>
+                <Badge variant="success">{m.modules_state_on()}</Badge>
               {:else if module.enabled}
-                <Badge variant="outline">{m.modules_state_waiting()}</Badge>
+                <Badge variant="warning">{m.modules_state_waiting()}</Badge>
               {:else}
-                <Badge variant="outline">{m.modules_state_off()}</Badge>
+                <Badge variant="neutral">{m.modules_state_off()}</Badge>
               {/if}
             </div>
             <p class="text-muted-foreground text-sm">

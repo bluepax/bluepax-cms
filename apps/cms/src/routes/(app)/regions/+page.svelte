@@ -31,7 +31,7 @@
 
 <div class="mb-6 flex max-w-4xl flex-wrap items-start justify-between gap-4">
   <div class="grid gap-1.5">
-    <h1 class="text-xl font-semibold">{m.regions_title()}</h1>
+    <h1 class="page-title">{m.regions_title()}</h1>
     <p class="text-muted-foreground text-sm">{m.regions_hint()}</p>
   </div>
   <div class="flex gap-2">

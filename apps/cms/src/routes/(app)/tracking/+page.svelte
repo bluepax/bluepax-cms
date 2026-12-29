@@ -29,7 +29,7 @@
   <title>{m.nav_tracking()} · {m.app_name()}</title>
 </svelte:head>
 
-<h1 class="mb-2 text-2xl font-semibold">{m.nav_tracking()}</h1>
+<h1 class="mb-2 page-title">{m.nav_tracking()}</h1>
 <p class="text-muted-foreground mb-6 max-w-3xl text-sm">{m.tracking_hint()}</p>
 
 <Notice {form} />
