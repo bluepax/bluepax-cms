@@ -157,7 +157,7 @@ depends on manifests only (`packages/core`).
 | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Core     | `dashboard`, `site`, `pages`, `posts`, `media`, `seo`, `api`, `users`                                                            |
 | Optional | `catalog`, `inquiries`, `regions` (regions and offices), `tracking` (tracking code), `insights` (SEO / GEO dashboards, from 1.1) |
-| Planned  | `ai` (AI writing and translation): in the module table, arrives with 1.2                                                         |
+| Planned  | `ai` (AI writing and translation): in the module table, arrives with 1.3                                                         |
 
 Admins switch optional modules under "Settings → Modules". Switching one off changes a single
 table and drops nothing: its menu is hidden, its permissions stop counting, its endpoints answer

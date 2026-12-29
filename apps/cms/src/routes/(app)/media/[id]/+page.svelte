@@ -106,8 +106,9 @@
           {/if}
           <dt class="text-muted-foreground">{m.media_uploaded_at()}</dt>
           <dd>
-            {formatDate(data.media.createdAt)}{#if data.media.uploadedBy}
-              · {data.media.uploadedBy}{/if}
+            {formatDate(data.media.createdAt)}{data.media.uploadedBy
+              ? ` · ${data.media.uploadedBy}`
+              : ''}
           </dd>
           {#if data.media.replacedAt}
             <dt class="text-muted-foreground">{m.media_replaced_at()}</dt>
