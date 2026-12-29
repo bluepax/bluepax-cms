@@ -69,7 +69,10 @@ As an admin, open "Integration & API" (接入与 API) in the CMS:
 | Enter the **webhook URL**, create its secret (optional) | The secret that verifies what the CMS posts              | `BLUEPAX_WEBHOOK_SECRET`                |
 | Create the **preview secret** (optional)                | The secret that signs preview links, shown once          | `BLUEPAX_PREVIEW_SECRET`                |
 
-You also need `BLUEPAX_CMS_URL`: the public URL of the CMS (not of the frontend).
+You also need `BLUEPAX_CMS_URL`: the public URL of the CMS (not of the frontend). A frontend on the
+same server or network may use the CMS's internal address instead (such as a container name); only
+your server uses it. Never put it into pages or the CSP: take the media hosts from
+`site.mediaOrigin`.
 
 - A Delivery Token has two scopes by default: `delivery:read` (content) and `events:write` (404
   reports, crawler visits and 301 hits).

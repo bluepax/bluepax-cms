@@ -64,7 +64,8 @@ sequenceDiagram
 | 填 **Webhook 地址**并生成密钥（可选） | 验证 CMS 推送的密钥                    | `BLUEPAX_WEBHOOK_SECRET`     |
 | 生成**预览密钥**（可选）              | 签名预览链接的密钥，只显示一次         | `BLUEPAX_PREVIEW_SECRET`     |
 
-另外还要一个 `BLUEPAX_CMS_URL`：CMS 的公开地址（不是前台的）。
+另外还要一个 `BLUEPAX_CMS_URL`：CMS 的公开地址（不是前台的）。前台与 CMS 在同一台服务器或同一内网时，也可以填 CMS 的
+内网地址（例如容器名）：它只给前台的服务端用，不要写进页面或 CSP，媒体的域名从 `site.mediaOrigin` 取。
 
 - Delivery Token 默认带两个范围：`delivery:read`（读内容）与 `events:write`（上报 404、爬虫访问与 301 命中）。
 - 一个实例只对接一个前台。轮换 Token 的做法是先签发新的、前台换上、再吊销旧的；表单 Key 换新后旧的立即失效。

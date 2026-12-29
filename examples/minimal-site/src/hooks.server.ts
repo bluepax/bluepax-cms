@@ -1,50 +1,9 @@
 import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 import { htmlLang } from '#lib/format.ts';
-import { TURNSTILE_MARK, TURNSTILE_ORIGIN } from '#lib/inquiry.ts';
-import { cmsOrigin, reportNotFound, reportVisit } from '#lib/server/cms.ts';
+import { TURNSTILE_MARK } from '#lib/inquiry.ts';
+import { reportNotFound, reportVisit } from '#lib/server/cms.ts';
+import { contentSecurityPolicy } from '#lib/server/csp.ts';
 import { createNonce, trackingOutput, type TrackingOutput } from '#lib/server/tracking.ts';
-
-/**
- * Pages render on the server only (no client JavaScript, see +layout.server.ts), so without
- * tracking the policy allows no scripts but the site's own files; JSON-LD is a data block, not
- * a script, and is not affected. Media come from the CMS or from R2 (`/site` names both
- * prefixes: with R2 as the origin, files not synced there yet and SVGs still come from the CMS).
- *
- * With tracking code from the CMS, scripts carrying this response's nonce may run, and
- * scripts, images, connections and frames may also use the hosts listed in the CMS ("追踪 →
- * 前台 CSP 域名"; GTM's own host is among them once a container ID is set). Inline scripts
- * without the nonce and hosts that are not listed stay blocked. The listed hosts count on their
- * own too, without any tracking code: a proxy in front of the site may add a script by itself
- * (Cloudflare Web Analytics comes from static.cloudflareinsights.com).
- *
- * A page whose inquiry form has a Turnstile widget may also load that from Cloudflare.
- */
-function contentSecurityPolicy(
-  locals: App.Locals,
-  tracking: TrackingOutput | null,
-  nonce: string,
-  turnstile: boolean,
-): string {
-  const sources = ["'self'", 'data:', cmsOrigin(), ...(locals.mediaOrigins ?? [])].filter(Boolean);
-  const media = [...new Set(sources)].join(' ');
-  const listed = tracking?.sources ?? [];
-  const allowed = listed.map((source) => ` ${source}`).join('');
-  const widget = turnstile && !listed.includes(TURNSTILE_ORIGIN) ? ` ${TURNSTILE_ORIGIN}` : '';
-  const frames = `${allowed}${widget}`;
-  return [
-    "default-src 'self'",
-    `script-src 'self'${tracking?.head || tracking?.body ? ` 'nonce-${nonce}'` : ''}${frames}`,
-    "style-src 'self' 'unsafe-inline'",
-    `img-src ${[...new Set([...sources, ...listed])].join(' ')}`,
-    `media-src ${media}`,
-    ...(tracking ? [`connect-src 'self'${allowed}`] : []),
-    ...(frames ? [`frame-src${frames}`] : []),
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-  ].join('; ');
-}
 
 // Where app.html takes the tracking code. Text from the CMS is escaped when it is rendered, so
 // content cannot write these comments itself.
@@ -75,7 +34,12 @@ export const handle: Handle = async ({ event, resolve }) => {
   const headers: Record<string, string> = {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
-    'Content-Security-Policy': contentSecurityPolicy(event.locals, tracking, nonce, turnstile),
+    'Content-Security-Policy': contentSecurityPolicy({
+      mediaOrigins: event.locals.mediaOrigins,
+      tracking,
+      nonce,
+      turnstile,
+    }),
   };
   // Previews are never cached or indexed (chapter 20, checklist step 5), error pages included.
   if (event.route.id === '/preview') {

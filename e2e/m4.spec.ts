@@ -42,7 +42,8 @@ async function startSite(): Promise<{ stop: () => void }> {
       HOST: '127.0.0.1',
       PORT: String(E2E.sitePort),
       ORIGIN: E2E.site,
-      BLUEPAX_CMS_URL: E2E.cms,
+      // Another address of the same CMS, as inside a server's own network: visitors never see it.
+      BLUEPAX_CMS_URL: INTERNAL_CMS,
       BLUEPAX_DELIVERY_TOKEN: token,
     },
     stdio: ['ignore', 'inherit', 'inherit'],
@@ -74,6 +75,8 @@ const post = (page: Page, action: string, form: Record<string, string>) =>
     headers: { origin: E2E.cms, 'x-sveltekit-action': 'true' },
     form,
   });
+
+const INTERNAL_CMS = `http://127.0.0.1:${E2E.cmsPort}`;
 
 const policy = (headers: Record<string, string>) =>
   Object.fromEntries(
@@ -193,7 +196,10 @@ test('the admin sets up tracking and the example frontend outputs it under its p
     expect(csp['script-src']).toBe(`'self' 'nonce-${nonce}' ${hosts}`);
     expect(csp['connect-src']).toBe(`'self' ${hosts}`);
     expect(csp['frame-src']).toBe(hosts);
-    expect(csp['img-src']).toContain(hosts);
+    expect(csp['img-src']).toBe(`'self' data: ${E2E.cms} ${hosts}`);
+    expect(csp['media-src']).toBe(`'self' data: ${E2E.cms}`);
+    expect(home!.headers()['content-security-policy']).not.toContain(INTERNAL_CMS);
+    expect(await home!.text()).not.toContain(INTERNAL_CMS);
     expect(csp['default-src']).toBe("'self'");
 
     // The code ran: the container snippet, the head and the body code — each with the nonce.
