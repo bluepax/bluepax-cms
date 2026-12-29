@@ -5,6 +5,10 @@
   第 8 章（追踪）、第 12 章（初始化、模块与权限第 3、5b 条）；M4 第 1 项（[0034](0034-m4-order.md)）。实例配置见 [0006](0006-instance-config-and-setup.md)，Webhook 见
   [0022](0022-webhooks.md)，示例前台见 [0014](0014-minimal-site-example.md)
 
+> **2026-12-29 补记**：示例前台现在只要填了放行域名就放行，不再要求有容器或自定义代码（下面“示例前台”一节已改）。
+> preview 上发现 Cloudflare 会自己往页面里加 Web Analytics 的脚本：后台填了 `static.cloudflareinsights.com` 也不起作用，
+> 只能改前台代码。所有者决定放行名单完全由后台控制。预览页仍不放行：地址里带着预览令牌，会被统计服务记下来。
+
 ## 背景
 
 M1 起就有模块注册表与 `instance_modules` 表：预设决定哪些可选模块开启，后台菜单、Delivery 接口（按 `operation.module`
@@ -125,7 +129,8 @@ M4 第 1 项把通用的开关机制做出来，并用最小的可选模块 `tra
 - CSP：`script-src 'self' 'nonce-…'` 加 `cspDomains`；`img-src`、`connect-src`、`frame-src` 也加这些域名。不带 nonce
   的内联脚本与没列出的域名仍然被拦——GTM 容器注入的标签，域名要先填进 CMS；内联的“自定义 HTML”标签会被拦，这是
   选择 nonce 而不是 `'unsafe-inline'` 的代价，README 里写明。
-- 没有容器也没有自定义代码时（只填了域名也算），以及预览页上，什么都不输出，策略保持 `script-src 'self'`。
+- 没有容器也没有自定义代码时什么都不输出；填了的域名照样放行，这时策略里没有 nonce。域名也没填时，以及预览页上，
+  策略保持 `script-src 'self'`。
 - 前台再检查一遍容器 ID、事件 key 与域名的格式，不合格的不写进页面与响应头。
 - 转化事件：`static/tracking.js` 把开着的事件推进 `dataLayer`——`tel:`、`mailto:` 链接的点击，联系 CTA 的即时通讯
   按钮（`data-track="im_click"`），搜索结果页（`data-track-search`）。

@@ -64,7 +64,8 @@ sequenceDiagram
 | 填 **Webhook 地址**并生成密钥（可选） | 验证 CMS 推送的密钥                    | `BLUEPAX_WEBHOOK_SECRET`     |
 | 生成**预览密钥**（可选）              | 签名预览链接的密钥，只显示一次         | `BLUEPAX_PREVIEW_SECRET`     |
 
-另外还要一个 `BLUEPAX_CMS_URL`：CMS 的公开地址（不是前台的）。
+另外还要一个 `BLUEPAX_CMS_URL`：CMS 的公开地址（不是前台的）。前台与 CMS 在同一台服务器或同一内网时，也可以填 CMS 的
+内网地址（例如容器名）：它只给前台的服务端用，不要写进页面或 CSP，媒体的域名从 `site.mediaOrigin` 取。
 
 - Delivery Token 默认带两个范围：`delivery:read`（读内容）与 `events:write`（上报 404、爬虫访问与 301 命中）。
 - 一个实例只对接一个前台。轮换 Token 的做法是先签发新的、前台换上、再吊销旧的；表单 Key 换新后旧的立即失效。
@@ -658,7 +659,9 @@ Cookie 发给别人；也不要让 CDN 缓存访客落地的第一个页面而�
 
 - 自定义代码是管理员写的，CMS 不净化，前台也照原样输出：这个功能本来就是让管理员能在每个页面上运行脚本。
 - 有 CSP 的话，每个响应生成一个随机的 nonce，放进 `script-src`，并加到 GTM 代码和自定义代码的每个 `<script>` 标签上。
-- 预览页不输出追踪代码。
+- 没有 GTM 也没有自定义代码时，`cspDomains` 照样要放行。网站前面的代理可能自己往页面里加脚本，例如 Cloudflare Web
+  Analytics：没填 `static.cloudflareinsights.com` 就会被拦下。
+- 预览页不输出追踪代码，也不放行这些域名：预览地址里带着令牌，会被统计服务记下来。
 - **地区提示**：GTM 的脚本从 Google 的域名加载。访客主要在无法访问 Google 的国家或地区时，GTM 加载不出来，还可能拖慢
   页面；这种站点不要设置 GTM，改用当地可访问的统计服务，把它的代码放进自定义代码。后台的追踪设置页上有同样的提示。
 

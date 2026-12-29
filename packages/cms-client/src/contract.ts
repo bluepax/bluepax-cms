@@ -799,7 +799,7 @@ export const siteSchema = z
         cspDomains: z
           .array(z.string())
           .describe(
-            'Sources the Content-Security-Policy has to allow for this code, e.g. `https://www.googletagmanager.com`, `https://*.example.com`',
+            'Sources the Content-Security-Policy has to allow, also when there is no code above, e.g. `https://www.googletagmanager.com`, `https://*.example.com`',
           ),
       })
       .nullable()

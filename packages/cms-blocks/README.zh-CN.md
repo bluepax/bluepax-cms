@@ -26,7 +26,7 @@ pnpm add @bluepax/cms-blocks
 ```
 
 包的版本号与 CMS 一致：安装与你运行的 CMS 相同的版本（`GET /api/health` 会返回版本号），如
-`pnpm add @bluepax/cms-blocks@1.2.0`。npm 与 Yarn 用法相同（`npm install @bluepax/cms-blocks`）。正式版的 dist-tag 是
+`pnpm add @bluepax/cms-blocks@1.2.1`。npm 与 Yarn 用法相同（`npm install @bluepax/cms-blocks`）。正式版的 dist-tag 是
 `latest`；有预发布版本时用 `beta`。
 
 由发布工作流发布的版本带 npm 来源证明（provenance）：包页面会显示构建它的提交与 GitHub Actions 运行，

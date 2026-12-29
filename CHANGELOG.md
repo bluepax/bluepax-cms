@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.2.1 - 2026-12-29
+
+### Bug fixes
+
+- **minimal-site:** Allow the listed hosts without tracking code
+- **minimal-site:** Keep the server's address of the cms out of the policy
+
+### Documentation
+
+- **cms:** Record the release of 1.2.0
+- **cms:** Check the documents before the release of 1.2.1
+
 ## 1.2.0 - 2026-12-29
 
 ### Features
