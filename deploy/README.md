@@ -334,7 +334,7 @@ has a tag only; no image was published for it.
 
 ### Upgrading from 1.1 to 1.2
 
-Follow the steps above: set `BLUEPAX_IMAGE` to `ghcr.io/bluepax/bluepax-cms:1.2.0` and run `docker compose up -d`. You can
+Follow the steps above: set `BLUEPAX_IMAGE` to `ghcr.io/bluepax/bluepax-cms:1.2.1` and run `docker compose up -d`. You can
 go from 1.0 straight to 1.2; what the previous section describes then happens too. There is one small database
 migration, with the usual backup before it. Look at these after the upgrade:
 
@@ -351,6 +351,12 @@ migration, with the usual backup before it. Look at these after the upgrade:
   compose file of this version, the CMS no longer publishes port 3001 on the server and the gateway has to be a
   container too (see "[Quick start](#quick-start)"): a gateway installed on the server that forwards to
   `127.0.0.1:3001` would answer 502.
+
+From 1.2.0 to 1.2.1, changing the image is all there is to do: no database migrations and no manual steps. The fixes
+are in the example frontend, so a site made after it does not get them by itself: compare the
+`Content-Security-Policy` of your frontend with
+[`csp.ts`](../examples/minimal-site/src/lib/server/csp.ts) of the example. If your frontend reaches the CMS at an
+internal address, check that this address is not in the policy.
 
 ### PostgreSQL extensions
 
