@@ -332,6 +332,26 @@ upgrade does:
 From 1.1.0 to 1.1.2, changing the image is all there is to do: no database migrations and no manual steps. 1.1.1
 has a tag only; no image was published for it.
 
+### Upgrading from 1.1 to 1.2
+
+Follow the steps above: set `BLUEPAX_IMAGE` to `ghcr.io/bluepax/bluepax-cms:1.2.0` and run `docker compose up -d`. You can
+go from 1.0 straight to 1.2; what the previous section describes then happens too. There is one small database
+migration, with the usual backup before it. Look at these after the upgrade:
+
+- **Check that your frontend has the pages of all posts and of all categories.** The CMS now knows these two list
+  pages and switches them on by itself, at addresses taken from your templates for posts and categories
+  (`/{locale}/blog` and `/{locale}/blog/category` by default); they go into the sitemap and llms.txt. If your frontend
+  does not have them yet, clear the "All posts" and "All post categories" templates under "Settings → Frontend" right
+  after the upgrade and fill them in again when it does. Otherwise visitors and search engines find an error page
+  there (a frontend made after the example of 1.1.2 or earlier answers 500). See the
+  [frontend integration guide](../docs/frontend-integration.md).
+- **The admin has a new look.** The menu entries, pages, addresses and permissions are the same, and there is nothing
+  to set up.
+- **Keep your `docker-compose.yml`.** The file you have still works; only the image changes. If you switch to the
+  compose file of this version, the CMS no longer publishes port 3001 on the server and the gateway has to be a
+  container too (see "[Quick start](#quick-start)"): a gateway installed on the server that forwards to
+  `127.0.0.1:3001` would answer 502.
+
 ### PostgreSQL extensions
 
 The migrations of the catalog module run `CREATE EXTENSION IF NOT EXISTS pg_trgm`: the model
