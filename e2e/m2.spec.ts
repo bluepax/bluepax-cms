@@ -572,6 +572,12 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
     expect(relayedOf(resent).map((entry) => entry.answer)).toEqual([
       { status: 200, body: '{"ok":true}' },
     ]);
+    // The receiver goes away with this test, but later tests keep publishing: from here on the
+    // deliveries go to a sink that takes them all, instead of failing and being retried.
+    await page.goto('/integration');
+    await settings.locator('input[name=webhookUrl]').fill(`${E2E.sink}/hook`);
+    await settings.getByRole('button', { name: 'Save' }).click();
+    await expectToastWith(page, 'Webhook settings saved.');
   } finally {
     site.kill();
     receiver.closeAllConnections();

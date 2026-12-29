@@ -16,6 +16,12 @@ export const E2E = {
    */
   receiver: 'http://127.0.0.1:4175',
   receiverPort: 4175,
+  /**
+   * Takes every webhook delivery with a 200, in the CMS's process (e2e/serve.ts): the webhook
+   * points here once its own test is over, so later tests do not fill the log with retries.
+   */
+  sink: 'http://127.0.0.1:4178',
+  sinkPort: 4178,
   /** A mail server in the test process (docs/adr/0043): no mail ever leaves the machine. */
   smtpPort: 4176,
   /** Stands in for Cloudflare's Turnstile check, in the test process (docs/adr/0044). */
