@@ -94,8 +94,10 @@ takes, in a framework-neutral way; this page says where the step is done here.
   a GTM container injects needs its host listed in the CMS (inline "Custom HTML" tags are blocked).
   The conversion events switched on in the CMS (`events`) are pushed to `dataLayer` by
   `static/tracking.js`: `im_click`, `phone_click`, `email_click`, `search` and `inquiry_submit`
-  (once per inquiry). With no container and
-  no custom code, and on preview pages, nothing is output and the policy stays `script-src 'self'`.
+  (once per inquiry). With no container and no custom code nothing is output, but the listed hosts
+  are still allowed: a proxy in front of the site may add a script by itself, such as Cloudflare Web
+  Analytics (list `static.cloudflareinsights.com`). With no hosts either, and on preview pages, the
+  policy stays `script-src 'self'`.
   Do not let a CDN cache the HTML of pages with tracking code: a cached page repeats its nonce.
 - **Preview** at `/preview?token=…` (the editors' "预览" button): `Cache-Control: no-store` and
   `X-Robots-Tag: noindex, nofollow`.

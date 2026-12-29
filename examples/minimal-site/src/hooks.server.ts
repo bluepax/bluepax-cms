@@ -13,7 +13,9 @@ import { createNonce, trackingOutput, type TrackingOutput } from '#lib/server/tr
  * With tracking code from the CMS, scripts carrying this response's nonce may run, and
  * scripts, images, connections and frames may also use the hosts listed in the CMS ("追踪 →
  * 前台 CSP 域名"; GTM's own host is among them once a container ID is set). Inline scripts
- * without the nonce and hosts that are not listed stay blocked.
+ * without the nonce and hosts that are not listed stay blocked. The listed hosts count on their
+ * own too, without any tracking code: a proxy in front of the site may add a script by itself
+ * (Cloudflare Web Analytics comes from static.cloudflareinsights.com).
  *
  * A page whose inquiry form has a Turnstile widget may also load that from Cloudflare.
  */
@@ -31,7 +33,7 @@ function contentSecurityPolicy(
   const frames = `${allowed}${widget}`;
   return [
     "default-src 'self'",
-    `script-src 'self'${tracking ? ` 'nonce-${nonce}'` : ''}${frames}`,
+    `script-src 'self'${tracking?.head || tracking?.body ? ` 'nonce-${nonce}'` : ''}${frames}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src ${[...new Set([...sources, ...listed])].join(' ')}`,
     `media-src ${media}`,

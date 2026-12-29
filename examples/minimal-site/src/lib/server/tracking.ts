@@ -58,8 +58,8 @@ function containerFrame(id: string): string {
 
 /**
  * What to output for the tracking settings, or null when there is nothing to output: the
- * module is off (`tracking` is null) or neither a container nor custom code is set. Then the
- * page and its policy stay as they are without tracking.
+ * module is off (`tracking` is null) or it is empty. Then the page and its policy stay as they
+ * are without tracking. Hosts alone change the policy but add nothing to the page.
  */
 export function trackingOutput(
   tracking: Tracking | null | undefined,
@@ -70,7 +70,10 @@ export function trackingOutput(
     tracking.gtmContainerId && CONTAINER_ID.test(tracking.gtmContainerId)
       ? tracking.gtmContainerId
       : null;
-  if (!id && !tracking.headCode && !tracking.bodyCode) return null;
+  const sources = [...new Set(tracking.cspDomains.filter((source) => SOURCE.test(source)))];
+  if (!id && !tracking.headCode && !tracking.bodyCode) {
+    return sources.length > 0 ? { head: '', body: '', sources } : null;
+  }
   const events = tracking.events.filter((key) => EVENT_KEY.test(key));
   const head = [
     id ? containerLoader(id, nonce) : '',
@@ -84,6 +87,6 @@ export function trackingOutput(
   return {
     head: head.filter(Boolean).join('\n'),
     body: body.filter(Boolean).join('\n'),
-    sources: [...new Set(tracking.cspDomains.filter((source) => SOURCE.test(source)))],
+    sources,
   };
 }

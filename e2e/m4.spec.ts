@@ -371,8 +371,22 @@ test('switching tracking off removes it everywhere, and switching it on brings i
     await page.locator('#gtmContainerId').fill('');
     await page.locator('#headCode').fill('');
     await page.locator('#bodyCode').fill('');
-    await page.locator('#cspDomains').fill('');
+    await page.locator('#cspDomains').fill('px.example.com');
     await page.getByLabel('Phone click').check();
+    await saveTracking(page);
+    await expectToast(page, 'Saved.');
+    // Hosts without any code: allowed, with no nonce and nothing on the page; previews stay closed.
+    const hostsOnly = await fetch(`${E2E.site}/en`);
+    const opened = policy(Object.fromEntries(hostsOnly.headers));
+    expect(opened['script-src']).toBe("'self' https://px.example.com");
+    expect(opened['connect-src']).toBe("'self' https://px.example.com");
+    expect(await hostsOnly.text()).not.toContain('tracking.js');
+    const preview = await fetch(`${E2E.site}/preview?token=not-a-token`);
+    expect(policy(Object.fromEntries(preview.headers))['script-src']).toBe("'self'");
+
+    // Loaded anew, so the second notice cannot be mistaken for the first.
+    await page.reload();
+    await page.locator('#cspDomains').fill('');
     await saveTracking(page);
     await expectToast(page, 'Saved.');
     expect(policy(Object.fromEntries((await fetch(`${E2E.site}/en`)).headers))['script-src']).toBe(

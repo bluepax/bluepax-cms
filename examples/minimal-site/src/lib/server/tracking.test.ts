@@ -21,8 +21,12 @@ describe('tracking output', () => {
     expect(trackingOutput(null, NONCE)).toBeNull();
     expect(trackingOutput(undefined, NONCE)).toBeNull();
     expect(trackingOutput(none, NONCE)).toBeNull();
-    // Hosts alone are no code: the policy stays closed.
-    expect(trackingOutput({ ...none, cspDomains: ['https://px.example.com'] }, NONCE)).toBeNull();
+  });
+
+  it('lets listed hosts through without any code, and adds nothing to the page then', () => {
+    expect(
+      trackingOutput({ ...none, cspDomains: ['https://px.example.com', 'javascript:x'] }, NONCE),
+    ).toEqual({ head: '', body: '', sources: ['https://px.example.com'] });
   });
 
   it('outputs the container snippet with the nonce, and the frame for browsers without scripts', () => {

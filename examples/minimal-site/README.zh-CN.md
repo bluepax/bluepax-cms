@@ -64,7 +64,8 @@ robots.txt、llms.txt 与 RSS，并把 404、爬虫访问与 301 命中上报给
   没填的域名仍然被拦——GTM 容器注入的标签，其域名要先在 CMS 里填上（内联的“自定义 HTML”代码会被拦）。CMS 里开着的
   转化事件（`events`）由 `static/tracking.js` 推入 `dataLayer`：`im_click`、`phone_click`、`email_click`、`search`、
   `inquiry_submit`（每条询盘一次）。
-  没有容器也没有自定义代码时，以及在预览页上，什么都不输出，策略保持 `script-src 'self'`。带追踪代码的页面不要让 CDN
+  没有容器也没有自定义代码时什么都不输出，但填了的域名照样放行：网站前面的代理可能自己往页面里加脚本，例如 Cloudflare
+  Web Analytics（填 `static.cloudflareinsights.com`）。域名也没填时，以及在预览页上，策略保持 `script-src 'self'`。带追踪代码的页面不要让 CDN
   缓存 HTML：缓存的页面会重复使用同一个 nonce。
 - **预览**：`/preview?token=…`（编辑器的“预览”按钮），响应带 `Cache-Control: no-store` 与
   `X-Robots-Tag: noindex, nofollow`。
