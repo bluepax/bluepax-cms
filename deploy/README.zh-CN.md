@@ -3,38 +3,121 @@
 [English](README.md) | 简体中文
 
 一个站点一个实例：`cms` 容器（管理界面、全部接口与后台角色在同一个 Node.js 进程中）加 PostgreSQL，用 docker compose
-运行，HTTPS 在前面的网关终止。背景与决策见[设计规范](../docs/spec/README.md)第 2、21–23 章与
-[ADR 0015](../docs/adr/0015-image-compose-and-startup.md)。
+运行。只支持 Docker 容器这一种部署方式：负责 HTTPS 的网关也是容器，与 `cms` 接在同一个 Docker 网络上，按容器名转发，
+服务器上不为 CMS 开放端口。背景与决策见[设计规范](../docs/spec/README.md)第 2、21–23 章、
+[ADR 0015](../docs/adr/0015-image-compose-and-startup.md) 与
+[ADR 0068](../docs/adr/0068-docker-only-deployment.md)。
 
-| 文件                 | 用途                                                  |
-| -------------------- | ----------------------------------------------------- |
-| `docker-compose.yml` | `cms` + `postgres`，卷 `pgdata`、`uploads`、`backups` |
-| `.env.example`       | 全部设置，复制为 `.env`                               |
-| `gateway/`           | Caddy、OpenResty 与 Cloudflare Tunnel 示例            |
-| `Dockerfile`         | 镜像 `ghcr.io/bluepax/bluepax-cms`                    |
-| `dev/`               | 仅用于开发的数据库，不要用于生产                      |
+| 文件                       | 用途                                                  |
+| -------------------------- | ----------------------------------------------------- |
+| `docker-compose.yml`       | `cms` + `postgres`，卷 `pgdata`、`uploads`、`backups` |
+| `.env.example`             | 全部设置，复制为 `.env`                               |
+| `gateway/`                 | 网关：Caddy 容器与它的 `conf/Caddyfile`               |
+| `docker-compose.local.yml` | 只用于在自己电脑上试用                                |
+| `Dockerfile`               | 镜像 `ghcr.io/bluepax/bluepax-cms`                    |
+| `dev/`                     | 仅用于开发的数据库，不要用于生产                      |
 
 ## 快速开始
 
-需要带 compose 插件的 Docker。在一个空目录中：
+从一台空服务器到用 HTTPS 打开后台。需要：
+
+- 一台 Linux 服务器，装好 Docker 与 compose 插件（`docker compose version` 能显示版本号，2.24.4 或更高）；
+- 一个给 CMS 用的域名，例如 `cms.example.com`，A 记录指向这台服务器。用 Cloudflare 的，先关掉这条记录的代理（灰色云），
+  装好以后再开（见[访客地址与 Cloudflare](#访客地址与-cloudflare)）；
+- 服务器的 80 与 443 端口对外放行（云服务商的安全组里也要放行），并且没有被别的程序占用。已经有一个 Caddy 容器占着
+  这两个端口的，照样按下面的步骤做，第 3 步改看[已有 Caddy 容器时](#已有-caddy-容器时)。
+
+### 1. 建共用网络
+
+网关与 CMS 在这个网络上互相找到对方，每台服务器建一次：
 
 ```bash
+docker network create caddy-gateway
+```
+
+提示已经存在时不用管，直接用它。
+
+### 2. 启动 CMS
+
+取得文件：
+
+```bash
+mkdir -p ~/bluepax-cms && cd ~/bluepax-cms
 curl -fsSLO https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/docker-compose.yml
 curl -fsSL -o .env https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/.env.example
 ```
 
-填写 `.env`：`ORIGIN`（CMS 的公开地址；本机试用可填 `http://localhost:3001`）与四个密钥，每个旁边都写了生成用的
-`openssl` 命令。然后：
+生成四个密钥并填进 `.env`（已经填过的不会改动）：
+
+```bash
+sed -i.bak \
+  -e "s|^POSTGRES_PASSWORD=$|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" \
+  -e "s|^APP_SECRET=$|APP_SECRET=$(openssl rand -base64 48)|" \
+  -e "s|^ENCRYPTION_KEY=$|ENCRYPTION_KEY=$(openssl rand -base64 32)|" \
+  -e "s|^BLUEPAX_INSTALL_TOKEN=$|BLUEPAX_INSTALL_TOKEN=$(openssl rand -hex 16)|" \
+  .env && rm .env.bak && chmod 600 .env
+```
+
+再打开 `.env`，把 `ORIGIN` 改成 CMS 的公开地址，例如 `https://cms.example.com`（带 `https://`，末尾不加斜杠）。然后启动：
 
 ```bash
 docker compose up -d
 ```
 
-首次启动会建库并执行全部迁移；`docker compose ps` 中 `cms` 显示 `healthy` 即可访问。打开 `ORIGIN`，在初始化向导中
-输入 `BLUEPAX_INSTALL_TOKEN`，选择企业或博客预设并创建第一个管理员。
+首次启动会建库并执行全部迁移。`docker compose ps` 中 `cms` 显示 `healthy` 就是好了；这时还不能从浏览器打开，要等下一步
+的网关。
+
+### 3. 启动网关
+
+网关放在另一个目录，一台服务器只要一个：
+
+```bash
+mkdir -p ~/caddy-gateway/conf && cd ~/caddy-gateway
+curl -fsSLO https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/gateway/docker-compose.yml
+curl -fsSL -o conf/Caddyfile https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/gateway/conf/Caddyfile
+```
+
+打开 `conf/Caddyfile`，把 `cms.example.com` 改成你的域名（与 `ORIGIN` 里的相同），然后启动：
+
+```bash
+docker compose up -d
+```
+
+Caddy 会自动申请并续期证书，第一次通常不到一分钟。打不开时看 `docker compose logs caddy`：多半是域名还没有指向这台
+服务器，或者 80 / 443 端口没有放行。
+
+### 4. 初始化
+
+查看初始化令牌：
+
+```bash
+grep BLUEPAX_INSTALL_TOKEN ~/bluepax-cms/.env
+```
+
+在浏览器打开 `ORIGIN`，在初始化向导中输入这个令牌，选择企业或博客预设并创建第一个管理员。最后把 `.env` 里的
+`ENCRYPTION_KEY` 在服务器之外另存一份：恢复备份要用它。
 
 如需无交互初始化空实例：把实例配置文件放进 `./config/`，取消 `docker-compose.yml` 中 `./config:/config:ro` 一行的
 注释，并设置 `BLUEPAX_CONFIG_FILE=/config/<文件>.yaml`（示例见 `examples/config/`）。
+
+### 在自己电脑上试用
+
+没有域名和网关时，用一个附加文件把 CMS 开在本机的 `http://localhost:3001`，其他电脑访问不到。不要这样用在服务器上：
+没有 HTTPS。不用建网络，也不用网关：先做上面第 2 步的“取得文件”与“生成密钥”，再取得附加文件：
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/docker-compose.local.yml
+```
+
+打开 `.env`，去掉这两行前面的 `# `（Windows 上把文件名之间的 `:` 换成 `;`）：
+
+```
+COMPOSE_FILE=docker-compose.yml:docker-compose.local.yml
+ORIGIN=http://localhost:3001
+```
+
+然后 `docker compose up -d`，打开 `http://localhost:3001`。3001 端口被占用时，在 `.env` 里加一行 `BLUEPAX_PORT=3002`，
+并把 `ORIGIN` 的端口改成一样的。“关于”页会提示访客地址是内网地址，试用时不用管。
 
 ## 设置
 
@@ -47,7 +130,8 @@ docker compose up -d
 | `APP_SECRET`、`ENCRYPTION_KEY` | 必填。`ENCRYPTION_KEY` 请在服务器之外另存一份：恢复备份后要用同一个密钥才能读出加密保存的凭据，异地备份也用由它派生的密钥加密。 |
 | `BLUEPAX_INSTALL_TOKEN`        | 必填。初始化向导会要求输入。                                                                                                    |
 | `BLUEPAX_IMAGE`                | 镜像与标签。生产环境固定版本号，升级时修改它。                                                                                  |
-| `BLUEPAX_BIND`、`BLUEPAX_PORT` | CMS 在宿主机上监听的地址，默认 `127.0.0.1:3001`。                                                                               |
+| `BLUEPAX_GATEWAY_NETWORK`      | 与网关共用的 Docker 网络，默认 `caddy-gateway`，要事先建好。                                                                    |
+| `BLUEPAX_CONTAINER_NAME`       | CMS 容器的名字，默认 `bluepax-cms`，网关按它转发。同一台服务器上的第二个实例要另起名字，见“一台服务器装多个实例”。              |
 | `ADDRESS_HEADER`、`XFF_DEPTH`  | 由网关写入的访客 IP 头（见“网关”）。是否经 Cloudflare 由 CMS 自己判断。                                                         |
 | `BODY_SIZE_LIMIT`              | 请求体上限，默认 `256M`。必须大于最大上传上限（视频默认 200 MB）；上传以外的请求限制在 10 MB。                                  |
 | `BLUEPAX_ROLES`                | `web`、`worker` 或两者（默认），见“角色与单独的 worker”。                                                                       |
@@ -60,15 +144,69 @@ docker compose up -d
 
 ## 网关
 
-CMS 只监听 `127.0.0.1`，由同机网关终止 HTTPS 并转发。示例：
+网关终止 HTTPS，经共用网络把请求转发到 `bluepax-cms:3001`。按容器名转发，不要填容器的 IP 地址：它在容器重建后会变。
 
-- [`gateway/Caddyfile`](gateway/Caddyfile)：自动申请证书。`.env`：`ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1`。
-- [`gateway/openresty.conf`](gateway/openresty.conf)：OpenResty 或 nginx。`.env` 同上；需调大 `client_max_body_size`
-  （默认 1 MB）。
-- [`gateway/cloudflared.yml`](gateway/cloudflared.yml)：Cloudflare Tunnel，服务器无需开放端口。`.env`：
-  `ADDRESS_HEADER=CF-Connecting-IP`。Cloudflare 按套餐限制请求体大小（Free 与 Pro 为 100 MB）。
+- [`gateway/docker-compose.yml`](gateway/docker-compose.yml)：Caddy 容器，发布 80 与 443 端口，证书存在 `data` 卷里。
+- [`gateway/conf/Caddyfile`](gateway/conf/Caddyfile)：转发规则。它把 `X-Forwarded-For` 覆盖为网关看到的那一个地址，CMS
+  只信任这一层代理（`.env` 里默认就是 `ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1`），并放行 256 MB 以内的上传。
 
-两个反向代理示例都把 `X-Forwarded-For` 覆盖为网关看到的那一个地址，CMS 只信任这一层代理。
+改过 `Caddyfile` 后，在网关目录执行，不中断访问：
+
+```bash
+docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
+共用网络里的容器都能绕过网关直接访问 CMS，也能自报访客地址，所以只接入你信任的容器。数据库不在这个网络上。
+
+### 已有 Caddy 容器时
+
+服务器上已经有 Caddy 容器占着 80 / 443 的，不要再启动第二个，让它与 CMS 在同一个网络上即可：
+
+1. 看它接在哪些网络上（把 `caddy` 换成你的容器名）：
+
+   ```bash
+   docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' caddy
+   ```
+
+2. 已经接着一个专给网关用的网络时，在 CMS 的 `.env` 里把 `BLUEPAX_GATEWAY_NETWORK` 设为它的名字。没有的，把
+   `caddy-gateway` 加进那个 Caddy 自己的 compose 文件（写成 `external: true` 的网络）并重新启动它。
+3. 把[示例](gateway/conf/Caddyfile)里的站点一段加进它的 Caddyfile，再重新加载。
+
+用 [CaddyUI](https://github.com/X4Applegate/caddyui) 这类网页界面管理 Caddy 的，第 3 步改在界面里新建一条“代理主机”：
+
+| 字段               | 填什么                                         |
+| ------------------ | ---------------------------------------------- |
+| 域名               | `ORIGIN` 里的域名，例如 `cms.example.com`      |
+| 协议               | `http`                                         |
+| 转发主机 / IP      | `bluepax-cms`（`BLUEPAX_CONTAINER_NAME` 的值） |
+| 端口               | `3001`                                         |
+| 自动 SSL、强制 SSL | 都勾选（默认就是）                             |
+| 请求体大小上限     | `0`（不限，默认）或不小于 `256`                |
+
+其他保持默认，不用另外添加请求标头：Caddy 自己会写 `X-Forwarded-For`。
+
+### 用别的网关
+
+其他反向代理没有示例，也没有测试过。它要满足：是容器，并接在共用网络上；转发到 `bluepax-cms:3001`；保留原来的 `Host`；
+把 `X-Forwarded-For` 覆盖（不是追加）为它看到的那一个地址；允许 256 MB 的请求体。
+
+### 前台也在这台服务器上时
+
+前台容器同样接入 `caddy-gateway` 网络，网关给它的域名另加一段规则，转发到前台的容器名与端口。前台在服务端访问 CMS 时，
+地址可以填 `http://bluepax-cms:3001`，不必绕到公网；`https://cms.example.com` 也能用。前台自己的 `ORIGIN` 填它的公开地址，访客
+地址的设置与 CMS 相同（SvelteKit 是 `ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1`）。CMS 里的 Webhook 地址填前台的公开
+地址。前台怎么做见[前台接入指南](../docs/frontend-integration.zh-CN.md)。
+
+### 一台服务器装多个实例
+
+每个实例一个目录、一份 `.env`。第二个实例的 `.env` 里另设两个名字，网关按各自的容器名转发：
+
+```
+COMPOSE_PROJECT_NAME=second-cms
+BLUEPAX_CONTAINER_NAME=second-cms
+```
+
+两个名字在启动前就要设好：`COMPOSE_PROJECT_NAME` 决定数据卷的名字，与别的实例相同就会用到同一份数据库。
 
 ### 访客地址与 Cloudflare
 
@@ -79,24 +217,27 @@ CMS 自己判断请求是否经过 Cloudflare，没有开关，也不用在网�
 
 所以同一份配置在接入 Cloudflare 前后都能用：
 
-| 部署                                                    | `.env`                                          |
-| ------------------------------------------------------- | ----------------------------------------------- |
-| 同机网关（Caddy / OpenResty），有没有 Cloudflare 都一样 | `ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1` |
-| 没有网关，CMS 直接对外（不建议，没有 HTTPS）            | `ADDRESS_HEADER` 留空                           |
-| Cloudflare Tunnel                                       | `ADDRESS_HEADER=CF-Connecting-IP`               |
+| 部署                               | `.env`                                                |
+| ---------------------------------- | ----------------------------------------------------- |
+| 网关容器，有没有 Cloudflare 都一样 | `ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1`，默认 |
+| 在自己电脑上试用（没有网关）       | 不用设置，附加文件已经处理                            |
 
 - 地址段（含 Cloudflare 中国网络的）由 worker 每天从 Cloudflare 官方接口 `api.cloudflare.com` 取一次。取不到时沿用上次
   取到的，从未取到过就用随版本内置的一份，不产生警告——没有接入 Cloudflare、又连不上它的服务器（例如中国大陆的裸机）
   不受影响。
 - 后台“关于”页的系统状态里有“访客地址”一项：你这次打开页面是否经过 Cloudflare、系统看到的你的地址、地址段的来源与
-  更新时间。部署好后看一眼，地址应当是你自己的公网 IP；如果是 `127.0.0.1` 或内网地址，说明网关没有把访客地址传过来，
-  检查 `ADDRESS_HEADER`。
-- 不用隧道时不要填 `ADDRESS_HEADER=CF-Connecting-IP`：那样任何能直连源站的人都可以自报地址。旧部署这样填的照旧生效，
-  但建议改成上表的写法。
-- 接入 Cloudflare 后，让防火墙只放行 Cloudflare 的地址段访问源站的 80 / 443（或启用 Authenticated Origin Pulls）。
+  更新时间。部署好后看一眼，地址应当是你自己的公网 IP；如果是内网地址（例如 `172.18.0.1`），说明访客地址没有传过来，
+  检查 `ADDRESS_HEADER`，再看下一条。
+- 域名有 AAAA 记录（IPv6）时，共用网络也要开 IPv6，否则经 IPv6 来的访客都显示为 Docker 的内网地址：第 1 步改用
+  `docker network create --ipv6 caddy-gateway`。只有 A 记录的不用管。
+- 不要填 `ADDRESS_HEADER=CF-Connecting-IP`：那样任何能直连源站的人都可以自报地址。
+- 开启 Cloudflare 的代理（橙色云）：先用灰色云装好、能用 HTTPS 打开，再切成橙色云，并把 Cloudflare 的 SSL/TLS 加密模式设为
+  “完全（严格）”。设成“灵活”会不停地重定向。Cloudflare 按套餐限制请求体大小（Free 与 Pro 为 100 MB），更大的视频传不上来。
+- 接入 Cloudflare 后，只放行 Cloudflare 的地址段访问源站的 80 / 443（或启用 Authenticated Origin Pulls）。请在云服务商的
+  安全组里限制：Docker 发布的端口会绕过服务器上 ufw 的规则。
   地址段只能说明请求来自 Cloudflare 的网络：出口落在这些地址段里的人（例如用 Cloudflare WARP）直连源站时仍可以
   自带 `CF-Connecting-IP`。
-- 以前按示例在网关里配置过 `trusted_proxies` / `set_real_ip_from` 的不用改，结果相同。
+- 网关里已经配置过 `trusted_proxies` 的不用改，结果相同。
 
 CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓取的 `robots.txt`；不要在网关拦截 AI 爬虫。管理界面
 可以放在 Cloudflare Access 或 IP 白名单之后，但 `/api/*` 与 `/uploads/*` 必须让前台能够访问。
@@ -115,7 +256,8 @@ CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓�
 `startup failed, not serving`。升级持续失败期间，每次重启都复用第一次尝试时的备份，不会重复备份；下一次成功启动后
 结束复用。
 
-升级：修改 `BLUEPAX_IMAGE` 后执行 `docker compose up -d`。迁移只向前，回到旧版本需要恢复升级前的备份。
+升级：在 CMS 的目录里修改 `.env` 的 `BLUEPAX_IMAGE`，再执行 `docker compose up -d`；写的是 `latest` 时，先执行
+`docker compose pull`。只换镜像，不用重新下载 `docker-compose.yml`。迁移只向前，回到旧版本需要恢复升级前的备份。
 
 `docker compose stop` 时 worker 不再领取新任务，给正在执行的任务 20 秒；仍未结束的任务（例如很大的备份）会被
 停止，之后自动重试。
@@ -136,6 +278,19 @@ CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓�
   没有数据。
 
 从 1.1.0 升到 1.1.2 只需换镜像：没有数据库迁移，也没有要手工做的事。1.1.1 只有标签，没有发布镜像。
+
+### 从 1.1 升到 1.2
+
+照上面的步骤，把 `BLUEPAX_IMAGE` 改成 `ghcr.io/bluepax/bluepax-cms:1.2.0`，执行 `docker compose up -d`。从 1.0 可以直接升到
+1.2，上一节说的事同时发生。只有一处很小的数据库迁移，迁移前的自动备份照常。升级后有这几件事要看：
+
+- **先看前台有没有“全部文章”与“全部分类”两页。** 升级后 CMS 认识这两种列表页并自动打开，地址由已有的文章与分类模板
+  推出（默认是 `/{locale}/blog` 与 `/{locale}/blog/category`），会写进 sitemap 与 llms.txt。前台还没有这两页时，升级后马上到
+  “设置 → 前台”把“全部文章”与“全部分类”两个模板清空，前台做好后再填回，否则访客与搜索引擎打开的是错误页
+  （照 1.1.2 及更早的示例前台做的会答 500）。做法见[前台接入指南](../docs/frontend-integration.zh-CN.md)。
+- **后台换了样式。** 菜单、页面、地址与权限都没有变，也没有要设置的东西。
+- **`docker-compose.yml` 不用换。** 仍可用原来的文件，只换镜像。如果换用这一版的 compose 文件，CMS 不再在宿主机上开放
+  3001 端口，网关也要是容器（见“[快速开始](#快速开始)”）；装在宿主机上、转发到 `127.0.0.1:3001` 的网关会得到 502。
 
 ### PostgreSQL 扩展
 
@@ -186,7 +341,7 @@ key（如 `products`）。把所有路径都交给 `GET /routes/resolve` 的前�
 docker compose run --rm --no-deps --entrypoint ls cms -l /data/backups
 ```
 
-原地恢复某个备份（会替换整个数据库；如果是升级后回退，还要换回备份时运行的镜像）：
+以下命令都在 CMS 的目录里执行。原地恢复某个备份（会替换整个数据库；如果是升级后回退，还要换回备份时运行的镜像）：
 
 ```bash
 docker compose stop cms
@@ -200,21 +355,27 @@ docker compose up -d
 
 在新服务器上，用“设置 → 备份”下载的文件恢复：
 
-1. 复制 `docker-compose.yml` 与原来的 `.env`（`ENCRYPTION_KEY` 必须相同，否则读不出加密保存的凭据；`APP_SECRET`
-   相同则会话与签名链接继续有效）。
+1. 建好共用网络（“快速开始”第 1 步），复制 `docker-compose.yml` 与原来的 `.env`（`ENCRYPTION_KEY` 必须相同，否则读不出
+   加密保存的凭据；`APP_SECRET` 相同则会话与签名链接继续有效）。
 2. `docker compose up -d postgres`，再把文件恢复到空数据库：
 
    ```bash
    docker compose exec -T postgres pg_restore -U bluepax -d bluepax --no-owner < daily-20261129-190000Z.dump
    ```
 
-3. 把媒体文件放回 `uploads` 卷（来自你对原卷的备份），例如：
+3. 把媒体文件放回 `uploads` 卷。备份用（在原服务器上）：
+
+   ```bash
+   docker compose run --rm --no-deps -T --entrypoint tar cms -c -C /data/uploads . > uploads.tar
+   ```
+
+   放回用：
 
    ```bash
    docker compose run --rm --no-deps -T --entrypoint tar cms -x -C /data/uploads < uploads.tar
    ```
 
-4. `docker compose up -d`。实例从备份时的状态继续运行，不会出现初始化向导。“设置 → 备份”会把生成这份备份的
+4. `docker compose up -d`，再启动网关（“快速开始”第 3 步）。实例从备份时的状态继续运行，不会出现初始化向导。“设置 → 备份”会把生成这份备份的
    那一次显示为“进行中”，直到任务超时（4 小时）后标为“中断”；worker 一栏在最初约 90 秒内还会列出原实例的
    worker（它的登记也在备份里），连续三个心跳周期没有心跳后自动视为离线。这两处都不影响新实例运行。
 
@@ -256,7 +417,8 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 
 （欧盟或 FedRAMP 管辖区的桶另设 `BLUEPAX_OFFSITE_JURISDICTION=eu` 或 `fedramp`。）在新服务器上：
 
-1. 复制 `docker-compose.yml` 与原来的 `.env`（`ENCRYPTION_KEY` 必须相同：它既解密副本，也解密保存的凭据）。
+1. 建好共用网络（“快速开始”第 1 步），复制 `docker-compose.yml` 与原来的 `.env`（`ENCRYPTION_KEY` 必须相同：它既解密
+   副本，也解密保存的凭据）。
 2. 核对密钥并列出副本：
 
    ```bash
@@ -726,8 +888,38 @@ Access Key ID 与 Secret 用 `ENCRYPTION_KEY` 加密保存（这个密钥要和�
 `uploads` 卷和同一个 `backups` 卷（worker 生成衍生图、写入备份文件，web 角色提供访问与下载），所以要在同一台主机
 上。只有 worker 角色的容器只响应 `/api/health`（其他路径一律 404）。
 
-按进程计数的上限由每个 `web` 容器各自计算：起多个 `web` 容器时，Management API 的搜索是每个容器同时最多 2 个，
-而不是整个实例 2 个。按 Token、按分钟的限速不受影响。
+在 `docker-compose.yml` 旁边新建 `docker-compose.worker.yml`：
+
+```yaml
+services:
+  cms:
+    environment:
+      BLUEPAX_ROLES: web
+  worker:
+    extends:
+      file: docker-compose.yml
+      service: cms
+    container_name: ${BLUEPAX_CONTAINER_NAME:-bluepax-cms}-worker
+    environment:
+      BLUEPAX_ROLES: worker
+    networks: !override
+      - default
+```
+
+在 `.env` 里加一行 `COMPOSE_FILE=docker-compose.yml:docker-compose.worker.yml`，再执行 `docker compose up -d`。worker 不接入网关的
+网络；`docker compose logs worker` 看它的日志。原地恢复备份时要把两个都停下：`docker compose stop cms worker`。
+
+**`web` 角色只建议开一个容器。** 技术上可以让多个 `web` 容器同时运行：它们共用同一个数据库和同样的卷。但不建议这样
+做，本文也不提供这种部署的步骤：
+
+- 限速与并发上限记在每个进程的内存里，各算各的，整个实例的实际上限最多是设定值乘以 `web` 容器数。登录、重置密码、
+  Delivery API、Management API（包括搜索同时最多 2 个）、Event API 与询盘提交的限速都是如此。账号锁定存在数据库里，
+  不受影响。
+- 网关要自己配置怎样把请求分给几个容器，`deploy/gateway/` 里的示例只转发到一个。
+- 多个 `web` 容器同时运行没有做过验收。
+
+负载变大时，先把 worker 分出去，再调大 `BLUEPAX_IMAGE_CONCURRENCY`；`worker` 角色可以有多个容器，每个任务只由其中
+一个领取。
 
 上传图片的衍生图由 worker 在后台生成：约 480、960、1600 像素宽的 AVIF 与 WebP，1200×630 的 OG 图，以及站点
 图标。生成好之前，后台显示“处理中”，接口只返回原文件。`BLUEPAX_IMAGE_CONCURRENCY`（默认 2）设置每个 worker
@@ -741,8 +933,16 @@ worker 在运行。
 调用的就是它。
 
 ```bash
-curl -s http://127.0.0.1:3001/api/health
+curl -s https://cms.example.com/api/health
 ```
+
+不经过网关、直接问容器（网关还没有装好，或者想分清是哪一边的问题时），在 CMS 的目录里执行：
+
+```bash
+docker compose exec cms wget -qO- http://127.0.0.1:3001/api/health
+```
+
+容器健康而网址打不开（例如 502），问题在网关一侧：核对两个容器是否在同一个网络上、转发的容器名是否写对。
 
 ## 构建镜像
 

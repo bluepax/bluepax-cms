@@ -157,7 +157,8 @@ site.mediaOrigin; // where media files are served from, for your CSP
   language (`dir: 'rtl'` is a right-to-left script).
 - **Navigation.** A menu item's `href` is already the address in this language: use it as it is.
   An item whose `href` is `null` is a heading. The CMS leaves out items whose target is not
-  published in the language.
+  published in the language. An item may also lead to the page of all posts or of all categories
+  (see section 4).
 - **Language switcher.** The result of `resolveRoute()` has `alternates`: the address of the same
   content in every language it is published in.
 
@@ -192,7 +193,8 @@ export async function handle(url: URL): Promise<Response> {
         await cms.getCatalogItem(route.catalogType!, route.slug, { locale: route.locale }),
       );
     default:
-      // postCategory, tag, author, catalogType, catalogCategory: see the table below
+      // The other types are in the table below. Answer 404 for a type you do not know: a newer
+      // CMS may have more of them.
       return new Response('Not found', { status: 404 });
   }
 }
@@ -202,16 +204,18 @@ declare function render(content: unknown): Response;
 
 `resolveRoute()` always resolves and never throws a 404; `status` is 200, 301, 410 or 404.
 
-| `route.type`      | What it is               | How to get the content                                                           |
-| ----------------- | ------------------------ | -------------------------------------------------------------------------------- |
-| `page`            | A block page (also home) | `getPage(slug, { locale })`                                                      |
-| `post`            | A post                   | `getPost(slug, { locale })`                                                      |
-| `postCategory`    | A post category page     | `listPostCategories({ locale, slug })` + `listPosts({ locale, category: slug })` |
-| `tag`             | A tag page               | `listTags({ locale, slug })` + `listPosts({ locale, tag: slug })`                |
-| `author`          | An author page           | `getAuthor(slug, { locale })` + `listPosts({ locale, author: slug })`            |
-| `catalogType`     | A catalog type page      | `listCatalogCategories(slug, { locale })`                                        |
-| `catalogCategory` | A category page          | `listCatalogItems(route.catalogType, { locale, category: slug })`                |
-| `catalogItem`     | A catalog item page      | `getCatalogItem(route.catalogType, slug, { locale })`                            |
+| `route.type`       | What it is               | How to get the content                                                                 |
+| ------------------ | ------------------------ | -------------------------------------------------------------------------------------- |
+| `page`             | A block page (also home) | `getPage(slug, { locale })`                                                            |
+| `post`             | A post                   | `getPost(slug, { locale })`                                                            |
+| `postList`         | All posts                | `getListPage('postList', { locale })` + `listPosts({ locale, page })`                  |
+| `postCategoryList` | All post categories      | `getListPage('postCategoryList', { locale })` + `listPostCategories({ locale, page })` |
+| `postCategory`     | A post category page     | `listPostCategories({ locale, slug })` + `listPosts({ locale, category: slug })`       |
+| `tag`              | A tag page               | `listTags({ locale, slug })` + `listPosts({ locale, tag: slug })`                      |
+| `author`           | An author page           | `getAuthor(slug, { locale })` + `listPosts({ locale, author: slug })`                  |
+| `catalogType`      | A catalog type page      | `listCatalogCategories(slug, { locale })`                                              |
+| `catalogCategory`  | A category page          | `listCatalogItems(route.catalogType, { locale, category: slug })`                      |
+| `catalogItem`      | A catalog item page      | `getCatalogItem(route.catalogType, slug, { locale })`                                  |
 
 - Lists are paged with `page` and `pageSize` (20 by default, 100 at most) and return `items` and
   `total`.
@@ -221,7 +225,30 @@ declare function render(content: unknown): Response;
 - When a 301 leads to a path of your own site, keep the visitor's query; `redirectTarget()` in
   the example does that.
 
-> In the example: `src/routes/[...path]/+page.server.ts`, `src/lib/server/content.ts` (`viewOf`).
+### List pages: all posts and all categories
+
+`/{locale}/blog` (all posts) and `/{locale}/blog/category` (all categories) belong to no single
+piece of content, so `resolveRoute()` gives them `id: null` and an empty `slug`.
+`getListPage(type, { locale })` returns the page's `title`, `description`, `path` and `seo` (for the
+`<head>`, as in section 6); what the page lists still comes from `listPosts()` and
+`listPostCategories()`, page by page.
+
+- Editors enter the title and the description per language under SEO → Defaults. Without a title
+  the page is called "All posts" or "All categories" ("全部文章" and "全部分类" in Chinese).
+- A language without a published post (or without a category) does not have the page: it answers
+  404, is not in the sitemap, and menus leave its item out.
+- Two templates under Settings → Frontend set the addresses. **Clear the template of a page your
+  frontend does not have**; otherwise the CMS puts the address in the sitemap and in llms.txt, and
+  visitors and search engines find an error page there.
+
+> **Upgrading the CMS from 1.1.2 or earlier** switches both pages on, at addresses taken from your
+> templates for posts and categories. If your frontend does not have the pages yet, clear the "All
+> posts" and "All post categories" templates under Settings → Frontend right after the upgrade, and
+> fill them in again when it does. With the newer SDK the `id` in the result of `resolveRoute()` and
+> in the target of a menu item may be `null`, so a TypeScript frontend may need one more check.
+
+> In the example: `src/routes/[...path]/+page.server.ts`, `src/lib/server/content.ts` (`viewOf`),
+> `src/lib/components/PostListView.svelte`, `src/lib/components/CategoryListView.svelte`.
 
 ## 5. Render the content
 
@@ -364,6 +391,7 @@ const index = sitemapIndexXml(
 
 // /sitemaps/post-1.xml: one segment, 5 000 addresses at most, with hreflang alternates.
 const segment = sitemapXml(await cms.getSitemapSegment('post', { page: 1 }));
+// The pages of all posts and all categories are in the `page` segments, not in one of their own.
 
 // /robots.txt and /llms.txt come finished from the CMS.
 const robots = (await cms.getRobots()).text;
@@ -744,10 +772,10 @@ export async function visitorAddress(peerAddress: string, request: Request) {
 
 What to pass as `peerAddress` depends on how the frontend is deployed:
 
-| In front of the frontend                                                 | Pass as `peerAddress`                                                                                                |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Nothing, or Cloudflare only                                              | The connection's remote address (`socket.remoteAddress` in Node.js, `getClientAddress()` in SvelteKit)               |
-| A gateway on the same machine (Caddy, nginx), with or without Cloudflare | The one address the gateway writes to `X-Forwarded-For` (SvelteKit: `ADDRESS_HEADER=X-Forwarded-For`, `XFF_DEPTH=1`) |
+| In front of the frontend                                   | Pass as `peerAddress`                                                                                                |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Nothing, or Cloudflare only                                | The connection's remote address (`socket.remoteAddress` in Node.js, `getClientAddress()` in SvelteKit)               |
+| A gateway (Caddy, for example), with or without Cloudflare | The one address the gateway writes to `X-Forwarded-For` (SvelteKit: `ADDRESS_HEADER=X-Forwarded-For`, `XFF_DEPTH=1`) |
 
 **Never** pass the request's `CF-Connecting-IP` header as the visitor's address yourself: that is
 exactly what this function guards against.

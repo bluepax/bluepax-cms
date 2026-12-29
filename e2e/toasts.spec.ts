@@ -1,6 +1,7 @@
 // The floating results of the admin (docs/adr/0067) in a browser: seen wherever the page is
 // scrolled to, for how long they stay, and how they are closed. Leaves the instance as it was.
 import { expect, test, type Page } from '@playwright/test';
+import { answerConfirm } from './confirm.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
 import { closeToasts, toast } from './toast.ts';
@@ -121,11 +122,11 @@ test('the result of a redirect shows once: not again on the way back', async ({ 
   await expect(page.getByRole('main').getByText('/toast-test')).toBeVisible();
   await expect(toasts(page)).toHaveCount(0);
 
-  page.once('dialog', (dialog) => dialog.accept());
   await page
     .getByRole('row', { name: /\/toast-test/ })
     .getByRole('button')
     .click();
+  await answerConfirm(page);
   await expect(toast(page)).toHaveText('Redirect deleted.');
 });
 

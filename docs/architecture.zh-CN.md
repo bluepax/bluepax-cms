@@ -31,22 +31,22 @@ flowchart LR
 
 pnpm workspace，一个仓库放下全部代码：
 
-| 路径                    | 内容                                                                                                      |
-| ----------------------- | --------------------------------------------------------------------------------------------------------- |
-| `apps/cms`              | CMS 本体：SvelteKit 应用（adapter-node），含管理界面、全部接口与 worker 的入口                            |
-| `packages/core`         | 模块表、模块清单（manifest）与注册表、slug 规则                                                           |
-| `packages/db`           | Drizzle 的表结构（按模块分文件）、按模块分开的迁移、备份（`pg_dump`）与全文检索的查询                     |
-| `packages/jobs`         | pg-boss 队列的定义与任务处理的外壳，备份任务                                                              |
-| `packages/storage`      | 存储抽象 `StorageDriver`，内置 `local` 与 `r2` 两个驱动                                                   |
-| `packages/presets`      | 企业 / 博客两种预设、实例配置文件的格式、默认路由模板与各模块的默认值                                     |
-| `packages/cms-blocks`   | **发布到 npmjs**：13 种标准区块与富文本的 Zod schema、类型与 JSON Schema                                  |
-| `packages/cms-client`   | **发布到 npmjs**：类型化 SDK（Delivery / Management 客户端、Webhook 验签、询盘、访客地址等）              |
-| `examples/minimal-site` | 只依赖 `@bluepax/cms-client` 的最小 SvelteKit 前台，接入的参考实现                                        |
-| `examples/config`       | 实例配置文件示例（`corporate.yaml`、`blog.yaml`）                                                         |
-| `deploy`                | `Dockerfile`、`docker-compose.yml`、`.env.example`、网关示例（Caddy / OpenResty / cloudflared）与部署说明 |
-| `docs`                  | 设计规范（`spec`）、架构决策记录（`adr`）、各里程碑的验收记录（`acceptance`）、本文与前台接入指南         |
-| `e2e`                   | Playwright 端到端测试，按里程碑分文件                                                                     |
-| `scripts`               | 许可证检查、第三方声明、发布脚本                                                                          |
+| 路径                    | 内容                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------- |
+| `apps/cms`              | CMS 本体：SvelteKit 应用（adapter-node），含管理界面、全部接口与 worker 的入口                    |
+| `packages/core`         | 模块表、模块清单（manifest）与注册表、slug 规则                                                   |
+| `packages/db`           | Drizzle 的表结构（按模块分文件）、按模块分开的迁移、备份（`pg_dump`）与全文检索的查询             |
+| `packages/jobs`         | pg-boss 队列的定义与任务处理的外壳，备份任务                                                      |
+| `packages/storage`      | 存储抽象 `StorageDriver`，内置 `local` 与 `r2` 两个驱动                                           |
+| `packages/presets`      | 企业 / 博客两种预设、实例配置文件的格式、默认路由模板与各模块的默认值                             |
+| `packages/cms-blocks`   | **发布到 npmjs**：13 种标准区块与富文本的 Zod schema、类型与 JSON Schema                          |
+| `packages/cms-client`   | **发布到 npmjs**：类型化 SDK（Delivery / Management 客户端、Webhook 验签、询盘、访客地址等）      |
+| `examples/minimal-site` | 只依赖 `@bluepax/cms-client` 的最小 SvelteKit 前台，接入的参考实现                                |
+| `examples/config`       | 实例配置文件示例（`corporate.yaml`、`blog.yaml`）                                                 |
+| `deploy`                | `Dockerfile`、`docker-compose.yml`、`.env.example`、Caddy 网关容器与部署说明                      |
+| `docs`                  | 设计规范（`spec`）、架构决策记录（`adr`）、各里程碑的验收记录（`acceptance`）、本文与前台接入指南 |
+| `e2e`                   | Playwright 端到端测试，按里程碑分文件                                                             |
+| `scripts`               | 许可证检查、第三方声明、发布脚本                                                                  |
 
 `apps/cms/src` 里，`routes/(app)` 是管理界面的页面，`routes/api` 是三组接口（`delivery/v1`、`inquiry/v1`、`manage/v1`）与
 健康检查，`lib/server` 是服务端逻辑：`modules/<模块>` 放各模块自己的读写，`delivery`、`manage`、`inquiry` 放接口的实现，
@@ -59,6 +59,8 @@ pnpm workspace，一个仓库放下全部代码：
 ### 一个镜像，两种角色
 
 部署出来只有两个容器：`cms`（镜像 `ghcr.io/bluepax/bluepax-cms`）与 `postgres`。不用 Redis，也没有别的中间件。
+前面是负责 HTTPS 的网关，也是容器：与 `cms` 接在同一个 Docker 网络上，按容器名转发，所以 CMS 不在服务器上开放端口。只支持
+容器部署（ADR [0068](adr/0068-docker-only-deployment.md)）。
 
 `cms` 进程里有两种角色，由环境变量 `BLUEPAX_ROLES` 决定启动哪些（默认 `web,worker`）：
 
@@ -68,6 +70,10 @@ pnpm workspace，一个仓库放下全部代码：
 两者代码上隔离、部署上合一：默认同一个容器同时跑两种角色；负载变大时用同一个镜像另起一个 `BLUEPAX_ROLES=worker` 的容器
 （要挂同样的 `uploads` 与 `backups` 卷），不用改代码（ADR [0019](adr/0019-jobs-and-daily-backups.md)、
 [0028](adr/0028-image-jobs.md)）。
+
+两种角色之间没有直接的调用，只经 PostgreSQL 里的记录与队列交接，文件放在共用的卷里。worker 可以有多个；web 技术上也能
+同时运行多个，但不建议，只建议开一个：限速记在每个进程的内存里，多个 web 会各算各的（见
+[部署说明](../deploy/README.zh-CN.md)的“角色与单独的 worker”）。
 
 ### 启动顺序
 
@@ -130,7 +136,7 @@ pnpm workspace，一个仓库放下全部代码：
 | ---- | ----------------------------------------------------------------------------------------------------------------------------- |
 | 核心 | `dashboard`、`site`、`pages`、`posts`、`media`、`seo`、`api`、`users`                                                         |
 | 可选 | `catalog`（目录）、`inquiries`（询盘）、`regions`（区域与分部）、`tracking`（追踪代码）、`insights`（SEO / GEO 看板，1.1 起） |
-| 规划 | `ai`（AI 写作与翻译）：已在模块表登记，随 1.2 提供                                                                            |
+| 规划 | `ai`（AI 写作与翻译）：已在模块表登记，随 1.3 提供                                                                            |
 
 管理员在“设置 → 模块”开关可选模块。关闭只改一张开关表，不删表、不清设置：菜单隐藏、权限点不生效、接口返回 404、任务与
 区块停用，数据都留着，重新打开就恢复（ADR [0035](adr/0035-module-switches-and-tracking.md)）。每个模块有自己的一组
@@ -150,7 +156,8 @@ pnpm workspace，一个仓库放下全部代码：
   分类、标签与作者。**目录**（可选）有目录类型、品类、目录项、规格字典与品牌，用来放产品、服务、案例这类条目。
 - **富文本**存 Tiptap 的 JSON，只允许语义元素；接口同时给出 JSON 和已净化的 HTML。
 - **地址**不写死：每种内容的地址由路由模板生成（如 `/{locale}/blog/{slug}`），前台把访客请求的路径交给 CMS 解析
-  （ADR [0011](adr/0011-route-templates.md)）。改 slug 时自动留下 301，删除已发布内容留下 410
+  （ADR [0011](adr/0011-route-templates.md)）。“全部文章”与“全部分类”两种列表页没有对应的内容，也由模板给出地址
+  （ADR [0069](adr/0069-list-pages.md)）。改 slug 时自动留下 301，删除已发布内容留下 410
   （ADR [0023](adr/0023-seo.md)）。
 
 ### 发布与版本

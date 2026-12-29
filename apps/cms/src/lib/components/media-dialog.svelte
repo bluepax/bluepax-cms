@@ -79,7 +79,7 @@
 <dialog
   bind:this={dialog}
   aria-labelledby="{id}-dialog-title"
-  class="bg-background text-foreground m-auto w-[min(56rem,calc(100vw-2rem))] rounded-lg border p-0 shadow-lg backdrop:bg-black/40"
+  class="modal bg-background text-foreground m-auto w-[min(56rem,calc(100vw-2rem))] rounded-xl border p-0 shadow-xl"
 >
   <div class="flex items-center justify-between border-b px-4 py-3">
     <h2 id="{id}-dialog-title" class="font-semibold">{title}</h2>
@@ -114,7 +114,7 @@
       <p class="text-destructive text-sm">{m.media_picker_failed()}</p>
     {:else if !loading && items.length === 0}
       <p class="text-muted-foreground text-sm">
-        {m.media_picker_empty()} <a href="/media" class="underline">{m.media_picker_upload()}</a>
+        {m.media_picker_empty()} <a href="/media" class="link">{m.media_picker_upload()}</a>
       </p>
     {/if}
     <ul class="grid max-h-[60vh] grid-cols-3 gap-3 overflow-y-auto sm:grid-cols-4 md:grid-cols-6">

@@ -1,13 +1,11 @@
 # Caddy in front of BluePax CMS, see deploy/README.md ("Gateway") and docs/spec/README.md
-# chapter 21. HTTPS ends here; Caddy gets and renews the certificate. In deploy/.env set:
-#   ORIGIN=https://cms.example.com
-#   ADDRESS_HEADER=X-Forwarded-For
-#   XFF_DEPTH=1
+# chapter 21. HTTPS ends here; Caddy gets and renews the certificate. Replace cms.example.com with
+# the host name in the ORIGIN of the CMS.
 #
 # Behind Cloudflare's proxy (orange cloud) nothing changes here: Caddy reports the address it
 # sees, Cloudflare's, and the CMS takes the visitor from CF-Connecting-IP for Cloudflare's
-# address ranges only (deploy/README.md, "The visitor's address and Cloudflare"). Let the
-# firewall admit only Cloudflare to ports 80 and 443 then.
+# address ranges only (deploy/README.md, "The visitor's address and Cloudflare"). Admit only
+# Cloudflare to ports 80 and 443 then.
 
 cms.example.com {
 	# Uploads up to the CMS's BODY_SIZE_LIMIT.
@@ -15,7 +13,8 @@ cms.example.com {
 		max_size 256MB
 	}
 
-	reverse_proxy 127.0.0.1:3001 {
+	# The container name of the CMS (BLUEPAX_CONTAINER_NAME in its .env) on the shared network.
+	reverse_proxy bluepax-cms:3001 {
 		# Exactly one address, the visitor as Caddy sees it: never the value a client sent.
 		header_up X-Forwarded-For {client_ip}
 	}

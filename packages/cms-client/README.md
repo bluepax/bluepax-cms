@@ -42,7 +42,7 @@ pnpm add @bluepax/cms-client
 ```
 
 The packages share their version numbers with the CMS: install the version of the CMS you run
-(`GET /api/health` shows it), e.g. `pnpm add @bluepax/cms-client@1.1.2`. npm and Yarn work the
+(`GET /api/health` shows it), e.g. `pnpm add @bluepax/cms-client@1.2.0`. npm and Yarn work the
 same way (`npm install @bluepax/cms-client`). It brings `@bluepax/cms-blocks` of the same version
 along; add that package yourself only if you import it directly, at the same version. Releases
 have the dist-tag `latest`; prereleases, when there are any, `beta`.
@@ -89,6 +89,7 @@ if (route.status === 200 && route.type === 'post') {
 | `listPosts({ locale, page, pageSize, category, tag, author })`                        | `GET /posts`                                                              |
 | `getPost(slug, { locale })`                                                           | `GET /posts/{slug}`                                                       |
 | `listPostCategories({ locale, page, pageSize, slug })`                                | `GET /post-categories`                                                    |
+| `getListPage(type, { locale })`                                                       | `GET /list-pages/{type}` (title and `seo` of all posts / all categories)  |
 | `listTags({ locale, page, pageSize, slug })`                                          | `GET /tags`                                                               |
 | `listAuthors({ locale, page, pageSize })`                                             | `GET /authors`                                                            |
 | `getAuthor(slug, { locale })`                                                         | `GET /authors/{slug}`                                                     |
@@ -256,7 +257,8 @@ data-catalog-item="…">`) and, for frontends that render the JSON document, in 
 
 Only items published in the language are included; all of it is empty while the catalog module is
 off. Menu items of `getSite().navigation` can point at a catalog type, category or item
-(`target.type` `catalogType`, `catalogCategory`, `catalogItem`); one without an address in the
+(`target.type` `catalogType`, `catalogCategory`, `catalogItem`), like to the pages of all posts and of
+all categories (`postList`, `postCategoryList`, with `id: null`); one without an address in the
 language is left out.
 
 ### Site search
@@ -415,7 +417,7 @@ await inquiries.submit(body, { ip: address ?? '', userAgent: request.headers.get
 ```
 
 - `address` is where the request came from as the server knows it: the connection's remote address,
-  or behind a gateway on the same host the one address the gateway reports (in SvelteKit:
+  or behind a gateway the one address the gateway reports (in SvelteKit:
   `ADDRESS_HEADER=X-Forwarded-For`, `XFF_DEPTH=1`). Never pass the `CF-Connecting-IP` header itself.
 - When the CMS cannot be reached, or is an older version without `GET /network`, the last ranges
   read stay in use, at first the ones shipped with the SDK (`CLOUDFLARE_RANGES`). The function never

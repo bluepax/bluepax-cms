@@ -18,6 +18,7 @@
   <title>{m.catalog_brands_new()} · {m.app_name()}</title>
 </svelte:head>
 
+<h1 class="mb-4 page-title">{m.catalog_brands_new()}</h1>
 <CatalogNav
   current="/catalog/brands"
   items={data.catalogNav.items}
@@ -28,7 +29,6 @@
 
 <form method="POST" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
-    <Card.Header><Card.Title>{m.catalog_brands_new()}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">
       <BrandForm languages={data.languages} primary={data.primaryLanguage} invalid={bad} />
       <div><Button type="submit">{m.settings_create()}</Button></div>

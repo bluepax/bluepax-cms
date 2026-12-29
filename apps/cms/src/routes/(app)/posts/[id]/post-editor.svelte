@@ -2,7 +2,6 @@
   import { contentPath, type RouteTemplates } from '@bluepax/presets/routes';
   import { onMount } from 'svelte';
   import { enhance } from '$app/forms';
-  import { beforeNavigate } from '$app/navigation';
   import type { SubmitFunction } from '$app/forms';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import MediaPicker from '#lib/components/media-picker.svelte';
@@ -20,6 +19,7 @@
   import { labelIn, postErrorText } from '#lib/posts.ts';
   import { scheduleBadge, scheduleClass, type ScheduleDetails } from '#lib/schedules.ts';
   import { formatDate, textareaClass } from '#lib/ui.ts';
+  import { guardUnsaved } from '#lib/confirm.svelte.ts';
 
   // The editor of one post language: title, excerpt, body, key takeaways, the fields shared by
   // all languages (cover, categories, tags, authors) and the SEO panel, in one form. The status
@@ -219,16 +219,9 @@
     },
   });
 
-  beforeNavigate((navigation) => {
-    if (dirty && !submitting && !confirm(m.pages_unsaved())) navigation.cancel();
-  });
+  guardUnsaved(() => dirty && !submitting);
 
-  const submit: SubmitFunction = ({ submitter, cancel }) => {
-    const message = submitter?.getAttribute('data-confirm');
-    if (message && !confirm(message)) {
-      cancel();
-      return;
-    }
+  const submit: SubmitFunction = () => {
     submitting = true;
     return async ({ result, update }) => {
       await update({ reset: false });
@@ -249,7 +242,7 @@
   action={act('save')}
   {@attach enhance(submit)}
   oninput={markDirty}
-  class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]"
+  class="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_22rem]"
 >
   <input type="hidden" name="locale" value={locale} />
   <input type="hidden" name="version" value={new Date(translation.updatedAt).toISOString()} />
@@ -269,135 +262,134 @@
     <input type="hidden" name="confirmShared" value={sharedReach.join(',')} />
   {/if}
 
-  <div class="grid content-start gap-6">
-    <div class="bg-card flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
-      <div class="flex flex-wrap items-center gap-3 text-sm">
-        <span class="rounded px-2 py-0.5 text-xs font-medium {statusClass(status)}">
-          {statusText(status)}
+  <div class="action-bar flex flex-wrap items-center justify-between gap-x-4 gap-y-2 lg:col-span-2">
+    <div class="flex flex-wrap items-center gap-3 text-sm">
+      <span class={statusClass(status)}>
+        {statusText(status)}
+      </span>
+      {#if translation.source === 'ai'}
+        <span class="bg-secondary rounded-sm px-1.5 py-0.5 text-xs">
+          {m.posts_source_ai()}
         </span>
-        {#if translation.source === 'ai'}
-          <span class="rounded bg-violet-100 px-2 py-0.5 text-xs text-violet-900">
-            {m.posts_source_ai()}
-          </span>
-        {/if}
-        {#if translation.publishedAt}
-          <span class="text-muted-foreground text-xs">
-            {m.posts_published_on({ time: formatDate(translation.publishedAt) })}
-          </span>
-        {/if}
-        {#if translation.modifiedAt}
-          <span class="text-muted-foreground text-xs">
-            {m.posts_modified_on({ time: formatDate(translation.modifiedAt) })}
-          </span>
-        {/if}
-        {#if status === 'unpublished' && translation.unpublishedAt}
-          <span class="text-muted-foreground text-xs">
-            {m.pages_unpublished_at({ time: formatDate(translation.unpublishedAt) })}
-          </span>
-        {/if}
-        <span class="text-muted-foreground text-xs">
-          {m.pages_updated_by({
-            time: formatDate(translation.updatedAt),
-            name: translation.updatedBy ?? '—',
-          })}
+      {/if}
+      {#if copy}
+        <span class="status tone-warning">
+          {copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
         </span>
-        {#if copy}
-          <span
-            class="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200"
-          >
-            {copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
-          </span>
-        {/if}
-        {#if translation.schedule}
-          <span
-            class="rounded px-2 py-0.5 text-xs font-medium {scheduleClass(translation.schedule)}"
-          >
-            {scheduleBadge(translation.schedule, timeZone)}
-          </span>
-        {/if}
-        {#if dirty}<span class="text-xs text-amber-700 dark:text-amber-400">
-            {m.pages_unsaved_badge()}
-          </span>{/if}
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" variant="outline" disabled={submitting}>{m.save()}</Button>
-        <PreviewLink type="post" id={post.id} {locale} />
-        {#if canSubmit}
-          <Button
-            type="submit"
-            size="sm"
-            variant="outline"
-            formaction={act('submit')}
-            disabled={submitting}
-          >
-            {m.pages_submit()}
-          </Button>
-        {/if}
-        {#if canWithdraw}
-          <Button
-            type="submit"
-            size="sm"
-            variant="outline"
-            formaction={act('withdraw')}
-            disabled={submitting}
-          >
-            {m.pages_withdraw()}
-          </Button>
-        {/if}
-        {#if can.publish && canPublish}
-          <Button
-            type="submit"
-            size="sm"
-            formaction={act('publish')}
-            data-confirm={sharedReach.length > 0
-              ? m.posts_shared_confirm({ locales: sharedReach.join(m.list_separator()) })
-              : undefined}
-            disabled={submitting}
-          >
-            {status === 'published' ? m.pages_publish_changes() : m.pages_publish()}
-          </Button>
-        {/if}
-        {#if can.publish && (canPublish || translation.schedule)}
-          <ScheduleControl
-            schedule={translation.schedule}
-            {timeZone}
-            {now}
-            canSchedule={canPublish}
-            {act}
-            {submitting}
-            invalid={invalid('scheduleAt')}
-            confirm={sharedReach.length > 0
-              ? m.posts_schedule_shared_confirm({ locales: sharedReach.join(m.list_separator()) })
-              : undefined}
-          />
-        {/if}
-        {#if copy}
-          <Button
-            type="submit"
-            size="sm"
-            variant="outline"
-            formaction={act('discard')}
-            formnovalidate
-            data-confirm={post.sharedCopy ? m.posts_discard_confirm() : m.pages_discard_confirm()}
-            disabled={submitting}
-          >
-            {m.pages_discard()}
-          </Button>
-        {/if}
-        {#if can.publish && status === 'published'}
-          <Button
-            type="submit"
-            size="sm"
-            variant="outline"
-            formaction={act('unpublish')}
-            data-confirm={m.pages_unpublish_confirm()}
-            disabled={submitting}
-          >
-            {m.pages_unpublish()}
-          </Button>
-        {/if}
-      </div>
+      {/if}
+      {#if translation.schedule}
+        <span class={scheduleClass(translation.schedule)}>
+          {scheduleBadge(translation.schedule, timeZone)}
+        </span>
+      {/if}
+      {#if dirty}<span class="text-xs text-warning-text">
+          {m.pages_unsaved_badge()}
+        </span>{/if}
     </div>
+    <div class="flex flex-wrap gap-2">
+      <Button type="submit" size="sm" variant="outline" disabled={submitting}>{m.save()}</Button>
+      <PreviewLink type="post" id={post.id} {locale} />
+      {#if canSubmit}
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          formaction={act('submit')}
+          disabled={submitting}
+        >
+          {m.pages_submit()}
+        </Button>
+      {/if}
+      {#if canWithdraw}
+        <Button
+          type="submit"
+          size="sm"
+          variant="ghost"
+          formaction={act('withdraw')}
+          disabled={submitting}
+        >
+          {m.pages_withdraw()}
+        </Button>
+      {/if}
+      {#if can.publish && canPublish}
+        <Button
+          type="submit"
+          size="sm"
+          formaction={act('publish')}
+          data-confirm={sharedReach.length > 0
+            ? m.posts_shared_confirm({ locales: sharedReach.join(m.list_separator()) })
+            : undefined}
+          disabled={submitting}
+        >
+          {status === 'published' ? m.pages_publish_changes() : m.pages_publish()}
+        </Button>
+      {/if}
+      {#if can.publish && (canPublish || translation.schedule)}
+        <ScheduleControl
+          schedule={translation.schedule}
+          {timeZone}
+          {now}
+          canSchedule={canPublish}
+          {act}
+          {submitting}
+          invalid={invalid('scheduleAt')}
+          confirm={sharedReach.length > 0
+            ? m.posts_schedule_shared_confirm({ locales: sharedReach.join(m.list_separator()) })
+            : undefined}
+        />
+      {/if}
+      {#if copy}
+        <Button
+          type="submit"
+          size="sm"
+          variant="ghost"
+          formaction={act('discard')}
+          formnovalidate
+          data-confirm={post.sharedCopy ? m.posts_discard_confirm() : m.pages_discard_confirm()}
+          disabled={submitting}
+        >
+          {m.pages_discard()}
+        </Button>
+      {/if}
+      {#if can.publish && status === 'published'}
+        <Button
+          type="submit"
+          size="sm"
+          variant="ghost"
+          formaction={act('unpublish')}
+          data-confirm={m.pages_unpublish_confirm()}
+          disabled={submitting}
+        >
+          {m.pages_unpublish()}
+        </Button>
+      {/if}
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 content-start gap-6">
+    <p class="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
+      {#if translation.publishedAt}
+        <span>
+          {m.posts_published_on({ time: formatDate(translation.publishedAt) })}
+        </span>
+      {/if}
+      {#if translation.modifiedAt}
+        <span>
+          {m.posts_modified_on({ time: formatDate(translation.modifiedAt) })}
+        </span>
+      {/if}
+      {#if status === 'unpublished' && translation.unpublishedAt}
+        <span>
+          {m.pages_unpublished_at({ time: formatDate(translation.unpublishedAt) })}
+        </span>
+      {/if}
+      <span>
+        {m.pages_updated_by({
+          time: formatDate(translation.updatedAt),
+          name: translation.updatedBy ?? '—',
+        })}
+      </span>
+    </p>
     {#if copy && status === 'published'}
       <p class="text-muted-foreground -mt-4 text-xs">
         {m.pages_copy_hint({ time: formatDate(translation.liveUpdatedAt) })}
@@ -476,7 +468,7 @@
         <h2 id="shared-title" class="text-base font-semibold">{m.posts_shared()}</h2>
         <p class="text-muted-foreground text-xs">{m.posts_shared_hint()}</p>
         {#if post.sharedCopy}
-          <p class="mt-1 text-xs text-amber-700 dark:text-amber-400">{m.posts_shared_pending()}</p>
+          <p class="mt-1 text-xs text-warning-text">{m.posts_shared_pending()}</p>
         {/if}
       </div>
       <MediaPicker
@@ -547,12 +539,12 @@
       {#if can.taxonomy || can.authors}
         <p class="text-muted-foreground text-xs">
           {#if can.taxonomy}
-            <a href="/posts/categories" class="underline">{m.posts_manage_categories()}</a> ·
-            <a href="/posts/tags" class="underline">{m.posts_manage_tags()}</a>
+            <a href="/posts/categories" class="link">{m.posts_manage_categories()}</a> ·
+            <a href="/posts/tags" class="link">{m.posts_manage_tags()}</a>
           {/if}
           {#if can.taxonomy && can.authors}·{/if}
           {#if can.authors}
-            <a href="/posts/authors" class="underline">{m.posts_manage_authors()}</a>
+            <a href="/posts/authors" class="link">{m.posts_manage_authors()}</a>
           {/if}
         </p>
       {/if}
@@ -604,7 +596,7 @@
     {/if}
   </div>
 
-  <aside class="lg:sticky lg:top-6 lg:max-h-[calc(100svh-3rem)] lg:self-start lg:overflow-y-auto">
+  <aside class="lg:sticky lg:top-20 lg:max-h-[calc(100svh-6rem)] lg:self-start lg:overflow-y-auto">
     <div class="bg-card rounded-lg border p-4">
       <h2 class="mb-4 text-base font-semibold">{m.seo_panel()}</h2>
       <SeoPanel

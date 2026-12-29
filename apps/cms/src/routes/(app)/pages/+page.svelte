@@ -32,7 +32,7 @@
 </svelte:head>
 
 <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
-  <h1 class="text-2xl font-semibold">{m.nav_pages()}</h1>
+  <h1 class="page-title">{m.nav_pages()}</h1>
   <a
     href="/pages/new?locale={encodeURIComponent(data.filter.locale)}"
     class={buttonVariants({ size: 'sm' })}
@@ -79,7 +79,6 @@
       <Table.Header>
         <Table.Row>
           <Table.Head>{m.pages_title()}</Table.Head>
-          <Table.Head>{m.pages_slug()}</Table.Head>
           <Table.Head>{m.pages_status()}</Table.Head>
           <Table.Head>{m.pages_languages()}</Table.Head>
           <Table.Head>{m.pages_updated()}</Table.Head>
@@ -100,34 +99,36 @@
                   {item.title || '—'}
                 </span>
               </a>
-            </Table.Cell>
-            <Table.Cell class="font-mono text-xs">{item.slug ?? '—'}</Table.Cell>
-            <Table.Cell>
-              <span class="rounded px-2 py-0.5 text-xs {statusClass(item.status)}">
-                {item.status ? statusText(item.status) : m.pages_status_missing()}
-              </span>
-              {#if item.copy}
-                <span
-                  class="ms-1 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200"
-                >
-                  {item.copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
-                </span>
-              {/if}
-              {#if item.schedule}
-                <span class="ms-1 rounded px-2 py-0.5 text-xs {scheduleClass(item.schedule)}">
-                  {scheduleBadge(item.schedule, data.timeZone)}
+              {#if item.slug}
+                <span class="text-muted-foreground block truncate font-mono text-xs">
+                  {item.slug}
                 </span>
               {/if}
             </Table.Cell>
             <Table.Cell>
-              <div class="flex flex-wrap gap-1">
+              <div class="grid justify-items-start gap-0.5">
+                <span class={statusClass(item.status)}>
+                  {item.status ? statusText(item.status) : m.pages_status_missing()}
+                </span>
+                {#if item.copy}
+                  <span class="status tone-warning">
+                    {item.copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
+                  </span>
+                {/if}
+                {#if item.schedule}
+                  <span class={scheduleClass(item.schedule)}>
+                    {scheduleBadge(item.schedule, data.timeZone)}
+                  </span>
+                {/if}
+              </div>
+            </Table.Cell>
+            <Table.Cell>
+              <div class="flex gap-3">
                 {#each data.languages as language (language.code)}
                   {const version = $derived(item.languages.find((l) => l.locale === language.code))}
                   <a
                     href={editHref(item.id, language.code)}
-                    class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs {statusClass(
-                      version?.status ?? null,
-                    )}"
+                    class="font-mono {statusClass(version?.status ?? null)}"
                     title="{language.code}: {version
                       ? statusText(version.status)
                       : m.pages_status_missing()}"
@@ -151,11 +152,11 @@
   {#if lastPage > 1}
     <nav class="mt-4 flex items-center gap-2 text-sm" aria-label={m.pages_pagination()}>
       {#if data.list.page > 1}
-        <a href={pageHref(data.list.page - 1)} class="underline">{m.pages_previous()}</a>
+        <a href={pageHref(data.list.page - 1)} class="link">{m.pages_previous()}</a>
       {/if}
       <span>{data.list.page} / {lastPage}</span>
       {#if data.list.page < lastPage}
-        <a href={pageHref(data.list.page + 1)} class="underline">{m.pages_next()}</a>
+        <a href={pageHref(data.list.page + 1)} class="link">{m.pages_next()}</a>
       {/if}
     </nav>
   {/if}

@@ -92,12 +92,7 @@
       ...(author.sameAs.length > 0 && { sameAs: author.sameAs }),
     },
   });
-  const submit: SubmitFunction = ({ submitter, cancel }) => {
-    const message = submitter?.getAttribute('data-confirm');
-    if (message && !confirm(message)) {
-      cancel();
-      return;
-    }
+  const submit: SubmitFunction = () => {
     return async ({ update }) => update({ reset: false });
   };
 </script>
@@ -106,11 +101,11 @@
   method="POST"
   action={act('save')}
   {@attach enhance(submit)}
-  class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]"
+  class="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_22rem]"
 >
   <input type="hidden" name="locale" value={locale} />
   <input type="hidden" name="version" value={new Date(author.updatedAt).toISOString()} />
-  <div class="grid content-start gap-6">
+  <div class="grid grid-cols-1 content-start gap-6">
     <section class="grid gap-4">
       {#if !translation}
         <p class="text-muted-foreground text-sm">{m.posts_term_add_language({ locale })}</p>

@@ -19,6 +19,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDateIn, keepValues } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import Offsite from './offsite.svelte';
   import type { PageProps } from './$types';
 
@@ -91,12 +92,12 @@
   // On the button: `enhance` submits whatever a submit listener does.
   function confirmDelete(name: string) {
     return (event: MouseEvent) => {
-      if (!confirm(m.backups_delete_confirm({ name }))) event.preventDefault();
+      confirmSubmit(event, m.backups_delete_confirm({ name }));
     };
   }
 
   function confirmSwitchOff(event: MouseEvent) {
-    if (!confirm(m.backups_switch_off_confirm())) event.preventDefault();
+    confirmSubmit(event, m.backups_switch_off_confirm());
   }
 
   resultToast(
@@ -116,15 +117,15 @@
         <Card.Title class="flex items-center gap-2">
           {m.backups_status_title()}
           {#if !o.enabled}
-            <Badge variant="outline">{m.backups_off()}</Badge>
+            <Badge variant="neutral">{m.backups_off()}</Badge>
           {:else if !switchedOn}
-            <Badge variant="outline" class="border-amber-500 text-amber-700 dark:text-amber-400">
+            <Badge variant="warning">
               {m.backups_switched_off()}
             </Badge>
           {:else if o.workers.length === 0}
             <Badge variant="destructive">{m.backups_worker_none_badge()}</Badge>
           {:else}
-            <Badge variant="secondary">{m.backups_on()}</Badge>
+            <Badge variant="success">{m.backups_on()}</Badge>
           {/if}
         </Card.Title>
         <Card.Description>
@@ -165,7 +166,7 @@
     </Card.Header>
     <Card.Content class="grid gap-3 text-sm">
       {#if !switchedOn}
-        <Alert.Root class="border-amber-500" data-testid="backups-switched-off">
+        <Alert.Root class="border-warning/50" data-testid="backups-switched-off">
           <Alert.Description>{m.backups_switched_off_hint()}</Alert.Description>
         </Alert.Root>
       {/if}
@@ -200,7 +201,7 @@
           {#if o.workers.length === 0}
             —
           {:else}
-            {#each o.workers as w (`${w.host}:${w.pid}`)}
+            {#each o.workers as w, index (index)}
               <div>
                 {w.host} · pid {w.pid} ·
                 {m.backups_heartbeat({ time: at(w.heartbeatAt) })}
@@ -308,7 +309,7 @@
                       <span class="text-muted-foreground">{m.backups_offsite_local_only()}</span>
                     {:else if offsiteNames.has(file.name)}
                       <span class="inline-flex items-center gap-1">
-                        <CloudCheckIcon class="size-4 text-emerald-600" />
+                        <CloudCheckIcon class="size-4 text-success" />
                         {m.backups_offsite_synced()}
                       </span>
                     {:else}
@@ -354,7 +355,7 @@
       <Card.Title class="flex items-center gap-2">
         {m.backups_runs_title()}
         {#if running}
-          <Badge variant="secondary">{m.backups_status_running()}</Badge>
+          <Badge variant="warning">{m.backups_status_running()}</Badge>
         {/if}
       </Card.Title>
       <Card.Description>{m.backups_runs_hint()}</Card.Description>
@@ -399,7 +400,7 @@
                       </span>
                     {/if}
                     {#if run.removeFailed}
-                      <div class="text-xs text-amber-700 dark:text-amber-400">
+                      <div class="text-xs text-warning-text">
                         {m.backups_offsite_remove_failed({ count: String(run.removeFailed) })}
                       </div>
                     {/if}

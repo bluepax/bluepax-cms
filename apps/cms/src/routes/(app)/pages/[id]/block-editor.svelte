@@ -33,6 +33,7 @@
   import RichTextEditor from '#lib/components/rich-text-editor.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
+  import { ask } from '#lib/confirm.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { blockName } from '#lib/pages.ts';
   import { labelIn } from '#lib/posts.ts';
@@ -110,6 +111,18 @@
   function remove<T>(list: T[], index: number) {
     list.splice(index, 1);
     onchange();
+  }
+
+  async function confirmRemove(list: EditedBlock[], index: number) {
+    const block = list[index];
+    const yes = await ask({
+      text: m.blocks_remove_confirm(),
+      action: m.blocks_remove(),
+      danger: true,
+    });
+    // By then it may have moved.
+    const at = block ? list.indexOf(block) : -1;
+    if (yes && at >= 0) remove(list, at);
   }
 
   function pick(item: PickedMedia | null): string | null {
@@ -450,9 +463,7 @@
             variant="ghost"
             size="icon"
             aria-label={m.blocks_remove()}
-            onclick={() => {
-              if (confirm(m.blocks_remove_confirm())) remove(blocks, i);
-            }}
+            onclick={() => confirmRemove(blocks, i)}
           >
             <Trash2Icon class="size-4" />
           </Button>
@@ -505,7 +516,7 @@
           {@render richText(d, `${uid}-body`, m.blocks_body(), field(i, 'body'))}
           <div class="grid gap-4 sm:grid-cols-2">
             {@render mediaField(d, 'image', `${uid}-image`, m.blocks_image(), field(i, 'image'))}
-            <label class="grid content-start gap-1 text-sm">
+            <label class="grid grid-cols-1 content-start gap-1 text-sm">
               <span class="font-medium">{m.blocks_image_position()}</span>
               <select class={selectClass} bind:value={d.imagePosition} {onchange}>
                 <option value="start">{m.blocks_image_start()}</option>
@@ -525,7 +536,7 @@
             </label>
           </div>
           {#each d.cards as card, j (j)}
-            <div class="grid gap-3 rounded-md border p-3">
+            <div class="grid gap-3 border-s-2 ps-4">
               <div class="flex items-start justify-between gap-2">
                 {@render mediaField(
                   card,
@@ -565,7 +576,7 @@
         {:else if block.type === 'steps'}
           {@render text(d, 'title', m.blocks_title_field(), field(i, 'title'), 200)}
           {#each d.steps as step, j (j)}
-            <div class="grid gap-3 rounded-md border p-3">
+            <div class="grid gap-3 border-s-2 ps-4">
               <div class="flex items-center justify-between">
                 <span class="text-sm font-medium">{m.blocks_step({ n: j + 1 })}</span>
                 {@render itemControls(d.steps, j)}
@@ -607,7 +618,7 @@
         {:else if block.type === 'logos'}
           {@render text(d, 'title', m.blocks_title_field(), field(i, 'title'), 200)}
           {#each d.logos as logo, j (j)}
-            <div class="grid gap-3 rounded-md border p-3">
+            <div class="grid gap-3 border-s-2 ps-4">
               <div class="flex items-start justify-between gap-2">
                 {@render mediaField(
                   logo,
@@ -753,7 +764,7 @@
           {/if}
         {:else if block.type === 'latest-posts'}
           <div class="grid gap-4 sm:grid-cols-[10rem_1fr]">
-            <label class="grid content-start gap-1 text-sm">
+            <label class="grid grid-cols-1 content-start gap-1 text-sm">
               <span class="font-medium">{m.blocks_limit()}</span>
               <Input
                 type="number"

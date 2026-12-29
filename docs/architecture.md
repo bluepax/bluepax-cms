@@ -47,7 +47,7 @@ A pnpm workspace with all the code in one repository:
 | `packages/cms-client`   | **Published on npmjs**: the typed SDK (Delivery and Management clients, webhook verification, inquiries, …)       |
 | `examples/minimal-site` | A minimal SvelteKit frontend that depends on `@bluepax/cms-client` only: the reference integration                |
 | `examples/config`       | Example instance config files (`corporate.yaml`, `blog.yaml`)                                                     |
-| `deploy`                | `Dockerfile`, `docker-compose.yml`, `.env.example`, gateway examples (Caddy, OpenResty, cloudflared), the guide   |
+| `deploy`                | `Dockerfile`, `docker-compose.yml`, `.env.example`, the Caddy gateway container, the guide                        |
 | `docs`                  | The specification (`spec`), ADRs (`adr`), acceptance records per milestone (`acceptance`), this text, the guide   |
 | `e2e`                   | Playwright end-to-end tests, a file per milestone                                                                 |
 | `scripts`               | Licence check, third-party notices, release scripts                                                               |
@@ -66,7 +66,10 @@ The other packages are internal and built into the image.
 ### One image, two roles
 
 A deployment has two containers: `cms` (the image `ghcr.io/bluepax/bluepax-cms`) and `postgres`.
-There is no Redis and no other middleware.
+There is no Redis and no other middleware. In front of them is a gateway for HTTPS, a container
+too: it shares a Docker network with `cms` and forwards by container name, so the CMS publishes no
+port on the server. Containers are the only supported way to deploy
+(ADR [0068](adr/0068-docker-only-deployment.md)).
 
 The `cms` process has two roles; the environment variable `BLUEPAX_ROLES` says which of them it
 starts (`web,worker` by default):
@@ -78,6 +81,12 @@ The two are separate in the code and one in deployment: by default a single cont
 Under more load, start a second container of the same image with `BLUEPAX_ROLES=worker` (it must
 mount the same `uploads` and `backups` volumes); no code changes (ADRs
 [0019](adr/0019-jobs-and-daily-backups.md), [0028](adr/0028-image-jobs.md)).
+
+The roles never call each other: they hand work over through rows and queues in PostgreSQL, and
+files through the shared volumes. There may be several workers. Several web processes can
+technically run too, but this is not recommended; run only one. Rate limits are kept in the memory
+of each process, so each web process would count on its own (see "Roles and a separate worker" in
+the [deployment guide](../deploy/README.md)).
 
 ### Startup
 
@@ -148,7 +157,7 @@ depends on manifests only (`packages/core`).
 | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Core     | `dashboard`, `site`, `pages`, `posts`, `media`, `seo`, `api`, `users`                                                            |
 | Optional | `catalog`, `inquiries`, `regions` (regions and offices), `tracking` (tracking code), `insights` (SEO / GEO dashboards, from 1.1) |
-| Planned  | `ai` (AI writing and translation): in the module table, arrives with 1.2                                                         |
+| Planned  | `ai` (AI writing and translation): in the module table, arrives with 1.3                                                         |
 
 Admins switch optional modules under "Settings → Modules". Switching one off changes a single
 table and drops nothing: its menu is hidden, its permissions stop counting, its endpoints answer
@@ -179,8 +188,9 @@ check, so what the interface does not offer is refused when called directly, too
   JSON and sanitised HTML.
 - **Addresses** are not hard-coded. Route templates such as `/{locale}/blog/{slug}` produce the
   address of each kind of content, and the frontend asks the CMS what a requested path is (ADR
-  [0011](adr/0011-route-templates.md)). Changing a slug leaves a 301, deleting published content a
-  410 (ADR [0023](adr/0023-seo.md)).
+  [0011](adr/0011-route-templates.md)). The pages of all posts and of all categories belong to no
+  piece of content and get their addresses from templates too (ADR [0069](adr/0069-list-pages.md)).
+  Changing a slug leaves a 301, deleting published content a 410 (ADR [0023](adr/0023-seo.md)).
 
 ### Publishing and revisions
 

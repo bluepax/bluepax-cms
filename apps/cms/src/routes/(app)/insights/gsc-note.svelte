@@ -47,7 +47,7 @@
     </p>
     {#if settings && state !== 'ok'}
       <p>
-        <a href={settings} class="underline underline-offset-4">{m.insights_gsc_open_settings()}</a>
+        <a href={settings} class="link">{m.insights_gsc_open_settings()}</a>
       </p>
     {/if}
   </div>

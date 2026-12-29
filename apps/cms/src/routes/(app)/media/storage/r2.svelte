@@ -16,6 +16,7 @@
   import type { R2TestStep, R2View } from '#lib/server/modules/media/r2.ts';
   import { failedFields, formatDateIn, selectClass } from '#lib/ui.ts';
   import { cn } from '#lib/utils.js';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import { r2ErrorText } from './r2-errors.ts';
 
   // R2 connection of chapter 10 ("接入 R2", docs/adr/0027): save, test, remove; and switching the
@@ -40,7 +41,7 @@
 
   const domainLocked = $derived(origin === 'r2');
   const confirmDisable = (event: MouseEvent) => {
-    if (domainLocked && !confirm(m.media_mirror_disable_confirm_origin())) event.preventDefault();
+    if (domainLocked) confirmSubmit(event, m.media_mirror_disable_confirm_origin());
   };
 
   const bad = $derived(failedFields(form, 'r2Save'));
@@ -48,12 +49,12 @@
   const lockedClass = 'bg-muted text-muted-foreground opacity-100 cursor-not-allowed';
   const test = $derived(r2?.lastTest?.revision === r2?.revision ? r2?.lastTest : null);
   const badge = $derived.by(() => {
-    if (!r2) return { text: m.media_r2_not_set(), variant: 'outline' as const };
-    if (!r2.lastTest) return { text: m.media_r2_untested(), variant: 'secondary' as const };
-    if (!test) return { text: m.media_r2_changed(), variant: 'secondary' as const };
-    if (test.status === 'passed') return { text: m.media_r2_passed(), variant: 'default' as const };
+    if (!r2) return { text: m.media_r2_not_set(), variant: 'neutral' as const };
+    if (!r2.lastTest) return { text: m.media_r2_untested(), variant: 'neutral' as const };
+    if (!test) return { text: m.media_r2_changed(), variant: 'warning' as const };
+    if (test.status === 'passed') return { text: m.media_r2_passed(), variant: 'success' as const };
     if (test.status === 'warning') {
-      return { text: m.media_r2_warning(), variant: 'secondary' as const };
+      return { text: m.media_r2_warning(), variant: 'warning' as const };
     }
     return { text: m.media_r2_failed(), variant: 'destructive' as const };
   });
@@ -119,9 +120,9 @@
               {const why = $derived(reason(step))}
               <li class="flex gap-2">
                 {#if step.status === 'ok'}
-                  <CircleCheckIcon class="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                  <CircleCheckIcon class="mt-0.5 size-4 shrink-0 text-success" />
                 {:else if step.status === 'warning'}
-                  <CircleAlertIcon class="mt-0.5 size-4 shrink-0 text-amber-600" />
+                  <CircleAlertIcon class="mt-0.5 size-4 shrink-0 text-warning" />
                 {:else if step.status === 'failed'}
                   <CircleXIcon class="text-destructive mt-0.5 size-4 shrink-0" />
                 {:else}
@@ -148,9 +149,9 @@
                   {m.media_mirror_paused()}
                 </Badge>
               {:else if mirror.enabled}
-                <Badge data-testid="mirror-state">{m.media_mirror_on()}</Badge>
+                <Badge variant="success" data-testid="mirror-state">{m.media_mirror_on()}</Badge>
               {:else}
-                <Badge variant="outline" data-testid="mirror-state">{m.media_mirror_off()}</Badge>
+                <Badge variant="neutral" data-testid="mirror-state">{m.media_mirror_off()}</Badge>
               {/if}
             </h3>
             <p class="text-muted-foreground text-xs">{m.media_mirror_hint()}</p>
@@ -200,7 +201,7 @@
             {m.media_r2_account_id_hint()}
           </p>
         </div>
-        <div class="grid content-start gap-2">
+        <div class="grid grid-cols-1 content-start gap-2">
           <Label for="r2-jurisdiction">{m.media_r2_jurisdiction()}</Label>
           {#if mirror.enabled}
             <!-- A disabled select is not sent: the fixed value goes along hidden. -->
@@ -224,7 +225,7 @@
         </div>
       </div>
       <div class="grid gap-4 sm:grid-cols-2">
-        <div class="grid content-start gap-2">
+        <div class="grid grid-cols-1 content-start gap-2">
           <Label for="r2-key-id">{m.media_r2_access_key_id()}</Label>
           <Input
             id="r2-key-id"
@@ -236,7 +237,7 @@
             aria-invalid={bad('accessKeyId')}
           />
         </div>
-        <div class="grid content-start gap-2">
+        <div class="grid grid-cols-1 content-start gap-2">
           <Label for="r2-secret">{m.media_r2_secret()}</Label>
           <Input
             id="r2-secret"

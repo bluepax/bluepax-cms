@@ -18,6 +18,7 @@
   <title>{m.catalog_specs_new()} · {m.app_name()}</title>
 </svelte:head>
 
+<h1 class="mb-4 page-title">{m.catalog_specs_new()}</h1>
 <CatalogNav
   current="/catalog/specs"
   items={data.catalogNav.items}
@@ -28,7 +29,6 @@
 
 <form method="POST" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
-    <Card.Header><Card.Title>{m.catalog_specs_new()}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">
       <SpecForm
         languages={data.languages}

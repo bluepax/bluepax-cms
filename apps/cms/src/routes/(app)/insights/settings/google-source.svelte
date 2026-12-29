@@ -13,6 +13,7 @@
   import type { GoogleAuthSettings } from '#lib/server/modules/insights/google-auth.ts';
   import type { GscSettings } from '#lib/server/modules/insights/gsc.ts';
   import { formatDate, keepValues, selectClass } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
 
   let {
     auth,
@@ -49,21 +50,21 @@
     };
 
   function confirmClient(event: MouseEvent) {
-    if (grant && !confirm(m.insights_google_client_replace_confirm())) event.preventDefault();
+    if (grant) confirmSubmit(event, m.insights_google_client_replace_confirm());
   }
   function confirmClientRemove(event: MouseEvent) {
-    if (!confirm(m.insights_google_client_remove_confirm())) event.preventDefault();
+    confirmSubmit(event, m.insights_google_client_remove_confirm());
   }
   function confirmDisconnect(event: MouseEvent) {
-    if (!confirm(m.insights_google_disconnect_confirm())) event.preventDefault();
+    confirmSubmit(event, m.insights_google_disconnect_confirm());
   }
   function confirmBackfill(event: MouseEvent) {
-    if (!confirm(m.insights_sync_backfill_confirm())) event.preventDefault();
+    confirmSubmit(event, m.insights_sync_backfill_confirm());
   }
   function confirmProperty(event: MouseEvent) {
     const select = document.getElementById('gscProperty') as HTMLSelectElement | null;
     if (google.property && select && select.value !== google.property) {
-      if (!confirm(m.insights_gsc_property_confirm())) event.preventDefault();
+      confirmSubmit(event, m.insights_gsc_property_confirm());
     }
   }
 </script>

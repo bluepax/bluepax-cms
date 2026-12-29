@@ -685,7 +685,7 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
       }
       const after = await recordQueries(() => scan());
       expect(after).toHaveLength(before.length);
-      expect(after.length).toBeLessThanOrEqual(20);
+      expect(after.length).toBeLessThanOrEqual(22);
       const outcome = await scan();
       expect(outcome.scanned).toBe(30);
       // Each of the 24 lacks its other language, a description, a link and an answer; the

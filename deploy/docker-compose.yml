@@ -1,20 +1,24 @@
-# BluePax CMS with docker compose, see README.md ("Quick start"), deploy/README.md and
-# docs/adr/0015. In the folder that holds this file:
-#   cp .env.example .env    # then fill in ORIGIN and the secrets
+# BluePax CMS with docker compose, see deploy/README.md ("Quick start") and docs/adr/0068. In the
+# folder that holds this file:
+#   docker network create caddy-gateway    # once per server, shared with the gateway
+#   cp .env.example .env                   # then fill in ORIGIN and the secrets
 #   docker compose up -d
-# The CMS listens on 127.0.0.1:3001 of the host; HTTPS ends at a gateway in front of it
-# (examples in deploy/gateway/). Open ORIGIN and enter BLUEPAX_INSTALL_TOKEN in the setup wizard.
+# No port is published on the host: the gateway (a container too, deploy/gateway/) reaches the CMS
+# as bluepax-cms:3001 over that network. To try the CMS on your own computer without a gateway,
+# add docker-compose.local.yml.
 name: bluepax-cms
 
 services:
   cms:
     image: ${BLUEPAX_IMAGE:-ghcr.io/bluepax/bluepax-cms:latest}
+    # The name the gateway forwards to. One per server: a second instance needs its own.
+    container_name: ${BLUEPAX_CONTAINER_NAME:-bluepax-cms}
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://bluepax:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/bluepax
+      DATABASE_URL: postgres://bluepax:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@bluepax-postgres:5432/bluepax
       APP_SECRET: ${APP_SECRET:?set APP_SECRET in .env}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env}
       BLUEPAX_INSTALL_TOKEN: ${BLUEPAX_INSTALL_TOKEN:?set BLUEPAX_INSTALL_TOKEN in .env}
@@ -25,10 +29,12 @@ services:
       UV_THREADPOOL_SIZE: ${UV_THREADPOOL_SIZE:-4}
       BLUEPAX_CONFIG_FILE: ${BLUEPAX_CONFIG_FILE:-}
       BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-256M}
-      ADDRESS_HEADER: ${ADDRESS_HEADER:-}
+      # Without the colon: an empty value in .env stays empty.
+      ADDRESS_HEADER: ${ADDRESS_HEADER-X-Forwarded-For}
       XFF_DEPTH: ${XFF_DEPTH:-1}
-    ports:
-      - ${BLUEPAX_BIND:-127.0.0.1}:${BLUEPAX_PORT:-3001}:3001
+    networks:
+      - default
+      - gateway
     volumes:
       # Media files. A separate worker container (BLUEPAX_ROLES=worker) must mount this volume
       # too: it makes the derived images.
@@ -50,12 +56,25 @@ services:
       # Only used when the pgdata volume is created; changing it later does not change the password.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: bluepax
+    networks:
+      default:
+        # The CMS uses this name, not `postgres`: another container on the gateway network may be
+        # called `postgres` too, and that name could then lead to either of them.
+        aliases:
+          - bluepax-postgres
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
       test: [CMD-SHELL, pg_isready -U bluepax -d bluepax]
       interval: 5s
       retries: 30
+
+networks:
+  # Shared with the gateway and created beforehand (docker network create caddy-gateway). Every
+  # container on it can reach the CMS directly: connect only containers you trust.
+  gateway:
+    name: ${BLUEPAX_GATEWAY_NETWORK:-caddy-gateway}
+    external: true
 
 volumes:
   pgdata:

@@ -7,6 +7,7 @@
   import { labelIn } from '#lib/posts.ts';
   import PostsNav from '../posts-nav.svelte';
   import { arrivalToast } from '#lib/toasts.svelte.ts';
+  import { statusClass } from '#lib/pages.ts';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -21,7 +22,7 @@
 </svelte:head>
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-4">
-  <h1 class="text-2xl font-semibold">{m.nav_posts()}</h1>
+  <h1 class="page-title">{m.nav_posts()}</h1>
   <a href="/posts/authors/new" class={buttonVariants({ size: 'sm' })}>
     <PlusIcon class="size-4" />
     {m.posts_author_new()}
@@ -63,13 +64,13 @@
               {author.slugs[data.primary] ?? Object.values(author.slugs)[0] ?? '—'}
             </Table.Cell>
             <Table.Cell>
-              <div class="flex flex-wrap gap-1">
+              <div class="flex flex-wrap gap-x-3 gap-y-1">
                 {#each data.languages as language (language.code)}
                   <a
                     href="/posts/authors/{author.id}?locale={encodeURIComponent(language.code)}"
-                    class="rounded px-1.5 py-0.5 font-mono text-xs {author.names[language.code]
-                      ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
-                      : 'text-muted-foreground border border-dashed'}"
+                    class="font-mono hover:underline {statusClass(
+                      author.names[language.code] ? 'published' : null,
+                    )}"
                   >
                     {language.code}
                   </a>

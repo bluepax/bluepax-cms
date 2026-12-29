@@ -88,22 +88,26 @@ flowchart LR
 
 ## 快速开始
 
-需要带 compose 插件的 Docker。在一个空目录中取得 compose 文件与设置：
+CMS、数据库与负责 HTTPS 的网关都是 Docker 容器，这也是唯一支持的部署方式。在服务器上安装，照
+[部署说明的“快速开始”](deploy/README.zh-CN.md#快速开始)做：建共用网络、启动 CMS、启动 Caddy 网关、打开初始化向导；升级、
+备份与全部设置也在那里。
+
+想先在自己电脑上看看，需要带 compose 插件的 Docker。在一个空目录中取得 compose 文件与设置：
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/docker-compose.local.yml
 curl -fsSL -o .env https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/.env.example
 ```
 
-在 `.env` 中填写 `ORIGIN`（CMS 的公开地址，本机试用可填 `http://localhost:3001`）与四个密钥，每个旁边都写了生成命令。
-然后一条命令启动实例：
+打开 `.env`，填写四个密钥（每个旁边都写了生成命令），并去掉 `COMPOSE_FILE` 与 `ORIGIN=http://localhost:3001` 两行前面的
+`# `。然后启动：
 
 ```bash
 docker compose up -d
 ```
 
-打开 `ORIGIN`，用 `BLUEPAX_INSTALL_TOKEN` 完成初始化向导。网关（HTTPS）、升级、备份与全部设置见
-[部署说明](deploy/README.zh-CN.md)。
+打开 `http://localhost:3001`，用 `BLUEPAX_INSTALL_TOKEN` 完成初始化向导。
 
 ## 前台接入
 

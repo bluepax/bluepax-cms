@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 import { FakeSmtp } from '../apps/cms/src/lib/server/mail/fake-smtp.ts';
+import { acceptConfirms } from './confirm.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
 import { expectToast, expectToastWith } from './toast.ts';
@@ -92,7 +93,7 @@ async function fillContact(page: Page, name: string) {
 
 test('the admin sets who gets which inquiry', async ({ page }) => {
   await logIn(page, E2E.admin);
-  page.on('dialog', (dialog) => dialog.accept());
+  await acceptConfirms(page);
   await page.goto('/settings/modules');
   await page
     .locator('li[data-module="inquiries"]')
@@ -101,6 +102,7 @@ test('the admin sets who gets which inquiry', async ({ page }) => {
   await expectToast(page, 'The module is on.');
   await page.goto('/integration');
   await page.getByRole('button', { name: 'Replace form key' }).click();
+  await expect(page.getByTestId('form-key')).toBeVisible();
   formKey = (await page.getByTestId('form-key').innerText()).trim();
   const issue = page.locator('main form[action="?/issue"]');
   await issue.locator('input[name=name]').fill('e2e routing');

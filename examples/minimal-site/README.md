@@ -4,7 +4,7 @@
 
 A minimal SvelteKit frontend for [BluePax CMS](../../README.md). It only depends on the public SDK
 [`@bluepax/cms-client`](../../packages/cms-client/README.md) and renders the home page, block pages,
-posts, categories, tags, authors, search results, 404 pages and previews from the Delivery API. Styles are kept to a
+posts, the lists of all posts and of all categories, categories, tags, authors, search results, 404 pages and previews from the Delivery API. Styles are kept to a
 minimum on purpose: copy it as a starting point, not as a theme. It also serves the sitemap,
 robots.txt, llms.txt and RSS feeds, and reports its 404s, the visits of crawlers and the hits of
 301 entries to the CMS.
@@ -15,8 +15,8 @@ takes, in a framework-neutral way; this page says where the step is done here.
 - **Server-side only.** Pages render on the server (`csr = false`); the Delivery Token is read from
   `$app/env/private` in `src/lib/server/` and never reaches a browser. Server-side calls need no CORS.
 - **One catch-all route.** Every path goes to `GET /routes/resolve`: a 301 redirects, a 410 or a 404
-  renders the error page with that status, a 200 renders the page, post, category, tag, author,
-  catalog type, catalog category or catalog item it names. Addresses always come from the CMS's route templates. The CMS's redirect table answers
+  renders the error page with that status, a 200 renders the page, post, list page, category, tag, author,
+  catalog type, catalog category or catalog item it names, and a type this example does not know is a 404. Addresses always come from the CMS's route templates. The CMS's redirect table answers
   there too: its 301s may lead to another site (`redirectTarget` keeps the visitor's query unless
   the target has its own), deleted content answers 410.
 - **SEO files** (`src/routes/`): `/sitemap.xml` (the index, which robots.txt names) and
@@ -72,7 +72,7 @@ takes, in a framework-neutral way; this page says where the step is done here.
   address and passes it on with the form key; mistakes come back field by field with 422. The
   visitor's address comes from `createClientAddressResolver` (`src/lib/server/cms.ts`): Cloudflare
   is recognised automatically, with the ranges read from the CMS and kept for an hour. Only behind
-  a gateway on the same host set `ADDRESS_HEADER=X-Forwarded-For`, or all visitors share one limit. With
+  a gateway set `ADDRESS_HEADER=X-Forwarded-For`, or all visitors share one limit. With
   Turnstile set up in the CMS the widget is shown in the page's language (`turnstileLanguage`); it
   does need JavaScript, and the policy allows
   `challenges.cloudflare.com` on pages with a form only. Every form has a number of its own, so a

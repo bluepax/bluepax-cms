@@ -67,10 +67,10 @@
   <ArrowLeftIcon class="size-4" />
   {parent ? parent.name : m.nav_media()}
 </a>
-<h1 class="mb-6 text-2xl font-semibold break-all">{media.name}</h1>
+<h1 class="mb-6 page-title break-all">{media.name}</h1>
 
 <div class="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-  <div class="grid content-start gap-6">
+  <div class="grid grid-cols-1 content-start gap-6">
     <Card.Root>
       <Card.Content class="grid gap-4 pt-6">
         <div class="bg-muted flex min-h-48 items-center justify-center overflow-hidden rounded-md">
@@ -106,8 +106,9 @@
           {/if}
           <dt class="text-muted-foreground">{m.media_uploaded_at()}</dt>
           <dd>
-            {formatDate(data.media.createdAt)}{#if data.media.uploadedBy}
-              · {data.media.uploadedBy}{/if}
+            {formatDate(data.media.createdAt)}{data.media.uploadedBy
+              ? ` · ${data.media.uploadedBy}`
+              : ''}
           </dd>
           {#if data.media.replacedAt}
             <dt class="text-muted-foreground">{m.media_replaced_at()}</dt>
@@ -158,7 +159,7 @@
     </Card.Root>
   </div>
 
-  <div class="grid content-start gap-6">
+  <div class="grid grid-cols-1 content-start gap-6">
     <form method="POST" action="?/update" {@attach enhance(keepValues)}>
       <Card.Root>
         <Card.Header>
@@ -310,7 +311,7 @@
           <Button type="submit" variant="outline">{m.media_replace_submit()}</Button>
         </form>
         {#if result?.failed === 'replace' && result.details?.existingId}
-          <a href="/media/{result.details.existingId}" class="text-sm underline">
+          <a href="/media/{result.details.existingId}" class="link text-sm">
             {m.media_open_existing()}
           </a>
         {/if}
@@ -325,14 +326,10 @@
         </Card.Description>
       </Card.Header>
       <Card.Content class="grid gap-3">
-        <form
-          method="POST"
-          action="?/delete"
-          {@attach enhance(({ cancel }) => {
-            if (!confirm(m.media_delete_confirm())) cancel();
-          })}
-        >
-          <Button type="submit" variant="destructive">{m.media_delete()}</Button>
+        <form method="POST" action="?/delete" {@attach enhance()}>
+          <Button type="submit" variant="destructive" data-confirm={m.media_delete_confirm()}>
+            {m.media_delete()}
+          </Button>
         </form>
       </Card.Content>
     </Card.Root>

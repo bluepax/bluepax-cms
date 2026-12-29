@@ -36,7 +36,7 @@
     failed: m.api_delivery_failed,
   };
   const variant = (state: string) =>
-    state === 'delivered' ? 'secondary' : state === 'failed' ? 'destructive' : 'outline';
+    state === 'delivered' ? 'success' : state === 'failed' ? 'destructive' : 'warning';
   const when = (value: Date) => formatDateIn(value, data.timeZone);
   const pageHref = (n: number) =>
     `?${new URLSearchParams({ ...Object.fromEntries(page.url.searchParams), page: String(n) })}`;
@@ -47,7 +47,7 @@
 </svelte:head>
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-4">
-  <h1 class="text-2xl font-semibold">{m.inquiries_nav_webhooks()}</h1>
+  <h1 class="page-title">{m.inquiries_nav_webhooks()}</h1>
   {#if !data.full}
     <a href="/inquiries/webhooks/new" class={buttonVariants({ size: 'sm' })}>
       <PlusIcon class="size-4" />
@@ -88,7 +88,7 @@
                 {webhook.name}
               </a>
               {#if !webhook.enabled}
-                <Badge variant="outline" class="ml-2">{m.inquiries_webhook_off()}</Badge>
+                <Badge variant="neutral" class="ml-2">{m.inquiries_webhook_off()}</Badge>
               {/if}
             </Table.Cell>
             <Table.Cell class="whitespace-nowrap">
@@ -124,17 +124,13 @@
   </Card.Header>
   <Card.Content class="grid gap-4">
     <div class="flex flex-wrap items-center justify-between gap-4">
-      <nav class="flex gap-4 text-sm" aria-label={m.inquiries_pushes()}>
-        <a
-          href="?"
-          class={data.failedOnly ? 'text-muted-foreground' : 'font-medium underline'}
-          aria-current={data.failedOnly ? undefined : 'page'}
-        >
+      <nav class="segments" aria-label={m.inquiries_pushes()}>
+        <a href="?" class="segment" aria-current={data.failedOnly ? undefined : 'page'}>
           {m.inquiries_pushes_all()}
         </a>
         <a
           href="?pushes=failed"
-          class={data.failedOnly ? 'font-medium underline' : 'text-muted-foreground'}
+          class="segment"
           aria-current={data.failedOnly ? 'page' : undefined}
         >
           {m.inquiries_pushes_failed_only()}
@@ -177,7 +173,7 @@
                 {#if push.kind === 'test'}
                   <span class="text-muted-foreground">{m.inquiries_push_is_test()}</span>
                 {:else if push.inquiryId}
-                  <a href="/inquiries/{push.inquiryId}" class="font-mono text-xs underline">
+                  <a href="/inquiries/{push.inquiryId}" class="link font-mono text-xs">
                     {push.inquiryId.slice(0, 8)}
                   </a>
                 {:else}
@@ -222,11 +218,11 @@
       {#if data.pushes.pages > 1}
         <nav class="flex items-center gap-2 text-sm" aria-label={m.pages_pagination()}>
           {#if data.pushes.page > 1}
-            <a href={pageHref(data.pushes.page - 1)} class="underline">{m.pages_previous()}</a>
+            <a href={pageHref(data.pushes.page - 1)} class="link">{m.pages_previous()}</a>
           {/if}
           <span>{data.pushes.page} / {data.pushes.pages}</span>
           {#if data.pushes.page < data.pushes.pages}
-            <a href={pageHref(data.pushes.page + 1)} class="underline">{m.pages_next()}</a>
+            <a href={pageHref(data.pushes.page + 1)} class="link">{m.pages_next()}</a>
           {/if}
         </nav>
       {/if}

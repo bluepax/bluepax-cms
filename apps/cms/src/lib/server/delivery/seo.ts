@@ -178,6 +178,8 @@ const OG_TYPES: Record<RoutableType, Seo['og']['type']> = {
   catalogType: 'website',
   catalogCategory: 'website',
   catalogItem: 'website',
+  postList: 'website',
+  postCategoryList: 'website',
 };
 
 /** The global defaults of a request, read once. */

@@ -51,6 +51,7 @@ export type {
   InquiryRequest,
   LegalEntity,
   List,
+  ListPage,
   Llms,
   Media,
   MediaVariant,

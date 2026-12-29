@@ -57,18 +57,18 @@
   <title>{m.inquiries_nav_stats()} · {m.nav_inquiries()} · {m.app_name()}</title>
 </svelte:head>
 
-<h1 class="mb-4 text-2xl font-semibold">{m.inquiries_nav_stats()}</h1>
+<h1 class="mb-4 page-title">{m.inquiries_nav_stats()}</h1>
 <InquiriesNav
   current="/inquiries/stats"
   view={data.inquiriesNav.view}
   manage={data.inquiriesNav.manage}
 />
 
-<nav class="mb-6 flex flex-wrap gap-4 text-sm" aria-label={m.inquiries_stats_range()}>
+<nav class="mb-6 segments" aria-label={m.inquiries_stats_range()}>
   {#each [...data.ranges, null] as days (days)}
     <a
       href="?days={days ?? 'all'}"
-      class={data.days === days ? 'font-medium underline' : 'text-muted-foreground'}
+      class="segment"
       aria-current={data.days === days ? 'page' : undefined}
     >
       {days === null ? m.inquiries_stats_all_time() : m.inquiries_stats_days({ count: days })}
@@ -77,12 +77,12 @@
 </nav>
 
 <dl class="mb-6 grid max-w-5xl grid-cols-2 gap-4 sm:grid-cols-5">
-  <div class="rounded-md border p-4">
+  <div class="border-s ps-4">
     <dt class="text-muted-foreground text-sm">{m.inquiries_stats_total()}</dt>
     <dd class="text-2xl font-semibold tabular-nums">{data.stats.total}</dd>
   </div>
   {#each Object.entries(INQUIRY_STATUS_TEXT) as [status, label] (status)}
-    <div class="rounded-md border p-4">
+    <div class="border-s ps-4">
       <dt class="text-muted-foreground text-sm">{label()}</dt>
       <dd class="text-2xl font-semibold tabular-nums">
         {data.stats.byStatus[status as keyof typeof data.stats.byStatus]}

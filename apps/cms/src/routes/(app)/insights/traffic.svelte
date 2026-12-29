@@ -90,7 +90,7 @@
       })),
     },
   ]);
-  const th = 'py-1.5 pr-3 font-normal whitespace-nowrap';
+  const th = 'py-1.5 pr-3 text-xs font-medium whitespace-nowrap';
   const td = 'py-1.5 pr-3 text-right tabular-nums';
   const last = 'py-1.5 text-right tabular-nums';
 </script>
@@ -143,7 +143,7 @@
         <section class="grid min-w-0 grid-cols-1 content-start gap-3" data-ga4-list={list.key}>
           <h3 class="font-medium">{list.heading}</h3>
           {#if list.rows.length > 0}
-            <div class="overflow-x-auto">
+            <div class="relative overflow-x-auto">
               <table class="w-full text-left text-sm">
                 <thead>
                   <tr class="text-muted-foreground border-b">
@@ -152,7 +152,7 @@
                     <th scope="col" class="{th} text-right">
                       {m.insights_ga4_engaged_sessions()}
                     </th>
-                    <th scope="col" class="py-1.5 text-right font-normal whitespace-nowrap">
+                    <th scope="col" class="py-1.5 text-right text-xs font-medium whitespace-nowrap">
                       {m.insights_ga4_key_events()}
                     </th>
                   </tr>
@@ -184,12 +184,12 @@
       <section class="grid min-w-0 grid-cols-1 content-start gap-3" data-ga4-list="posts">
         <h3 class="font-medium">{m.insights_ga4_popular_posts()}</h3>
         {#if report.posts.length > 0}
-          <div class="overflow-x-auto">
+          <div class="relative overflow-x-auto">
             <table class="w-full text-left text-sm">
               <thead>
                 <tr class="text-muted-foreground border-b">
                   <th scope="col" class="{th} w-full">{m.insights_ga4_post()}</th>
-                  <th scope="col" class="py-1.5 text-right font-normal whitespace-nowrap">
+                  <th scope="col" class="py-1.5 text-right text-xs font-medium whitespace-nowrap">
                     {m.insights_ga4_views()}
                   </th>
                 </tr>
@@ -199,10 +199,7 @@
                   <tr class="border-b last:border-0">
                     <td class="max-w-0 truncate py-1.5 pr-3" title={post.path} dir="auto">
                       {#if editable}
-                        <a
-                          href={postHref(post.postId, post.locale)}
-                          class="underline underline-offset-4"
-                        >
+                        <a href={postHref(post.postId, post.locale)} class="link">
                           {post.title}
                         </a>
                       {:else}
@@ -224,12 +221,12 @@
       <section class="grid min-w-0 grid-cols-1 content-start gap-3" data-ga4-list="events">
         <h3 class="font-medium">{m.insights_ga4_events()}</h3>
         {#if report.events.length > 0}
-          <div class="overflow-x-auto">
+          <div class="relative overflow-x-auto">
             <table class="w-full text-left text-sm">
               <thead>
                 <tr class="text-muted-foreground border-b">
                   <th scope="col" class="{th} w-full">{m.insights_ga4_event()}</th>
-                  <th scope="col" class="py-1.5 text-right font-normal whitespace-nowrap">
+                  <th scope="col" class="py-1.5 text-right text-xs font-medium whitespace-nowrap">
                     {m.insights_ga4_key_events()}
                   </th>
                 </tr>

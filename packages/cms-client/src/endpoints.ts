@@ -15,6 +15,7 @@ export const DELIVERY_ENDPOINTS = {
   },
   getPost: { path: '/posts/{slug}', query: ['locale'] },
   listPostCategories: { path: '/post-categories', query: ['locale', 'page', 'pageSize', 'slug'] },
+  getListPage: { path: '/list-pages/{type}', query: ['locale'] },
   listTags: { path: '/tags', query: ['locale', 'page', 'pageSize', 'slug'] },
   listAuthors: { path: '/authors', query: ['locale', 'page', 'pageSize'] },
   getAuthor: { path: '/authors/{slug}', query: ['locale'] },

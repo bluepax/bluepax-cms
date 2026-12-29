@@ -5,6 +5,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { localizedName, regionsReason } from '#lib/regions.ts';
   import { failedFields, keepValues } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import Notice from '../../settings/notice.svelte';
   import RegionForm from '../region-form.svelte';
   import type { PageProps } from './$types';
@@ -13,7 +14,7 @@
   const bad = $derived(failedFields(form, 'update'));
   const title = $derived(localizedName(data.region.name, data.primaryLanguage));
   const confirmDelete = (event: Event) => {
-    if (!confirm(m.regions_region_delete_confirm())) event.preventDefault();
+    confirmSubmit(event, m.regions_region_delete_confirm());
   };
 </script>
 
@@ -21,9 +22,10 @@
   <title>{title} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/regions" class="text-muted-foreground mb-4 inline-block text-sm">
+<a href="/regions" class="text-muted-foreground mb-2 inline-block text-sm">
   ← {m.regions_title()}
 </a>
+<h1 class="mb-6 page-title">{title}</h1>
 <Notice
   {form}
   arrived={data.created && 'create'}
@@ -33,7 +35,6 @@
 
 <form method="POST" action="?/update" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
-    <Card.Header><Card.Title>{title}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">
       <RegionForm
         languages={data.languages}

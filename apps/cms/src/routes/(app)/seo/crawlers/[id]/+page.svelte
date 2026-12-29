@@ -5,6 +5,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, keepValues } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import { seoErrorText } from '../../seo-text.ts';
   import CrawlerForm from '../crawler-form.svelte';
   import type { PageProps } from './$types';
@@ -16,7 +17,7 @@
 
   // On the button: `enhance` submits whatever a submit listener does.
   function confirmDelete(event: MouseEvent) {
-    if (!confirm(m.seo_crawler_delete_confirm({ name: crawler.token }))) event.preventDefault();
+    confirmSubmit(event, m.seo_crawler_delete_confirm({ name: crawler.token }));
   }
 
   resultToast(

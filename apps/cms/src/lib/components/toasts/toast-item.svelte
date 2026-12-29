@@ -2,6 +2,7 @@
   import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
   import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
   import XIcon from '@lucide/svelte/icons/x';
+  import { fade } from 'svelte/transition';
   import { m } from '#lib/paraglide/messages.js';
   import { RESULT_DETAILS_ID, TOAST_MS, type Toast } from '#lib/toasts.svelte.ts';
 
@@ -28,9 +29,10 @@
 <div
   class={[
     'bg-card text-card-foreground pointer-events-auto flex items-start gap-2.5 rounded-lg border py-2 ps-4 pe-2 text-sm shadow-lg',
-    'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-2',
+    'toast',
     { 'border-destructive/50 text-destructive': toast.error },
   ]}
+  out:fade={{ duration: 150 }}
   data-testid="toast"
   data-error={toast.error ? '' : undefined}
   role="presentation"
@@ -39,14 +41,17 @@
   onfocusin={() => (focused = true)}
   onfocusout={() => (focused = false)}
 >
-  <Icon class={['mt-1.5 size-4 shrink-0', { 'text-green-700': !toast.error }]} aria-hidden="true" />
+  <Icon
+    class={['mt-1.5 size-4 shrink-0', { 'text-success-text': !toast.error }]}
+    aria-hidden="true"
+  />
   <div class="min-w-0 flex-1 py-1 wrap-anywhere" data-testid="toast-text">
     {#each toast.lines as line, i (i)}<p>{line}</p>{/each}
   </div>
   {#if toast.details}
     <button
       type="button"
-      class="focus-visible:ring-ring/50 shrink-0 rounded-md px-1 py-1 underline underline-offset-4 outline-none focus-visible:ring-3"
+      class="link focus-visible:ring-ring/50 shrink-0 rounded-md px-1 py-1 outline-none focus-visible:ring-3"
       onclick={showDetails}
     >
       {m.toast_details()}

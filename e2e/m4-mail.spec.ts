@@ -5,6 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { FakeSmtp } from '../apps/cms/src/lib/server/mail/fake-smtp.ts';
 import { totpCode } from '../apps/cms/src/lib/server/security/totp.ts';
 import { createPool } from '../packages/db/src/index.ts';
+import { answerConfirm } from './confirm.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
 import { expectToast, expectToastWith } from './toast.ts';
@@ -212,8 +213,8 @@ test('the log has pages, and all failed mails are sent again at once', async ({ 
     await expect(page.getByText('1 / 2')).toBeVisible();
 
     const button = page.getByRole('button', { name: 'Send all failed again' });
-    page.once('dialog', (dialog) => dialog.accept());
     await button.click();
+    await answerConfirm(page);
     // The notice of the test before was sent again, and the test mail is none to repeat.
     await expectToastWith(
       page,
@@ -224,8 +225,8 @@ test('the log has pages, and all failed mails are sent again at once', async ({ 
     for (const name of ['again1', 'again2', 'again3']) {
       await mailTo(`${name}@e2e.example.com`, 'Your password was changed', 1);
     }
-    page.once('dialog', (dialog) => dialog.accept());
     await button.click();
+    await answerConfirm(page);
     await expectToastWith(page, 'There is nothing to send again.');
     expect(smtp.mails.filter((mail) => mail.to[0]!.startsWith('again'))).toHaveLength(3);
   } finally {

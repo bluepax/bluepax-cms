@@ -169,8 +169,8 @@
 
   <section class="grid gap-1 rounded-md border p-3" aria-label={m.seo_preview()}>
     <span class="text-muted-foreground text-xs font-medium">{m.seo_preview()}</span>
-    <span class="truncate text-xs text-emerald-700 dark:text-emerald-400" dir="ltr">{address}</span>
-    <span class="line-clamp-1 text-base text-blue-700 dark:text-blue-400" {dir} lang={locale}>
+    <span class="truncate text-xs text-success-text" dir="ltr">{address}</span>
+    <span class="line-clamp-1 text-base text-primary" {dir} lang={locale}>
       {shownTitle || m.seo_preview_untitled()}
     </span>
     <span class="text-muted-foreground line-clamp-2 text-xs" {dir} lang={locale}>

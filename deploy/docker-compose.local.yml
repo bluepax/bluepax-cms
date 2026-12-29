@@ -1,0 +1,19 @@
+# Trying BluePax CMS on your own computer, without a domain or a gateway (deploy/README.md, "Try it
+# on your own computer"). Not for a server: there is no HTTPS. Put this file next to
+# docker-compose.yml and set in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.local.yml
+#   ORIGIN=http://localhost:3001
+# Needs Docker Compose 2.24.4 or later (!override and !reset).
+services:
+  cms:
+    environment:
+      # No gateway sets the header here: the address is the connection's.
+      ADDRESS_HEADER: ''
+    ports:
+      # This computer only. With another BLUEPAX_PORT, change the port in ORIGIN too.
+      - 127.0.0.1:${BLUEPAX_PORT:-3001}:3001
+    networks: !override
+      - default
+
+networks:
+  gateway: !reset null

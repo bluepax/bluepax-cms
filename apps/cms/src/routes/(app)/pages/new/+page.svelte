@@ -30,7 +30,7 @@
 
 <div class="mb-6">
   <a href="/pages" class="text-muted-foreground text-sm hover:underline">← {m.nav_pages()}</a>
-  <h1 class="mt-2 text-2xl font-semibold">{m.pages_new()}</h1>
+  <h1 class="mt-2 page-title">{m.pages_new()}</h1>
 </div>
 
 <form method="POST" action="?/create" {@attach enhance(keepValues)} class="max-w-2xl">

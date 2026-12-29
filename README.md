@@ -99,22 +99,29 @@ The [architecture overview](docs/architecture.md) explains each part.
 
 ## Quick start
 
-Needs Docker with the compose plugin. In an empty folder, fetch the compose file and the settings:
+The CMS, its database and the gateway that handles HTTPS all run as Docker containers; that is the
+only supported way to deploy. To install on a server, follow the
+[quick start of the deployment guide](deploy/README.md#quick-start): create the shared network,
+start the CMS, start the Caddy gateway, open the setup wizard. Upgrades, backups and every setting
+are described there too.
+
+For a first look on your own computer you need Docker with the compose plugin. In an empty folder,
+fetch the compose files and the settings:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/docker-compose.local.yml
 curl -fsSL -o .env https://raw.githubusercontent.com/bluepax/bluepax-cms/main/deploy/.env.example
 ```
 
-Fill in `ORIGIN` (the CMS's public URL, `http://localhost:3001` for a local try) and the four secrets
-in `.env`, each with the command that generates it. Then start the instance with one command:
+Open `.env`, fill in the four secrets (each has the command that generates it next to it) and remove
+the `# ` in front of the lines `COMPOSE_FILE` and `ORIGIN=http://localhost:3001`. Then start it:
 
 ```bash
 docker compose up -d
 ```
 
-Open `ORIGIN` and finish the setup wizard with `BLUEPAX_INSTALL_TOKEN`. Gateways (HTTPS), upgrades,
-backups and every setting are described in the [deployment guide](deploy/README.md).
+Open `http://localhost:3001` and finish the setup wizard with `BLUEPAX_INSTALL_TOKEN`.
 
 ## Connect a frontend
 

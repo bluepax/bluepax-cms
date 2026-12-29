@@ -6,6 +6,7 @@
   import * as Card from '#lib/components/ui/card/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { failedFields, keepValues } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import Notice from '../../../settings/notice.svelte';
   import CatalogNav from '../../catalog-nav.svelte';
   import { definitionError, nameIn } from '../definitions.ts';
@@ -16,7 +17,7 @@
   const bad = $derived(failedFields(form, 'update'));
   const title = $derived(nameIn(data.type.name, data.primaryLanguage));
   const confirmDelete = (event: Event) => {
-    if (!confirm(m.catalog_types_delete_confirm())) event.preventDefault();
+    confirmSubmit(event, m.catalog_types_delete_confirm());
   };
 
   /** A new key moves addresses, also while the type is off; the admin confirms their number (docs/adr/0039, 0041). */
@@ -40,6 +41,7 @@
   <title>{title} · {m.app_name()}</title>
 </svelte:head>
 
+<h1 class="mb-4 page-title">{title}</h1>
 <CatalogNav
   current="/catalog/types"
   items={data.catalogNav.items}
@@ -58,7 +60,6 @@
 
 <form method="POST" action="?/update" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
-    <Card.Header><Card.Title>{title}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">
       <TypeForm
         languages={data.languages}

@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { createInquiryClient, type InquiryRequest } from '../packages/cms-client/src/index.ts';
 import { siteSchema } from '../packages/cms-client/src/contract.ts';
+import { acceptConfirms } from './confirm.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
 import { expectToast, expectToastWith } from './toast.ts';
@@ -189,7 +190,7 @@ test('a visitor’s inquiry arrives and an editor handles it', async ({ page }) 
 
 test('what inquiries use stays until they are gone', async ({ page }) => {
   await logIn(page, E2E.admin);
-  page.on('dialog', (dialog) => dialog.accept());
+  await acceptConfirms(page);
   await page.goto('/inquiries/fields/size');
   await page.getByRole('button', { name: 'Delete field' }).click();
   await expectToastWith(page, 'cannot be deleted');
@@ -214,7 +215,7 @@ test('a replaced key stops at once, and so does everything while the module is o
   page,
 }) => {
   await logIn(page, E2E.admin);
-  page.on('dialog', (dialog) => dialog.accept());
+  await acceptConfirms(page);
   const { version } = (await form(page))!;
   const inquiry: InquiryRequest = {
     formVersion: version,
@@ -223,6 +224,7 @@ test('a replaced key stops at once, and so does everything while the module is o
   };
   await page.goto('/integration');
   await page.getByRole('button', { name: 'Replace form key' }).click();
+  await expect(page.getByTestId('form-key')).toBeVisible();
   const replaced = (await page.getByTestId('form-key').innerText()).trim();
   await expect(submit(inquiry)).rejects.toMatchObject({ status: 401 });
   expect(await submit(inquiry, replaced)).toMatchObject({ status: 'received' });
