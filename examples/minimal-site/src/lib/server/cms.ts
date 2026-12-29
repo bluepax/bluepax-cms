@@ -131,8 +131,3 @@ export async function visitorAddress(
 export function forgetCached(change: { paths: readonly string[]; allPaths: boolean }): number {
   return tracker.forget(change);
 }
-
-/** The CMS's origin, for the Content-Security-Policy (media URLs start with it). */
-export function cmsOrigin(): string | null {
-  return BLUEPAX_CMS_URL ? new URL(BLUEPAX_CMS_URL).origin : null;
-}

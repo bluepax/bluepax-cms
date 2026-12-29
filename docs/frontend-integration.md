@@ -69,7 +69,10 @@ As an admin, open "Integration & API" (接入与 API) in the CMS:
 | Enter the **webhook URL**, create its secret (optional) | The secret that verifies what the CMS posts              | `BLUEPAX_WEBHOOK_SECRET`                |
 | Create the **preview secret** (optional)                | The secret that signs preview links, shown once          | `BLUEPAX_PREVIEW_SECRET`                |
 
-You also need `BLUEPAX_CMS_URL`: the public URL of the CMS (not of the frontend).
+You also need `BLUEPAX_CMS_URL`: the public URL of the CMS (not of the frontend). A frontend on the
+same server or network may use the CMS's internal address instead (such as a container name); only
+your server uses it. Never put it into pages or the CSP: take the media hosts from
+`site.mediaOrigin`.
 
 - A Delivery Token has two scopes by default: `delivery:read` (content) and `events:write` (404
   reports, crawler visits and 301 hits).
@@ -735,7 +738,11 @@ on under "Tracking". The CMS only stores them: **outputting them is the frontend
   it is: letting admins run scripts on every page is what the feature is for.
 - With a CSP, make a random nonce per response, put it into `script-src` and onto every `<script>`
   tag of the GTM snippet and the custom code.
-- Previews output no tracking code.
+- Allow `cspDomains` even when there is no container and no custom code. A proxy in front of the
+  site may add a script by itself: Cloudflare Web Analytics, for one, is blocked until
+  `static.cloudflareinsights.com` is listed.
+- Previews output no tracking code and allow none of these hosts: their address holds a token that
+  an analytics service would record.
 - **Regions.** GTM's script loads from Google's domains. Where most visitors are in a country or
   region that cannot reach Google, GTM does not load and may slow pages down: such a site should
   set no GTM container and put the code of an analytics service that is reachable there into the
