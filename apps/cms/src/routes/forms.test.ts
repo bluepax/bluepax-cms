@@ -2,6 +2,7 @@
 // submit listeners did: a `confirm()` in a form's `onsubmit` does not stop it, so Cancel would
 // still delete or rotate. Ask on the submit button (`onclick` + `event.preventDefault()`) or in the
 // SubmitFunction (`cancel()`) instead. Without JavaScript neither runs and the form posts as is.
+// The question itself is the admin's own (lib/confirm.svelte.ts), never the browser's.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,5 +78,15 @@ describe('admin forms', () => {
     expect(forms.filter(({ tag }) => enhanced(tag)).length).toBeGreaterThan(50);
     const listening = forms.filter(({ tag }) => enhanced(tag) && submitListener(tag));
     expect(listening.map(({ file, tag }) => `${file}: ${tag}`)).toEqual([]);
+  });
+
+  it("ask with the admin's own dialog, not the one of the browser", () => {
+    const native = /(?<![.\w])(?:window\.)?(?:confirm|alert|prompt)\(/;
+    expect(native.test('if (!confirm(text)) return;')).toBe(true);
+    expect(native.test('{m.settings_routes_confirm()}')).toBe(false);
+    const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter(
+      (file) => file.endsWith('.svelte') && !file.includes('paraglide'),
+    );
+    expect(files.filter((file) => native.test(readFileSync(join(src, file), 'utf8')))).toEqual([]);
   });
 });

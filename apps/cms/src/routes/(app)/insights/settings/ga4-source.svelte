@@ -11,6 +11,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import type { Ga4Settings } from '#lib/server/modules/insights/ga4.ts';
   import { formatDate, keepValues } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
 
   let {
     ga4,
@@ -39,14 +40,14 @@
   function confirmProperty(event: MouseEvent) {
     const input = document.getElementById('ga4Property') as HTMLInputElement | null;
     if (ga4.propertyId && input && input.value.trim() !== ga4.propertyId) {
-      if (!confirm(m.insights_ga4_property_confirm())) event.preventDefault();
+      confirmSubmit(event, m.insights_ga4_property_confirm());
     }
   }
   function confirmBackfill(event: MouseEvent) {
-    if (!confirm(m.insights_sync_backfill_confirm())) event.preventDefault();
+    confirmSubmit(event, m.insights_sync_backfill_confirm());
   }
   function confirmRemove(event: MouseEvent) {
-    if (!confirm(m.insights_ga4_remove_confirm())) event.preventDefault();
+    confirmSubmit(event, m.insights_ga4_remove_confirm());
   }
 </script>
 

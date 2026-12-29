@@ -18,7 +18,7 @@
   <title>{m.inquiries_nav_business_types()} · {m.app_name()}</title>
 </svelte:head>
 
-<h1 class="mb-4 text-2xl font-semibold">{m.inquiries_nav_business_types()}</h1>
+<h1 class="mb-4 page-title">{m.inquiries_nav_business_types()}</h1>
 <InquiriesNav
   current="/inquiries/business-types"
   view={data.inquiriesNav.view}

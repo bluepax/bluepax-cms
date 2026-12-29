@@ -40,8 +40,8 @@
 
 <div class="mb-6 flex flex-wrap items-center gap-3">
   <a href="/users" class="text-muted-foreground text-sm">← {m.users_title()}</a>
-  <h1 class="text-2xl font-semibold">{user.displayName}</h1>
-  {#if user.disabledAt}<Badge variant="secondary">{m.users_disabled()}</Badge>{/if}
+  <h1 class="page-title">{user.displayName}</h1>
+  {#if user.disabledAt}<Badge variant="neutral">{m.users_disabled()}</Badge>{/if}
   {#if user.locked}<Badge variant="destructive">{m.users_locked()}</Badge>{/if}
 </div>
 

@@ -72,23 +72,23 @@
       {@attach enhance(keepValues)}
       class="grid grid-cols-1 gap-4"
     >
-      <div class="overflow-x-auto">
+      <div class="relative overflow-x-auto">
         <table class="w-full min-w-[44rem] text-left text-sm" data-testid="crawlers">
           <thead>
             <tr class="text-muted-foreground border-b">
-              <th scope="col" class="py-2 pr-3 font-normal whitespace-nowrap">
+              <th scope="col" class="py-2 pr-3 text-xs font-medium whitespace-nowrap">
                 {m.seo_crawler_name()}
               </th>
-              <th scope="col" class="py-2 pr-3 font-normal whitespace-nowrap">
+              <th scope="col" class="py-2 pr-3 text-xs font-medium whitespace-nowrap">
                 {m.seo_crawler_ua_match()}
               </th>
-              <th scope="col" class="py-2 pr-3 font-normal whitespace-nowrap">
+              <th scope="col" class="py-2 pr-3 text-xs font-medium whitespace-nowrap">
                 {m.seo_crawler_verification()}
               </th>
-              <th scope="col" class="py-2 pr-3 text-center font-normal whitespace-nowrap">
+              <th scope="col" class="py-2 pr-3 text-center text-xs font-medium whitespace-nowrap">
                 {m.seo_crawler_tracked()}
               </th>
-              <th scope="col" class="py-2 text-center font-normal whitespace-nowrap">
+              <th scope="col" class="py-2 text-center text-xs font-medium whitespace-nowrap">
                 {m.seo_crawler_blocked()}
               </th>
             </tr>
@@ -100,10 +100,7 @@
                   {#if crawler.builtin}
                     <span class="font-mono text-xs font-medium">{crawler.token}</span>
                   {:else}
-                    <a
-                      href="/seo/crawlers/{crawler.id}"
-                      class="font-mono text-xs font-medium underline underline-offset-4"
-                    >
+                    <a href="/seo/crawlers/{crawler.id}" class="link font-mono text-xs font-medium">
                       {crawler.token}
                     </a>
                   {/if}

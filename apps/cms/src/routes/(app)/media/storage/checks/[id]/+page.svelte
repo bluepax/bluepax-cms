@@ -43,14 +43,14 @@
   <ArrowLeftIcon class="size-4" />
   {m.media_storage()}
 </a>
-<h1 class="mb-2 flex items-center gap-2 text-2xl font-semibold">
+<h1 class="mb-2 flex items-center gap-2 page-title">
   {m.media_check_report_title()}
   <Badge
     variant={check.status === 'failed'
       ? 'destructive'
       : check.status === 'done'
-        ? 'secondary'
-        : 'outline'}
+        ? 'success'
+        : 'warning'}
     data-testid="report-state"
   >
     {checkStateText(check.status)}
@@ -127,13 +127,13 @@
       <Card.Header>
         <Card.Title>{m.media_check_pages_title()}</Card.Title>
       </Card.Header>
-      <Card.Content class="overflow-x-auto">
+      <Card.Content class="relative overflow-x-auto">
         <table class="w-full text-left text-sm" data-testid="report-pages">
           <thead class="text-muted-foreground">
             <tr>
-              <th class="py-1 pr-3 font-normal">{m.media_check_col_page()}</th>
-              <th class="py-1 pr-3 font-normal">{m.media_check_col_outcome()}</th>
-              <th class="py-1 text-right font-normal">{m.media_check_col_found()}</th>
+              <th class="py-1 pr-3 text-xs font-medium">{m.media_check_col_page()}</th>
+              <th class="py-1 pr-3 text-xs font-medium">{m.media_check_col_outcome()}</th>
+              <th class="py-1 text-right text-xs font-medium">{m.media_check_col_found()}</th>
             </tr>
           </thead>
           <tbody>
@@ -170,22 +170,26 @@
         <Card.Title>{m.media_check_addresses_title()}</Card.Title>
         <Card.Description>{m.media_check_addresses_hint()}</Card.Description>
       </Card.Header>
-      <Card.Content class="overflow-x-auto">
+      <Card.Content class="relative overflow-x-auto">
         {#if result.addresses.length === 0}
           <p class="text-muted-foreground text-sm">{m.media_check_none_found()}</p>
         {:else}
           <table class="w-full text-left text-sm" data-testid="report-addresses">
             <thead class="text-muted-foreground">
               <tr>
-                <th class="py-1 pr-3 font-normal">{m.media_check_col_address()}</th>
-                <th class="py-1 pr-3 font-normal whitespace-nowrap">{m.media_check_col_where()}</th>
-                <th class="py-1 pr-3 font-normal whitespace-nowrap">
+                <th class="py-1 pr-3 text-xs font-medium">{m.media_check_col_address()}</th>
+                <th class="py-1 pr-3 text-xs font-medium whitespace-nowrap">
+                  {m.media_check_col_where()}
+                </th>
+                <th class="py-1 pr-3 text-xs font-medium whitespace-nowrap">
                   {m.media_check_col_expected()}
                 </th>
-                <th class="py-1 pr-3 font-normal whitespace-nowrap">
+                <th class="py-1 pr-3 text-xs font-medium whitespace-nowrap">
                   {m.media_check_col_answer()}
                 </th>
-                <th class="py-1 font-normal whitespace-nowrap">{m.media_check_col_problems()}</th>
+                <th class="py-1 text-xs font-medium whitespace-nowrap">
+                  {m.media_check_col_problems()}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -197,7 +201,7 @@
                       {m.media_check_found_on({ count: String(address.pages.length) })}
                       {#if address.mediaId}
                         ·
-                        <a class="underline underline-offset-4" href="/media/{address.mediaId}">
+                        <a class="link" href="/media/{address.mediaId}">
                           {m.media_check_media()}
                         </a>
                       {/if}
@@ -238,12 +242,7 @@
                   <td class="py-1 text-xs" data-testid="report-address-problems">
                     <span class="flex flex-wrap gap-1">
                       {#each address.problems as problem (problem)}
-                        <Badge
-                          variant={problem === 'mismatch' ? 'outline' : 'destructive'}
-                          class={problem === 'mismatch'
-                            ? 'border-amber-500 text-amber-700 dark:text-amber-400'
-                            : ''}
-                        >
+                        <Badge variant={problem === 'mismatch' ? 'warning' : 'destructive'}>
                           {problemText(problem)}
                         </Badge>
                       {/each}

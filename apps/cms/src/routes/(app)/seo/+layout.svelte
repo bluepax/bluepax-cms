@@ -27,16 +27,10 @@
   );
 </script>
 
-<h1 class="mb-6 text-2xl font-semibold">{m.nav_seo()}</h1>
-<nav class="mb-6 flex flex-wrap gap-1 border-b" aria-label={m.nav_seo()}>
+<h1 class="mb-6 page-title">{m.nav_seo()}</h1>
+<nav class="mb-6 tabs" aria-label={m.nav_seo()}>
   {#each links as link (link.href)}
-    <a
-      href={link.href}
-      class="-mb-px border-b-2 px-3 py-2 text-sm {current === link.href
-        ? 'border-primary font-medium'
-        : 'text-muted-foreground border-transparent'}"
-      aria-current={current === link.href ? 'page' : undefined}
-    >
+    <a href={link.href} class="tab" aria-current={current === link.href ? 'page' : undefined}>
       {link.label}
     </a>
   {/each}

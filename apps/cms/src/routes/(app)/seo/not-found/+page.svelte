@@ -118,11 +118,11 @@
       <span class="text-muted-foreground">{m.seo_not_found_total({ count: data.list.total })}</span>
       {#if lastPage > 1}
         {#if data.list.page > 1}
-          <a href={pageHref(data.list.page - 1)} class="underline">{m.pages_previous()}</a>
+          <a href={pageHref(data.list.page - 1)} class="link">{m.pages_previous()}</a>
         {/if}
         <span>{data.list.page} / {lastPage}</span>
         {#if data.list.page < lastPage}
-          <a href={pageHref(data.list.page + 1)} class="underline">{m.pages_next()}</a>
+          <a href={pageHref(data.list.page + 1)} class="link">{m.pages_next()}</a>
         {/if}
       {/if}
     </nav>

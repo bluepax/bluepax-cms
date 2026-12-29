@@ -205,7 +205,7 @@
     <ul class="list-disc ps-5">
       {#each inUse as item (item.key)}
         <li>
-          <a href="{item.href}?locale={encodeURIComponent(item.locale)}" class="underline">
+          <a href="{item.href}?locale={encodeURIComponent(item.locale)}" class="link">
             {item.title}
           </a>
           <span class="font-mono text-xs">· {item.locale} · {item.slug}</span>

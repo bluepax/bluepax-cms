@@ -20,7 +20,7 @@
       <Card.Title>{m.seo_sitemap()}</Card.Title>
       <Card.Description>
         {m.seo_sitemap_hint()}
-        <a href={data.sitemap.url} target="_blank" rel="noopener" class="font-mono underline">
+        <a href={data.sitemap.url} target="_blank" rel="noopener" class="link font-mono">
           {data.sitemap.url}
         </a>
       </Card.Description>
@@ -81,7 +81,7 @@
           <dd class="text-2xl font-semibold tabular-nums">{data.redirects.external}</dd>
         </div>
       </dl>
-      <a href="/seo/redirects" class="text-sm underline">{m.seo_redirects_open()}</a>
+      <a href="/seo/redirects" class="link text-sm">{m.seo_redirects_open()}</a>
     </Card.Content>
   </Card.Root>
 
@@ -108,7 +108,7 @@
           {/each}
         </ul>
       {/if}
-      <a href="/seo/not-found" class="text-sm underline">{m.seo_not_found_open()}</a>
+      <a href="/seo/not-found" class="link text-sm">{m.seo_not_found_open()}</a>
     </Card.Content>
   </Card.Root>
 
@@ -117,17 +117,17 @@
       <Card.Title>{m.seo_defaults()}</Card.Title>
       <Card.Description>{m.seo_defaults_hint()}</Card.Description>
     </Card.Header>
-    <Card.Content class="flex flex-wrap items-center gap-2 text-sm">
+    <Card.Content class="flex flex-row flex-wrap items-center gap-x-4 gap-y-2 text-sm">
       {#each data.defaults.languages as code (code)}
-        <Badge variant={data.defaults.described.includes(code) ? 'secondary' : 'outline'}>
+        <Badge variant={data.defaults.described.includes(code) ? 'success' : 'neutral'}>
           {code}
           {data.defaults.described.includes(code) ? '✓' : '—'}
         </Badge>
       {/each}
-      <Badge variant={data.defaults.image ? 'secondary' : 'outline'}>
+      <Badge variant={data.defaults.image ? 'success' : 'neutral'}>
         {data.defaults.image ? m.seo_defaults_image_set() : m.seo_defaults_image_missing()}
       </Badge>
-      <a href="/seo/defaults" class="ms-auto underline">{m.seo_defaults_open()}</a>
+      <a href="/seo/defaults" class="link ms-auto">{m.seo_defaults_open()}</a>
     </Card.Content>
   </Card.Root>
 </div>

@@ -118,7 +118,7 @@
         })) ?? null,
     },
   ]);
-  const th = 'py-1.5 pr-3 font-normal whitespace-nowrap';
+  const th = 'py-1.5 pr-3 text-xs font-medium whitespace-nowrap';
   const td = 'py-1.5 pr-3 text-right tabular-nums';
 </script>
 
@@ -189,7 +189,7 @@
           <section class="grid min-w-0 grid-cols-1 content-start gap-3" data-gsc-list={list.key}>
             <h3 class="font-medium">{list.heading}</h3>
             {#if list.rows.length > 0}
-              <div class="overflow-x-auto">
+              <div class="relative overflow-x-auto">
                 <table class="w-full text-left text-sm">
                   <thead>
                     <tr class="text-muted-foreground border-b">
@@ -197,7 +197,10 @@
                       <th scope="col" class="{th} text-right">{m.insights_gsc_clicks()}</th>
                       <th scope="col" class="{th} text-right">{m.insights_gsc_impressions()}</th>
                       <th scope="col" class="{th} text-right">{m.insights_gsc_ctr()}</th>
-                      <th scope="col" class="py-1.5 text-right font-normal whitespace-nowrap">
+                      <th
+                        scope="col"
+                        class="py-1.5 text-right text-xs font-medium whitespace-nowrap"
+                      >
                         {m.insights_gsc_position()}
                       </th>
                     </tr>

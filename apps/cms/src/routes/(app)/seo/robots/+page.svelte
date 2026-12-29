@@ -44,7 +44,7 @@
           <legend class="mb-1 text-sm font-medium">{m.seo_robots_ai()}</legend>
           <p class="text-muted-foreground text-xs">
             {m.seo_robots_ai_hint()}
-            <a href="/seo/crawlers" class="underline underline-offset-4">{m.seo_crawlers()}</a>
+            <a href="/seo/crawlers" class="link">{m.seo_crawlers()}</a>
           </p>
           <div class="grid gap-1 sm:grid-cols-2">
             {#each data.crawlers as crawler (crawler)}

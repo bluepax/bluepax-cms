@@ -22,7 +22,7 @@
   <title>{m.about_title()} · {m.app_name()}</title>
 </svelte:head>
 
-<h1 class="mb-6 text-2xl font-semibold">{m.about_title()}</h1>
+<h1 class="mb-6 page-title">{m.about_title()}</h1>
 <div class="grid gap-6">
   <Card.Root class="max-w-xl">
     <Card.Header>

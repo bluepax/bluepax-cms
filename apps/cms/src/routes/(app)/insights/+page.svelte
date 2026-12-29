@@ -68,7 +68,7 @@
               <div class="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 class="font-medium">{m.insights_health_not_found()}</h3>
                 {#if data.notFoundLog}
-                  <a href={data.notFoundLog} class="text-sm underline underline-offset-4">
+                  <a href={data.notFoundLog} class="link text-sm">
                     {m.insights_health_not_found_log()}
                   </a>
                 {/if}
@@ -96,15 +96,18 @@
                 <table class="w-full text-left text-sm">
                   <thead>
                     <tr class="text-muted-foreground border-b">
-                      <th scope="col" class="w-full py-1.5 pr-3 font-normal">
+                      <th scope="col" class="w-full py-1.5 pr-3 text-xs font-medium">
                         {m.insights_health_address()}
                       </th>
-                      <th scope="col" class="py-1.5 pr-3 text-right font-normal whitespace-nowrap">
+                      <th
+                        scope="col"
+                        class="py-1.5 pr-3 text-right text-xs font-medium whitespace-nowrap"
+                      >
                         {m.insights_health_reports()}
                       </th>
                       <th
                         scope="col"
-                        class="hidden py-1.5 font-normal whitespace-nowrap sm:table-cell"
+                        class="hidden py-1.5 text-xs font-medium whitespace-nowrap sm:table-cell"
                       >
                         {m.insights_health_last_seen()}
                       </th>
@@ -194,7 +197,7 @@
             <div class="flex flex-wrap items-baseline justify-between gap-2">
               <h3 class="font-medium">{m.insights_health_redirect_hits()}</h3>
               {#if data.redirectTable}
-                <a href={data.redirectTable} class="text-sm underline underline-offset-4">
+                <a href={data.redirectTable} class="link text-sm">
                   {m.insights_health_redirect_table()}
                 </a>
               {/if}
@@ -229,15 +232,18 @@
                 <table class="w-full self-start text-left text-sm">
                   <thead>
                     <tr class="text-muted-foreground border-b">
-                      <th scope="col" class="w-full py-1.5 pr-3 font-normal">
+                      <th scope="col" class="w-full py-1.5 pr-3 text-xs font-medium">
                         {m.insights_health_rule()}
                       </th>
-                      <th scope="col" class="py-1.5 pr-3 text-right font-normal whitespace-nowrap">
+                      <th
+                        scope="col"
+                        class="py-1.5 pr-3 text-right text-xs font-medium whitespace-nowrap"
+                      >
                         {m.insights_health_hits()}
                       </th>
                       <th
                         scope="col"
-                        class="hidden py-1.5 font-normal whitespace-nowrap sm:table-cell"
+                        class="hidden py-1.5 text-xs font-medium whitespace-nowrap sm:table-cell"
                       >
                         {m.insights_health_last_seen()}
                       </th>

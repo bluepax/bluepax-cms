@@ -23,14 +23,12 @@
     days === data.defaultRange ? href : `${href}?days=${days}`;
 </script>
 
-<h1 class="mb-6 text-2xl font-semibold">{m.nav_insights()}</h1>
-<nav class="mb-6 flex flex-wrap gap-1 border-b" aria-label={m.nav_insights()}>
+<h1 class="mb-6 page-title">{m.nav_insights()}</h1>
+<nav class="mb-6 tabs" aria-label={m.nav_insights()}>
   {#each tabs as tab (tab.href)}
     <a
       href={tab.ranged ? withRange(tab.href, data.days) : tab.href}
-      class="-mb-px border-b-2 px-3 py-2 text-sm {current?.href === tab.href
-        ? 'border-primary font-medium'
-        : 'text-muted-foreground border-transparent'}"
+      class="tab"
       aria-current={current?.href === tab.href ? 'page' : undefined}
     >
       {tab.label}
@@ -42,13 +40,11 @@
   <!-- One range for every panel below it (chapter 14); pages under a tab have none. -->
   <div class="mb-6 flex flex-wrap items-center gap-2 text-sm" data-range>
     <span class="text-muted-foreground" id="insights-range">{m.insights_range()}</span>
-    <div class="inline-flex rounded-md border p-0.5" role="group" aria-labelledby="insights-range">
+    <div class="segments" role="group" aria-labelledby="insights-range">
       {#each data.ranges as days (days)}
         <a
           href={withRange(current.href, days)}
-          class="rounded-sm px-3 py-1 {days === data.days
-            ? 'bg-primary text-primary-foreground'
-            : 'text-muted-foreground hover:text-foreground'}"
+          class="segment"
           aria-current={days === data.days ? 'true' : undefined}
           data-sveltekit-noscroll
         >

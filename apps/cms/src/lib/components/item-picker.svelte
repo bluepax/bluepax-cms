@@ -121,7 +121,7 @@
             {/if}
           </span>
           {#if item}
-            <span class="rounded px-1.5 py-0.5 text-xs {statusClass(item.status)}">
+            <span class={statusClass(item.status)}>
               {item.status ? statusText(item.status) : m.pages_status_missing()}
             </span>
           {/if}
@@ -220,7 +220,7 @@
                     <span class="text-muted-foreground font-mono text-xs">({item.locale})</span>
                   {/if}
                 </span>
-                <span class="rounded px-1.5 py-0.5 text-xs {statusClass(item.status)}">
+                <span class={statusClass(item.status)}>
                   {item.status ? statusText(item.status) : m.pages_status_missing()}
                 </span>
               </button>

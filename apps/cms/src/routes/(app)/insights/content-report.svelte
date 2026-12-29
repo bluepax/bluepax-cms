@@ -222,7 +222,7 @@
                       {#if issue.href}
                         <a
                           href={issue.href}
-                          class="line-clamp-2 underline underline-offset-4"
+                          class="link line-clamp-2"
                           dir={issue.dir}
                           title={issue.title}
                         >

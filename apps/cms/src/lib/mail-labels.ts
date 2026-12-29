@@ -36,4 +36,4 @@ export const mailKindLabel = (kind: string): string => kinds[kind]?.() ?? kind;
 export const mailStateLabel = (state: string): string => states[state]?.() ?? state;
 export const mailErrorLabel = (code: string): string => errors[code]?.() ?? code;
 export const mailStateVariant = (state: string) =>
-  state === 'sent' ? 'secondary' : state === 'failed' ? 'destructive' : 'outline';
+  state === 'sent' ? 'success' : state === 'failed' ? 'destructive' : 'warning';

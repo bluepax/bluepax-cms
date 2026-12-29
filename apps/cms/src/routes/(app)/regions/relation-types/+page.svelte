@@ -32,20 +32,18 @@
   <title>{m.regions_relation_types()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/regions" class="text-muted-foreground mb-4 inline-block text-sm">
+<a href="/regions" class="text-muted-foreground mb-2 inline-block text-sm">
   ← {m.regions_title()}
 </a>
+<h1 class="mb-2 page-title">{m.regions_relation_types()}</h1>
+<p class="text-muted-foreground mb-6 max-w-3xl text-sm">{m.regions_relation_types_hint()}</p>
 <Notice {form} reasonText={regionsReason} />
 
 <form method="POST" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
-    <Card.Header>
-      <Card.Title>{m.regions_relation_types()}</Card.Title>
-      <Card.Description>{m.regions_relation_types_hint()}</Card.Description>
-    </Card.Header>
     <Card.Content class="grid gap-4">
       {#each rows as row, index (row.id)}
-        <fieldset class="grid gap-3 rounded-md border p-4">
+        <fieldset class="grid gap-3 border-b pb-5">
           <div class="flex items-end gap-2">
             <label class="grid flex-1 gap-1 text-sm">
               <span class="font-medium">{m.regions_relation_key()}</span>

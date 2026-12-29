@@ -5,13 +5,14 @@
   import { inquiriesReason } from '#lib/inquiries.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { failedFields, keepValues } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import Notice from '../../../settings/notice.svelte';
   import RuleForm from '../rule-form.svelte';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
   const confirmDelete = (event: MouseEvent) => {
-    if (!confirm(m.inquiries_routing_delete_confirm())) event.preventDefault();
+    confirmSubmit(event, m.inquiries_routing_delete_confirm());
   };
 </script>
 
@@ -19,14 +20,14 @@
   <title>{m.inquiries_routing_rule()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/inquiries/routing" class="text-muted-foreground mb-4 inline-block text-sm">
+<a href="/inquiries/routing" class="text-muted-foreground mb-2 inline-block text-sm">
   ← {m.inquiries_nav_routing()}
 </a>
+<h1 class="mb-6 page-title">{m.inquiries_routing_rule()}</h1>
 <Notice {form} reasonText={inquiriesReason} />
 
 <form method="POST" action="?/rule" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
-    <Card.Header><Card.Title>{m.inquiries_routing_rule()}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">
       <RuleForm
         values={data.rule}

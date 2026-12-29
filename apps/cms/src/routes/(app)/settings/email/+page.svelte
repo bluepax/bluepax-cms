@@ -18,6 +18,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDate, selectClass } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import Notice from '../notice.svelte';
   import type { PageProps } from './$types';
 
@@ -90,7 +91,7 @@
     };
   };
   const confirmResend = (event: MouseEvent) => {
-    if (!confirm(m.settings_mail_resend_all_confirm())) event.preventDefault();
+    confirmSubmit(event, m.settings_mail_resend_all_confirm());
   };
 
   const lastPage = $derived(Math.max(Math.ceil(data.mails.total / data.mails.pageSize), 1));
@@ -132,9 +133,9 @@
       <Card.Title class="flex items-center gap-2">
         {m.settings_smtp()}
         {#if smtp}
-          <Badge variant="secondary">{m.settings_smtp_on()}</Badge>
+          <Badge variant="success">{m.settings_smtp_on()}</Badge>
         {:else}
-          <Badge variant="outline">{m.settings_smtp_off()}</Badge>
+          <Badge variant="neutral">{m.settings_smtp_off()}</Badge>
         {/if}
       </Card.Title>
       <Card.Description>
@@ -271,11 +272,11 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class="grid gap-4">
-    <nav class="flex gap-4 text-sm">
+    <nav class="segments">
       <a
         href="/settings/email"
         data-sveltekit-noscroll
-        class={data.failedOnly ? 'text-muted-foreground underline' : 'font-medium'}
+        class="segment"
         aria-current={data.failedOnly ? undefined : 'true'}
       >
         {m.settings_mail_log_all()}
@@ -283,7 +284,7 @@
       <a
         href="/settings/email?mails=failed"
         data-sveltekit-noscroll
-        class={data.failedOnly ? 'font-medium' : 'text-muted-foreground underline'}
+        class="segment"
         aria-current={data.failedOnly ? 'true' : undefined}
       >
         {m.settings_mail_log_failed()}
@@ -324,7 +325,7 @@
                 {formatDate(mail.createdAt)}
               </Table.Cell>
               <Table.Cell class="whitespace-nowrap">
-                <a class="underline" href="/settings/email/{mail.id}">{mailKindLabel(mail.kind)}</a>
+                <a class="link" href="/settings/email/{mail.id}">{mailKindLabel(mail.kind)}</a>
               </Table.Cell>
               <Table.Cell class="break-all">{mail.recipient}</Table.Cell>
               <Table.Cell class="min-w-48">
@@ -343,13 +344,13 @@
       {#if lastPage > 1}
         <nav class="flex items-center gap-2 text-sm" aria-label={m.pages_pagination()}>
           {#if data.mails.page > 1}
-            <a href={pageHref(data.mails.page - 1)} data-sveltekit-noscroll class="underline">
+            <a href={pageHref(data.mails.page - 1)} data-sveltekit-noscroll class="link">
               {m.pages_previous()}
             </a>
           {/if}
           <span>{data.mails.page} / {lastPage}</span>
           {#if data.mails.page < lastPage}
-            <a href={pageHref(data.mails.page + 1)} data-sveltekit-noscroll class="underline">
+            <a href={pageHref(data.mails.page + 1)} data-sveltekit-noscroll class="link">
               {m.pages_next()}
             </a>
           {/if}

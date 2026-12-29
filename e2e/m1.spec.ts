@@ -3,6 +3,7 @@
 // (setup → accounts → content → token → frontend) and run in order.
 import { spawn } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
+import { acceptConfirms, confirmDialog } from './confirm.ts';
 import { E2E } from './config.ts';
 import { expectToastWith } from './toast.ts';
 
@@ -155,7 +156,7 @@ test('admin error pages keep the menu and say what happened; without a session i
 });
 
 test('the editor publishes a home page and a post', async ({ page }) => {
-  page.on('dialog', (dialog) => dialog.accept());
+  await acceptConfirms(page);
   await logIn(page, E2E.editor);
 
   await page.goto('/pages/new');
@@ -183,6 +184,22 @@ test('the editor publishes a home page and a post', async ({ page }) => {
   await expect(page).toHaveURL(/\/posts\/[0-9a-f-]{36}/);
   await page.locator('.ProseMirror').first().click();
   await page.keyboard.type('Written by the end-to-end test.');
+  // The link button asks in the page. A click on a link of the text stays in the editor, also
+  // with unsaved changes, instead of opening its address.
+  const text = page.locator('.ProseMirror').first();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.getByRole('button', { name: 'Link', exact: true }).click();
+  const address = page.getByRole('textbox', { name: 'Link', exact: true });
+  await address.fill('not a link');
+  await address.press('Enter');
+  await expect(page.getByText('This is not a valid link.')).toBeVisible();
+  await address.fill('/en/about');
+  await address.press('Enter');
+  await expect(address).toHaveCount(0);
+  const editor = page.url();
+  await text.locator('a[href="/en/about"]').click();
+  await expect(confirmDialog(page)).toBeHidden();
+  expect(page.url()).toBe(editor);
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
   await expectToastWith(page, 'Saved and published.');
 });

@@ -5,6 +5,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDate, keepValues } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import { seoErrorText, sourceLabel } from '../../seo-text.ts';
   import RedirectForm from '../redirect-form.svelte';
   import type { PageProps } from './$types';
@@ -16,7 +17,7 @@
 
   // On the button: `enhance` submits whatever a submit listener does.
   function confirmDelete(event: MouseEvent) {
-    if (!confirm(m.seo_redirect_delete_confirm({ from: entry.from }))) event.preventDefault();
+    confirmSubmit(event, m.seo_redirect_delete_confirm({ from: entry.from }));
   }
 
   resultToast(

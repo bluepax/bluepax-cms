@@ -33,7 +33,7 @@
 <section class="flex max-w-xl flex-col items-start gap-3" aria-labelledby="error-title">
   <Icon class="text-muted-foreground size-10" aria-hidden="true" />
   <p class="text-muted-foreground text-sm font-medium">{m.error_page_status({ status })}</p>
-  <h1 id="error-title" class="text-2xl font-semibold">{text.title}</h1>
+  <h1 id="error-title" class="page-title">{text.title}</h1>
   <p class="text-muted-foreground">{text.description}</p>
   {#if children}
     <div class="mt-2 flex flex-wrap gap-2">{@render children()}</div>

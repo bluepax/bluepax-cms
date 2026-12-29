@@ -3,6 +3,7 @@
 // categories they list: the admin's settings, the menu and the example frontend.
 import { spawn } from 'node:child_process';
 import { expect, test } from '@playwright/test';
+import { acceptConfirms } from './confirm.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
 import { expectToast } from './toast.ts';
@@ -12,7 +13,7 @@ test('the pages of all posts and all categories: a menu item, a title, on the fr
 }) => {
   test.setTimeout(120_000);
   await logIn(page, E2E.admin);
-  page.on('dialog', (dialog) => void dialog.accept());
+  await acceptConfirms(page);
   await page.goto('/integration');
   // The specs before this one issued the Delivery Tokens an instance allows: theirs are done.
   const done = page.getByRole('row').filter({ hasText: 'e2e crawlers' });

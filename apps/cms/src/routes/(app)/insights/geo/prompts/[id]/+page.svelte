@@ -9,6 +9,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import type { PromptResult } from '#lib/server/modules/insights/geo-report.ts';
   import { formatDate, keepValues } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import Notice from '../../../../settings/notice.svelte';
   import { promptErrorText } from '../texts.ts';
   import type { PageProps } from './$types';
@@ -33,7 +34,7 @@
           : { state: 'absent', text: m.insights_geo_result_absent() };
 
   function confirmRemove(event: MouseEvent) {
-    if (!confirm(m.insights_geo_prompt_remove_confirm())) event.preventDefault();
+    confirmSubmit(event, m.insights_geo_prompt_remove_confirm());
   }
 </script>
 
@@ -52,7 +53,7 @@
     <Card.Header>
       <Card.Title class="flex flex-wrap items-center gap-2">
         {m.insights_geo_prompt()}
-        <Badge variant={data.prompt.enabled ? 'default' : 'secondary'} data-testid="prompt-state">
+        <Badge variant={data.prompt.enabled ? 'success' : 'neutral'} data-testid="prompt-state">
           {data.prompt.enabled ? m.insights_geo_prompt_active() : m.insights_geo_prompt_paused()}
         </Badge>
       </Card.Title>
@@ -117,10 +118,10 @@
                     <span class="text-muted-foreground text-xs">{formatDate(result.askedAt)}</span>
                     <Badge
                       variant={shown.state === 'cited'
-                        ? 'default'
+                        ? 'success'
                         : shown.state === 'failed'
                           ? 'destructive'
-                          : 'secondary'}
+                          : 'neutral'}
                     >
                       {shown.text}
                     </Badge>
@@ -159,7 +160,7 @@
                                   href={link.url}
                                   target="_blank"
                                   rel="noopener noreferrer nofollow"
-                                  class="underline underline-offset-4"
+                                  class="link"
                                 >
                                   {link.title || link.url}
                                 </a>

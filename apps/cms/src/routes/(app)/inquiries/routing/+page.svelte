@@ -51,7 +51,7 @@
 </svelte:head>
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-4">
-  <h1 class="text-2xl font-semibold">{m.inquiries_nav_routing()}</h1>
+  <h1 class="page-title">{m.inquiries_nav_routing()}</h1>
   <a href="/inquiries/routing/new" class={buttonVariants({ size: 'sm' })}>
     <PlusIcon class="size-4" />
     {m.inquiries_routing_new()}
@@ -73,7 +73,7 @@
   <Alert.Root class="mb-6 max-w-5xl" data-mail-off>
     <Alert.Description>
       {m.inquiries_routing_mail_off()}
-      <a href="/settings/email" class="underline">{m.inquiries_routing_mail_link()}</a>
+      <a href="/settings/email" class="link">{m.inquiries_routing_mail_link()}</a>
     </Alert.Description>
   </Alert.Root>
 {/if}
@@ -152,7 +152,7 @@
     </Card.Header>
     <Card.Content class="grid gap-4">
       {#if nobody}
-        <p class="text-sm text-amber-700 dark:text-amber-400" data-nobody>
+        <p class="text-sm text-warning-text" data-nobody>
           {m.inquiries_routing_nobody()}
         </p>
       {/if}

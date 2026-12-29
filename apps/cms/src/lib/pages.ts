@@ -12,19 +12,18 @@ export function statusText(status: string): string {
   return messages[`pages_status_${status}`]?.() ?? status;
 }
 
-/** Badge colours per status. */
+/** How a status looks: a dot whose colour means the same everywhere (chapter 5). */
 export function statusClass(status: string | null): string {
   switch (status) {
     case 'published':
-      return 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200';
+      return 'status tone-success';
     case 'in_review':
-      return 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200';
-    case 'unpublished':
-      return 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300';
+      return 'status tone-warning';
     case 'draft':
-      return 'bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200';
+    case 'unpublished':
+      return 'status';
     default:
-      return 'border border-dashed text-muted-foreground';
+      return 'status text-muted-foreground before:border before:border-dashed before:border-current before:bg-transparent';
   }
 }
 

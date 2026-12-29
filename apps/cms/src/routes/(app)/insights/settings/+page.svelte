@@ -187,7 +187,7 @@
       {/if}
       {#if data.siteSettings}
         <p>
-          <a href={data.siteSettings} class="underline underline-offset-4">
+          <a href={data.siteSettings} class="link">
             {m.insights_brand_terms_edit()}
           </a>
         </p>

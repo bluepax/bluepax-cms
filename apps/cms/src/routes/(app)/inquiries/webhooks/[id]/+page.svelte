@@ -7,6 +7,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDate, keepValues } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import Notice from '../../../settings/notice.svelte';
   import SecretNotice from '../secret-notice.svelte';
   import WebhookForm from '../webhook-form.svelte';
@@ -40,10 +41,10 @@
 
   // On the buttons: `enhance` submits whatever a submit listener does.
   const confirmDelete = (event: MouseEvent) => {
-    if (!confirm(m.inquiries_webhook_delete_confirm())) event.preventDefault();
+    confirmSubmit(event, m.inquiries_webhook_delete_confirm());
   };
   const confirmRotate = (event: MouseEvent) => {
-    if (!confirm(m.inquiries_webhook_secret_rotate_confirm())) event.preventDefault();
+    confirmSubmit(event, m.inquiries_webhook_secret_rotate_confirm());
   };
 </script>
 
@@ -51,9 +52,10 @@
   <title>{webhook.name} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/inquiries/webhooks" class="text-muted-foreground mb-4 inline-block text-sm">
+<a href="/inquiries/webhooks" class="text-muted-foreground mb-2 inline-block text-sm">
   ← {m.inquiries_nav_webhooks()}
 </a>
+<h1 class="mb-6 page-title">{m.inquiries_webhook()}</h1>
 <Notice
   form={test ? null : form}
   arrived={!form && data.created && 'created'}
@@ -65,7 +67,6 @@
 <div class="grid max-w-3xl gap-6">
   <form method="POST" action="?/save" {@attach enhance(keepValues)}>
     <Card.Root>
-      <Card.Header><Card.Title>{m.inquiries_webhook()}</Card.Title></Card.Header>
       <Card.Content class="grid gap-4">
         {#key webhook}
           <WebhookForm values={webhook} invalid={failedFields(form, 'save')} />

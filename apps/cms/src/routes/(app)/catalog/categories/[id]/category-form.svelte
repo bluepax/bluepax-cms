@@ -9,6 +9,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { failedIn } from '#lib/pages.ts';
   import { keepValues, textareaClass } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import { categoryErrorText, type CategoryFormResult } from '../text.ts';
 
   // The form of one language of a category together with the fields shared by all languages
@@ -73,7 +74,7 @@
   const schema = (shown: SchemaBase) => ({ '@type': 'CollectionPage', ...shown });
   /** {@attach enhance()} ignores a cancelled `onsubmit`, so the button itself asks. */
   const ask = (message: string) => (event: MouseEvent) => {
-    if (!confirm(message)) event.preventDefault();
+    confirmSubmit(event, message);
   };
 </script>
 
@@ -81,11 +82,11 @@
   method="POST"
   action={act('save')}
   {@attach enhance(keepValues)}
-  class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]"
+  class="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_22rem]"
 >
   <input type="hidden" name="locale" value={locale} />
   <input type="hidden" name="version" value={version} />
-  <div class="grid content-start gap-4">
+  <div class="grid grid-cols-1 content-start gap-4">
     {#if !translation}
       <p class="text-muted-foreground text-sm">{m.posts_term_add_language({ locale })}</p>
     {/if}

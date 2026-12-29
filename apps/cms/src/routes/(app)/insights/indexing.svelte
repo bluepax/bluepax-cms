@@ -27,7 +27,7 @@
     failed: m.insights_gsc_inspection_failed,
   };
   const empty = $derived(report.sitemaps.length === 0 && report.addresses === 0);
-  const th = 'py-1.5 pr-3 font-normal whitespace-nowrap';
+  const th = 'py-1.5 pr-3 text-xs font-medium whitespace-nowrap';
 </script>
 
 <div class="grid grid-cols-1 gap-6" data-gsc="indexing">
@@ -57,7 +57,7 @@
           <thead>
             <tr class="text-muted-foreground border-b">
               <th scope="col" class="{th} w-full">{m.insights_gsc_reason()}</th>
-              <th scope="col" class="py-1.5 text-right font-normal whitespace-nowrap">
+              <th scope="col" class="py-1.5 text-right text-xs font-medium whitespace-nowrap">
                 {m.insights_gsc_addresses()}
               </th>
             </tr>
@@ -73,13 +73,16 @@
         </table>
       {/if}
       {#if report.listed.length > 0}
-        <div class="overflow-x-auto">
+        <div class="relative overflow-x-auto">
           <table class="w-full text-left text-sm">
             <thead>
               <tr class="text-muted-foreground border-b">
                 <th scope="col" class="{th} w-full">{m.insights_health_address()}</th>
                 <th scope="col" class={th}>{m.insights_gsc_reason()}</th>
-                <th scope="col" class="hidden py-1.5 font-normal whitespace-nowrap sm:table-cell">
+                <th
+                  scope="col"
+                  class="hidden py-1.5 text-xs font-medium whitespace-nowrap sm:table-cell"
+                >
                   {m.insights_gsc_last_crawl()}
                 </th>
               </tr>
@@ -119,7 +122,7 @@
       {#if report.sitemaps.length === 0}
         <p class="text-sm" data-testid="sitemaps-none">{m.insights_gsc_sitemaps_none()}</p>
       {:else}
-        <div class="overflow-x-auto">
+        <div class="relative overflow-x-auto">
           <table class="w-full text-left text-sm">
             <thead>
               <tr class="text-muted-foreground border-b">
@@ -127,7 +130,10 @@
                 <th scope="col" class="{th} text-right">{m.insights_gsc_sitemap_submitted()}</th>
                 <th scope="col" class="{th} text-right">{m.insights_gsc_sitemap_errors()}</th>
                 <th scope="col" class="{th} text-right">{m.insights_gsc_sitemap_warnings()}</th>
-                <th scope="col" class="hidden py-1.5 font-normal whitespace-nowrap sm:table-cell">
+                <th
+                  scope="col"
+                  class="hidden py-1.5 text-xs font-medium whitespace-nowrap sm:table-cell"
+                >
                   {m.insights_gsc_sitemap_read()}
                 </th>
               </tr>

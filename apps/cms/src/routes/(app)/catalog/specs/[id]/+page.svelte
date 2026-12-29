@@ -6,6 +6,7 @@
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { failedFields, keepValues } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import LocalizedField from '../../../settings/localized-field.svelte';
   import Notice from '../../../settings/notice.svelte';
   import CatalogNav from '../../catalog-nav.svelte';
@@ -19,10 +20,10 @@
   const badNew = $derived(failedFields(form, 'optionAdd'));
   const title = $derived(nameIn(data.spec.name, data.primaryLanguage));
   const confirmDelete = (event: Event) => {
-    if (!confirm(m.catalog_specs_delete_confirm())) event.preventDefault();
+    confirmSubmit(event, m.catalog_specs_delete_confirm());
   };
   const confirmOptionDelete = (event: Event) => {
-    if (!confirm(m.catalog_specs_option_delete_confirm())) event.preventDefault();
+    confirmSubmit(event, m.catalog_specs_option_delete_confirm());
   };
 </script>
 
@@ -30,6 +31,7 @@
   <title>{title} · {m.app_name()}</title>
 </svelte:head>
 
+<h1 class="mb-4 page-title">{title}</h1>
 <CatalogNav
   current="/catalog/specs"
   items={data.catalogNav.items}
@@ -50,7 +52,6 @@
 <div class="grid max-w-3xl gap-6">
   <form method="POST" action="?/update" {@attach enhance(keepValues)}>
     <Card.Root>
-      <Card.Header><Card.Title>{title}</Card.Title></Card.Header>
       <Card.Content class="grid gap-4">
         <SpecForm
           languages={data.languages}

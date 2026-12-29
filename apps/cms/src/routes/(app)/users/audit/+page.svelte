@@ -13,7 +13,7 @@
   <title>{m.audit_title()} · {m.app_name()}</title>
 </svelte:head>
 
-<h1 class="mb-6 text-2xl font-semibold">{m.users_title()}</h1>
+<h1 class="mb-6 page-title">{m.users_title()}</h1>
 <UsersNav current="/users/audit" />
 
 {#if data.entries.length === 0}
