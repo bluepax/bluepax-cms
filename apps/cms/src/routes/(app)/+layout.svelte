@@ -55,8 +55,12 @@
   const order = Object.keys(places);
   const rank = (key: string) => (places[key] ? order.indexOf(key) : order.length);
 
+  // By section: an entry leads to the first page of its section the user may open, which need
+  // not be a prefix of the others (`/ai/writing` and `/ai/usage`).
   const active = (href: string) =>
-    href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
+    href === '/'
+      ? page.url.pathname === '/'
+      : `${page.url.pathname}/`.startsWith(`/${href.split('/')[1]}/`);
 
   const entries = $derived(
     data.menu

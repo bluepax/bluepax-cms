@@ -15,6 +15,8 @@ import { actions as providerActions, load as providersLoad } from './+page.serve
 import { actions as factActions, load as factsLoad } from './facts/+page.server.ts';
 import { actions as promptActions, load as promptsLoad } from './prompts/+page.server.ts';
 import { actions as usageActions, load as usageLoad } from './usage/+page.server.ts';
+import { actions as writingActions, load as writingLoad } from './writing/+page.server.ts';
+import { actions as briefActions, load as briefLoad } from './writing/[id]/+page.server.ts';
 
 const admin = testUser('admin', []);
 const editor = defaultEditor();
@@ -31,7 +33,7 @@ function event(user: AuthUser | null, method = 'GET') {
   body.set('key', 'outline');
   return {
     url,
-    params: {},
+    params: { id: '00000000-0000-4000-8000-00000000abcd' },
     locals: { user, sessionId: null },
     request: new Request(url, method === 'POST' ? { method, body } : { method }),
     getClientAddress: () => '127.0.0.1',
@@ -64,11 +66,18 @@ const managed = [
   { name: 'prompts', method: 'GET', run: promptsLoad as Handler },
   ...actionsOf('prompts', promptActions),
 ];
-// For whoever may use AI (`ai.use`): the brand fact library (docs/adr/0075).
+// For whoever may use AI (`ai.use`): writing (docs/adr/0076) and the brand fact library
+// (docs/adr/0075).
 const used = [
+  { name: 'writing', method: 'GET', run: writingLoad as Handler },
+  ...actionsOf('writing', writingActions),
+  { name: 'brief', method: 'GET', run: briefLoad as Handler },
+  ...actionsOf('brief', briefActions),
   { name: 'facts', method: 'GET', run: factsLoad as Handler },
   ...actionsOf('facts', factActions),
 ];
+/** Asking for a draft makes a post: it also takes the permission to edit posts. */
+const drafting = used.filter((h) => h.name === 'brief ?/generate');
 const layout = { name: 'layout', method: 'GET', run: layoutLoad as Handler };
 const all = [layout, ...managed, ...used];
 
@@ -91,6 +100,16 @@ describe('ai access', () => {
       'prompts ?/save',
       'prompts ?/reset',
       'prompts ?/preview',
+      'writing',
+      'writing ?/create',
+      'writing ?/remove',
+      'brief',
+      'brief ?/save',
+      'brief ?/outline',
+      'brief ?/generate',
+      'brief ?/cancel',
+      'brief ?/copy',
+      'brief ?/remove',
       'facts',
       'facts ?/save',
       'facts ?/remove',
@@ -106,20 +125,20 @@ describe('ai access', () => {
     expect(can(admin, AI_MANAGE)).toBe(true);
   });
 
-  it('puts one entry in the menu, after the dashboards: the providers for admins, the facts for who uses AI', () => {
+  it('puts one entry in the menu, after the dashboards: writing for who uses AI, the providers for who only manages it', () => {
     const hrefs = (user: AuthUser) => adminMenu(user, registry.all()).map((item) => item.href);
-    expect(hrefs(admin).indexOf('/ai')).toBe(hrefs(admin).indexOf('/insights') + 1);
-    expect(hrefs(admin)).not.toContain('/ai/facts');
+    expect(hrefs(admin).indexOf('/ai/writing')).toBe(hrefs(admin).indexOf('/insights') + 1);
+    expect(hrefs(admin)).not.toContain('/ai');
     expect(hrefs(testUser('keeper', [AI_MANAGE]))).toEqual(['/ai']);
-    expect(hrefs(testUser('both', [AI_MANAGE, AI_USE]))).toEqual(['/ai']);
-    // Who may only use AI lands on the fact library (docs/adr/0075).
-    expect(hrefs(editor)).toContain('/ai/facts');
+    expect(hrefs(testUser('both', [AI_MANAGE, AI_USE]))).toEqual(['/ai/writing']);
+    // Who may use AI lands on writing, the first tab (docs/adr/0076).
+    expect(hrefs(editor)).toContain('/ai/writing');
     expect(hrefs(editor)).not.toContain('/ai');
-    expect(hrefs(testUser('writer', [AI_USE]))).toEqual(['/ai/facts']);
+    expect(hrefs(testUser('writer', [AI_USE]))).toEqual(['/ai/writing']);
     expect(hrefs(outsider)).not.toContain('/ai');
-    expect(hrefs(outsider)).not.toContain('/ai/facts');
-    expect(hrefs({ ...admin, inactiveModules: off })).not.toContain('/ai');
-    expect(hrefs({ ...editor, inactiveModules: off })).not.toContain('/ai/facts');
+    expect(hrefs(outsider)).not.toContain('/ai/writing');
+    expect(hrefs({ ...admin, inactiveModules: off })).not.toContain('/ai/writing');
+    expect(hrefs({ ...editor, inactiveModules: off })).not.toContain('/ai/writing');
   });
 
   it('tells the tabs what the account may open', async () => {
@@ -141,8 +160,17 @@ describe('ai access', () => {
     }
   });
 
+  it.each(drafting)(
+    'refuses a draft to who may use AI but not edit posts: $name',
+    async ({ run, method }) => {
+      expect(drafting).toHaveLength(1);
+      const result = await outcome(() => run(event(testUser('reader', [AI_USE]), method)));
+      expect(isHttpError(result, 403)).toBe(true);
+    },
+  );
+
   it.each(used)(
-    'lets editors, who may use AI, maintain the facts: $name',
+    'lets editors, who may use AI, write and maintain the facts: $name',
     async ({ run, method }) => {
       const result = await outcome(() => run(event(editor, method)));
       expect(result).toBeInstanceOf(Error);

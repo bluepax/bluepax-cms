@@ -1285,6 +1285,25 @@ export async function getCatalogItem(
 }
 
 /**
+ * Items by ID as they are live in a language, each with all its specs, in the order asked for;
+ * those not live in it are left out. What AI writing draws on (docs/adr/0076).
+ */
+export async function publishedItemsById(
+  ctx: DeliveryContext,
+  locale: string,
+  ids: readonly string[],
+): Promise<CatalogItem[]> {
+  if (!ctx.active.has('catalog') || ids.length === 0) return [];
+  const rows = await itemQuery(ctx).where(and(...liveIn(locale), inArray(it.entityId, [...ids])));
+  const found: CatalogItem[] = [];
+  for (const id of ids) {
+    const row = rows.find((candidate) => candidate.id === id);
+    if (row) found.push(await itemBody(ctx, row));
+  }
+  return found;
+}
+
+/**
  * An item language version by ID in any status, for previews: with the working copies of the
  * language and of the shared fields when there are any (docs/adr/0020). Null when the item's
  * category — the one the working copy puts it in — has no version in the language: the item

@@ -127,6 +127,7 @@
       primary={data.primary}
       options={data.options}
       items={data.items}
+      aiAlts={data.aiAlts}
       catalog={data.catalog}
       reserved={data.reserved}
       frontendBaseUrl={data.frontendBaseUrl}

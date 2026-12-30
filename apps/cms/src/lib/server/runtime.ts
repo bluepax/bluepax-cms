@@ -368,6 +368,7 @@ export async function startup(): Promise<void> {
           refreshCrawlerRanges(getDatabase(), { endpoint: crawlerRangesEndpointOverride() }),
         googleEndpoint: googleEndpointOverride(),
         geoEndpoint: geoEndpointOverride(),
+        aiEndpoint: aiEndpointOverride(),
         insightsSchedules: BLUEPAX_INSIGHTS_SCHEDULES !== 'off',
       });
     }

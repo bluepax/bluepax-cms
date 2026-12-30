@@ -1,6 +1,7 @@
 // Tables of the ai module, see docs/spec/README.md chapters 14 ("AI 供应商") and 24 and
 // docs/adr/0074: the providers AI writing and translation call, every call they made (without
-// what was sent or answered) and the estimated cost of each UTC month.
+// what was sent or answered) and the estimated cost of each UTC month; and the writing records
+// of AI writing (chapter 14, "写作"; docs/adr/0076).
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -15,6 +16,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { users } from './core.ts';
+import { posts } from './posts.ts';
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -120,4 +122,71 @@ export const aiSpend = pgTable(
     updatedAt: timestamptz('updated_at').notNull().defaultNow(),
   },
   (t) => [check('ai_spend_not_negative', sql`${t.spentMicros} >= 0 and ${t.reservedMicros} >= 0`)],
+);
+
+export const AI_BRIEF_STATUSES = ['draft', 'queued', 'running', 'failed', 'done'] as const;
+export type AiBriefStatus = (typeof AI_BRIEF_STATUSES)[number];
+
+/** Where a topic came from: typed in, or handed over by a dashboard with what it was there. */
+export interface AiBriefOrigin {
+  kind: 'manual' | 'opportunity' | 'question';
+  /** The keyword or question as the dashboard had it. */
+  text?: string;
+}
+
+/** What went into the prompt of a draft, kept so that its numbers can be checked against it. */
+export interface AiBriefGrounding {
+  /** The brand facts as injected. */
+  facts: string;
+  /** The catalog items as injected: names, models, specs. */
+  catalogItems: string;
+}
+
+/**
+ * A writing record: a topic with its brief, and where its one draft stands. `job_id` names the
+ * generation in progress — a job that finds another one here has been cancelled or replaced
+ * and writes nothing.
+ */
+export const aiBriefs = pgTable(
+  'ai_briefs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    topic: text('topic').notNull(),
+    /** The content language the draft is written in. */
+    locale: text('locale').notNull(),
+    keywords: text('keywords').notNull().default(''),
+    intent: text('intent').notNull().default(''),
+    audience: text('audience').notNull().default(''),
+    outline: text('outline').notNull().default(''),
+    /** Catalog items to draw on, in the order chosen. */
+    catalogItems: jsonb('catalog_items').$type<string[]>().notNull().default([]),
+    /** Posts to link to, in the order chosen. */
+    linkPosts: jsonb('link_posts').$type<string[]>().notNull().default([]),
+    /** Further internal links, one `title | path` per line. */
+    linkLines: text('link_lines').notNull().default(''),
+    origin: jsonb('origin').$type<AiBriefOrigin>().notNull().default({ kind: 'manual' }),
+    status: text('status').$type<AiBriefStatus>().notNull().default('draft'),
+    /** Why the latest generation failed; null otherwise. */
+    error: text('error'),
+    jobId: uuid('job_id'),
+    /** Who asked for the generation in progress or the latest one. */
+    requestedBy: uuid('requested_by').references(() => users.id, { onDelete: 'set null' }),
+    queuedAt: timestamptz('queued_at'),
+    startedAt: timestamptz('started_at'),
+    finishedAt: timestamptz('finished_at'),
+    /** The post the draft became; null before, and after the post was deleted. */
+    postId: uuid('post_id').references(() => posts.id, { onDelete: 'set null' }),
+    /** Image suggestions of the draft, shown in the post editor; never inserted. */
+    altSuggestions: jsonb('alt_suggestions').$type<string[]>().notNull().default([]),
+    grounding: jsonb('grounding').$type<AiBriefGrounding | null>(),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    check('ai_briefs_status', sql`${t.status} in ('draft', 'queued', 'running', 'failed', 'done')`),
+    index('ai_briefs_updated_at_idx').on(t.updatedAt.desc()),
+    index('ai_briefs_post_idx').on(t.postId),
+  ],
 );

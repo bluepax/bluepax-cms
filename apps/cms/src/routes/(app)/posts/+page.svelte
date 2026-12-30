@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import PlusIcon from '@lucide/svelte/icons/plus';
+  import SparklesIcon from '@lucide/svelte/icons/sparkles';
   import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
@@ -38,13 +39,25 @@
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-4">
   <h1 class="page-title">{m.nav_posts()}</h1>
-  <a
-    href="/posts/new?locale={encodeURIComponent(data.filter.locale)}"
-    class={buttonVariants({ size: 'sm' })}
-  >
-    <PlusIcon class="size-4" />
-    {m.posts_new()}
-  </a>
+  <div class="flex flex-wrap items-center gap-2">
+    {#if data.aiWriting}
+      <a
+        href="/ai/writing#new"
+        class={buttonVariants({ size: 'sm', variant: 'outline' })}
+        data-testid="posts-ai-write"
+      >
+        <SparklesIcon class="size-4" />
+        {m.posts_ai_write()}
+      </a>
+    {/if}
+    <a
+      href="/posts/new?locale={encodeURIComponent(data.filter.locale)}"
+      class={buttonVariants({ size: 'sm' })}
+    >
+      <PlusIcon class="size-4" />
+      {m.posts_new()}
+    </a>
+  </div>
 </div>
 
 <PostsNav current="/posts" />

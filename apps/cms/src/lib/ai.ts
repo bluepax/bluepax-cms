@@ -168,3 +168,58 @@ export const AI_ERRORS = [
   'address_not_allowed',
 ] as const;
 export type AiError = (typeof AI_ERRORS)[number];
+
+// ---------------------------------------------------------------------------------------------
+// AI writing (chapter 14, "写作", "生成草稿", "生成失败"; docs/adr/0076)
+// ---------------------------------------------------------------------------------------------
+
+export const AI_BRIEF_LIMITS = {
+  /** Writing records kept; they stay until someone deletes them. */
+  briefs: 200,
+  topicLength: 300,
+  /** Keywords, search intent and readers, each. */
+  noteLength: 500,
+  outlineLength: 8_000,
+  catalogItems: 12,
+  /** Internal links: chosen posts and written lines together. */
+  links: 10,
+  linkTitleLength: 200,
+  /** Image suggestions kept with a draft, and how long each may be. */
+  altSuggestions: 10,
+  altLength: 300,
+  /** Minutes after which a generation whose worker stopped counts as failed. */
+  staleMinutes: 20,
+  /** How long the one call of a draft may take, in milliseconds. */
+  draftTimeoutMs: 10 * 60_000,
+} as const;
+
+/**
+ * Where a writing record stands: being filled in, waiting for the worker, being written,
+ * failed (to retry by hand) or done — its post exists and the record no longer changes.
+ */
+export const AI_BRIEF_STATUSES = ['draft', 'queued', 'running', 'failed', 'done'] as const;
+export type AiBriefStatus = (typeof AI_BRIEF_STATUSES)[number];
+
+/** Where a topic came from; the dashboards hand theirs over (opportunity keywords, questions). */
+export const AI_BRIEF_ORIGINS = ['manual', 'opportunity', 'question'] as const;
+export type AiBriefOriginKind = (typeof AI_BRIEF_ORIGINS)[number];
+
+/** Why a generation failed: what a call can fail with, and what only a draft can. */
+export const AI_DRAFT_ERRORS = [
+  ...AI_ERRORS,
+  /** The answer was cut off at the length limit. */
+  'truncated',
+  /** The answer has no title or no body, or not in the form asked for. */
+  'bad_format',
+  /** The converted content did not pass the checks of a saved post. */
+  'invalid_content',
+  /** The worker stopped while it was writing. */
+  'interrupted',
+  /** Who asked for it is disabled or may no longer use AI or edit posts. */
+  'not_allowed',
+  /** The content language is no longer one of the site's. */
+  'language_gone',
+  /** The ai module was switched off before the worker got to it. */
+  'module_off',
+] as const;
+export type AiDraftError = (typeof AI_DRAFT_ERRORS)[number];

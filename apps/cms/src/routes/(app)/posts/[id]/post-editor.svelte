@@ -69,6 +69,7 @@
     primary,
     options,
     items: initialItems,
+    aiAlts,
     catalog,
     reserved,
     frontendBaseUrl,
@@ -89,6 +90,8 @@
     options: { categories: Options; tags: Options; authors: Options };
     /** Catalog items the post relates to or shows as cards, by ID. */
     items: Record<string, PickedItem>;
+    /** Image suggestions of the AI draft this language came from; none otherwise. */
+    aiAlts: string[];
     /** Whether the catalog module is on: related items and cards can be picked. */
     catalog: boolean;
     reserved: string[];
@@ -417,7 +420,6 @@
             size="sm"
             variant="outline"
             formaction={act('review')}
-            formnovalidate
             data-confirm={m.posts_ai_review_confirm()}
             disabled={submitting}
           >
@@ -484,6 +486,18 @@
       }}
       onmedia={(item) => (media[item.id] = item)}
     />
+
+    {#if aiAlts.length > 0}
+      <details class="-mt-3 rounded-md border p-3 text-sm" data-testid="post-ai-alts">
+        <summary class="cursor-pointer font-medium">{m.posts_ai_alts_title()}</summary>
+        <p class="text-muted-foreground mt-2 text-xs">{m.posts_ai_alts_hint()}</p>
+        <ul class="mt-2 list-disc ps-5" {dir} lang={locale}>
+          {#each aiAlts as suggestion (suggestion)}
+            <li>{suggestion}</li>
+          {/each}
+        </ul>
+      </details>
+    {/if}
 
     <label class="grid gap-1 text-sm">
       <span class="font-medium">{m.posts_takeaways()}</span>
