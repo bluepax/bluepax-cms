@@ -1,6 +1,8 @@
 import { richTextCatalogItems, richTextMedia } from '@bluepax/cms-blocks';
-import { redirect } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
+import { m } from '#lib/paraglide/messages.js';
 import { field, requirePermission } from '#lib/server/guard.ts';
+import { clientIp } from '#lib/server/http.ts';
 import { instanceSettings } from '#lib/server/instance.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
 import { pickItems } from '#lib/server/modules/catalog/items.ts';
@@ -36,6 +38,12 @@ import {
   loadOr404,
   postAction,
 } from '#lib/server/posts-actions.ts';
+import {
+  AiCheckError,
+  draftCheckOf,
+  openClaims,
+  setClaimVerified,
+} from '#lib/server/modules/ai/grounding.ts';
 import { altSuggestionsOf } from '#lib/server/modules/ai/writing.ts';
 import { getDatabase, getJobs } from '#lib/server/runtime.ts';
 import { parseZonedInput } from '#lib/time.ts';
@@ -64,19 +72,23 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     ...post.catalogItemIds,
     ...(translation ? richTextCatalogItems(translation.body) : []),
   ];
-  const [views, categories, tags, authors, { site }, revisions, items, aiAlts] = await Promise.all([
-    getMediaViews(db, storage, mediaIds),
-    termOptions(db, 'category'),
-    termOptions(db, 'tag'),
-    authorOptions(db),
-    instanceSettings(db),
-    translation ? postRevisions(db, post.id, locale) : [],
-    itemIds.length > 0 ? pickItems(db, { locale, ids: [...new Set(itemIds)] }) : [],
-    // What the model suggested for images when it drafted this language (docs/adr/0076).
-    translation?.source === 'ai' && !user.inactiveModules?.has('ai')
-      ? altSuggestionsOf(db, post.id)
-      : [],
-  ]);
+  // The AI module's own data shows only while the module is on (docs/adr/0076, 0077).
+  const ai = translation?.source === 'ai' && !user.inactiveModules?.has('ai');
+  const [views, categories, tags, authors, { site }, revisions, items, aiAlts, aiCheck] =
+    await Promise.all([
+      getMediaViews(db, storage, mediaIds),
+      termOptions(db, 'category'),
+      termOptions(db, 'tag'),
+      authorOptions(db),
+      instanceSettings(db),
+      translation ? postRevisions(db, post.id, locale) : [],
+      itemIds.length > 0 ? pickItems(db, { locale, ids: [...new Set(itemIds)] }) : [],
+      // What the model suggested for images when it drafted this language (docs/adr/0076).
+      ai ? altSuggestionsOf(db, post.id) : [],
+      // What the figures and standard numbers of an AI draft are checked against, until
+      // someone confirms the review (chapter 14, "核实提示").
+      ai && translation.aiReview === null ? draftCheckOf(db, post.id, locale) : null,
+    ]);
   return {
     post,
     locale,
@@ -103,6 +115,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     options: { categories, tags, authors },
     items: Object.fromEntries(items.map((item) => [item.id, item])),
     aiAlts,
+    aiCheck,
     /** Whether catalog items can be picked: the catalog module is on. */
     catalog: !user.inactiveModules?.has('catalog'),
     site: { name: site.name, publisher: site.publisher },
@@ -155,7 +168,22 @@ const save =
       );
       // What is confirmed as reviewed is what the form holds: it was saved just now.
       if (status === 'review') {
-        await reviewPost(getDatabase(), event.params.id, field(form, 'locale'), actor);
+        const db = getDatabase();
+        const locale = field(form, 'locale');
+        // How many figures and standard numbers were still marked when the review was
+        // confirmed goes into the audit entry (docs/adr/0077); with the module off, nothing
+        // was shown, so nothing is counted.
+        let open: number | undefined;
+        if (!event.locals.user?.inactiveModules?.has('ai')) {
+          const [check, saved] = await Promise.all([
+            draftCheckOf(db, event.params.id, locale),
+            getPostTranslation(db, event.params.id, locale),
+          ]);
+          if (check) {
+            open = openClaims(check, { ...saved, description: saved.seo.metaDescription });
+          }
+        }
+        await reviewPost(db, event.params.id, locale, actor, open);
       }
       return result;
     });
@@ -175,6 +203,29 @@ export const actions: Actions = {
   // Confirms the review of an AI draft: only then can it be published (docs/adr/0076). The
   // form's edits are saved with it, so nothing typed is lost.
   review: save('review', [POSTS_PUBLISH], 'review'),
+  // Notes that a figure or standard number of an AI draft was checked by hand, or takes the
+  // note back (chapter 14, "核实提示"; docs/adr/0077). Asked by the list under the body
+  // without the form: nothing of the post changes. For whoever may edit the post, while the
+  // ai module is on.
+  verify: async (event) => {
+    const user = requirePermission(event.locals, POSTS_EDIT);
+    if (user.inactiveModules?.has('ai')) error(404, m.error_not_found());
+    const form = await event.request.formData();
+    try {
+      const verified = await setClaimVerified(
+        getDatabase(),
+        event.params.id,
+        field(form, 'locale'),
+        { key: field(form, 'claim'), verified: field(form, 'verified') !== 'false' },
+        { id: user.id, ip: clientIp(event) },
+      );
+      return { verified };
+    } catch (err) {
+      if (!(err instanceof AiCheckError)) throw err;
+      if (err.code === 'not_found') error(404, m.error_not_found());
+      return fail(err.code === 'limit' ? 409 : 400, { failed: 'verify', error: err.code });
+    }
+  },
   // The live versions stay; the working copies go (docs/adr/0020).
   discard: (event) =>
     postAction(event, [POSTS_EDIT], 'discard', (form, actor) =>

@@ -430,6 +430,13 @@
     padding-inline-start: 1rem;
     color: var(--muted-foreground);
   }
+  /* A place the editor points out (rich-text-editor.svelte, `flag`): shown, never saved. */
+  .flagged {
+    border-radius: 2px;
+    background: color-mix(in oklch, var(--warning), transparent 72%);
+    box-shadow: 0 2px 0 var(--warning);
+    color: inherit;
+  }
   .rich-text a {
     text-decoration: underline;
   }

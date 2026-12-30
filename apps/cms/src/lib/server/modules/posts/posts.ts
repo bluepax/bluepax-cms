@@ -1864,6 +1864,8 @@ export async function reviewPost(
   postId: string,
   locale: string,
   actor: Actor,
+  /** Figures and standard numbers still marked for checking at that moment (docs/adr/0077). */
+  openClaims?: number,
 ): Promise<{ reviewedAt: Date }> {
   return db.transaction(async (tx) => {
     await lockPost(tx, postId);
@@ -1880,7 +1882,7 @@ export async function reviewPost(
       actorId: actor.id,
       targetType: 'post',
       targetId: postId,
-      details: { locale },
+      details: { locale, ...(openClaims !== undefined && { openClaims }) },
       ip: actor.ip,
     });
     return { reviewedAt: updated!.at! };

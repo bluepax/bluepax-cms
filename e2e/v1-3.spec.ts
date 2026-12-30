@@ -799,3 +799,188 @@ test('AI writing: a topic, its brief, the draft in the background, and the revie
     await new Promise((resolve) => ai.server.close(resolve));
   }
 });
+
+// docs/acceptance/1.3.md, A4 (docs/adr/0077): the figures and standard numbers of an AI draft
+// that its grounding does not hold are marked in the body and listed under it, follow the
+// text while it is edited, can be marked as checked one by one, are counted when the review
+// is confirmed, and are gone after the review and while the module is off. Nothing of the
+// marks is saved with the post.
+test('AI check: figures and standards without grounds are marked until the review', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const ai = createFakeAi();
+  await new Promise<void>((resolve) =>
+    ai.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
+  );
+  const dialogs: string[] = [];
+  await acceptConfirms(page, dialogs);
+
+  const gateway = page.getByTestId('ai-providers').locator('[data-provider="Gateway"]');
+  const add = page.getByTestId('ai-provider-new');
+  const defaults = page.getByTestId('ai-defaults');
+  const start = page.getByTestId('ai-writing-new');
+  const brief = page.getByTestId('ai-brief-form');
+  const check = page.getByTestId('post-ai-check');
+  const open = page.getByTestId('post-ai-check-open').locator('li');
+  const done = page.getByTestId('post-ai-check-done');
+  const body = page.locator('.ProseMirror').first();
+  const marked = body.locator('.flagged');
+  const moduleRow = page.locator('li[data-module="ai"]');
+
+  try {
+    await logIn(page, E2E.admin);
+    await page.goto('/ai');
+    await add.locator('input[name=name]').fill('Gateway');
+    await add.locator('input[name=baseUrl]').fill(`${AI}/custom/v1`);
+    await add.locator('input[name=apiKey]').fill('sk-e2e-check-0004');
+    await add.locator('textarea[name=models]').fill('gpt-6.2-sol');
+    await add.getByRole('button', { name: 'Add provider' }).click();
+    await expectToast(page, 'Provider added. Test its connection next.');
+    await gateway.getByRole('button', { name: 'Test connection of Gateway' }).click();
+    await expectToastWith(page, 'The connection test passed');
+    await defaults.locator('select[name=writing]').selectOption({ label: 'Gateway · gpt-6.2-sol' });
+    await defaults.getByRole('button', { name: 'Save default models' }).click();
+    await expectToast(page, 'Default models saved.');
+    await page.goto('/ai/facts');
+    const fact = page.getByTestId('ai-fact-new');
+    await fact.locator('input[name=name]').fill('Standard pump');
+    await fact.locator('textarea[name=text]').fill('Delivers 50 升/分钟. Certified to ISO 9001.');
+    await fact.getByRole('button', { name: 'Add', exact: true }).click();
+    await expectToast(page, 'Fact added.');
+
+    // A draft that states figures: 50 l/min and ISO 9001 are in the facts, the 500 customers
+    // in the brief; 75 bar, EN 12345 and IP67 are nowhere.
+    await page.goto('/ai/writing');
+    await start.locator('input[name=topic]').fill('Pump duty unsourced');
+    await start.getByRole('button', { name: 'Start' }).click();
+    await expect(page).toHaveURL(/\/ai\/writing\/[0-9a-f-]{36}$/);
+    const record = page.url();
+    await page.locator('#brief-outline').fill('The numbers\n- More than 500 customers');
+    await brief.getByRole('button', { name: 'Generate draft' }).click();
+    await expectToast(page, 'Draft queued.');
+    await expect(page.getByTestId('ai-brief-done')).toBeVisible({ timeout: 60_000 });
+    await page.getByTestId('ai-brief-post').click();
+    await expect(page).toHaveURL(/\/posts\/[0-9a-f-]{36}\?locale=en$/);
+    const editor = page.url();
+
+    // Listed under the body, each once, with where it stands; marked in the body.
+    await expect(check).toContainText('Figures and standards to check');
+    await expect(check).toContainText('3 figures or standard numbers below are not in');
+    await expect(open).toHaveCount(3);
+    await expect(open.nth(0)).toContainText('75 bar');
+    await expect(open.nth(0)).toContainText('Figure · Excerpt / Body · 3 places');
+    await expect(open.nth(1)).toContainText('EN 12345');
+    await expect(open.nth(1)).toContainText('Standard number · Body');
+    await expect(open.nth(2)).toContainText('IP67');
+    await expect(marked).toHaveText(['75 bar', 'EN 12345', 'IP67', '75 bar']);
+    await expect(marked.first()).toHaveAttribute(
+      'title',
+      'Not in the sources of this draft. Please check it.',
+    );
+    // What has grounds, and what is no claim, is left alone.
+    for (const text of ['50 l/min', 'ISO 9001', '500', '2019']) {
+      await expect(marked.filter({ hasText: text })).toHaveCount(0);
+    }
+
+    // Checked by hand: gone from the body and the list, kept across a reload, taken back.
+    await open.nth(0).getByRole('button', { name: 'Checked' }).click();
+    await expect(open).toHaveCount(2);
+    await expect(marked).toHaveText(['EN 12345', 'IP67']);
+    await expect(done).toContainText('Marked as checked: 1');
+    await page.reload();
+    await expect(open).toHaveCount(2);
+    await expect(marked).toHaveText(['EN 12345', 'IP67']);
+    await done.locator('summary').click();
+    await done.getByRole('button', { name: 'Undo' }).click();
+    await expect(open).toHaveCount(3);
+    await expect(done).toHaveCount(0);
+    await open.nth(0).getByRole('button', { name: 'Checked' }).click();
+    await expect(open).toHaveCount(2);
+    // Only the key of a claim is taken.
+    const refusedKey = await post(page, `${editor.replace('?', '?/verify&')}`, {
+      locale: 'en',
+      claim: '<script>',
+      verified: 'true',
+    });
+    expect(await refusedKey.json()).toMatchObject({ type: 'failure', status: 400 });
+
+    // The list follows what is typed: a new figure appears, a corrected one goes.
+    await page.locator('input[name=title]').fill('Pump duty at 99 bar');
+    await expect(open).toHaveCount(3);
+    await expect(open.nth(0)).toContainText('99 bar');
+    await expect(open.nth(0)).toContainText('Figure · Title');
+    await page.locator('input[name=title]').fill('Pump duty at 50 l/min');
+    await expect(open).toHaveCount(2);
+    await body.locator('p').last().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' It weighs 120 kg.');
+    await expect(marked).toHaveText(['EN 12345', '120 kg', 'IP67']);
+    await expect(open).toHaveCount(3);
+
+    // With the module off nothing of it shows; the draft still waits for its review.
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expectToastWith(page, 'Saved');
+    await page.goto('/settings/modules');
+    await moduleRow.getByRole('button', { name: 'Switch off AI' }).click();
+    await expectToast(page, 'The module is off. Its data is kept.');
+    await page.goto(editor);
+    await expect(page.getByText('This language version is a draft written by AI.')).toBeVisible();
+    await expect(check).toHaveCount(0);
+    await expect(marked).toHaveCount(0);
+    const whileOff = await post(page, `${editor.replace('?', '?/verify&')}`, {
+      locale: 'en',
+      claim: 's:IP67',
+      verified: 'true',
+    });
+    expect(whileOff.status()).toBe(404);
+    await page.goto('/settings/modules');
+    await moduleRow.getByRole('button', { name: 'Switch on AI' }).click();
+    await expectToast(page, 'The module is on.');
+
+    // The review says how many are still open, goes through anyway, and ends the marking.
+    await page.goto(editor);
+    await expect(open).toHaveCount(3);
+    // Nothing of the marks was saved with the text.
+    await expect(body.locator('mark')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Mark as reviewed' }).click();
+    await expectToast(page, 'Marked as reviewed. It can be published now.');
+    expect(dialogs.at(-1)).toContain(
+      '3 figures or standard numbers are not marked as checked yet.',
+    );
+    await expect(page.getByText('AI-written · reviewed').first()).toBeVisible();
+    await expect(check).toHaveCount(0);
+    await expect(marked).toHaveCount(0);
+    await expect(body).toContainText('at 75 bar and is certified to ISO 9001 and EN 12345');
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expectToastWith(page, 'Saved and published.');
+
+    // The audit log has the verifications and the number left open at the review.
+    await page.goto('/users/audit');
+    for (const action of ['posts.ai_claim_verify', 'posts.ai_claim_unverify', 'posts.ai_review']) {
+      await expect(page.getByText(action).first()).toBeVisible();
+    }
+
+    // Left tidy for later tests.
+    await page.goto(editor);
+    await page.getByRole('button', { name: 'Delete post' }).click();
+    await expectToastWith(page, 'The post was deleted.');
+    await page.goto(record);
+    await page.getByRole('button', { name: 'Delete record' }).click();
+    await expectToast(page, 'Writing record deleted.');
+    await page.goto('/ai/facts');
+    await page
+      .getByTestId('ai-fact')
+      .filter({ hasText: 'Standard pump' })
+      .getByRole('button', { name: 'Delete “Standard pump”' })
+      .click();
+    await expectToast(page, 'Fact deleted.');
+    await page.goto('/ai');
+    await gateway.getByRole('button', { name: 'Delete Gateway' }).click();
+    await expectToast(page, 'Provider deleted.');
+    await expect(page.getByTestId('ai-providers-empty')).toBeVisible();
+  } finally {
+    ai.server.closeAllConnections();
+    await new Promise((resolve) => ai.server.close(resolve));
+  }
+});

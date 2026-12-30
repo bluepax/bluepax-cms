@@ -127,6 +127,7 @@ describe('posts access', () => {
       './[id]/+page.server.ts ?/schedule',
       './[id]/+page.server.ts ?/unschedule',
       './[id]/+page.server.ts ?/review',
+      './[id]/+page.server.ts ?/verify',
       './[id]/+page.server.ts ?/discard',
       './[id]/+page.server.ts ?/rollback',
       './[id]/+page.server.ts ?/addTranslation',
@@ -171,6 +172,14 @@ describe('posts access', () => {
       expect(isHttpError(result, 403)).toBe(true);
     },
   );
+
+  // docs/adr/0077: what was checked by hand in an AI draft is the ai module's data.
+  it('takes no verification of an AI draft while the ai module is off', async () => {
+    const verify = posts.find((h) => h.name.endsWith('?/verify'))!;
+    const off = { ...writer, inactiveModules: new Set(['ai']) };
+    const result = await outcome(() => verify.run(event(off, 'POST')));
+    expect(isHttpError(result, 404)).toBe(true);
+  });
 
   it.each(handlers)(
     'sends anonymous requests to the login page: $name',

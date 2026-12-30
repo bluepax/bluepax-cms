@@ -128,6 +128,7 @@
       options={data.options}
       items={data.items}
       aiAlts={data.aiAlts}
+      aiCheck={data.aiCheck}
       catalog={data.catalog}
       reserved={data.reserved}
       frontendBaseUrl={data.frontendBaseUrl}

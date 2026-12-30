@@ -3322,5 +3322,19 @@
   "ai_draft_error_module_off": "AI 模块已关闭。",
   "posts_ai_write": "用 AI 起稿",
   "posts_ai_alts_title": "AI 的配图建议",
-  "posts_ai_alts_hint": "生成草稿时模型给出的建议，只供参考，不会自动插图。"
+  "posts_ai_alts_hint": "生成草稿时模型给出的建议，只供参考，不会自动插图。",
+  "posts_ai_check_title": "待核对的数值与标准编号",
+  "posts_ai_check_hint": "下面 {count} 处数值或标准编号，在生成这篇草稿时用的品牌事实库、所引目录项规格和简报里都没有写过。请逐条找可靠的来源核对：没问题的点“已核对”，不对的直接改正文。",
+  "posts_ai_check_none": "这篇草稿里的数值与标准编号，在品牌事实库、所引目录项规格或简报里都能找到。",
+  "posts_ai_check_all_verified": "没有依据的数值与标准编号都已标为已核对。",
+  "posts_ai_check_verify": "已核对",
+  "posts_ai_check_undo": "撤销",
+  "posts_ai_check_verified_title": "已核对 {count} 条",
+  "posts_ai_check_kind_number": "数值",
+  "posts_ai_check_kind_standard": "标准编号",
+  "posts_ai_check_times": "共 {count} 处",
+  "posts_ai_check_mark": "生成草稿时的依据里没有写过，请核对。",
+  "posts_ai_check_failed": "没有保存成功，请刷新页面后再试。",
+  "posts_ai_check_field_description": "meta 描述",
+  "posts_ai_review_confirm_open": "还有 {count} 处数值或标准编号没有标为已核对。仍然确认已审核吗？确认后它就可以发布了。"
 }

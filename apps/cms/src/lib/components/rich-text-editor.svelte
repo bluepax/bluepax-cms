@@ -1,5 +1,8 @@
 <script lang="ts" module>
-  import { Node, type JSONContent } from '@tiptap/core';
+  import { Extension, Node, type JSONContent } from '@tiptap/core';
+  import type { Node as ProseNode } from '@tiptap/pm/model';
+  import { Plugin, PluginKey } from '@tiptap/pm/state';
+  import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
   /** URL of a media item for the editor's preview; the stored node only keeps the media ID. */
   export type ResolveMedia = (mediaId: string) => string | null;
@@ -81,6 +84,59 @@
     content: '(block | catalogItem)+',
   });
 
+  /** Places of a paragraph's or heading's text to mark, by character. */
+  export type FlagText = (text: string) => { start: number; end: number }[];
+
+  const flagsKey = new PluginKey('flags');
+
+  // Marks places in the text for whoever edits it (an AI draft's figures that have no source,
+  // docs/adr/0077). They are decorations of the view: never part of the document, so nothing
+  // of them is saved, published or delivered.
+  const Flags = Extension.create<{ flag: () => FlagText | undefined; title: string }>({
+    name: 'flags',
+    addOptions() {
+      return { flag: () => undefined, title: '' };
+    },
+    addProseMirrorPlugins() {
+      const { flag, title } = this.options;
+      const build = (doc: ProseNode) => {
+        const find = flag();
+        if (!find) return DecorationSet.empty;
+        const marks: Decoration[] = [];
+        doc.descendants((node, pos) => {
+          if (!node.isTextblock) return true;
+          // One character per inline node that is not text, as positions count them.
+          const text = node.textBetween(0, node.content.size, undefined, '\ufffc');
+          for (const { start, end } of find(text)) {
+            marks.push(
+              Decoration.inline(pos + 1 + start, pos + 1 + end, { class: 'flagged', title }),
+            );
+          }
+          return false;
+        });
+        return DecorationSet.create(doc, marks);
+      };
+      // Built anew only when the document or what to look for changed. No state of the plugin
+      // and no transaction: a transaction on load would let other plugins tidy the document
+      // and so count as an edit nobody made.
+      let last: { doc: ProseNode; find: FlagText | undefined; set: DecorationSet } | undefined;
+      return [
+        new Plugin({
+          key: flagsKey,
+          props: {
+            decorations: (state) => {
+              const find = flag();
+              if (!last || last.doc !== state.doc || last.find !== find) {
+                last = { doc: state.doc, find, set: build(state.doc) };
+              }
+              return last.set;
+            },
+          },
+        }),
+      ];
+    },
+  });
+
   /** As many cards as a document may hold (RICH_TEXT_MAX_CARDS of @bluepax/cms-blocks). */
   const MAX_CARDS = 24;
 </script>
@@ -91,7 +147,7 @@
   import { Editor } from '@tiptap/core';
   import { TableKit } from '@tiptap/extension-table';
   import StarterKit from '@tiptap/starter-kit';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { m } from '#lib/paraglide/messages.js';
   import { statusClass, statusText } from '#lib/pages.ts';
   import { Button } from '#lib/components/ui/button/index.js';
@@ -112,6 +168,8 @@
     invalid = false,
     resolve,
     cards = false,
+    flag,
+    flagTitle = '',
     items = $bindable({}),
     onchange,
     onmedia,
@@ -125,6 +183,10 @@
     resolve: ResolveMedia;
     /** Whether catalog item cards can be inserted (the catalog module is on). */
     cards?: boolean;
+    /** Places to mark in the text while it is edited; they are shown, never saved. */
+    flag?: FlagText;
+    /** What a marked place says when pointed at. */
+    flagTitle?: string;
     /** Catalog items the editor knows by ID, to name the cards; picked ones are added. */
     items?: Record<string, PickedItem>;
     onchange: (value: JSONContent) => void;
@@ -170,6 +232,7 @@
         }),
         TableKit.configure({ table: { resizable: false } }),
         MediaImage.configure({ resolve: (mediaId) => resolve(mediaId) }),
+        Flags.configure({ flag: () => flag, title: flagTitle }),
       ],
       editorProps: {
         attributes: {
@@ -189,6 +252,14 @@
     });
     editor = instance;
     return () => instance.destroy();
+  });
+
+  // What is marked follows the caller: with a new `flag` the view reads its decorations again.
+  // The state stays the same, so this is no transaction and no change of the document.
+  $effect(() => {
+    void flag;
+    const view = editor?.view;
+    if (view) untrack(() => view.updateState(view.state));
   });
 
   const isActive = (name: string, attrs?: Record<string, unknown>) => {

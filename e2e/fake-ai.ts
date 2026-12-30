@@ -17,7 +17,9 @@
 // message that asks for an outline ("Answer with the outline only" / "只输出大纲") with a short
 // outline. A draft whose brief contains `garble` comes back without its sections, and one
 // whose brief contains `hostile` carries a script, an image from elsewhere and a link the
-// brief never gave. SIGUSR2 takes the credit of `openai` away and gives it back.
+// brief never gave. A draft whose brief contains `unsourced` states figures and standard
+// numbers: 50 l/min and ISO 9001 (which the tests' catalog and brand facts hold), and 75 bar,
+// EN 12345, 500 customers and IP67, which nothing holds (docs/adr/0077). SIGUSR2 takes the credit of `openai` away and gives it back.
 import { createServer, type Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
@@ -94,11 +96,22 @@ export function fakeDraft(prompt: string): string {
         'See [this offer](https://elsewhere.example/offer) and <b onclick="x()">this</b>.',
       ]
     : [];
+  const unsourced = prompt.includes('unsourced');
+  const figures = unsourced
+    ? [
+        '',
+        '## The numbers',
+        '',
+        'The pump delivers 50 l/min at 75 bar and is certified to ISO 9001 and EN 12345.',
+        '',
+        'More than 500 customers have relied on it since 2019, in 3 steps. It is rated IP67 and runs at 75 bar all day.',
+      ]
+    : [];
   return [
     `<title>${topic}: a practical guide</title>`,
     `<slug>${topic}</slug>`,
     `<meta_description>What to know about ${topic}, in plain words.</meta_description>`,
-    `<summary>A short guide to ${topic}.</summary>`,
+    `<summary>A short guide to ${topic}.${unsourced ? ' Rated for 75 bar.' : ''}</summary>`,
     '<key_takeaways>',
     `- ${topic} starts with the question you need answered.`,
     '- Check the facts against the product data.',
@@ -124,6 +137,7 @@ export function fakeDraft(prompt: string): string {
     '| --- | --- |',
     '| A | Small sites |',
     '| B | Large sites |',
+    ...figures,
     ...hostile,
     '</body>',
   ].join('\n');

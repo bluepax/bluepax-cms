@@ -15,6 +15,13 @@
       "when": 1798631783674,
       "tag": "0001_briefs",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798636689599,
+      "tag": "0002_verified_claims",
+      "breakpoints": true
     }
   ]
 }
