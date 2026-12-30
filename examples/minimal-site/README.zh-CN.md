@@ -97,6 +97,9 @@ robots.txt、llms.txt 与 RSS，并把 404、爬虫访问与 301 命中上报给
 
 ## 生产部署
 
+正式部署推荐放进容器：怎样做镜像、接到网关与 CMS，见部署说明的
+[前台放进容器](../../deploy/README.zh-CN.md#前台放进容器)。不用容器、直接运行时：
+
 ```bash
 pnpm build
 ORIGIN=https://www.example.com BLUEPAX_CMS_URL=https://cms.example.com BLUEPAX_DELIVERY_TOKEN=… node build

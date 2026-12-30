@@ -136,6 +136,10 @@ is public: no token or `.npmrc` entry is needed.
 
 ## Production
 
+We recommend a container: how to make the image and connect it to the gateway and the CMS is in the
+deployment guide, [A frontend in a container](../../deploy/README.md#a-frontend-in-a-container).
+To run it without one:
+
 ```bash
 pnpm build
 ORIGIN=https://www.example.com BLUEPAX_CMS_URL=https://cms.example.com BLUEPAX_DELIVERY_TOKEN=… node build
