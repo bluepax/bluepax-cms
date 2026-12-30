@@ -204,6 +204,31 @@ export type AiBriefStatus = (typeof AI_BRIEF_STATUSES)[number];
 export const AI_BRIEF_ORIGINS = ['manual', 'opportunity', 'question'] as const;
 export type AiBriefOriginKind = (typeof AI_BRIEF_ORIGINS)[number];
 
+/** The origins a dashboard hands a topic over with (chapter 14, "看板联动"; docs/adr/0079). */
+export type AiTopicSource = Exclude<AiBriefOriginKind, 'manual'>;
+
+/**
+ * A topic as it is taken from an address or a dashboard: without control characters, on one
+ * line and no longer than a topic may be. What arrives in an address is anybody's text.
+ */
+export function handedTopic(text: string): string {
+  return text
+    .replace(/[\p{Cc}\u2028\u2029]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, AI_BRIEF_LIMITS.topicLength)
+    .trim();
+}
+
+/** What two handed-over topics are compared by: the same words in any case are the same. */
+export const topicKey = (text: string) => handedTopic(text).toLowerCase();
+
+/** Where "turn into a topic" leads: the new-topic form of AI writing, filled in. */
+export function topicHandoverLink(from: AiTopicSource, text: string): string {
+  const query = new URLSearchParams({ from, topic: handedTopic(text) });
+  return `/ai/writing?${query.toString()}#new`;
+}
+
 /** Why a generation failed: what a call can fail with, and what only a draft can. */
 export const AI_DRAFT_ERRORS = [
   ...AI_ERRORS,

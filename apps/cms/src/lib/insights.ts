@@ -339,3 +339,14 @@ export function geoCeilingMicros(prices: GeoPrices): number {
 export function formatUsd(micros: number): string {
   return (Math.ceil(micros / 10_000) / 100).toFixed(2);
 }
+
+/**
+ * Whether a question counts as not mentioned (chapter 14, "看板联动"; docs/adr/0079): at least
+ * one engine's latest answer neither names the brand nor cites the site — what the panel shows
+ * as "not mentioned". Failed requests and engines not asked yet say nothing either way.
+ */
+export function isUnmentioned(
+  latest: readonly { error: string | null; mentioned: boolean; cited: boolean }[],
+): boolean {
+  return latest.some((result) => !result.error && !result.mentioned && !result.cited);
+}
