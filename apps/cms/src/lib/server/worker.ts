@@ -45,6 +45,7 @@ import { cleanupGa4Data, runGa4Sync } from './modules/insights/ga4-sync.ts';
 import { geoEndpoints } from './modules/insights/geo-engines.ts';
 import { checkedTransport } from './modules/ai/adapters.ts';
 import { cleanupAiCalls } from './modules/ai/calls.ts';
+import { runTranslationJob } from './modules/ai/translation.ts';
 import { runDraftJob } from './modules/ai/writing.ts';
 import { cleanupGeoData, GEO_SCHEDULE, runGeoMonitor } from './modules/insights/geo-run.ts';
 import { GSC_SCHEDULE, GSC_SYNC } from './modules/insights/gsc.ts';
@@ -146,6 +147,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     'ga4-sync',
     'geo-monitor',
     'ai-draft',
+    'ai-translate',
     'cleanup',
   ];
 
@@ -411,6 +413,27 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     );
     log('info', 'ai draft', { briefId: job.data.briefId, outcome });
   });
+  // AI translations (docs/adr/0078): one content item into one language each, in as many
+  // calls of the model as its length needs, never retried. A failure is recorded on the
+  // translation record and nothing is written.
+  await jobs.work(
+    'ai-translate',
+    async (job: { data: { translationId: string; jobId: string } }) => {
+      const outcome = await runTranslationJob(
+        {
+          db,
+          services: {
+            encryptionKey: options.encryptionKey,
+            transport: checkedTransport(options.aiEndpoint),
+            ...(options.aiEndpoint && { localPrefix: options.aiEndpoint }),
+          },
+          registry,
+        },
+        job.data,
+      );
+      log('info', 'ai translation', { translationId: job.data.translationId, outcome });
+    },
+  );
   await jobs.schedule(
     'cleanup',
     CLEANUP_SCHEDULE.cron,

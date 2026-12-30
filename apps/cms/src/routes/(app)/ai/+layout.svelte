@@ -5,9 +5,15 @@
 
   let { data, children }: LayoutProps = $props();
 
-  // Who may only use AI sees writing and the fact library (docs/adr/0075, 0076).
+  // Who may only use AI sees writing, translation and the fact library (docs/adr/0075, 0076,
+  // 0078).
   const tabs = $derived([
-    ...(data.aiTabs.use ? [{ href: '/ai/writing', label: m.ai_tab_writing() }] : []),
+    ...(data.aiTabs.use
+      ? [
+          { href: '/ai/writing', label: m.ai_tab_writing() },
+          { href: '/ai/translations', label: m.ai_tab_translations() },
+        ]
+      : []),
     ...(data.aiTabs.manage
       ? [
           { href: '/ai', label: m.ai_tab_providers() },

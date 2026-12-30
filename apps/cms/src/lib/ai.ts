@@ -223,3 +223,45 @@ export const AI_DRAFT_ERRORS = [
   'module_off',
 ] as const;
 export type AiDraftError = (typeof AI_DRAFT_ERRORS)[number];
+
+// ---------------------------------------------------------------------------------------------
+// AI translation (chapter 14, "翻译"; docs/adr/0078)
+// ---------------------------------------------------------------------------------------------
+
+export const AI_TRANSLATION_LIMITS = {
+  /** Translation records kept; the oldest finished ones go when there are more. */
+  records: 500,
+  /** Characters of source text one call of the model carries, about. */
+  batchChars: 6_000,
+  /** Calls one translation may need; content that needs more is not translated. */
+  maxCalls: 40,
+  /** Image descriptions translated along and kept as suggestions. */
+  altSuggestions: 30,
+  altLength: 1_000,
+  /** Minutes without progress after which a translation whose worker stopped counts as failed. */
+  staleMinutes: 20,
+  /** How long one call of a translation may take, in milliseconds. */
+  callTimeoutMs: 5 * 60_000,
+  /** Characters of source text kept for the check of figures. */
+  groundingLength: 400_000,
+} as const;
+
+export const AI_TRANSLATION_STATUSES = ['queued', 'running', 'failed', 'done'] as const;
+export type AiTranslationStatus = (typeof AI_TRANSLATION_STATUSES)[number];
+
+/** Why a translation failed: what a draft can fail with, and what only a translation can. */
+export const AI_TRANSLATION_ERRORS = [
+  ...AI_DRAFT_ERRORS,
+  /** The content or its source language no longer exists. */
+  'source_gone',
+  /** The content needs more calls than one translation may make. */
+  'too_long',
+  /**
+   * The target language was added by someone while the translation was on its way, or was
+   * deleted: nobody agreed to what the run would do now.
+   */
+  'target_changed',
+  /** Someone cancelled the run. */
+  'cancelled',
+] as const;
+export type AiTranslationError = (typeof AI_TRANSLATION_ERRORS)[number];

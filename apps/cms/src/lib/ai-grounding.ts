@@ -653,17 +653,7 @@ export interface CheckedContent {
   body: unknown;
 }
 
-export interface PostClaim {
-  kind: ClaimKind;
-  key: string;
-  /** As written where it first stands. */
-  text: string;
-  /** The words around its first place. */
-  context: string;
-  fields: AiCheckField[];
-  /** In how many places it stands. */
-  count: number;
-}
+export type PostClaim = FieldClaim<AiCheckField>;
 
 function contextOf(text: string, claim: Claim): string {
   const from = Math.max(0, claim.start - 30);
@@ -671,19 +661,28 @@ function contextOf(text: string, claim: Claim): string {
   return `${from > 0 ? '…' : ''}${text.slice(from, to).replaceAll('\ufffc', ' ').trim()}${to < text.length ? '…' : ''}`;
 }
 
+/** A claim without grounds, with the fields of the content it stands in. */
+export interface FieldClaim<F extends string> {
+  kind: ClaimKind;
+  key: string;
+  /** As written where it first stands. */
+  text: string;
+  /** The words around its first place. */
+  context: string;
+  fields: F[];
+  /** In how many places it stands. */
+  count: number;
+}
+
 /**
- * The claims of a post's language that its draft's grounding gives no grounds for, one entry
- * per claim however often it is written, in the order of their first places.
+ * The claims of some texts that a grounding gives no grounds for, one entry per claim however
+ * often it is written, in the order of their first places.
  */
-export function postClaims(content: CheckedContent, index: GroundingIndex): PostClaim[] {
-  const texts: [AiCheckField, string][] = [
-    ['title', content.title],
-    ['excerpt', content.excerpt],
-    ...content.keyTakeaways.map((entry): [AiCheckField, string] => ['keyTakeaways', entry]),
-    ['description', content.description],
-    ...richTextBlocks(content.body).map((block): [AiCheckField, string] => ['body', block]),
-  ];
-  const claims = new Map<string, PostClaim>();
+export function fieldClaims<F extends string>(
+  texts: readonly (readonly [F, string])[],
+  index: GroundingIndex,
+): FieldClaim<F>[] {
+  const claims = new Map<string, FieldClaim<F>>();
   for (const [field, text] of texts) {
     for (const claim of ungroundedClaims(text, index)) {
       const known = claims.get(claim.key);
@@ -703,6 +702,23 @@ export function postClaims(content: CheckedContent, index: GroundingIndex): Post
     }
   }
   return [...claims.values()];
+}
+
+/**
+ * The claims of a post's language that its draft's grounding gives no grounds for, one entry
+ * per claim however often it is written, in the order of their first places.
+ */
+export function postClaims(content: CheckedContent, index: GroundingIndex): PostClaim[] {
+  return fieldClaims<AiCheckField>(
+    [
+      ['title', content.title],
+      ['excerpt', content.excerpt],
+      ...content.keyTakeaways.map((entry) => ['keyTakeaways', entry] as const),
+      ['description', content.description],
+      ...richTextBlocks(content.body).map((block) => ['body', block] as const),
+    ],
+    index,
+  );
 }
 
 /** Whether a string can be the key of a claim, as a verification names it. */

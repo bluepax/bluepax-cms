@@ -154,6 +154,9 @@
                 {:else if item.ai === 'reviewed'}
                   <span class="status tone-info">{m.posts_ai_reviewed_badge()}</span>
                 {/if}
+                {#if item.stale}
+                  <span class="status tone-warning">{m.ai_translate_stale_badge()}</span>
+                {/if}
               </div>
             </Table.Cell>
             <Table.Cell class="max-w-48 truncate text-xs">

@@ -13,6 +13,8 @@
   import RevisionHistory from '#lib/components/revision-history.svelte';
   import ScheduleMark from '#lib/components/schedule-mark.svelte';
   import { scheduleTime } from '#lib/schedules.ts';
+  import AiTranslatePanel from '#lib/components/ai-translate-panel.svelte';
+  import { aiResultMessage } from '#lib/ai-content.ts';
   import PostEditor from './post-editor.svelte';
   import type { PageProps } from './$types';
 
@@ -55,6 +57,8 @@
   resultToast(
     () => form,
     () => {
+      const ai = aiResultMessage(form);
+      if (ai) return ai;
       if (result?.error) return { error: true, text: failure, details: usedIn.length > 0 };
       return result?.saved && savedText[result.saved]
         ? { error: false, text: savedMessage(result.saved) }
@@ -105,6 +109,9 @@
       {#if v?.ai === 'draft'}
         <span class="status tone-warning">{m.posts_source_ai()}</span>
       {/if}
+      {#if v?.stale}
+        <span class="status tone-warning">{m.ai_translate_stale_badge()}</span>
+      {/if}
     </a>
   {/each}
 </nav>
@@ -144,6 +151,19 @@
       {form}
     />
   {/key}
+  <div class="mt-6 max-w-5xl">
+    <AiTranslatePanel
+      ai={data.ai}
+      type="post"
+      id={data.post.id}
+      locale={data.locale}
+      exists={true}
+      languages={data.languages}
+      versions={data.post.translations.map((t) => ({ locale: t.locale, title: t.title }))}
+      stale={data.translation.stale}
+      {dir}
+    />
+  </div>
   <div class="mt-6">
     <RevisionHistory
       base="/posts/{data.post.id}"
@@ -185,4 +205,17 @@
       </Card.Content>
     </Card.Root>
   </form>
+  <div class="mt-6 max-w-2xl">
+    <AiTranslatePanel
+      ai={data.ai}
+      type="post"
+      id={data.post.id}
+      locale={data.locale}
+      exists={false}
+      languages={data.languages}
+      versions={data.post.translations.map((t) => ({ locale: t.locale, title: t.title }))}
+      stale={null}
+      {dir}
+    />
+  </div>
 {/if}

@@ -16,6 +16,7 @@ import {
   type Executor,
   type Localized,
   type SeoFields,
+  type TextSource,
 } from '@bluepax/db';
 import { routeFixedSegments, type RouteTemplates } from '@bluepax/presets';
 import { and, asc, count, desc, eq, exists, inArray, ne, notExists, or, sql } from 'drizzle-orm';
@@ -76,6 +77,7 @@ import {
   blocksMediaUses,
   parseBlocks,
   readBlockData,
+  rebuiltBlocks,
   sameJson,
   type BlockMediaUse,
   type BlockOffer,
@@ -93,6 +95,17 @@ import {
 } from '../seo/auto.ts';
 import { pageBodyText } from '../../search/text.ts';
 import { containsFolded } from '../../search/admin.ts';
+import {
+  aiStateOf,
+  clearStaleMark,
+  confirmReview,
+  markAiText,
+  noteSourcePublished,
+  reviewerName,
+  staleOf,
+  type AiState,
+  type StaleMark,
+} from '../../content/ai-text.ts';
 import { PageError } from './errors.ts';
 import { checkSlug } from './slugs.ts';
 
@@ -190,6 +203,10 @@ export interface LanguageStatus {
   copy: DraftStatus | null;
   /** The language's scheduled publication; null without one (docs/adr/0021). */
   schedule: ScheduleMark | null;
+  /** How far an AI text is: a draft still to review, or reviewed; null when written by hand. */
+  ai: AiState | null;
+  /** An AI translation whose source language was published with other text since. */
+  stale: boolean;
 }
 
 export interface PageListItem {
@@ -204,6 +221,10 @@ export interface PageListItem {
   copy: DraftStatus | null;
   /** Scheduled publication of the listed language; null without. */
   schedule: ScheduleMark | null;
+  /** AI state of the listed language; null when written by hand or missing. */
+  ai: AiState | null;
+  /** Whether the listed language is an AI translation that may be out of date. */
+  stale: boolean;
   publishedAt: Date | null;
   updatedAt: Date;
   /** Status of every language version, for the list's language column. */
@@ -233,16 +254,22 @@ async function languageStatuses(db: Executor, ids: string[]) {
       locale: schema.pagesTranslations.locale,
       status: schema.pagesTranslations.status,
       title: schema.pagesTranslations.title,
+      source: schema.pagesTranslations.source,
+      aiReviewedAt: schema.pagesTranslations.aiReviewedAt,
+      translatedFrom: schema.pagesTranslations.translatedFrom,
+      sourceChangedAt: schema.pagesTranslations.sourceChangedAt,
     })
     .from(schema.pagesTranslations)
     .where(inArray(schema.pagesTranslations.entityId, ids))
     .orderBy(asc(schema.pagesTranslations.locale));
   const copies = await copyStates(db, 'page', ids);
   const schedules = await scheduleMarks(db, 'page', ids);
-  for (const row of rows) {
+  for (const { source, aiReviewedAt, translatedFrom, sourceChangedAt, ...row } of rows) {
     const copy = copies.get(row.pageId)?.get(row.locale) ?? null;
     const schedule = schedules.get(row.pageId)?.get(row.locale) ?? null;
-    map.set(row.pageId, [...(map.get(row.pageId) ?? []), { ...row, copy, schedule }]);
+    const ai = aiStateOf({ source, aiReviewedAt });
+    const stale = staleOf({ translatedFrom, sourceChangedAt }) !== null;
+    map.set(row.pageId, [...(map.get(row.pageId) ?? []), { ...row, copy, schedule, ai, stale }]);
   }
   return map;
 }
@@ -319,13 +346,17 @@ export async function listPages(
         status: null,
         copy: null,
         schedule: null,
+        ai: null,
+        stale: false,
         publishedAt: null,
         updatedAt: row.updatedAt,
-        languages: versions.map(({ locale, status, copy, schedule }) => ({
+        languages: versions.map(({ locale, status, copy, schedule, ai, stale }) => ({
           locale,
           status,
           copy,
           schedule,
+          ai,
+          stale,
         })),
       };
     });
@@ -373,11 +404,15 @@ export async function listPages(
         ...row,
         copy: own?.copy ?? null,
         schedule: own?.schedule ?? null,
-        languages: versions.map(({ locale, status, copy, schedule }) => ({
+        ai: own?.ai ?? null,
+        stale: own?.stale ?? false,
+        languages: versions.map(({ locale, status, copy, schedule, ai, stale }) => ({
           locale,
           status,
           copy,
           schedule,
+          ai,
+          stale,
         })),
       };
     }),
@@ -410,6 +445,10 @@ export async function getPage(db: Executor, id: string): Promise<PageSummary> {
       status: schema.pagesTranslations.status,
       title: schema.pagesTranslations.title,
       slug: schema.pagesTranslations.slug,
+      source: schema.pagesTranslations.source,
+      aiReviewedAt: schema.pagesTranslations.aiReviewedAt,
+      translatedFrom: schema.pagesTranslations.translatedFrom,
+      sourceChangedAt: schema.pagesTranslations.sourceChangedAt,
     })
     .from(schema.pagesTranslations)
     .where(eq(schema.pagesTranslations.entityId, id))
@@ -421,11 +460,15 @@ export async function getPage(db: Executor, id: string): Promise<PageSummary> {
     isHome: row.isHome,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    translations: translations.map((t) => ({
-      ...t,
-      copy: copies?.get(t.locale) ?? null,
-      schedule: schedules?.get(t.locale) ?? null,
-    })),
+    translations: translations.map(
+      ({ source, aiReviewedAt, translatedFrom, sourceChangedAt, ...t }) => ({
+        ...t,
+        copy: copies?.get(t.locale) ?? null,
+        schedule: schedules?.get(t.locale) ?? null,
+        ai: aiStateOf({ source, aiReviewedAt }),
+        stale: staleOf({ translatedFrom, sourceChangedAt }) !== null,
+      }),
+    ),
   };
 }
 
@@ -453,6 +496,12 @@ export interface PageTranslation extends PageContent {
   pageId: string;
   locale: string;
   status: ContentStatus;
+  /** Written by hand, or by AI (a translation; chapter 14, "审核"). */
+  source: TextSource;
+  /** Who confirmed having reviewed the AI text, and when; null before that and for manual text. */
+  aiReview: { at: Date; by: string | null } | null;
+  /** Set while this AI translation may be out of date (chapter 14, "可能已过时"). */
+  stale: StaleMark | null;
   publishedAt: Date | null;
   unpublishedAt: Date | null;
   updatedAt: Date;
@@ -545,6 +594,11 @@ export async function getTranslation(
     pageId: row.entityId,
     locale: row.locale,
     status: row.status,
+    source: row.source,
+    aiReview: row.aiReviewedAt
+      ? { at: row.aiReviewedAt, by: await reviewerName(db, row.aiReviewedBy) }
+      : null,
+    stale: staleOf(row),
     publishedAt: row.publishedAt,
     unpublishedAt: row.unpublishedAt,
     ...content,
@@ -858,6 +912,8 @@ export async function createTranslation(
   const title = parseTitle(input.title);
   await getPage(ctx.db, pageId);
   let blocks: Block[] = [];
+  // A copy of an AI draft nobody reviewed is one itself: copying is no way around the review.
+  let unreviewed = false;
   if (input.copyFrom) {
     // The version its editor shows: the working copy when there is one.
     const source = await getTranslation(ctx.db, pageId, input.copyFrom).catch((error: unknown) => {
@@ -865,6 +921,7 @@ export async function createTranslation(
       throw error;
     });
     blocks = source.blocks.map((block) => ({ ...block, id: randomUUID() }) as Block);
+    unreviewed = source.source === 'ai' && source.aiReview === null;
   }
   const uses = await withOgFallback(ctx.db, blocksMediaUses(blocks), null);
   await prepareMedia(ctx, uses);
@@ -889,6 +946,7 @@ export async function createTranslation(
           slug: input.slug,
           title,
           seo: emptySeo(),
+          ...(unreviewed && { source: 'ai' as const }),
           createdBy: actor.id,
           updatedBy: actor.id,
         })
@@ -1107,6 +1165,17 @@ async function auditUnschedule(
 }
 
 /**
+ * The review of AI text (chapter 14, "审核"; docs/adr/0078): a language whose text an AI wrote
+ * — a translation — goes live only after someone who may publish confirmed having reviewed
+ * it. Checked where a language is published and where its publication is scheduled:
+ * `publishLocked` is the one publish path, so the publish buttons, save-and-publish and a
+ * scheduled publication at its time all pass here, whether the ai module is on or off.
+ */
+function requireReviewed(row: TranslationRow): void {
+  if (aiStateOf(row) === 'draft') throw new PageError('ai_unreviewed');
+}
+
+/**
  * Publishes a locked language: its working copy, or the language version itself when it is not
  * live. What must still hold is checked again (slug, block references, media); then the content
  * goes live, the working copy is removed and a snapshot is stored. A slug change of a live
@@ -1127,6 +1196,7 @@ async function publishLocked(
   const part = { type: 'page' as const, id: pageId, locale };
   // A stale job stops here, before anything else is checked or recorded.
   const scheduled = claim ? await claimSchedule(tx, part, claim) : undefined;
+  requireReviewed(row);
   if (!copy && row.status === 'published') throw new PageError('no_changes');
   const own = await rowContent(tx, row);
   const content = copy ? readContent(copy.content) : own;
@@ -1155,6 +1225,8 @@ async function publishLocked(
   await writeContent(tx, row.id, content, actor, 'publish');
   await writeUsages(tx, pageId, locale, await usesOf(tx, content));
   if (copy) await removeCopies(tx, 'page', pageId, [locale]);
+  // AI translations made from this language out of other text may be out of date now.
+  await noteSourcePublished(tx, 'page', pageId, locale, content);
   const revisionId = await addRevision(
     tx,
     'page',
@@ -1271,6 +1343,7 @@ async function scheduleLocked(
   actor: Actor,
 ): Promise<string | undefined> {
   const { row, copy } = await lockLanguage(tx, pageId, locale);
+  requireReviewed(row);
   if (!canAct(row.status, copyState(copy ? [copy] : []), 'publish')) {
     throw new PageError('no_changes');
   }
@@ -1442,6 +1515,187 @@ export async function publishPage(
     if (error instanceof PageError) throw error;
     return slugRace(error);
   }
+}
+
+/**
+ * Confirms that someone reviewed the AI text of a language (chapter 14, "审核"): from then on
+ * it can be published and scheduled like any other. For users who may publish. Edits by hand
+ * afterwards leave it reviewed.
+ */
+export async function reviewPage(
+  db: Database,
+  pageId: string,
+  locale: string,
+  actor: Actor,
+  /** Figures and standard numbers still marked for checking at that moment. */
+  openClaims?: number,
+): Promise<{ reviewedAt: Date }> {
+  return db.transaction(async (tx) => {
+    const { row } = await lockLanguage(tx, pageId, locale);
+    if (aiStateOf(row) !== 'draft') throw new PageError('ai_not_draft');
+    const reviewedAt = await confirmReview(tx, 'page', row.id, actor.id);
+    await audit(tx, {
+      action: 'pages.ai_review',
+      actorId: actor.id,
+      targetType: 'page',
+      targetId: pageId,
+      details: { locale, ...(openClaims !== undefined && { openClaims }) },
+      ip: actor.ip,
+    });
+    return { reviewedAt };
+  });
+}
+
+/**
+ * Notes that an AI translation marked as possibly out of date is still right (chapter 14,
+ * "可能已过时"): the mark goes until the source language is published with other text again.
+ */
+export async function keepPageTranslation(
+  db: Database,
+  pageId: string,
+  locale: string,
+  actor: Actor,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const kept = await clearStaleMark(tx, 'page', pageId, locale, async (from) => {
+      const source = await findTranslation(tx, pageId, from);
+      return source ? rowContent(tx, source) : null;
+    });
+    if (!kept) throw new PageError('not_found');
+    await audit(tx, {
+      action: 'pages.translation_keep',
+      actorId: actor.id,
+      targetType: 'page',
+      targetId: pageId,
+      details: { locale, from: kept.from },
+      ip: actor.ip,
+    });
+  });
+}
+
+/** The content of a language as its editor shows it, and its title; null without the language. */
+export async function pageSource(
+  db: Executor,
+  pageId: string,
+  locale: string,
+): Promise<{ title: string; content: PageContent; mediaIds: string[] } | null> {
+  const row = await findTranslation(db, pageId, locale);
+  if (!row) return null;
+  const copy = await findCopy(db, 'page', pageId, locale);
+  const content = copy ? readContent(copy.content) : await rowContent(db, row);
+  return {
+    title: content.title,
+    content,
+    mediaIds: [...new Set(contentMediaUses(content).map((use) => use.ref.mediaId))],
+  };
+}
+
+/** `slug`, or `slug-2`, `slug-3` … — the first one no page of the language has and none reserves. */
+async function freeSlug(tx: Executor, locale: string, slug: string): Promise<string> {
+  for (let n = 1; n <= 50; n += 1) {
+    const candidate = n === 1 ? slug : `${slug.slice(0, 90)}-${n}`;
+    try {
+      await checkSlug(tx, locale, candidate);
+      return candidate;
+    } catch (error) {
+      if (!(error instanceof PageError)) throw error;
+      if (error.code !== 'slug_taken' && error.code !== 'slug_reserved') throw error;
+    }
+  }
+  throw new PageError('slug_taken', { fields: ['slug'] });
+}
+
+/**
+ * Writes an AI translation into a language of a page (chapter 14, "翻译的调用与写入";
+ * docs/adr/0078), in the caller's transaction: a language that does not exist yet is created
+ * as a draft; one that exists gets its texts and blocks replaced — in its working copy when it
+ * is live, so the live content stays. The blocks are those of the source language with new
+ * IDs: their structure was saved by an editor, only their words are new, and each is checked
+ * against its schema again. The language is an AI draft afterwards.
+ */
+export async function writeAiPageTranslation(
+  tx: Executor,
+  pageId: string,
+  input: {
+    from: string;
+    hash: string;
+    locale: string;
+    /** Its slug is what a new language version gets; one that exists keeps its own. */
+    content: PageContent;
+  },
+  actor: Actor,
+  details: Record<string, unknown> = {},
+): Promise<{ created: boolean }> {
+  const { locale, from } = input;
+  await requireLanguage(tx, locale);
+  const [page] = await tx
+    .select({ id: schema.pages.id })
+    .from(schema.pages)
+    .where(eq(schema.pages.id, pageId))
+    .for('update');
+  if (!page) throw new PageError('not_found');
+  const title = parseTitle(input.content.title);
+  const blocks = rebuiltBlocks(input.content.blocks, randomUUID);
+  if (!blocks) throw new PageError('invalid', { fields: ['blocks'] });
+  const origin = { source: 'ai', translatedFrom: from, ...details };
+  await lockTypeKeys(tx, 'use');
+  const row = await findTranslation(tx, pageId, locale, true);
+  if (!row) {
+    const seo = parseSeo({ ...input.content.seo, canonical: '' });
+    if (!isSlug(input.content.slug)) throw new PageError('invalid', { fields: ['slug'] });
+    const slug = await freeSlug(tx, locale, input.content.slug);
+    const content: PageContent = { title, slug, seo, blocks };
+    const unknown = await unknownReferences(tx, blocks);
+    if (unknown.length > 0) throw new PageError('invalid', { fields: unknown });
+    const [created] = await tx
+      .insert(schema.pagesTranslations)
+      .values({
+        entityId: pageId,
+        locale,
+        slug,
+        title,
+        seo,
+        source: 'ai',
+        createdBy: actor.id,
+        updatedBy: actor.id,
+      })
+      .returning({ id: schema.pagesTranslations.id });
+    await writeContent(tx, created!.id, content, actor);
+    await writeUsages(tx, pageId, locale, await usesOf(tx, content));
+    await touchPage(tx, pageId);
+    await audit(tx, {
+      action: 'pages.translation_create',
+      actorId: actor.id,
+      targetType: 'page',
+      targetId: pageId,
+      details: { locale, slug, ...origin },
+      ip: actor.ip,
+    });
+  } else {
+    const copy = await findCopy(tx, 'page', pageId, locale, true);
+    const before = copy ? readContent(copy.content) : await rowContent(tx, row);
+    const content: PageContent = {
+      title,
+      slug: before.slug,
+      seo: parseSeo({ ...input.content.seo, canonical: before.seo.canonical }),
+      blocks,
+    };
+    await storeContent(
+      tx,
+      pageId,
+      locale,
+      { row, copy },
+      content,
+      await usesOf(tx, content),
+      actor,
+      {
+        action: 'pages.update',
+        details: origin,
+      },
+    );
+  }
+  await markAiText(tx, 'page', pageId, locale, { from, hash: input.hash });
+  return { created: !row };
 }
 
 /** Throws away a language's working copy; the live version stays as it is. */

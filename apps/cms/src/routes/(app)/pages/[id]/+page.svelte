@@ -19,6 +19,10 @@
   import { keepValues, selectClass } from '#lib/ui.ts';
   import RevisionHistory from '#lib/components/revision-history.svelte';
   import TranslationFields from '#lib/components/translation-fields.svelte';
+  import AiTranslatePanel from '#lib/components/ai-translate-panel.svelte';
+  import { aiResultMessage } from '#lib/ai-content.ts';
+  import AiReviewPanel from '#lib/components/ai-review-panel.svelte';
+  import { ungroundedClaims } from '#lib/ai-grounding.ts';
   import PageEditor from './page-editor.svelte';
   import type { PageProps } from './$types';
 
@@ -63,6 +67,8 @@
   resultToast(
     () => form,
     () => {
+      const ai = aiResultMessage(form);
+      if (ai) return ai;
       if (result?.error) {
         const blocks =
           result.error === 'invalid' && result.invalid?.some((f) => f.startsWith('blocks.'));
@@ -78,6 +84,19 @@
     },
   );
   arrivalToast(() => (data.rolledBack ? { error: false, text: m.revisions_rolled_back() } : null));
+
+  // Figures and standard numbers of an AI draft that the source it was translated from does
+  // not have (chapter 14, "译文的核实提示"): listed above the editor and marked in its rich
+  // text, until the review is confirmed.
+  let verified = $derived(data.ai.check?.verified ?? []);
+  const flag = $derived.by(() => {
+    const check = data.ai.check;
+    const t = data.translation;
+    if (!check || !t || t.source !== 'ai' || t.aiReview !== null) return undefined;
+    const done = verified;
+    return (text: string) =>
+      ungroundedClaims(text, check.index).filter((claim) => !done.includes(claim.key));
+  });
 </script>
 
 <svelte:head>
@@ -126,6 +145,12 @@
       {#if v?.schedule}
         <ScheduleMark schedule={v.schedule} timeZone={data.timeZone} />
       {/if}
+      {#if v?.ai === 'draft'}
+        <span class="status tone-warning">{m.posts_source_ai()}</span>
+      {/if}
+      {#if v?.stale}
+        <span class="status tone-warning">{m.ai_translate_stale_badge()}</span>
+      {/if}
     </a>
   {/each}
 </nav>
@@ -140,6 +165,17 @@
 {/if}
 
 {#if data.translation}
+  <AiReviewPanel
+    type="page"
+    locale={data.translation.locale}
+    {dir}
+    source={data.translation.source}
+    aiReview={data.translation.aiReview}
+    content={data.translation}
+    check={data.ai.check}
+    canPublish={data.can.publish}
+    bind:verified
+  />
   {#key `${data.translation.locale}:${new Date(data.translation.updatedAt).getTime()}`}
     <PageEditor
       translation={data.translation}
@@ -165,8 +201,22 @@
       timeZone={data.timeZone}
       now={data.now}
       {form}
+      {flag}
     />
   {/key}
+  <div class="mt-6 max-w-5xl">
+    <AiTranslatePanel
+      ai={data.ai}
+      type="page"
+      id={data.page.id}
+      locale={data.locale}
+      exists={true}
+      languages={data.languages}
+      versions={data.page.translations.map((t) => ({ locale: t.locale, title: t.title }))}
+      stale={data.translation.stale}
+      {dir}
+    />
+  </div>
   <div class="mt-6">
     <RevisionHistory
       base="/pages/{data.page.id}"
@@ -207,4 +257,17 @@
       </Card.Content>
     </Card.Root>
   </form>
+  <div class="mt-6 max-w-2xl">
+    <AiTranslatePanel
+      ai={data.ai}
+      type="page"
+      id={data.page.id}
+      locale={data.locale}
+      exists={false}
+      languages={data.languages}
+      versions={data.page.translations.map((t) => ({ locale: t.locale, title: t.title }))}
+      stale={null}
+      {dir}
+    />
+  </div>
 {/if}

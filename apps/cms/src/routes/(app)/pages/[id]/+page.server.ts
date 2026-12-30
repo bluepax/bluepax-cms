@@ -1,6 +1,11 @@
 import { blockCatalogRefs, blockMedia, BLOCK_KEYS, emptyBlockData } from '@bluepax/cms-blocks';
 import { error, redirect } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
+import {
+  aiContentActions,
+  aiContentData,
+  aiReviewActions,
+} from '#lib/server/ai-content-actions.ts';
 import { field, requirePermission } from '#lib/server/guard.ts';
 import { instanceSettings } from '#lib/server/instance.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
@@ -39,8 +44,10 @@ import { parseZonedInput } from '#lib/time.ts';
 import { networkOptions } from '#lib/server/modules/regions/references.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
-export const load: PageServerLoad = async ({ locals, params, url }) => {
+export const load: PageServerLoad = async ({ locals, params, url, depends }) => {
   const user = requirePermission(locals, PAGES_EDIT);
+  // Translations on their way are asked about again while they run.
+  depends('ai:translations');
   const { db, storage } = mediaContext();
   let page;
   try {
@@ -77,20 +84,31 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
   // What the catalog blocks, the selector bar and the cards pick from; null while the module
   // is off.
   const withCatalog = setup.offer.modules.has('catalog');
-  const [views, { site, inquiries }, postCategories, posts, revisions, network, catalog, items] =
-    await Promise.all([
-      getMediaViews(db, storage, mediaIds),
-      instanceSettings(db),
-      termOptions(db, 'category'),
-      postIds.length > 0 ? pickPosts(db, { locale, ids: [...new Set(postIds)] }) : [],
-      translation ? pageRevisions(db, page.id, locale) : [],
-      // What the service network block can pick; nothing while the block is not offered.
-      setup.offer.blocks.includes('service-network')
-        ? networkOptions(db)
-        : { entities: [], regions: [] },
-      withCatalog ? catalogOptions(db) : null,
-      itemIds.length > 0 ? pickItems(db, { locale, ids: [...new Set(itemIds)] }) : [],
-    ]);
+  const [
+    views,
+    { site, inquiries },
+    postCategories,
+    posts,
+    revisions,
+    network,
+    catalog,
+    items,
+    ai,
+  ] = await Promise.all([
+    getMediaViews(db, storage, mediaIds),
+    instanceSettings(db),
+    termOptions(db, 'category'),
+    postIds.length > 0 ? pickPosts(db, { locale, ids: [...new Set(postIds)] }) : [],
+    translation ? pageRevisions(db, page.id, locale) : [],
+    // What the service network block can pick; nothing while the block is not offered.
+    setup.offer.blocks.includes('service-network')
+      ? networkOptions(db)
+      : { entities: [], regions: [] },
+    withCatalog ? catalogOptions(db) : null,
+    itemIds.length > 0 ? pickItems(db, { locale, ids: [...new Set(itemIds)] }) : [],
+    // AI text: translations, the check of an AI draft, image descriptions (docs/adr/0078).
+    aiContentData(user, 'page', page.id, locale, translation),
+  ]);
   return {
     page,
     locale,
@@ -127,6 +145,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     /** For the inquiry form of the contact block. */
     businessTypes: inquiries.businessTypes,
     items: Object.fromEntries(items.map((item) => [item.id, item])),
+    ai,
     revisions,
     /** Set after a rollback, which redirects back here. */
     rolledBack: url.searchParams.has('rolledBack'),
@@ -152,6 +171,9 @@ const save =
     );
 
 export const actions: Actions = {
+  // "用 AI 翻译", "仍然有效", "采用", "已审核" and "已核对" (docs/adr/0078).
+  ...aiContentActions('page'),
+  ...aiReviewActions('page'),
   save: save('save', []),
   submit: save('submit', [], 'submit'),
   withdraw: save('withdraw', [], 'withdraw'),
