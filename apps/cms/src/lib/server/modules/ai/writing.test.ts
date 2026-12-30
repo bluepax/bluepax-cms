@@ -22,6 +22,7 @@ import { configFromPreset } from '@bluepax/presets';
 import { createLocalDriver } from '@bluepax/storage';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { postClaims } from '#lib/ai-grounding.ts';
 import { AI_BRIEF_LIMITS, AI_DRAFT_ERRORS, AI_ERRORS } from '#lib/ai.ts';
 import { listAudit } from '../../audit.ts';
 import { initializeInstance } from '../../instance.ts';
@@ -31,10 +32,23 @@ import { parseEncryptionKey } from '../../security/crypto.ts';
 import { createCategory } from '../catalog/categories.ts';
 import { createItem, saveItem } from '../catalog/items.ts';
 import type { MediaContext } from '../media/library.ts';
-import { createPost, deletePost, publishPost, savePost } from '../posts/posts.ts';
+import {
+  createPost,
+  createPostTranslation,
+  deletePost,
+  getPostRevision,
+  getPostTranslation,
+  postRevisions,
+  publishPost,
+  reviewPost,
+  savePost,
+} from '../posts/posts.ts';
+import { deliveryContext } from '../../delivery/context.ts';
+import { getPost as deliveredPost, postForPreview } from '../../delivery/posts.ts';
 import { createRole, createUser } from '../users/accounts.ts';
 import { checkedTransport, type AiTransport } from './adapters.ts';
-import { saveFact } from './facts.ts';
+import { removeFact, saveFact } from './facts.ts';
+import { AiCheckError, draftCheckOf, openClaims, setClaimVerified } from './grounding.ts';
 import { saveAiDefaults, saveAiProvider, testAiProvider, type AiServices } from './providers.ts';
 import { aiPing } from './calls.ts';
 import { saveAiLimit } from './settings.ts';
@@ -915,6 +929,215 @@ describe.skipIf(!baseUrl)('ai writing', { timeout: 120_000 }, () => {
       // The item is not live in German: nothing of it goes in.
       const { postId } = await getBrief(db, id);
       expect((await postRow(postId!, 'de')).source).toBe('ai');
+    });
+  });
+
+  // Chapter 14, "核实提示"; docs/adr/0077.
+  describe('the check of figures and standard numbers', () => {
+    /** A draft that states figures: some the grounding holds, some nothing holds. */
+    async function figures(more: Partial<BriefInput> = {}) {
+      const id = await ready({
+        topic: 'Pump duty unsourced',
+        catalogItems: [itemId],
+        outline: 'What it is\n- More than 500 customers rely on it',
+        linkLines: 'Tank sizes up to 8000 l | /en/tanks',
+        ...more,
+      });
+      expect(await runDraftJob(context(), await queued(id))).toBe('done');
+      return { id, postId: (await getBrief(db, id)).postId! };
+    }
+    const content = async (postId: string, locale = 'en') => {
+      const saved = await getPostTranslation(db, postId, locale);
+      return { ...saved, description: saved.seo.metaDescription };
+    };
+    const refused = async (run: Promise<unknown>) => {
+      try {
+        await run;
+      } catch (error) {
+        if (error instanceof AiCheckError) return error.code;
+        throw error;
+      }
+      throw new Error('expected an AiCheckError');
+    };
+
+    it('holds the facts, the specifications, the links and the brief as the model got them', async () => {
+      const { id, postId } = await figures();
+      expect((await row(id)).grounding?.links).toContain('- Tank sizes up to 8000 l: /en/tanks');
+      const check = await draftCheckOf(db, postId, 'en');
+      expect(check?.verified).toEqual([]);
+      // The fact, the item's specification, the outline and the written link.
+      expect(check?.index.standards).toHaveProperty('ISO 9001');
+      expect(check?.index.numbers['50']).toEqual(['l/min']);
+      expect(check?.index.numbers).toHaveProperty('500');
+      expect(check?.index.numbers['8000']).toEqual(['l']);
+
+      // 50 l/min, ISO 9001 and the 500 customers have grounds; a year and a count of steps
+      // are no claims. What is left has none.
+      const claims = postClaims(await content(postId), check!.index);
+      expect(claims.map(({ key, fields, count }) => ({ key, fields, count }))).toEqual([
+        { key: 'n:75:bar', fields: ['excerpt', 'body'], count: 3 },
+        { key: 's:EN 12345', fields: ['body'], count: 1 },
+        { key: 's:IP67', fields: ['body'], count: 1 },
+      ]);
+      expect(openClaims(check, await content(postId))).toBe(3);
+
+      // Later changes of the facts change nothing: the grounding is the one of that moment.
+      const factId = await saveFact(
+        db,
+        { id: '', group: 'products', name: 'Pressure', text: 'Up to 75 bar.' },
+        admin,
+      );
+      expect(openClaims(await draftCheckOf(db, postId, 'en'), await content(postId))).toBe(3);
+      await removeFact(db, factId.id, admin);
+    });
+
+    it('counts the brief only when it says so', async () => {
+      const { postId } = await figures({ outline: 'What it is\n- A direct answer' });
+      const claims = postClaims(
+        await content(postId),
+        (await draftCheckOf(db, postId, 'en'))!.index,
+      );
+      expect(claims.map((claim) => claim.key)).toContain('n:500:');
+    });
+
+    it('follows the text: corrected figures are gone, new ones without grounds appear', async () => {
+      const { postId } = await figures();
+      const saved = await getPostTranslation(db, postId, 'en');
+      await savePost(
+        media,
+        postId,
+        'en',
+        {
+          title: saved.title,
+          slug: saved.slug,
+          excerpt: 'Rated for 50 l/min.',
+          body: doc('It delivers 50 l/min at 6 bar and weighs 120 kg. Meets ISO 9001.'),
+          keyTakeaways: saved.keyTakeaways,
+          seo: saved.seo,
+        },
+        editor,
+      );
+      const check = await draftCheckOf(db, postId, 'en');
+      expect(postClaims(await content(postId), check!.index).map((claim) => claim.key)).toEqual([
+        'n:6:bar',
+        'n:120:kg',
+      ]);
+    });
+
+    it('keeps what someone checked by hand, by the claim, and takes it back', async () => {
+      const { id, postId } = await figures();
+      expect(
+        await setClaimVerified(db, postId, 'en', { key: 'n:75:bar', verified: true }, editor),
+      ).toEqual(['n:75:bar']);
+      // Once more changes nothing and writes nothing.
+      await setClaimVerified(db, postId, 'en', { key: 'n:75:bar', verified: true }, editor);
+      await setClaimVerified(db, postId, 'en', { key: 's:IP67', verified: true }, admin);
+      expect((await row(id)).verifiedClaims).toEqual(['n:75:bar', 's:IP67']);
+      const check = await draftCheckOf(db, postId, 'en');
+      expect(openClaims(check, await content(postId))).toBe(1);
+      expect(await audits('posts.ai_claim_verify', postId)).toHaveLength(2);
+      expect((await audits('posts.ai_claim_verify', postId)).at(-1)).toMatchObject({
+        actorName: 'Eddie Editor',
+        details: { locale: 'en', claim: 'n:75:bar' },
+      });
+
+      expect(
+        await setClaimVerified(db, postId, 'en', { key: 'n:75:bar', verified: false }, editor),
+      ).toEqual(['s:IP67']);
+      await setClaimVerified(db, postId, 'en', { key: 'n:75:bar', verified: false }, editor);
+      expect(await audits('posts.ai_claim_unverify', postId)).toHaveLength(1);
+      expect(openClaims(await draftCheckOf(db, postId, 'en'), await content(postId))).toBe(2);
+
+      // Only the key of a claim, only for a draft that has a record.
+      for (const key of ['', 'bar', 'n:75:bar\nx', '<script>', 5, null]) {
+        expect(
+          await refused(setClaimVerified(db, postId, 'en', { key, verified: true }, editor)),
+        ).toBe('invalid');
+      }
+      expect(
+        await refused(
+          setClaimVerified(db, postId, 'de', { key: 's:IP67', verified: true }, editor),
+        ),
+      ).toBe('not_found');
+      expect(
+        await refused(
+          setClaimVerified(db, linkedPost, 'en', { key: 's:IP67', verified: true }, editor),
+        ),
+      ).toBe('not_found');
+      expect(
+        await refused(setClaimVerified(db, 'x', 'en', { key: 's:IP67', verified: true }, editor)),
+      ).toBe('not_found');
+    });
+
+    it('keeps at most 500 verifications', async () => {
+      const { id, postId } = await figures();
+      await db
+        .update(schema.aiBriefs)
+        .set({ verifiedClaims: Array.from({ length: 500 }, (_, i) => `n:${i + 1000}:`) })
+        .where(eq(schema.aiBriefs.id, id));
+      expect(
+        await refused(
+          setClaimVerified(db, postId, 'en', { key: 's:IP67', verified: true }, editor),
+        ),
+      ).toBe('limit');
+      // Taking one back still works.
+      expect(
+        await setClaimVerified(db, postId, 'en', { key: 'n:1000:', verified: false }, editor),
+      ).toHaveLength(499);
+    });
+
+    it('has nothing to check without the record, or for a copy in another language', async () => {
+      const { id, postId } = await figures();
+      await createPostTranslation(
+        media,
+        postId,
+        { locale: 'de', title: 'Pumpen', slug: 'pumpen-kopie', copyFrom: 'en' },
+        editor,
+      );
+      expect((await postRow(postId, 'de')).source).toBe('ai');
+      expect(await draftCheckOf(db, postId, 'de')).toBeNull();
+      expect(openClaims(null, await content(postId))).toBe(0);
+      expect(await draftCheckOf(db, linkedPost, 'en')).toBeNull();
+      expect(await draftCheckOf(db, 'x', 'en')).toBeNull();
+      await deleteBrief(db, id, admin);
+      expect(await draftCheckOf(db, postId, 'en')).toBeNull();
+    });
+
+    it('records how many were open at the review, and leaves no trace in what is published', async () => {
+      const { id, postId } = await figures();
+      await setClaimVerified(db, postId, 'en', { key: 'n:75:bar', verified: true }, editor);
+      const open = openClaims(await draftCheckOf(db, postId, 'en'), await content(postId));
+      await reviewPost(db, postId, 'en', admin, open);
+      expect((await audits('posts.ai_review', postId))[0]).toMatchObject({
+        details: { locale: 'en', openClaims: 2 },
+      });
+      await publishPost(db, postId, 'en', admin);
+
+      // The post as stored, its revisions, the Delivery API and the preview: the text as the
+      // model wrote it, and nothing of the marks, the verifications or the grounding.
+      const delivery = await deliveryContext({
+        db,
+        storage: media.storage,
+        origin: 'https://cms.example.com',
+        registry,
+      });
+      const { slug } = await postRow(postId);
+      const revisions = await postRevisions(db, postId, 'en');
+      expect(revisions.length).toBeGreaterThan(0);
+      const outputs = {
+        stored: await postRow(postId),
+        revision: await getPostRevision(db, postId, 'en', revisions[0]!.id),
+        delivered: await deliveredPost(delivery, slug, new URLSearchParams({ locale: 'en' })),
+        preview: await postForPreview(delivery, postId, 'en'),
+      };
+      for (const [name, output] of Object.entries(outputs)) {
+        const text = JSON.stringify(output);
+        expect(text, name).toContain('75 bar');
+        for (const trace of ['flagged', 'verified', 'grounding', 'n:75:bar', 's:IP67', '<mark']) {
+          expect(text, `${name}: ${trace}`).not.toContain(trace);
+        }
+      }
+      expect((await row(id)).verifiedClaims).toEqual(['n:75:bar']);
     });
   });
 });
