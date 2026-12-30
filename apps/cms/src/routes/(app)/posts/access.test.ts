@@ -119,6 +119,11 @@ describe('posts access', () => {
       './tags/[id]/+page.server.ts',
     ]);
     expect(posts.filter((h) => h.method === 'POST').map((h) => h.name)).toEqual([
+      './[id]/+page.server.ts ?/translate',
+      './[id]/+page.server.ts ?/retryTranslation',
+      './[id]/+page.server.ts ?/cancelTranslation',
+      './[id]/+page.server.ts ?/keepTranslation',
+      './[id]/+page.server.ts ?/adoptAlt',
       './[id]/+page.server.ts ?/save',
       './[id]/+page.server.ts ?/submit',
       './[id]/+page.server.ts ?/withdraw',
@@ -179,6 +184,47 @@ describe('posts access', () => {
     const off = { ...writer, inactiveModules: new Set(['ai']) };
     const result = await outcome(() => verify.run(event(off, 'POST')));
     expect(isHttpError(result, 404)).toBe(true);
+  });
+
+  // AI translation on the editor (docs/adr/0078): asking for one, repeating and cancelling it
+  // take the use of AI besides the permission to edit; a suggested image description goes
+  // into the media library, so it takes that permission too.
+  describe('ai text', () => {
+    const named = (action: string) => posts.find((h) => h.name.endsWith(`?/${action}`))!;
+    const translator = user('translator', ['posts.edit', 'ai.use', 'media.edit']);
+    const aiOff = (current: AuthUser) => ({ ...current, inactiveModules: new Set(['ai']) });
+    /** Past every check they reach for the database, which this test has none of. */
+    const passes = (result: unknown) =>
+      result instanceof Error && !isHttpError(result) && !isRedirect(result);
+
+    it.each(['translate', 'retryTranslation', 'cancelTranslation'])(
+      'takes the use of AI, while the module is on: ?/%s',
+      async (action) => {
+        const { run } = named(action);
+        expect(isHttpError(await outcome(() => run(event(writer, 'POST'))), 403)).toBe(true);
+        expect(
+          isHttpError(await outcome(() => run(event(user('ai', ['ai.use']), 'POST'))), 403),
+        ).toBe(true);
+        expect(isHttpError(await outcome(() => run(event(aiOff(translator), 'POST'))), 404)).toBe(
+          true,
+        );
+        expect(passes(await outcome(() => run(event(translator, 'POST'))))).toBe(true);
+      },
+    );
+
+    it('takes the media permission to adopt an image description, while the module is on', async () => {
+      const { run } = named('adoptAlt');
+      const noMedia = user('no-media', ['posts.edit', 'ai.use']);
+      expect(isHttpError(await outcome(() => run(event(noMedia, 'POST'))), 403)).toBe(true);
+      expect(isHttpError(await outcome(() => run(event(aiOff(writer), 'POST'))), 404)).toBe(true);
+      expect(passes(await outcome(() => run(event(writer, 'POST'))))).toBe(true);
+    });
+
+    it('clears the mark of an outdated translation for who may edit, also with the module off', async () => {
+      const { run } = named('keepTranslation');
+      expect(passes(await outcome(() => run(event(writer, 'POST'))))).toBe(true);
+      expect(passes(await outcome(() => run(event(aiOff(writer), 'POST'))))).toBe(true);
+    });
   });
 
   it.each(handlers)(
