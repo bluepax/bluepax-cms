@@ -1280,3 +1280,126 @@ test('AI translation: drafts in another language, their review, the check and th
     await new Promise((resolve) => ai.server.close(resolve));
   }
 });
+
+// 1.3, item 6 (docs/adr/0079): the dashboards hand an opportunity keyword or a monitored
+// question that is not mentioned over to AI writing. The keywords and the questions are the
+// ones the 1.1 tests left behind; nothing here calls a model.
+test('AI topics from the dashboards: a keyword and a question that is not mentioned', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const dialogs: string[] = [];
+  await acceptConfirms(page, dialogs);
+  const found = page.locator('[data-panel="opportunities"]');
+  const keyword = found.locator('[data-opportunity="marmalade recipe"]');
+  const questions = page.getByTestId('geo-prompts').locator('tbody tr');
+  const turn = { name: /^Turn .* into a topic$/ };
+  const moduleRow = page.locator('li[data-module="ai"]');
+
+  await logIn(page, E2E.admin);
+
+  // Every keyword has the link; none has a record yet.
+  await page.goto('/insights');
+  await expect(found.locator('[data-topic-link="opportunity"]')).toHaveCount(3);
+  await expect(found.getByTestId('topic-existing')).toHaveCount(0);
+  await expect(keyword.getByRole('link', turn)).toHaveAttribute(
+    'href',
+    '/ai/writing?from=opportunity&topic=marmalade+recipe#new',
+  );
+  // It opens the form, filled in; nothing exists before somebody starts.
+  await keyword.getByRole('link', turn).click();
+  await expect(page).toHaveURL(/\/ai\/writing\?from=opportunity&topic=marmalade\+recipe#new$/);
+  await expect(page.locator('#brief-topic')).toHaveValue('marmalade recipe');
+  await expect(page.getByTestId('ai-writing-from')).toHaveText(
+    'From an opportunity keyword; “marmalade recipe” also goes into the keywords',
+  );
+  await page.locator('#brief-topic').fill('How to make marmalade at home');
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page).toHaveURL(/\/ai\/writing\/[0-9a-f-]{36}$/);
+  const record = new URL(page.url()).pathname;
+  await expect(page.getByTestId('ai-brief-origin')).toContainText('From an opportunity keyword');
+  await expect(page.getByTestId('ai-brief-origin')).toContainText('marmalade recipe');
+  await expect(page.locator('#brief-topic')).toHaveValue('How to make marmalade at home');
+  await expect(page.locator('#brief-keywords')).toHaveValue('marmalade recipe');
+
+  // The dashboard now says so, links to the record, and still offers another one.
+  await page.goto('/insights');
+  await expect(found.getByTestId('topic-existing')).toHaveCount(1);
+  await expect(keyword.getByTestId('topic-existing')).toHaveAttribute('href', record);
+  await expect(keyword.getByTestId('topic-existing')).toHaveText('Has a topic');
+  await expect(keyword.getByRole('link', turn)).toBeVisible();
+
+  // Questions: only those an engine's latest answer does not mention.
+  await page.goto('/insights/geo');
+  await expect(questions.first()).toBeVisible();
+  const rows = await questions.count();
+  let unmentioned = -1;
+  for (let index = 0; index < rows; index += 1) {
+    const row = questions.nth(index);
+    const absent = (await row.locator('[data-result="absent"]').count()) > 0;
+    await expect(row.locator('[data-topic-link="question"]')).toHaveCount(absent ? 1 : 0);
+    if (absent && unmentioned < 0) unmentioned = index;
+  }
+  expect(unmentioned).toBeGreaterThanOrEqual(0);
+  const question = questions.nth(unmentioned);
+  const wording = (await question.locator('td').first().getByRole('link').innerText()).trim();
+  await question.getByRole('link', turn).click();
+  await expect(page).toHaveURL(/\/ai\/writing\?from=question&topic=.+#new$/);
+  await expect(page.locator('#brief-topic')).toHaveValue(wording);
+  await expect(page.getByTestId('ai-writing-from')).toHaveText('From a monitored question');
+  // Its own page offers the same.
+  await page.goto('/insights/geo');
+  await question.locator('td').first().getByRole('link').click();
+  await expect(page.getByTestId('prompt-topic')).toContainText('does not mention the brand');
+  await expect(page.getByTestId('prompt-topic').getByRole('link', turn)).toHaveAttribute(
+    'href',
+    /^\/ai\/writing\?from=question&topic=/,
+  );
+  const questionPage = page.url();
+
+  // What an address says is anybody's text: no markup runs, an unknown source is typed in.
+  await page.goto(
+    `/ai/writing?from=elsewhere&topic=${encodeURIComponent('<img src=x onerror=alert(1)>')}`,
+  );
+  await expect(page.locator('#brief-topic')).toHaveValue('<img src=x onerror=alert(1)>');
+  await expect(page.getByTestId('ai-writing-from')).toHaveCount(0);
+  await expect(page.locator('img[src="x"]')).toHaveCount(0);
+
+  // With AI off the dashboards are as they were before the module existed.
+  await page.goto('/settings/modules');
+  await moduleRow.getByRole('button', { name: 'Switch off AI' }).click();
+  await expectToast(page, 'The module is off. Its data is kept.');
+  await page.goto('/insights');
+  await expect(found.locator('[data-opportunity]')).toHaveCount(3);
+  await expect(page.locator('[data-topic-link]')).toHaveCount(0);
+  await expect(found.getByText('AI writing')).toHaveCount(0);
+  await page.goto('/insights/geo');
+  await expect(questions.first()).toBeVisible();
+  await expect(page.locator('[data-topic-link]')).toHaveCount(0);
+  await page.goto(questionPage);
+  await expect(page.getByTestId('prompt-topic')).toHaveCount(0);
+  await page.goto('/settings/modules');
+  await moduleRow.getByRole('button', { name: 'Switch on AI' }).click();
+  await expectToast(page, 'The module is on.');
+
+  // An editor may use AI and sees the links too.
+  await page.context().clearCookies();
+  await logIn(page, E2E.editor);
+  await page.goto('/insights');
+  await expect(found.locator('[data-topic-link="opportunity"]')).toHaveCount(3);
+  await expect(keyword.getByTestId('topic-existing')).toHaveAttribute('href', record);
+  await page.context().clearCookies();
+  await logIn(page, E2E.admin);
+
+  // Left tidy: without the record the mark is gone.
+  await page.goto('/ai/writing');
+  await page
+    .getByTestId('ai-writing-record')
+    .filter({ hasText: 'How to make marmalade at home' })
+    .getByRole('button', { name: 'Delete “How to make marmalade at home”' })
+    .click();
+  await expectToast(page, 'Writing record deleted.');
+  await page.goto('/insights');
+  await expect(found.locator('[data-topic-link="opportunity"]')).toHaveCount(3);
+  await expect(found.getByTestId('topic-existing')).toHaveCount(0);
+});
