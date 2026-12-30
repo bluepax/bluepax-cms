@@ -108,6 +108,9 @@ Open `ORIGIN` in a browser, enter the token in the setup wizard, choose the corp
 preset and create the first administrator. Finally keep a copy of `ENCRYPTION_KEY` from `.env`
 outside the server: restoring a backup needs it.
 
+If the website's frontend goes on this server too, continue with
+[A frontend in a container](#a-frontend-in-a-container).
+
 To initialise an empty instance unattended instead, put an instance config file in `./config/`,
 uncomment the `./config:/config:ro` mount in `docker-compose.yml` and set
 `BLUEPAX_CONFIG_FILE=/config/<file>.yaml` (examples in `examples/config/`).
@@ -217,16 +220,6 @@ There are no examples for other reverse proxies and they are not tested. One has
 on the shared network; forward to `bluepax-cms:3001`; keep the original `Host`; overwrite (not
 append to) `X-Forwarded-For` with the one address it sees; accept request bodies of 256 MB.
 
-### A frontend on the same server
-
-Connect the frontend's container to the `caddy-gateway` network as well, and give the gateway a
-rule for its host name that forwards to the frontend's container name and port. On the server side
-the frontend may call the CMS at `http://bluepax-cms:3001`, without the detour over the internet;
-`https://cms.example.com` works too. The frontend's own `ORIGIN` is its public URL, and its settings
-for the visitor's address are the same as the CMS's (in SvelteKit `ADDRESS_HEADER=X-Forwarded-For`,
-`XFF_DEPTH=1`). Register the frontend's public URL as the webhook address in the CMS. How to build
-one is in the [frontend integration guide](../docs/frontend-integration.md).
-
 ### Several instances on one server
 
 Each instance has a folder and a `.env` of its own. In the second one's `.env` set two more names;
@@ -285,6 +278,258 @@ So one configuration works before and after you put Cloudflare in front:
 The CMS answers `X-Robots-Tag: noindex` on every response and serves a `robots.txt` that disallows
 everything; do not block AI crawlers at the gateway. The admin UI may sit behind Cloudflare Access
 or an IP allow list, but `/api/*` and `/uploads/*` must stay reachable for frontends.
+
+## A frontend in a container
+
+The frontend is one more container. Like the CMS it joins the `caddy-gateway` network, no port is
+opened for it, and the gateway forwards to it by container name. This section takes the example
+frontend [`examples/minimal-site`](../examples/minimal-site/README.md) from the download to a page
+over HTTPS. For a frontend of your own or another framework, see
+[Your own frontend](#your-own-frontend).
+
+First install the CMS as in "Quick start", and point the frontend's host name (`www.example.com`,
+say) at this server too. If the frontend is not on the CMS's server, read
+[A frontend on another server](#a-frontend-on-another-server) first.
+
+### 1. Get the example frontend
+
+The frontend has a folder of its own. Set `VERSION` to the version of your CMS (shown on the admin's
+About page); the SDK the frontend uses has to be the same version:
+
+```bash
+VERSION=1.2.1
+mkdir -p ~/bluepax-site && cd ~/bluepax-site
+curl -fsSL "https://github.com/bluepax/bluepax-cms/archive/refs/tags/v$VERSION.tar.gz" \
+  | tar -xz --strip-components=3 "bluepax-cms-$VERSION/examples/minimal-site"
+sed -i.bak "s|workspace:\*|$VERSION|" package.json && rm package.json.bak
+```
+
+The last line replaces `workspace:*` in `package.json`, which only works inside this repository, with
+the version. Without it the dependencies cannot be installed.
+
+### 2. Create three files
+
+All of them go into `~/bluepax-site`. `Dockerfile` says how the image is made: a temporary image
+installs the dependencies and builds the site, then only what is needed to run it goes into the final
+image.
+
+```dockerfile
+FROM node:26-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm install --no-audit --no-fund
+COPY . .
+RUN npm run build && npm prune --omit=dev --no-audit --no-fund
+
+FROM node:26-alpine
+WORKDIR /app
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/build ./build
+USER node
+EXPOSE 3000
+CMD ["node", "build/index.js"]
+```
+
+`.dockerignore` lists what stays out of the image. `.env` holds the secrets and must be in it:
+
+```
+.env
+.git
+.svelte-kit
+build
+node_modules
+```
+
+`docker-compose.yml` says how the container runs:
+
+```yaml
+name: bluepax-site
+
+services:
+  site:
+    build: .
+    # The gateway forwards to this name. It must be unique on the server.
+    container_name: bluepax-site
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    networks:
+      - gateway
+
+networks:
+  gateway:
+    name: caddy-gateway
+    external: true
+```
+
+There is no `ports`: no port of the server is opened, only containers on the shared network reach the
+frontend. If you changed `BLUEPAX_GATEWAY_NETWORK` in the CMS's `.env`, use the same name here instead
+of `caddy-gateway`.
+
+### 3. Register the frontend in the CMS
+
+As an admin open "Integration & API" (接入与 API). Everything below is on that page:
+
+1. Set the **Frontend base URL** to the frontend's public URL, e.g. `https://www.example.com`, and
+   save.
+2. Issue a **Delivery Token** and keep both scopes. It is shown only once: copy it now.
+3. If you need them, create the **form key** (for the inquiry form; turn on the inquiries module
+   first) and the **preview secret** (for the "Preview" button of the editor).
+4. To update the frontend as soon as content is published, enter
+   `https://www.example.com/api/bluepax-webhook` under **Webhook**, save, then click
+   **Create secret**. This is a public address: leave "Allow private addresses" off.
+
+### 4. Fill in the settings and start
+
+First create a `.env` that only you can read:
+
+```bash
+cd ~/bluepax-site && touch .env && chmod 600 .env
+```
+
+Put this into it with the values from step 3. Leave empty what you did not create:
+
+```
+ORIGIN=https://www.example.com
+BLUEPAX_CMS_URL=http://bluepax-cms:3001
+BLUEPAX_DELIVERY_TOKEN=
+BLUEPAX_FORM_KEY=
+BLUEPAX_PREVIEW_SECRET=
+BLUEPAX_WEBHOOK_SECRET=
+ADDRESS_HEADER=X-Forwarded-For
+XFF_DEPTH=1
+```
+
+| Variable                      | Meaning                                                                                                                                                                                              |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ORIGIN`                      | Required. The frontend's public URL, with `https://` and no slash at the end. Its host name must be the one in the CMS's "Frontend base URL".                                                        |
+| `BLUEPAX_CMS_URL`             | Required. Where the frontend's server reaches the CMS. On the same server that is `http://`, the CMS's container name and port 3001, without the detour over the internet; the public URL works too. |
+| `BLUEPAX_DELIVERY_TOKEN`      | Required. The credential for reading content and for reporting 404s and crawler visits.                                                                                                              |
+| `BLUEPAX_FORM_KEY`            | Optional. The frontend has an inquiry form only when this is set and the CMS's inquiries module is on.                                                                                               |
+| `BLUEPAX_PREVIEW_SECRET`      | Optional. When set, the frontend checks preview links itself first; otherwise only the CMS checks them, and previews still work.                                                                     |
+| `BLUEPAX_WEBHOOK_SECRET`      | Optional. The frontend accepts the CMS's webhooks only when this is set.                                                                                                                             |
+| `ADDRESS_HEADER`, `XFF_DEPTH` | Take the visitor's address from the header the gateway writes; keep them as above. Without them every inquiry seems to come from the gateway, and all visitors share one limit.                      |
+
+Only the server side uses these values. The container name in `BLUEPAX_CMS_URL` is an internal
+address: visitors cannot open it and should not see it. The example frontend never writes it into
+pages or response headers; a frontend of your own must not either (see
+[Your own frontend](#your-own-frontend)).
+
+Build the image and start it. The first time takes a few minutes, as the dependencies are downloaded:
+
+```bash
+docker compose up -d --build
+```
+
+### 5. Add the frontend's host name to the gateway
+
+Add this at the end of `~/caddy-gateway/conf/Caddyfile`, with your host name:
+
+```
+www.example.com {
+	reverse_proxy bluepax-site:3000 {
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+```
+
+Then reload it:
+
+```bash
+cd ~/caddy-gateway && docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
+In CaddyUI, create another "Proxy Host" as in the table under
+[With a Caddy container you already have](#with-a-caddy-container-you-already-have): the frontend's
+host name, `bluepax-site` as the forward host and `3000` as the port; the rest is the same.
+
+### 6. Check that it works
+
+1. Open `https://www.example.com` in a browser. It should show the site name, the menu and the
+   published content of the CMS.
+2. Make sure that neither the page nor its headers contain the CMS's internal address. This should
+   print `0`:
+
+   ```bash
+   curl -sSiL https://www.example.com/ | grep -c 'bluepax-cms:3001'
+   ```
+
+3. With a webhook, click **Send test event** under "Integration & API"; the deliveries below should
+   show it as "Delivered". Then change something, publish it and reload the frontend: the new content
+   should be there.
+4. With an inquiry form, send an inquiry: the IP address the CMS records should be your own public
+   one.
+
+If the site does not open, look at the frontend's log first:
+
+```bash
+cd ~/bluepax-site && docker compose logs --tail 50 site
+```
+
+Then call the CMS from the frontend's container. If a version comes back, the two are connected:
+
+```bash
+docker compose exec site wget -qO- http://bluepax-cms:3001/api/health
+```
+
+| What you see                        | Most likely                                                                                                                                                 |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 502                                 | The gateway does not find the frontend: its container is not running or not on the shared network, or the container name or port in the Caddyfile is wrong. |
+| 503                                 | The frontend cannot reach the CMS: `BLUEPAX_CMS_URL` is wrong or the CMS is not running.                                                                    |
+| 500                                 | See the log. Usually the token is missing or revoked, or `ORIGIN` and the "Frontend base URL" have different host names.                                    |
+| Pages open, webhook deliveries fail | The secrets on the two sides differ, or the server cannot reach its own public address, see below.                                                          |
+
+Some cloud servers cannot reach their own public address. In that case use
+`http://bluepax-site:3000/api/bluepax-webhook` as the webhook URL and tick "Allow private addresses".
+
+### Updating the frontend
+
+- **Only `.env` changed** (a new token, say): run `docker compose up -d`, which recreates the
+  container with the new settings. `docker compose restart` does not read them.
+- **The code changed**: run `docker compose up -d --build`. The new image is built first, then the
+  container is replaced, with a few seconds of downtime. If the build fails, the old container keeps
+  running.
+- **After an upgrade of the CMS**: set the version of `@bluepax/cms-client` in `package.json` to that of
+  the CMS and run `docker compose up -d --build`. Upgrade the CMS first, then the frontend.
+- Every rebuild leaves the old image on the server; `docker image prune` removes those no longer
+  used.
+
+### Your own frontend
+
+Steps 3–6 stay the same; only the image is yours to make. With any framework:
+
+- Listen on `0.0.0.0` in the container, not on `127.0.0.1` or `localhost`, or the gateway cannot
+  connect. Any port will do, as long as the Caddyfile has the same one.
+- Read the token and the secrets from environment variables at startup; do not pass them in while
+  building the image: anyone who gets the image can read what was written into it. Variables with a
+  "public" prefix (`NEXT_PUBLIC_` in Next.js or `VITE_` in Vite, for example) end up in the browser
+  and must not hold them.
+- While the image is being built it is not on the shared network and cannot reach
+  `http://bluepax-cms:3001`. If the build itself reads content (static generation), use the CMS's
+  public URL for that step.
+- Never write `BLUEPAX_CMS_URL` into pages, scripts or response headers (the CSP, for example). Use
+  media URLs as the API returns them, and take the media host for the CSP from `mediaOrigin` of
+  `/site`.
+- If your project has a `package-lock.json`, use `npm ci` instead of `npm install`, so that every build
+  gets the same dependencies.
+
+Everything else a frontend has to do is in the
+[frontend integration guide](../docs/frontend-integration.md).
+
+### A frontend on another server
+
+The steps are the same, except for this:
+
+- That server needs the shared network and a gateway of its own ("Quick start", steps 1 and 3). Keep
+  only the frontend's block in its Caddyfile and delete the one for `cms.example.com`. The frontend's
+  host name points at that server.
+- Set `BLUEPAX_CMS_URL` to the CMS's public URL, e.g. `https://cms.example.com`. A container name only
+  works on the same server. Use this URL too when you call the CMS from the frontend's container.
+- The webhook URL can only be the frontend's public address.
+- If the CMS is behind Cloudflare Access or an IP allowlist, let this server reach `/api/*` and let
+  visitors reach `/uploads/*`.
 
 ## Startup and upgrades
 

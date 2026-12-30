@@ -97,6 +97,8 @@ grep BLUEPAX_INSTALL_TOKEN ~/bluepax-cms/.env
 在浏览器打开 `ORIGIN`，在初始化向导中输入这个令牌，选择企业或博客预设并创建第一个管理员。最后把 `.env` 里的
 `ENCRYPTION_KEY` 在服务器之外另存一份：恢复备份要用它。
 
+网站的前台也要放在这台服务器上的，接着看[前台放进容器](#前台放进容器)。
+
 如需无交互初始化空实例：把实例配置文件放进 `./config/`，取消 `docker-compose.yml` 中 `./config:/config:ro` 一行的
 注释，并设置 `BLUEPAX_CONFIG_FILE=/config/<文件>.yaml`（示例见 `examples/config/`）。
 
@@ -190,13 +192,6 @@ docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
 其他反向代理没有示例，也没有测试过。它要满足：是容器，并接在共用网络上；转发到 `bluepax-cms:3001`；保留原来的 `Host`；
 把 `X-Forwarded-For` 覆盖（不是追加）为它看到的那一个地址；允许 256 MB 的请求体。
 
-### 前台也在这台服务器上时
-
-前台容器同样接入 `caddy-gateway` 网络，网关给它的域名另加一段规则，转发到前台的容器名与端口。前台在服务端访问 CMS 时，
-地址可以填 `http://bluepax-cms:3001`，不必绕到公网；`https://cms.example.com` 也能用。前台自己的 `ORIGIN` 填它的公开地址，访客
-地址的设置与 CMS 相同（SvelteKit 是 `ADDRESS_HEADER=X-Forwarded-For`、`XFF_DEPTH=1`）。CMS 里的 Webhook 地址填前台的公开
-地址。前台怎么做见[前台接入指南](../docs/frontend-integration.zh-CN.md)。
-
 ### 一台服务器装多个实例
 
 每个实例一个目录、一份 `.env`。第二个实例的 `.env` 里另设两个名字，网关按各自的容器名转发：
@@ -241,6 +236,229 @@ CMS 自己判断请求是否经过 Cloudflare，没有开关，也不用在网�
 
 CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓取的 `robots.txt`；不要在网关拦截 AI 爬虫。管理界面
 可以放在 Cloudflare Access 或 IP 白名单之后，但 `/api/*` 与 `/uploads/*` 必须让前台能够访问。
+
+## 前台放进容器
+
+前台是另一个容器，与 CMS 一样接入 `caddy-gateway` 网络、不为它开放端口，由网关按容器名转发。这一节以示例前台
+[`examples/minimal-site`](../examples/minimal-site/README.zh-CN.md) 为例，从下载到用 HTTPS 打开；自己写的前台或用别的
+框架的，见[换成自己的前台](#换成自己的前台)。
+
+先按“快速开始”装好 CMS，并把前台的域名（例如 `www.example.com`）也解析到这台服务器。前台不在 CMS 那台服务器上的，先看
+[前台在另一台服务器上时](#前台在另一台服务器上时)。
+
+### 1. 取得示例前台
+
+前台单独放一个目录。`VERSION` 写你的 CMS 的版本号（后台“关于”页可以看到），前台用的 SDK 要与 CMS 同一版本：
+
+```bash
+VERSION=1.2.1
+mkdir -p ~/bluepax-site && cd ~/bluepax-site
+curl -fsSL "https://github.com/bluepax/bluepax-cms/archive/refs/tags/v$VERSION.tar.gz" \
+  | tar -xz --strip-components=3 "bluepax-cms-$VERSION/examples/minimal-site"
+sed -i.bak "s|workspace:\*|$VERSION|" package.json && rm package.json.bak
+```
+
+最后一行把 `package.json` 里只在本仓库内有效的 `workspace:*` 换成版本号，不换的话安装依赖会失败。
+
+### 2. 新建三个文件
+
+都放在 `~/bluepax-site` 里。`Dockerfile`，说明镜像怎么做：先在一个临时镜像里安装依赖并构建，再只把运行要用的部分放进
+最终的镜像。
+
+```dockerfile
+FROM node:26-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm install --no-audit --no-fund
+COPY . .
+RUN npm run build && npm prune --omit=dev --no-audit --no-fund
+
+FROM node:26-alpine
+WORKDIR /app
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/build ./build
+USER node
+EXPOSE 3000
+CMD ["node", "build/index.js"]
+```
+
+`.dockerignore`，列出不放进镜像的东西。`.env` 里是密钥，一定要写上：
+
+```
+.env
+.git
+.svelte-kit
+build
+node_modules
+```
+
+`docker-compose.yml`，说明容器怎么运行：
+
+```yaml
+name: bluepax-site
+
+services:
+  site:
+    build: .
+    # 网关按这个名字转发，同一台服务器上不能重名。
+    container_name: bluepax-site
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    networks:
+      - gateway
+
+networks:
+  gateway:
+    name: caddy-gateway
+    external: true
+```
+
+没有 `ports`：服务器上不开放端口，只有共用网络里的容器能访问它。CMS 的 `.env` 里改过 `BLUEPAX_GATEWAY_NETWORK` 的，
+这里的 `caddy-gateway` 也改成同一个名字。
+
+### 3. 在 CMS 里登记前台
+
+用管理员账号打开后台的“接入与 API”，下面几项都在这一页：
+
+1. **前台基础 URL** 填前台的公开地址，例如 `https://www.example.com`，保存。
+2. 签发 **Delivery Token**，两个范围都保留。它只显示一次，先复制下来。
+3. 按需要生成**表单 Key**（要用询盘表单时，先开启询盘模块）和**预览密钥**（编辑器里的“预览”按钮要用）。
+4. 想让内容发布后前台立即更新，在 **Webhook** 里填 `https://www.example.com/api/bluepax-webhook`，保存，再点**生成密钥**。
+   这是公网地址，“允许内网地址”不用勾选。
+
+### 4. 填写设置并启动
+
+先建好只有你能读的 `.env`：
+
+```bash
+cd ~/bluepax-site && touch .env && chmod 600 .env
+```
+
+写入下面的内容，把第 3 步得到的几个值填进去，没有生成的留空：
+
+```
+ORIGIN=https://www.example.com
+BLUEPAX_CMS_URL=http://bluepax-cms:3001
+BLUEPAX_DELIVERY_TOKEN=
+BLUEPAX_FORM_KEY=
+BLUEPAX_PREVIEW_SECRET=
+BLUEPAX_WEBHOOK_SECRET=
+ADDRESS_HEADER=X-Forwarded-For
+XFF_DEPTH=1
+```
+
+| 变量                          | 说明                                                                                                                       |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `ORIGIN`                      | 必填。前台的公开地址，带 `https://`，末尾不加斜杠。域名要与 CMS 里的“前台基础 URL”相同。                                   |
+| `BLUEPAX_CMS_URL`             | 必填。前台的服务端从哪里访问 CMS。同一台服务器上填 `http://` 加 CMS 的容器名与 3001 端口，不必绕到公网；填公开地址也能用。 |
+| `BLUEPAX_DELIVERY_TOKEN`      | 必填。读内容与上报 404、爬虫访问用的凭证。                                                                                 |
+| `BLUEPAX_FORM_KEY`            | 可选。填了，并且 CMS 开启了询盘模块，前台才有询盘表单。                                                                    |
+| `BLUEPAX_PREVIEW_SECRET`      | 可选。填了，前台会先自己检查预览链接；不填时只由 CMS 检查，预览照样能用。                                                  |
+| `BLUEPAX_WEBHOOK_SECRET`      | 可选。填了，前台才接收 CMS 的 Webhook。                                                                                    |
+| `ADDRESS_HEADER`、`XFF_DEPTH` | 从网关写的请求头里取访客地址，照上面填。不填的话，所有询盘看起来都来自网关，共用一份次数限制。                             |
+
+这些值只在服务端用。`BLUEPAX_CMS_URL` 里的容器名是内网地址，访客打不开，也不该看到：示例前台不会把它写进页面或响应头，
+自己写前台时也要做到（见[换成自己的前台](#换成自己的前台)）。
+
+构建镜像并启动，第一次要下载依赖，需要几分钟：
+
+```bash
+docker compose up -d --build
+```
+
+### 5. 在网关里加上前台的域名
+
+在 `~/caddy-gateway/conf/Caddyfile` 末尾加一段，换成你的域名：
+
+```
+www.example.com {
+	reverse_proxy bluepax-site:3000 {
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+```
+
+然后重新加载：
+
+```bash
+cd ~/caddy-gateway && docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
+用 CaddyUI 的，照[已有 Caddy 容器时](#已有-caddy-容器时)的表格再建一条“代理主机”：域名填前台的，转发主机填
+`bluepax-site`，端口填 `3000`，其余相同。
+
+### 6. 确认接通了
+
+1. 在浏览器打开 `https://www.example.com`，应当看到 CMS 里的站点名称、菜单与已发布的内容。
+2. 确认页面与响应头里没有 CMS 的内网地址。这条命令应当输出 `0`：
+
+   ```bash
+   curl -sSiL https://www.example.com/ | grep -c 'bluepax-cms:3001'
+   ```
+
+3. 设置了 Webhook 的，在“接入与 API”点**发送测试事件**，下方的投递记录应当显示“已送达”。再改一处内容并发布，刷新前台，应当
+   看到新内容。
+4. 有询盘表单的，提交一条，后台记录的 IP 应当是你自己的公网 IP。
+
+打不开时先看前台的日志：
+
+```bash
+cd ~/bluepax-site && docker compose logs --tail 50 site
+```
+
+再从前台的容器里访问 CMS，能返回版本号就说明两边是通的：
+
+```bash
+docker compose exec site wget -qO- http://bluepax-cms:3001/api/health
+```
+
+| 现象                         | 多半是                                                                                 |
+| ---------------------------- | -------------------------------------------------------------------------------------- |
+| 502                          | 网关找不到前台：容器没有在运行、不在共用网络上，或者 Caddyfile 里的容器名、端口写错。  |
+| 503                          | 前台连不上 CMS：`BLUEPAX_CMS_URL` 写错，或者 CMS 没有在运行。                          |
+| 500                          | 看日志。常见的是没有填 Token、Token 已吊销，或者 `ORIGIN` 与“前台基础 URL”的域名不同。 |
+| 页面能打开，Webhook 投递失败 | 两边的密钥不同；或者服务器访问不了自己的公网地址，见下。                               |
+
+有的云服务器访问不了自己的公网地址。这时 Webhook 地址改填 `http://bluepax-site:3000/api/bluepax-webhook`，并勾选“允许内网
+地址”。
+
+### 更新前台
+
+- **只改了 `.env`**（例如换 Token）：执行 `docker compose up -d`，容器会用新的设置重建。只用 `docker compose restart`
+  不会读入新的设置。
+- **改了代码**：执行 `docker compose up -d --build`。先构建新镜像再换容器，中断几秒。构建失败时，原来的容器继续运行。
+- **CMS 升级以后**：把 `package.json` 里 `@bluepax/cms-client` 的版本号改成与 CMS 相同，再执行
+  `docker compose up -d --build`。先升级 CMS，再更新前台。
+- 每次重建会在服务器上留下旧镜像，`docker image prune` 可以清掉不再使用的。
+
+### 换成自己的前台
+
+第 3–6 步不变，只有镜像要自己做。不论用什么框架：
+
+- 在容器里监听 `0.0.0.0`，不是 `127.0.0.1` 或 `localhost`，否则网关连不上。端口随意，与 Caddyfile 里的一致即可。
+- Token 与各个密钥在启动时从环境变量读，不要在构建镜像时传入：写进镜像的密钥，拿到镜像的人都能读出来。名字带“公开”
+  前缀的变量（例如 Next.js 的 `NEXT_PUBLIC_`、Vite 的 `VITE_`）会进入浏览器，不能用来放它们。
+- 构建镜像时还没有接入共用网络，访问不到 `http://bluepax-cms:3001`。构建时就要读取内容的（静态生成），那一步用 CMS 的
+  公开地址。
+- 不要把 `BLUEPAX_CMS_URL` 写进页面、脚本或响应头（例如 CSP）。媒体文件的地址直接用接口返回的，CSP 里的媒体域名取
+  `/site` 的 `mediaOrigin`。
+- 自己的项目有 `package-lock.json` 时，把 `npm install` 换成 `npm ci`，每次装到的依赖都一样。
+
+前台要做的其他事见[前台接入指南](../docs/frontend-integration.zh-CN.md)。
+
+### 前台在另一台服务器上时
+
+步骤相同，有这几处差别：
+
+- 那台服务器也要先建共用网络、启动网关（“快速开始”第 1、3 步）。它的 Caddyfile 里只留前台这一段，删掉
+  `cms.example.com` 那段。前台的域名解析到那台服务器。
+- `BLUEPAX_CMS_URL` 填 CMS 的公开地址，例如 `https://cms.example.com`。容器名只在同一台服务器上有效。确认接通时，也从前台的
+  容器里访问这个地址。
+- Webhook 只能填前台的公网地址。
+- CMS 放在 Cloudflare Access 或 IP 白名单后面的，要让这台服务器能访问 `/api/*`，让访客能访问 `/uploads/*`。
 
 ## 启动与升级
 

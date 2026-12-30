@@ -78,8 +78,10 @@ your server uses it. Never put it into pages or the CSP: take the media hosts fr
   reports, crawler visits and 301 hits).
 - An instance serves one frontend. To rotate the token, issue a new one, switch the frontend, then
   revoke the old one. A new form key stops the old one at once.
-- When the frontend and the CMS share a machine or a private network, the webhook URL is a private
-  address: switch on "allow private addresses" on the same page.
+- The webhook URL is normally the frontend's public address. For an internal one (the frontend's
+  container name, say, or `localhost`), switch on "Allow private addresses" on the same page.
+- How to put the frontend into a container, on the same server as the CMS, is in the deployment
+  guide: [A frontend in a container](../deploy/README.md#a-frontend-in-a-container).
 
 ## 2. Install the SDK and create the client
 
