@@ -72,10 +72,10 @@ test('AI providers: the switch, a provider, its test, the import from monitoring
     // The switch: off, the menu entry, the pages and the actions are gone, also for the admin.
     await page.goto('/settings/modules');
     await expect(moduleRow.getByText('On', { exact: true })).toBeVisible();
-    await expect(page.locator('nav a[href="/ai"]').first()).toBeVisible();
+    await expect(page.locator('nav a[href="/ai/writing"]').first()).toBeVisible();
     await moduleRow.getByRole('button', { name: 'Switch off AI' }).click();
     await expectToast(page, 'The module is off. Its data is kept.');
-    await expect(page.locator('nav a[href="/ai"]')).toHaveCount(0);
+    await expect(page.locator('nav a[href^="/ai"]')).toHaveCount(0);
     expect((await page.goto('/ai'))?.status()).toBe(404);
     expect((await page.goto('/ai/usage'))?.status()).toBe(404);
     expect((await post(page, '/ai?/save', { name: 'While off' })).status()).toBe(404);
@@ -93,8 +93,11 @@ test('AI providers: the switch, a provider, its test, the import from monitoring
     await expect(status).toContainText('No AI provider has been added yet');
 
     // Nothing set up: no provider, nothing to choose, nothing to import.
-    await page.locator('nav a[href="/ai"]').first().click();
+    // The menu entry leads to writing, the first tab; the providers are one tab further.
+    await page.locator('nav a[href="/ai/writing"]').first().click();
     await expect(page.getByRole('heading', { level: 1, name: 'AI' })).toBeVisible();
+    await page.getByRole('link', { name: 'Providers', exact: true }).click();
+    await expect(page).toHaveURL(`${E2E.cms}/ai`);
     await expect(page.getByTestId('ai-providers-empty')).toBeVisible();
     await expect(page.getByTestId('ai-defaults-empty')).toBeVisible();
     await expect(importCard).toHaveCount(0);
@@ -465,13 +468,16 @@ test('AI facts and prompts: a fact, a changed template with its preview, and the
   expect(yaml).toContain('Quality system');
   expect(yaml).toContain('Plain words, short sentences.');
 
-  // Editors may use AI: their menu entry leads to the fact library, which they maintain; the
-  // providers, the usage and the prompts stay closed to them.
+  // Editors may use AI: their menu entry leads to writing, and the fact library, which they
+  // maintain, is the tab next to it; the providers, the usage and the prompts stay closed to
+  // them.
   await page.context().clearCookies();
   await logIn(page, E2E.editor);
   await expect(page.locator('nav a[href="/ai"]')).toHaveCount(0);
-  await page.locator('nav a[href="/ai/facts"]').first().click();
+  await page.locator('nav a[href="/ai/writing"]').first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'AI' })).toBeVisible();
+  await page.getByRole('link', { name: 'Facts', exact: true }).click();
+  await expect(page).toHaveURL(`${E2E.cms}/ai/facts`);
   await expect(page.getByRole('link', { name: 'Prompts', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Providers', exact: true })).toHaveCount(0);
   await expect(fact).toContainText('Certified to ISO 9001:2015 and ISO 14001:2015.');
@@ -539,4 +545,257 @@ test('AI facts and prompts: a fact, a changed template with its preview, and the
     .getByRole('button', { name: 'Save', exact: true })
     .click();
   await expectToast(page, 'Prompt language and writing style saved.');
+});
+
+// docs/acceptance/1.3.md, C (docs/adr/0076): AI writing from the topic to the live post — a
+// brief, the outline the model writes while the page waits, the draft the worker writes in
+// the background, the post it becomes marked as an AI draft, the publication refused until
+// someone who may publish confirms the review; and a generation that fails, with its reason,
+// tried again by hand.
+test('AI writing: a topic, its brief, the draft in the background, and the review before it goes live', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const ai = createFakeAi();
+  await new Promise<void>((resolve) =>
+    ai.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
+  );
+  const dialogs: string[] = [];
+  await acceptConfirms(page, dialogs);
+  const completions = () => ai.state.requests.filter((request) => request.call === 'complete');
+  const promptOf = (n: number) =>
+    (completions().at(n)!.body!.messages as { content: string }[]).at(-1)!.content;
+
+  const providers = page.getByTestId('ai-providers');
+  const gateway = providers.locator('[data-provider="Gateway"]');
+  const add = page.getByTestId('ai-provider-new');
+  const defaults = page.getByTestId('ai-defaults');
+  const start = page.getByTestId('ai-writing-new');
+  const records = page.getByTestId('ai-writing-record');
+  const brief = page.getByTestId('ai-brief-form');
+  const status = page.getByTestId('ai-brief-status');
+  const outline = page.locator('#brief-outline');
+
+  try {
+    await logIn(page, E2E.admin);
+
+    // Without a model for writing the page says so, and where to choose one.
+    await page.goto('/ai/writing');
+    await expect(page.getByTestId('ai-writing-model-missing')).toContainText(
+      'No model is chosen for writing yet',
+    );
+    await expect(page.getByTestId('ai-writing-empty')).toBeVisible();
+    await expect(page.locator('nav.tabs a[aria-current=page]')).toHaveText('Writing');
+    await page
+      .getByRole('link', { name: 'Choose the model for writing on the Providers tab.' })
+      .click();
+    await expect(page).toHaveURL(`${E2E.cms}/ai`);
+    await add.locator('input[name=name]').fill('Gateway');
+    await add.locator('input[name=baseUrl]').fill(`${AI}/custom/v1`);
+    await add.locator('input[name=apiKey]').fill('sk-e2e-writing-0003');
+    await add.locator('textarea[name=models]').fill('gpt-6.2-sol');
+    await add.getByRole('button', { name: 'Add provider' }).click();
+    await expectToast(page, 'Provider added. Test its connection next.');
+    await gateway.getByRole('button', { name: 'Test connection of Gateway' }).click();
+    await expectToastWith(page, 'The connection test passed');
+    await defaults.locator('select[name=writing]').selectOption({ label: 'Gateway · gpt-6.2-sol' });
+    await defaults.getByRole('button', { name: 'Save default models' }).click();
+    await expectToast(page, 'Default models saved.');
+    await page.goto('/ai/facts');
+    const fact = page.getByTestId('ai-fact-new');
+    await fact.locator('input[name=name]').fill('Quality system');
+    await fact.locator('textarea[name=text]').fill('Certified to ISO 9001:2015.');
+    await fact.getByRole('button', { name: 'Add', exact: true }).click();
+    await expectToast(page, 'Fact added.');
+
+    // The editor starts from the list of posts.
+    await page.context().clearCookies();
+    await logIn(page, E2E.editor);
+    await page.goto('/posts');
+    await page.getByTestId('posts-ai-write').click();
+    await expect(page).toHaveURL(`${E2E.cms}/ai/writing#new`);
+    await expect(page.getByTestId('ai-writing-model-missing')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Providers', exact: true })).toHaveCount(0);
+
+    // A topic becomes a record with a brief to fill in.
+    await start.locator('input[name=topic]').fill('Pump sizing');
+    await start.getByRole('button', { name: 'Start' }).click();
+    await expect(page).toHaveURL(/\/ai\/writing\/[0-9a-f-]{36}$/);
+    const record = page.url();
+    await expect(page.getByRole('heading', { level: 2, name: 'Pump sizing' })).toBeVisible();
+    await expect(status).toHaveText('Being filled in');
+    // Nothing to generate a draft from yet.
+    await expect(brief.getByRole('button', { name: 'Generate draft' })).toBeDisabled();
+    await brief.locator('textarea[name=keywords]').fill('pump sizing, flow rate');
+    await brief.locator('textarea[name=intent]').fill('How do I choose a pump?');
+    await brief.locator('textarea[name=linkLines]').fill('not a link');
+    await brief.getByRole('button', { name: 'Save brief' }).click();
+    await expectToast(page, 'Something is not as it should be. Check the marked fields.');
+    await expect(brief.getByText('Write each line as “title | path”')).toBeVisible();
+    await brief.locator('textarea[name=linkLines]').fill('About us | /en/about');
+    await brief.getByRole('button', { name: 'Save brief' }).click();
+    await expectToast(page, 'Brief saved.');
+
+    // The outline: the model writes one while the page waits, and it is edited like any text.
+    await brief.getByRole('button', { name: 'Generate outline', exact: true }).click();
+    await expectToast(page, 'Outline generated. Edit it as you like.');
+    await expect(outline).toHaveValue(/What Pump sizing is/);
+    expect(promptOf(-1)).toContain('Topic: Pump sizing');
+    expect(promptOf(-1)).toContain('pump sizing, flow rate');
+    await expect(status).toHaveText('Ready to generate');
+    // What is typed and not saved yet goes along when the draft is asked for.
+    await outline.fill(`${await outline.inputValue()}\nFAQ\n- Two questions`);
+
+    // The draft: queued, written by the worker, and there without a reload.
+    const before = completions().length;
+    await brief.getByRole('button', { name: 'Generate draft' }).click();
+    await expectToast(page, 'Draft queued.');
+    await expect(page.getByTestId('ai-brief-done')).toBeVisible({ timeout: 60_000 });
+    await expect(status).toHaveText('Generated');
+    expect(completions().length).toBe(before + 1);
+    const prompt = promptOf(-1);
+    expect(prompt).toContain('FAQ\n- Two questions');
+    expect(prompt).toContain('Certified to ISO 9001:2015.');
+    expect(prompt).toContain('- About us: /en/about');
+    expect(prompt).toContain('<body>');
+    await expect(page.getByTestId('ai-brief-done')).toContainText(
+      'A diagram that explains Pump sizing',
+    );
+    // The record no longer changes.
+    await expect(brief.getByRole('button', { name: 'Save brief' })).toHaveCount(0);
+    await expect(brief.locator('input[name=topic]')).toBeDisabled();
+    for (const action of ['save', 'outline', 'generate']) {
+      const answer = await post(page, `${record}?/${action}`, { topic: 'Changed', locale: 'en' });
+      expect(await answer.json(), action).toMatchObject({ type: 'failure', status: 409 });
+    }
+
+    // The post: one language, a draft, marked as written by AI.
+    await page.getByTestId('ai-brief-post').click();
+    await expect(page).toHaveURL(/\/posts\/[0-9a-f-]{36}\?locale=en$/);
+    const editor = page.url();
+    await expect(page.locator('input[name=title]')).toHaveValue('Pump sizing: a practical guide');
+    await expect(page.locator('input[name=slug]')).toHaveValue('pump-sizing');
+    await expect(page.locator('main').getByText('AI draft', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('This language version is a draft written by AI.')).toBeVisible();
+    const body = page.locator('.ProseMirror').first();
+    await expect(body.locator('h2').first()).toHaveText('What it is');
+    await expect(body.locator('table')).toHaveCount(1);
+    await expect(body.locator('a[href="/en/about"]')).toHaveText('About us');
+    await expect(page.getByTestId('post-ai-alts')).toContainText('Image suggestions from AI');
+    await page.goto('/posts');
+    await expect(
+      page.locator('main tr', { hasText: 'Pump sizing: a practical guide' }),
+    ).toContainText('AI draft');
+
+    // Not reviewed: it cannot be published or scheduled, whoever asks and however.
+    await page.goto(editor);
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expectToastWith(page, 'This is an AI draft that nobody has reviewed yet.');
+    await expect(page.locator('main').getByText('AI draft', { exact: true }).first()).toBeVisible();
+    await page.goto('/posts');
+    await expect(
+      page.locator('main tr', { hasText: 'Pump sizing: a practical guide' }),
+    ).toContainText('Draft');
+    await page.goto(editor);
+
+    // Reviewed by someone who may publish — edits typed before the click are kept — and live.
+    await page.locator('input[name=title]').fill('Pump sizing, reviewed');
+    await page.getByRole('button', { name: 'Mark as reviewed' }).click();
+    await expectToast(page, 'Marked as reviewed. It can be published now.');
+    expect(dialogs.at(-1)).toContain('Have you checked the text and the facts');
+    await expect(page.getByText('AI-written · reviewed').first()).toBeVisible();
+    await expect(page.getByText(/Written by AI, reviewed by E2E Editor on/)).toBeVisible();
+    await expect(page.locator('input[name=title]')).toHaveValue('Pump sizing, reviewed');
+    await expect(page.getByRole('button', { name: 'Mark as reviewed' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expectToastWith(page, 'Saved and published.');
+
+    // A generation that fails says why, creates nothing, and is tried again by hand.
+    await page.goto('/ai/writing');
+    await expect(records).toHaveCount(1);
+    await expect(records.first()).toContainText('Generated');
+    await start.locator('input[name=topic]').fill('Please garble this');
+    await start.getByRole('button', { name: 'Start' }).click();
+    await expect(page).toHaveURL(/\/ai\/writing\/[0-9a-f-]{36}$/);
+    await outline.fill('One section\n- One point');
+    await brief.getByRole('button', { name: 'Generate draft' }).click();
+    await expectToast(page, 'Draft queued.');
+    await expect(page.getByTestId('ai-brief-failed')).toContainText(
+      'The answer is not in the form asked for, or has no title or body.',
+      { timeout: 60_000 },
+    );
+    await expect(status).toHaveText('Failed');
+    await brief.locator('input[name=topic]').fill('Seal types');
+    await brief.getByRole('button', { name: 'Try again' }).click();
+    await expectToast(page, 'Draft queued.');
+    await expect(page.getByTestId('ai-brief-done')).toBeVisible({ timeout: 60_000 });
+    const second = await page.getByTestId('ai-brief-post').getAttribute('href');
+
+    // A record copied as a new topic starts over; deleting a record leaves its post.
+    await page.getByRole('button', { name: 'Copy as a new topic' }).click();
+    await expectToast(page, 'Copied as a new topic.');
+    await expect(status).toHaveText('Ready to generate');
+    await expect(brief.locator('input[name=topic]')).toHaveValue('Seal types');
+    await page.getByRole('button', { name: 'Delete record' }).click();
+    await expectToast(page, 'Writing record deleted.');
+    expect(dialogs.at(-1)).toContain('Delete the writing record “Seal types”?');
+    await expect(records).toHaveCount(2);
+
+    // The audit log has the steps.
+    await page.context().clearCookies();
+    await logIn(page, E2E.admin);
+    await page.goto('/users/audit');
+    for (const action of ['ai.brief_create', 'ai.draft_request', 'posts.ai_review']) {
+      await expect(page.getByText(action).first()).toBeVisible();
+    }
+
+    // With the module off the pages are gone and an unreviewed AI draft still cannot go live.
+    const moduleRow = page.locator('li[data-module="ai"]');
+    await page.goto('/settings/modules');
+    await moduleRow.getByRole('button', { name: 'Switch off AI' }).click();
+    await expectToast(page, 'The module is off. Its data is kept.');
+    expect((await page.goto('/ai/writing'))?.status()).toBe(404);
+    expect((await page.goto(record))?.status()).toBe(404);
+    expect((await post(page, '/ai/writing?/create', { topic: 'While off' })).status()).toBe(404);
+    await page.goto('/posts');
+    await expect(page.getByTestId('posts-ai-write')).toHaveCount(0);
+    await page.goto(`${E2E.cms}${second}`);
+    await expect(page.getByTestId('post-ai-alts')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expectToastWith(page, 'This is an AI draft that nobody has reviewed yet.');
+    await page.goto('/settings/modules');
+    await moduleRow.getByRole('button', { name: 'Switch on AI' }).click();
+    await expectToast(page, 'The module is on.');
+
+    // Left tidy for later tests: no posts of this test, no record, no fact, no provider.
+    for (const address of [editor, `${E2E.cms}${second}`]) {
+      await page.goto(address);
+      await page.getByRole('button', { name: 'Delete post' }).click();
+      await expectToastWith(page, 'The post was deleted.');
+    }
+    await page.goto('/ai/writing');
+    await expect(records.first()).toContainText('Post deleted');
+    for (const topic of ['Seal types', 'Pump sizing']) {
+      await records
+        .filter({ hasText: topic })
+        .getByRole('button', { name: `Delete “${topic}”` })
+        .click();
+      await expectToast(page, 'Writing record deleted.');
+    }
+    await expect(page.getByTestId('ai-writing-empty')).toBeVisible();
+    await page.goto('/ai/facts');
+    await page
+      .getByTestId('ai-fact')
+      .filter({ hasText: 'Quality system' })
+      .getByRole('button', { name: 'Delete “Quality system”' })
+      .click();
+    await expectToast(page, 'Fact deleted.');
+    await page.goto('/ai');
+    await gateway.getByRole('button', { name: 'Delete Gateway' }).click();
+    await expectToast(page, 'Provider deleted.');
+    await expect(page.getByTestId('ai-providers-empty')).toBeVisible();
+  } finally {
+    ai.server.closeAllConnections();
+    await new Promise((resolve) => ai.server.close(resolve));
+  }
 });

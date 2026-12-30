@@ -43,7 +43,9 @@ import { cleanupCrawlerData } from './modules/insights/crawler-stats.ts';
 import { GA4_SCHEDULE, GA4_SYNC } from './modules/insights/ga4.ts';
 import { cleanupGa4Data, runGa4Sync } from './modules/insights/ga4-sync.ts';
 import { geoEndpoints } from './modules/insights/geo-engines.ts';
+import { checkedTransport } from './modules/ai/adapters.ts';
 import { cleanupAiCalls } from './modules/ai/calls.ts';
+import { runDraftJob } from './modules/ai/writing.ts';
 import { cleanupGeoData, GEO_SCHEDULE, runGeoMonitor } from './modules/insights/geo-run.ts';
 import { GSC_SCHEDULE, GSC_SYNC } from './modules/insights/gsc.ts';
 import { cleanupGscData, runGscSync } from './modules/insights/gsc-sync.ts';
@@ -113,6 +115,8 @@ export interface WorkerOptions {
   googleEndpoint?: string | undefined;
   /** BLUEPAX_GEO_ENDPOINT (development and tests): what is asked instead of the engines. */
   geoEndpoint?: string | undefined;
+  /** BLUEPAX_AI_ENDPOINT (development and tests): what is asked instead of the AI providers. */
+  aiEndpoint?: string | undefined;
   /**
    * BLUEPAX_INSIGHTS_SCHEDULES (tests): false keeps the timed jobs of the dashboards from
    * being started by the clock — the daily content scan, the two Google syncs, the daily
@@ -141,6 +145,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     'gsc-sync',
     'ga4-sync',
     'geo-monitor',
+    'ai-draft',
     'cleanup',
   ];
 
@@ -192,7 +197,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
           db,
           key: options.encryptionKey,
           userAgent: options.userAgent,
-          origin: options.mail.origin,
+          origin: options.mail.origin ?? '',
         },
         job,
       ),
@@ -319,7 +324,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
         endpoints: googleEndpoints(options.googleEndpoint),
         registry,
         storage: options.storage,
-        origin: options.mail.origin,
+        origin: options.mail.origin ?? '',
       });
     }),
   );
@@ -343,7 +348,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
         endpoints: googleEndpoints(options.googleEndpoint),
         registry,
         storage: options.storage,
-        origin: options.mail.origin,
+        origin: options.mail.origin ?? '',
       });
     }),
   );
@@ -387,6 +392,25 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       },
     );
   }
+  // Drafts of AI writing (docs/adr/0076): one call of the model each, never retried. With the
+  // module off the job records that on its writing record and calls nothing.
+  await jobs.work('ai-draft', async (job: { data: { briefId: string; jobId: string } }) => {
+    const outcome = await runDraftJob(
+      {
+        db,
+        services: {
+          encryptionKey: options.encryptionKey,
+          transport: checkedTransport(options.aiEndpoint),
+          ...(options.aiEndpoint && { localPrefix: options.aiEndpoint }),
+        },
+        storage: options.storage,
+        origin: options.mail.origin ?? '',
+        registry,
+      },
+      job.data,
+    );
+    log('info', 'ai draft', { briefId: job.data.briefId, outcome });
+  });
   await jobs.schedule(
     'cleanup',
     CLEANUP_SCHEDULE.cron,

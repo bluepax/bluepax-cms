@@ -12,7 +12,12 @@
 // thought; `gemini` lists its models as `models/<name>`; `strict` refuses `max_tokens` and
 // wants `max_completion_tokens`. A model whose name starts with `missing` does not exist
 // (404); a message that contains `refuse` is declined; one that contains `long` is cut off at
-// the token limit. SIGUSR2 takes the credit of `openai` away and gives it back.
+// the token limit. A message that asks for a draft (it names the `<body>` section of the
+// output format) is answered with a draft in that format, written from the brief's topic; a
+// message that asks for an outline ("Answer with the outline only" / "只输出大纲") with a short
+// outline. A draft whose brief contains `garble` comes back without its sections, and one
+// whose brief contains `hostile` carries a script, an image from elsewhere and a link the
+// brief never gave. SIGUSR2 takes the credit of `openai` away and gives it back.
 import { createServer, type Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
@@ -54,6 +59,75 @@ export interface FakeAi {
 }
 
 type Json = Record<string, unknown>;
+
+/** The topic of a brief as the built-in templates put it into a prompt. */
+const topicOf = (prompt: string) =>
+  /(?:Topic|选题)[:：]\s*(.+)/.exec(prompt)?.[1]?.trim() ?? 'A topic';
+
+/** The first internal link a draft prompt offers: `- title: /path`. */
+const linkOf = (prompt: string) => /^- (.+): (\/\S*)$/m.exec(prompt);
+
+/** What stands in for a model's outline. */
+export function fakeOutline(prompt: string): string {
+  const topic = topicOf(prompt);
+  return [
+    `What ${topic} is`,
+    '- A direct answer',
+    '- Why it matters',
+    'How to choose',
+    '- Three points',
+  ].join('\n');
+}
+
+/** What stands in for a model's draft: every section of the output format. */
+export function fakeDraft(prompt: string): string {
+  const topic = topicOf(prompt);
+  if (prompt.includes('garble')) return `Here is your article about ${topic}. Enjoy!`;
+  const link = linkOf(prompt);
+  const hostile = prompt.includes('hostile')
+    ? [
+        '',
+        '<script>alert(1)</script>',
+        '',
+        '![a chart](https://elsewhere.example/chart.png)',
+        '',
+        'See [this offer](https://elsewhere.example/offer) and <b onclick="x()">this</b>.',
+      ]
+    : [];
+  return [
+    `<title>${topic}: a practical guide</title>`,
+    `<slug>${topic}</slug>`,
+    `<meta_description>What to know about ${topic}, in plain words.</meta_description>`,
+    `<summary>A short guide to ${topic}.</summary>`,
+    '<key_takeaways>',
+    `- ${topic} starts with the question you need answered.`,
+    '- Check the facts against the product data.',
+    '- Keep it short.',
+    '</key_takeaways>',
+    '<image_alts>',
+    `A diagram that explains ${topic}`,
+    'A photo of the product in use',
+    '</image_alts>',
+    '<body>',
+    `**${topic}** comes down to three things.`,
+    '',
+    '## What it is',
+    '',
+    `A paragraph about ${topic} with *emphasis*${link ? ` and a link to [${link[1]}](${link[2]})` : ''}.`,
+    '',
+    '- First point',
+    '- Second point',
+    '',
+    '## How to choose',
+    '',
+    '| Option | Good for |',
+    '| --- | --- |',
+    '| A | Small sites |',
+    '| B | Large sites |',
+    ...hostile,
+    '</body>',
+  ].join('\n');
+}
 
 export function createFakeAi(): FakeAi {
   const state: FakeAi['state'] = {
@@ -139,7 +213,14 @@ export function createFakeAi(): FakeAi {
       const last = String(messages.at(-1)?.content ?? '');
       const declined = last.includes('refuse');
       const cut = last.includes('long');
-      const text = name === 'quiet' ? '' : `Echo: ${last}`;
+      const text =
+        name === 'quiet'
+          ? ''
+          : last.includes('<body>')
+            ? fakeDraft(last)
+            : /Answer with the outline only|只输出大纲/.test(last)
+              ? fakeOutline(last)
+              : `Echo: ${last}`;
       if (anthropic) {
         return send(200, {
           id: 'msg_fake',

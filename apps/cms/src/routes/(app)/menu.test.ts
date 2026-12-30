@@ -50,7 +50,7 @@ describe('default editor role', () => {
       '/inquiries',
       '/seo',
       '/insights',
-      '/ai/facts',
+      '/ai/writing',
     ]);
   });
 

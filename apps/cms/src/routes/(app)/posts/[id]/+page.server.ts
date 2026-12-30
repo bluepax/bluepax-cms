@@ -15,6 +15,7 @@ import {
   getPost,
   getPostTranslation,
   postRevisions,
+  reviewPost,
   rollbackPost,
   savePost,
   unschedulePost,
@@ -35,6 +36,7 @@ import {
   loadOr404,
   postAction,
 } from '#lib/server/posts-actions.ts';
+import { altSuggestionsOf } from '#lib/server/modules/ai/writing.ts';
 import { getDatabase, getJobs } from '#lib/server/runtime.ts';
 import { parseZonedInput } from '#lib/time.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
@@ -62,7 +64,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     ...post.catalogItemIds,
     ...(translation ? richTextCatalogItems(translation.body) : []),
   ];
-  const [views, categories, tags, authors, { site }, revisions, items] = await Promise.all([
+  const [views, categories, tags, authors, { site }, revisions, items, aiAlts] = await Promise.all([
     getMediaViews(db, storage, mediaIds),
     termOptions(db, 'category'),
     termOptions(db, 'tag'),
@@ -70,6 +72,10 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     instanceSettings(db),
     translation ? postRevisions(db, post.id, locale) : [],
     itemIds.length > 0 ? pickItems(db, { locale, ids: [...new Set(itemIds)] }) : [],
+    // What the model suggested for images when it drafted this language (docs/adr/0076).
+    translation?.source === 'ai' && !user.inactiveModules?.has('ai')
+      ? altSuggestionsOf(db, post.id)
+      : [],
   ]);
   return {
     post,
@@ -96,6 +102,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     routes: setup.routes,
     options: { categories, tags, authors },
     items: Object.fromEntries(items.map((item) => [item.id, item])),
+    aiAlts,
     /** Whether catalog items can be picked: the catalog module is on. */
     catalog: !user.inactiveModules?.has('catalog'),
     site: { name: site.name, publisher: site.publisher },
@@ -119,7 +126,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
  * (docs/adr/0021) in the same step.
  */
 const save =
-  (name: string, permissions: string[], status?: StatusAction | 'schedule') =>
+  (name: string, permissions: string[], status?: StatusAction | 'schedule' | 'review') =>
   (event: RequestEvent) =>
     postAction(event, [POSTS_EDIT, ...permissions], name, async (form, actor) => {
       const input: PostInput = postInput(form);
@@ -131,14 +138,26 @@ const save =
         if (!at) throw new PostError('invalid', { fields: ['scheduleAt'] });
         schedule = { at, queue: getJobs() };
       }
-      return savePost(mediaContext(), event.params.id, field(form, 'locale'), input, actor, {
-        version: field(form, 'version'),
-        sharedVersion: field(form, 'sharedVersion'),
-        status: status === 'schedule' ? undefined : status,
-        schedule,
-        // The other published languages the editor confirmed the shared changes for.
-        confirmShared: field(form, 'confirmShared').split(',').filter(Boolean),
-      });
+      const result = await savePost(
+        mediaContext(),
+        event.params.id,
+        field(form, 'locale'),
+        input,
+        actor,
+        {
+          version: field(form, 'version'),
+          sharedVersion: field(form, 'sharedVersion'),
+          status: status === 'schedule' || status === 'review' ? undefined : status,
+          schedule,
+          // The other published languages the editor confirmed the shared changes for.
+          confirmShared: field(form, 'confirmShared').split(',').filter(Boolean),
+        },
+      );
+      // What is confirmed as reviewed is what the form holds: it was saved just now.
+      if (status === 'review') {
+        await reviewPost(getDatabase(), event.params.id, field(form, 'locale'), actor);
+      }
+      return result;
     });
 
 export const actions: Actions = {
@@ -153,6 +172,9 @@ export const actions: Actions = {
     postAction(event, [POSTS_EDIT, POSTS_PUBLISH], 'unschedule', (form, actor) =>
       unschedulePost(getDatabase(), getJobs(), event.params.id, field(form, 'locale'), actor),
     ),
+  // Confirms the review of an AI draft: only then can it be published (docs/adr/0076). The
+  // form's edits are saved with it, so nothing typed is lost.
+  review: save('review', [POSTS_PUBLISH], 'review'),
   // The live versions stay; the working copies go (docs/adr/0020).
   discard: (event) =>
     postAction(event, [POSTS_EDIT], 'discard', (form, actor) =>

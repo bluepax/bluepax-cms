@@ -5,10 +5,10 @@ import { AI_MANAGE, AI_USE } from '#lib/server/modules/ai/settings.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
 import type { LayoutServerLoad } from './$types';
 
-// The ai module's pages (chapter 14, "AI 供应商", "品牌事实库", "提示词模板"; docs/adr/0074,
-// 0075), only while the module is on (404 otherwise): the providers, the usage and the prompt
-// templates for admins (`ai.manage`), the brand fact library for whoever may use AI
-// (`ai.use`). The layout lets in who holds either and tells the tabs which; pages and actions
+// The ai module's pages (chapter 14, "AI 供应商", "写作", "品牌事实库", "提示词模板";
+// docs/adr/0074–0076), only while the module is on (404 otherwise): the providers, the usage
+// and the prompt templates for admins (`ai.manage`), writing and the brand fact library for
+// whoever may use AI (`ai.use`). The layout lets in who holds either and tells the tabs which; pages and actions
 // check their own permission again, since actions skip layout loads.
 export const load: LayoutServerLoad = ({ locals }) => {
   const user = requireUser(locals);

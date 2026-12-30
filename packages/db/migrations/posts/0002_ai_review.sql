@@ -1,0 +1,3 @@
+ALTER TABLE "posts_translations" ADD COLUMN "ai_reviewed_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "posts_translations" ADD COLUMN "ai_reviewed_by" uuid;--> statement-breakpoint
+ALTER TABLE "posts_translations" ADD CONSTRAINT "posts_translations_ai_reviewed_by_users_id_fk" FOREIGN KEY ("ai_reviewed_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;

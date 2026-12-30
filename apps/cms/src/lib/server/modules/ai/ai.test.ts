@@ -572,8 +572,8 @@ describe('ai manifest', () => {
       ],
       // Two entries under one label: the menu keeps the first a user may open.
       menu: [
+        { label: 'nav_ai', href: '/ai/writing', permission: AI_USE },
         { label: 'nav_ai', href: '/ai', permission: AI_MANAGE },
-        { label: 'nav_ai', href: '/ai/facts', permission: AI_USE },
       ],
     });
     expect(registry.editorPermissions(['ai'])).toEqual([AI_USE]);

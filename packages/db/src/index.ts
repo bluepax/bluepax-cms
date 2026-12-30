@@ -29,6 +29,8 @@ export {
   AI_PROVIDER_KINDS,
   AI_PURPOSES,
   type AiCallStatus,
+  type AiBriefGrounding,
+  type AiBriefOrigin,
   type AiModel,
   type AiProviderKind,
   type AiProviderSource,

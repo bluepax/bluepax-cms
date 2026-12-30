@@ -37,6 +37,7 @@
     keyTakeaways: string[];
     status: Status;
     source: string;
+    aiReview: { at: Date; by: string | null } | null;
     publishedAt: Date | null;
     pendingPublishedAt: Date | null;
     modifiedAt: Date | null;
@@ -68,6 +69,7 @@
     primary,
     options,
     items: initialItems,
+    aiAlts,
     catalog,
     reserved,
     frontendBaseUrl,
@@ -88,6 +90,8 @@
     options: { categories: Options; tags: Options; authors: Options };
     /** Catalog items the post relates to or shows as cards, by ID. */
     items: Record<string, PickedItem>;
+    /** Image suggestions of the AI draft this language came from; none otherwise. */
+    aiAlts: string[];
     /** Whether the catalog module is on: related items and cards can be picked. */
     catalog: boolean;
     reserved: string[];
@@ -149,6 +153,9 @@
 
   const invalid = $derived(failedIn(form));
   const status = $derived(translation.status);
+  // AI text waits for its review: until someone who may publish confirms it, the server
+  // refuses to publish or schedule it (docs/adr/0076).
+  const aiDraft = $derived(translation.source === 'ai' && translation.aiReview === null);
   // Unpublished changes this editor shows: the language's working copy and the shared one,
   // in review only when both are (status.ts copyState).
   const parts = $derived(
@@ -267,10 +274,10 @@
       <span class={statusClass(status)}>
         {statusText(status)}
       </span>
-      {#if translation.source === 'ai'}
-        <span class="bg-secondary rounded-sm px-1.5 py-0.5 text-xs">
-          {m.posts_source_ai()}
-        </span>
+      {#if aiDraft}
+        <span class="status tone-warning">{m.posts_source_ai()}</span>
+      {:else if translation.source === 'ai'}
+        <span class="status tone-info">{m.posts_ai_reviewed_badge()}</span>
       {/if}
       {#if copy}
         <span class="status tone-warning">
@@ -399,6 +406,35 @@
     {:else if status === 'published'}
       <p class="text-muted-foreground -mt-4 text-xs">{m.posts_live_hint()}</p>
     {/if}
+    {#if aiDraft}
+      <div
+        class="border-warning/40 bg-warning/10 flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm"
+        role="status"
+      >
+        <p class="min-w-0 flex-1">
+          {can.publish ? m.posts_ai_draft_notice() : m.posts_ai_draft_notice_wait()}
+        </p>
+        {#if can.publish}
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            formaction={act('review')}
+            data-confirm={m.posts_ai_review_confirm()}
+            disabled={submitting}
+          >
+            {m.posts_ai_review()}
+          </Button>
+        {/if}
+      </div>
+    {:else if translation.aiReview}
+      <p class="text-muted-foreground -mt-4 text-xs">
+        {m.posts_ai_reviewed_by({
+          name: translation.aiReview.by ?? '—',
+          time: formatDate(translation.aiReview.at),
+        })}
+      </p>
+    {/if}
     {#if translation.schedule}
       <ScheduleNotice
         schedule={translation.schedule}
@@ -450,6 +486,18 @@
       }}
       onmedia={(item) => (media[item.id] = item)}
     />
+
+    {#if aiAlts.length > 0}
+      <details class="-mt-3 rounded-md border p-3 text-sm" data-testid="post-ai-alts">
+        <summary class="cursor-pointer font-medium">{m.posts_ai_alts_title()}</summary>
+        <p class="text-muted-foreground mt-2 text-xs">{m.posts_ai_alts_hint()}</p>
+        <ul class="mt-2 list-disc ps-5" {dir} lang={locale}>
+          {#each aiAlts as suggestion (suggestion)}
+            <li>{suggestion}</li>
+          {/each}
+        </ul>
+      </details>
+    {/if}
 
     <label class="grid gap-1 text-sm">
       <span class="font-medium">{m.posts_takeaways()}</span>

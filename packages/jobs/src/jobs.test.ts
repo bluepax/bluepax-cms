@@ -115,6 +115,7 @@ describe.skipIf(!baseUrl)('Jobs (pg-boss)', { timeout: 30_000 }, () => {
     }
     const health = await web.queueHealth(now, new Date(now.getTime() - 24 * 3600_000));
     expect(health).toEqual([
+      { name: 'ai-draft', due: 0, oldestDueAt: null, failed: 0 },
       { name: 'backup', due: 0, oldestDueAt: null, failed: 0 },
       {
         name: 'cleanup',

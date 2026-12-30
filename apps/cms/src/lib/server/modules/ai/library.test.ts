@@ -925,7 +925,8 @@ describe.skipIf(!baseUrl)('ai library (PostgreSQL)', () => {
       expect((await readStoredFacts(fresh)).entries.every((entry) => entry.id.length === 36)).toBe(
         true,
       );
-    });
+      // Two instances are built here: more than the default five seconds under a full run.
+    }, 30_000);
 
     it('is not touched by other changes of the configuration', async () => {
       const { db, actor } = await instance('ailib_export_keep');

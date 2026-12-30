@@ -68,12 +68,20 @@ export interface JobData {
    * for (`runId`), or — the daily job, which names none — a look whether one is due.
    */
   'geo-monitor': { runId?: string };
+  /**
+   * The draft of a writing record of AI writing (docs/adr/0076). `jobId` names the generation:
+   * the record carries the same one while this job is the one to write it.
+   */
+  'ai-draft': { briefId: string; jobId: string };
 }
 
 export type QueueName = keyof JobData;
 
 /** How long one run of citation monitoring may take: 50 questions, one after another per engine. */
 export const GEO_MONITOR_TIMEOUT_SECONDS = 2 * 60 * 60;
+
+/** How long the job of an AI draft may take: one call of at most ten minutes, and its setup. */
+export const AI_DRAFT_TIMEOUT_SECONDS = 15 * 60;
 
 /** How long one backup may run before pg-boss stops it (its `job.signal` aborts) and retries. */
 export const BACKUP_TIMEOUT_SECONDS = 4 * 60 * 60;
@@ -319,6 +327,15 @@ export const QUEUES = {
     // Never retried: a second try would ask, and pay for, the same questions again.
     retryLimit: 0,
     expireInSeconds: GEO_MONITOR_TIMEOUT_SECONDS,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  'ai-draft': {
+    name: 'ai-draft',
+    policy: 'standard',
+    // Never retried: a second try would call the model, and pay, again. A failure is
+    // recorded on the writing record and a person asks again.
+    retryLimit: 0,
+    expireInSeconds: AI_DRAFT_TIMEOUT_SECONDS,
     deleteAfterSeconds: 7 * 24 * 60 * 60,
   },
   cleanup: {

@@ -8,6 +8,13 @@
       "when": 1798619380566,
       "tag": "0000_providers",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798631783674,
+      "tag": "0001_briefs",
+      "breakpoints": true
     }
   ]
 }

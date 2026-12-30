@@ -488,6 +488,9 @@ describe.skipIf(!baseUrl)('management api: content and inquiries', { timeout: 60
       expect(post.shared).toMatchObject({ cover: null, categoryIds: [] });
       expect(post.translations[0]).toMatchObject({
         status: 'published',
+        // Written by hand: nothing to review (docs/adr/0076).
+        source: 'manual',
+        aiReviewedAt: null,
         content: { title: 'Hello' },
         workingCopy: { content: { title: 'Hello again' } },
       });
