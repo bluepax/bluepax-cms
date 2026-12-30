@@ -623,6 +623,12 @@ describe.skipIf(!baseUrl)('ai writing', { timeout: 120_000 }, () => {
       expect(body).toMatch(/"type":"link","attrs":\{"href":"\/[^"]*our-pumps"\}/);
       expect(body).toContain('"type":"table"');
       expect(await altSuggestionsOf(db, done.postId!)).toHaveLength(2);
+      // The audit log says what was done, and nothing of the outline, the facts or the answer.
+      const log = JSON.stringify(await listAudit(db, { limit: 500 }));
+      expect(log).toContain('ai.draft_request');
+      for (const text of ['A direct answer', 'comes down to three things', 'Flow: 50 l/min']) {
+        expect(log, text).not.toContain(text);
+      }
       // One language only, and it cannot go live before its review.
       expect(
         await db
