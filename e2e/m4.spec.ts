@@ -303,11 +303,12 @@ test('switching tracking off removes it everywhere, and switching it on brings i
   const row = (id: string) => page.locator(`li[data-module="${id}"]`);
   await expect(page.locator('li[data-module]')).toHaveCount(6);
   await expect(row('tracking').getByText('On', { exact: true })).toBeVisible();
-  // Modules this version has no code for are listed and cannot be switched.
-  await expect(row('ai').getByText('Not available yet')).toBeVisible();
-  await expect(row('ai').getByRole('button')).toHaveCount(0);
+  // Since 1.3 every listed module has code (docs/adr/0074); what is no optional module cannot
+  // be switched.
+  await expect(page.getByText('Not available yet')).toHaveCount(0);
+  await expect(row('ai').getByRole('button', { name: 'Switch off AI' })).toBeVisible();
   const refused = await post(page, '/settings/modules?/switch', {
-    id: 'ai',
+    id: 'shop',
     enabled: 'true',
   });
   expect(refused.status()).toBe(400);
