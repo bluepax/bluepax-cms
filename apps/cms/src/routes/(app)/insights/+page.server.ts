@@ -20,6 +20,7 @@ import {
   INSIGHTS_VIEW,
   insightsRange,
 } from '#lib/server/modules/insights/settings.ts';
+import { topicHandover } from '#lib/server/modules/ai/writing.ts';
 import { POSTS_EDIT } from '#lib/server/modules/posts/manifest.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
 import { getDatabase } from '#lib/server/runtime.ts';
@@ -71,6 +72,8 @@ export const load: PageServerLoad = async ({ locals, url, depends }) => {
     postsEditable: active.has('posts') && can(user, POSTS_EDIT),
     search,
     opportunities: opportunity,
+    // "Turn into a topic", for those who may use AI while that module is on (docs/adr/0079).
+    topics: (await topicHandover(db, user))?.opportunity ?? null,
     indexing,
     defaultCountry: settings.insights.defaultCountry,
     // Where the data source is set up, for those who may.

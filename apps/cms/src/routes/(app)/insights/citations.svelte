@@ -6,13 +6,23 @@
   import { plainNumber } from '#lib/charts.ts';
   import LineChart from '#lib/components/charts/line-chart.svelte';
   import { Badge } from '#lib/components/ui/badge/index.js';
-  import { formatUsd, GEO_ENGINE_INFO, type GeoEngineKey } from '#lib/insights.ts';
+  import { formatUsd, GEO_ENGINE_INFO, isUnmentioned, type GeoEngineKey } from '#lib/insights.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { getLocale } from '#lib/paraglide/runtime.js';
   import type { CitationReport, LatestResult } from '#lib/server/modules/insights/geo-report.ts';
   import { formatDate } from '#lib/ui.ts';
+  import TopicLink from './topic-link.svelte';
 
-  let { report, settings }: { report: CitationReport; settings: string | null } = $props();
+  let {
+    report,
+    settings,
+    topics = null,
+  }: {
+    report: CitationReport;
+    settings: string | null;
+    /** Writing records by question, for those who may turn one into a topic; null otherwise. */
+    topics?: Record<string, string> | null;
+  } = $props();
 
   const locale = $derived(getLocale() === 'zh' ? 'zh-CN' : 'en');
   const number = (value: number) => plainNumber(value, locale);
@@ -217,6 +227,11 @@
               {#each shownEngines as engine (engine)}
                 <th scope="col" class={th}>{name(engine)}</th>
               {/each}
+              {#if topics}
+                <th scope="col" class="py-1.5 text-xs font-medium whitespace-nowrap">
+                  {m.insights_topic_column()}
+                </th>
+              {/if}
             </tr>
           </thead>
           <tbody>
@@ -253,6 +268,13 @@
                     {/if}
                   </td>
                 {/each}
+                {#if topics}
+                  <td class="py-1.5 whitespace-nowrap">
+                    {#if isUnmentioned(prompt.latest)}
+                      <TopicLink from="question" text={prompt.text} {topics} />
+                    {/if}
+                  </td>
+                {/if}
               </tr>
             {/each}
           </tbody>

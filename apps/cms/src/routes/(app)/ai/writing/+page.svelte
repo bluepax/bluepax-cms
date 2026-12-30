@@ -79,8 +79,12 @@
             />
             <p class="text-muted-foreground text-xs">
               {m.ai_writing_topic_hint({ max: String(data.limits.topicLength) })}
-              {#if fromText(data.start.from)}
-                <span data-testid="ai-writing-from">{fromText(data.start.from)}</span>
+              {#if fromText(data.start.from) && data.start.topic}
+                <span data-testid="ai-writing-from">
+                  {fromText(data.start.from)}{data.start.from === 'opportunity'
+                    ? m.ai_writing_from_keywords({ text: data.start.topic })
+                    : ''}
+                </span>
               {/if}
             </p>
           </div>

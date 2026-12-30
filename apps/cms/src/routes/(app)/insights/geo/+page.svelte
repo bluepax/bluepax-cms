@@ -38,7 +38,7 @@
     {:else if panel.key === 'citations'}
       <div class="xl:col-span-2">
         <Panel {panel}>
-          <Citations report={data.citations} settings={data.sourceSettings} />
+          <Citations report={data.citations} settings={data.sourceSettings} topics={data.topics} />
         </Panel>
       </div>
     {:else}

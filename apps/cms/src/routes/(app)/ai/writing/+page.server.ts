@@ -1,5 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { AI_BRIEF_LIMITS, AI_BRIEF_ORIGINS } from '#lib/ai.ts';
+import { AI_BRIEF_LIMITS, AI_BRIEF_ORIGINS, handedTopic } from '#lib/ai.ts';
 import { field, requirePermission } from '#lib/server/guard.ts';
 import { clientIp } from '#lib/server/http.ts';
 import { instanceSettings } from '#lib/server/instance.ts';
@@ -19,7 +19,9 @@ import type { Actions, PageServerLoad } from './$types';
 // AI writing (chapter 14, "写作"; docs/adr/0076): the writing records everyone who may use AI
 // shares, and the form a new one starts from, while the module is on (404 otherwise). A topic
 // handed over by a dashboard arrives in the address — `?topic=…&from=opportunity|question` —
-// and only fills the form in: nothing is created before somebody asks.
+// and only fills the form in: nothing is created before somebody asks. What the address says is
+// anybody's text (docs/adr/0079): cut to a topic's length, and a source that is not one of the two
+// counts as typed in.
 export const load: PageServerLoad = async ({ locals, url }) => {
   const user = requirePermission(locals, AI_USE);
   const db = getDatabase();
@@ -35,7 +37,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     primary: settings.languages.primary,
     limits: { briefs: AI_BRIEF_LIMITS.briefs, topicLength: AI_BRIEF_LIMITS.topicLength },
     start: {
-      topic: (url.searchParams.get('topic') ?? '').slice(0, AI_BRIEF_LIMITS.topicLength),
+      topic: handedTopic(url.searchParams.get('topic') ?? ''),
       from,
     },
     // Without a model for writing nothing can be generated; admins are shown where to set it.

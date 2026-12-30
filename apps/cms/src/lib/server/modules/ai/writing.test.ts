@@ -67,6 +67,7 @@ import {
   requestDraft,
   runDraftJob,
   saveBrief,
+  topicHandover,
   type BriefInput,
   type DraftJobContext,
 } from './writing.ts';
@@ -421,6 +422,70 @@ describe.skipIf(!baseUrl)('ai writing', { timeout: 120_000 }, () => {
       expect((await getBrief(db, question)).origin.kind).toBe('question');
       const unknown = await createBrief(db, { topic: 'T', origin: { kind: 'elsewhere' } }, editor);
       expect((await getBrief(db, unknown)).origin).toEqual({ kind: 'manual' });
+      // Only an opportunity keyword is also what the post should rank for (docs/adr/0079).
+      expect((await getBrief(db, id)).keywords).toBe('pump sizing');
+      expect((await getBrief(db, question)).keywords).toBe('');
+      expect((await getBrief(db, unknown)).keywords).toBe('');
+      // What is noted is cleaned like a topic: one line, no control characters, 300 at most.
+      const odd = await createBrief(
+        db,
+        { topic: 'T', origin: { kind: 'opportunity', text: ` a\u0000b\n${'x'.repeat(400)}` } },
+        editor,
+      );
+      const noted = (await getBrief(db, odd)).origin.text!;
+      expect(noted.startsWith('a b x')).toBe(true);
+      expect(noted).toHaveLength(AI_BRIEF_LIMITS.topicLength);
+    });
+
+    it('tells the dashboards which keywords and questions already have a record', async () => {
+      const user = (permissions: string[], inactive: string[] = []) => ({
+        role: { id: 'r', key: 'custom', name: 'Custom' },
+        permissions: new Set(permissions),
+        inactiveModules: new Set(inactive),
+      });
+      await db.delete(schema.aiBriefs);
+      // Nothing for who may not use AI, or while the module is off: not even an empty list.
+      expect(await topicHandover(db, user(['insights.view']))).toBeNull();
+      expect(await topicHandover(db, user(['ai.use'], ['ai']))).toBeNull();
+      expect(await topicHandover(db, user(['ai.use']))).toEqual({ opportunity: {}, question: {} });
+
+      const first = await createBrief(
+        db,
+        { topic: 'Sizing a pump', origin: { kind: 'opportunity', text: 'Pump Sizing' } },
+        editor,
+      );
+      await createBrief(db, { topic: 'pump sizing' }, editor);
+      const asked = await createBrief(
+        db,
+        { topic: 'Best pumps', origin: { kind: 'question', text: 'Which pump is best?' } },
+        editor,
+      );
+      let found = (await topicHandover(db, user(['ai.use'])))!;
+      // By the words handed over, in any case; a topic typed in by hand is not a match, and
+      // the same words from the other dashboard are not either.
+      expect(found.opportunity).toEqual({ 'pump sizing': first });
+      expect(found.question).toEqual({ 'which pump is best?': asked });
+
+      // The latest record wins; turning the same keyword again is allowed.
+      const second = await createBrief(
+        db,
+        { topic: 'Another angle', origin: { kind: 'opportunity', text: 'pump sizing' } },
+        editor,
+      );
+      found = (await topicHandover(db, user(['ai.use'])))!;
+      expect(found.opportunity['pump sizing']).toBe(second);
+      // Deleted records no longer count.
+      await deleteBrief(db, second, editor);
+      await deleteBrief(db, asked, editor);
+      found = (await topicHandover(db, user(['ai.use'])))!;
+      expect(found).toEqual({ opportunity: { 'pump sizing': first }, question: {} });
+      // A keyword named like a property of every object is a keyword like any other.
+      const named = await createBrief(
+        db,
+        { topic: 'T', origin: { kind: 'opportunity', text: 'constructor' } },
+        editor,
+      );
+      expect((await topicHandover(db, user(['ai.use'])))!.opportunity.constructor).toBe(named);
     });
 
     it('saves a brief within its limits', async () => {

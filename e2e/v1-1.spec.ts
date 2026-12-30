@@ -1329,7 +1329,7 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     await expect(panel.getByTestId('geo-cost')).toContainText('US$0.06 of US$5.00');
     await expect(panel.getByTestId('geo-standing')).toContainText('Every two weeks');
     // A question's page keeps the answers and their links.
-    await first.getByRole('link').click();
+    await first.locator('td').first().getByRole('link').click();
     const openai = page.locator('section[data-engine="openai"]');
     await expect(openai.getByTestId('answer').first()).toHaveText(`${BRAND} is a good choice. [1]`);
     await expect(openai.getByTestId('links').first().getByRole('link')).toHaveAttribute(

@@ -26,6 +26,8 @@ import {
   type AiBriefStatus,
   type AiDraftError,
   type AiError,
+  handedTopic,
+  topicKey,
 } from '#lib/ai.ts';
 import { audit } from '../../audit.ts';
 import { publishedItemsById } from '../../delivery/catalog.ts';
@@ -274,7 +276,7 @@ export interface NewBrief {
 function checkedOrigin(origin: NewBrief['origin']): AiBriefOrigin {
   const kind = AI_BRIEF_ORIGINS.find((k) => k === origin?.kind) ?? 'manual';
   if (kind === 'manual') return { kind };
-  const text = clean(origin?.text ?? '').slice(0, AI_BRIEF_LIMITS.topicLength);
+  const text = handedTopic(origin?.text ?? '');
   return text ? { kind, text } : { kind };
 }
 
@@ -296,7 +298,15 @@ export async function createBrief(db: Database, input: NewBrief, actor: Actor): 
     await requireRoom(tx);
     const [created] = await tx
       .insert(b)
-      .values({ topic, locale, origin, createdBy: actor.id, updatedBy: actor.id })
+      .values({
+        topic,
+        locale,
+        origin,
+        // An opportunity keyword is what the post should rank for (docs/adr/0079).
+        keywords: origin.kind === 'opportunity' ? (origin.text ?? '') : '',
+        createdBy: actor.id,
+        updatedBy: actor.id,
+      })
       .returning({ id: b.id });
     await audit(tx, {
       action: 'ai.brief_create',
@@ -856,4 +866,37 @@ export async function runDraftJob(
     if (error instanceof PostError) return fail('invalid_content');
     throw error;
   }
+}
+
+/** What a dashboard needs to offer "turn into a topic": the records that came from it. */
+export interface TopicHandover {
+  /** Writing records by the text handed over (see `topicKey`): the latest one's id. */
+  opportunity: Record<string, string>;
+  question: Record<string, string>;
+}
+
+/**
+ * The handed-over topics that already have a writing record (chapter 14, "看板联动";
+ * docs/adr/0079), for the dashboards to mark. Null for whoever may not use AI or while the
+ * module is off: the dashboards then look as they did before the module existed.
+ */
+export async function topicHandover(
+  db: Executor,
+  user: Parameters<typeof can>[0],
+): Promise<TopicHandover | null> {
+  if (!can(user, AI_USE)) return null;
+  const rows = await db
+    .select({ id: b.id, origin: b.origin })
+    .from(b)
+    .where(sql`${b.origin}->>'kind' in ('opportunity', 'question')`)
+    .orderBy(desc(b.createdAt), desc(b.id))
+    .limit(AI_BRIEF_LIMITS.briefs);
+  const found: TopicHandover = { opportunity: {}, question: {} };
+  for (const { id, origin } of rows) {
+    if (origin.kind === 'manual' || !origin.text) continue;
+    const key = topicKey(origin.text);
+    // Own properties only: a keyword may be called `constructor`.
+    if (key && !Object.hasOwn(found[origin.kind], key)) found[origin.kind][key] = id;
+  }
+  return found;
 }

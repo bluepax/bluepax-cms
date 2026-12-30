@@ -7,8 +7,18 @@
   import { getLocale } from '#lib/paraglide/runtime.js';
   import type { Opportunities } from '#lib/server/modules/insights/gsc-report.ts';
   import GscNote from './gsc-note.svelte';
+  import TopicLink from './topic-link.svelte';
 
-  let { report, settings }: { report: Opportunities; settings: string | null } = $props();
+  let {
+    report,
+    settings,
+    topics = null,
+  }: {
+    report: Opportunities;
+    settings: string | null;
+    /** Writing records by keyword, for those who may turn one into a topic; null otherwise. */
+    topics?: Record<string, string> | null;
+  } = $props();
 
   const locale = $derived(getLocale() === 'zh' ? 'zh-CN' : 'en');
   const number = (value: number) => plainNumber(value, locale);
@@ -66,6 +76,11 @@
             >
               {m.insights_gsc_top_page()}
             </th>
+            {#if topics}
+              <th scope="col" class="py-1.5 pl-3 text-xs font-medium whitespace-nowrap">
+                {m.insights_topic_column()}
+              </th>
+            {/if}
           </tr>
         </thead>
         <tbody>
@@ -82,6 +97,11 @@
               >
                 {row.page ? path(row.page) : '–'}
               </td>
+              {#if topics}
+                <td class="py-1.5 pl-3 whitespace-nowrap">
+                  <TopicLink from="opportunity" text={row.query} {topics} />
+                </td>
+              {/if}
             </tr>
           {/each}
         </tbody>
