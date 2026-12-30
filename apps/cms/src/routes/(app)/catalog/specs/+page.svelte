@@ -28,6 +28,13 @@
   <title>{m.catalog_specs_title()} · {m.app_name()}</title>
 </svelte:head>
 
+<div class="mb-4 flex flex-wrap items-center justify-between gap-4">
+  <h1 class="page-title">{m.catalog_specs_title()}</h1>
+  <a href="/catalog/specs/new" class={buttonVariants({ size: 'sm' })}>
+    <PlusIcon class="size-4" />
+    {m.catalog_specs_new()}
+  </a>
+</div>
 <CatalogNav
   current="/catalog/specs"
   items={data.catalogNav.items}
@@ -35,16 +42,7 @@
   manage={data.catalogNav.manage}
 />
 
-<div class="mb-6 flex max-w-5xl flex-wrap items-start justify-between gap-4">
-  <div class="grid gap-1.5">
-    <h1 class="text-xl font-semibold">{m.catalog_specs_title()}</h1>
-    <p class="text-muted-foreground text-sm">{m.catalog_specs_hint()}</p>
-  </div>
-  <a href="/catalog/specs/new" class={buttonVariants({ size: 'sm' })}>
-    <PlusIcon class="size-4" />
-    {m.catalog_specs_new()}
-  </a>
-</div>
+<p class="mb-4 text-muted-foreground text-sm">{m.catalog_specs_hint()}</p>
 
 <div class="max-w-5xl">
   {#if data.specs.length === 0}

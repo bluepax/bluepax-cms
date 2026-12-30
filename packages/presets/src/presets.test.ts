@@ -227,6 +227,8 @@ describe('instance config', () => {
     expect(routes({ post: ' /{locale}/news/{slug} ' })).toEqual({
       ...DEFAULT_ROUTE_TEMPLATES,
       post: '/{locale}/news/{slug}',
+      // Follows the posts while the file has no template of its own.
+      postList: '/{locale}/news',
     });
     expect(() => routes({ post: '/{locale}/{slug}' })).toThrow(
       /frontend\.routes\.page: can produce the same address as the post template/,

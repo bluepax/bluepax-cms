@@ -76,86 +76,83 @@
             value={site.brandTerms.join('\n')}></textarea>
           {@render hint(m.settings_brand_terms_hint())}
         </div>
-      </Card.Content>
-    </Card.Root>
-
-    <Card.Root class="mt-6">
-      <Card.Header>
-        <Card.Title>{m.settings_publisher()}</Card.Title>
-        <Card.Description>{m.settings_publisher_hint()}</Card.Description>
-      </Card.Header>
-      <Card.Content class="grid gap-4">
-        <div class="grid items-start gap-4 sm:grid-cols-2">
+        <section class="mt-2 grid gap-4 border-t pt-6">
+          <div class="grid gap-1">
+            <h3 class="font-medium">{m.settings_publisher()}</h3>
+            <p class="text-muted-foreground text-sm">{m.settings_publisher_hint()}</p>
+          </div>
+          <div class="grid items-start gap-4 sm:grid-cols-2">
+            <div class="grid gap-2">
+              <Label for="publisher-type">{m.settings_publisher_type()}</Label>
+              <select
+                id="publisher-type"
+                name="publisher.type"
+                class={selectClass}
+                bind:value={publisherType}
+              >
+                <option value="organization">{m.settings_publisher_organization()}</option>
+                <option value="person">{m.settings_publisher_person()}</option>
+              </select>
+            </div>
+            <div class="grid gap-2">
+              <Label for="publisher-name">{m.settings_publisher_name()}</Label>
+              <Input
+                id="publisher-name"
+                name="publisher.name"
+                value={site.publisher.name}
+                placeholder={site.name}
+                aria-invalid={bad('publisher.name')}
+              />
+              {@render hint(m.settings_publisher_name_hint())}
+            </div>
+          </div>
           <div class="grid gap-2">
-            <Label for="publisher-type">{m.settings_publisher_type()}</Label>
+            <Label for="publisher-author">{m.settings_publisher_author()}</Label>
             <select
-              id="publisher-type"
-              name="publisher.type"
+              id="publisher-author"
+              name="publisher.authorId"
               class={selectClass}
-              bind:value={publisherType}
+              value={data.publisherAuthor ?? ''}
+              aria-invalid={bad('publisher.authorId')}
             >
-              <option value="organization">{m.settings_publisher_organization()}</option>
-              <option value="person">{m.settings_publisher_person()}</option>
+              <option value="">{m.settings_publisher_author_none()}</option>
+              {#each data.authors as author (author.id)}
+                <option value={author.id}>
+                  {author.names[data.primaryLanguage] ?? Object.values(author.names)[0] ?? '—'}
+                </option>
+              {/each}
             </select>
+            {@render hint(m.settings_publisher_author_hint())}
           </div>
+          <MediaPicker
+            id="publisher-image"
+            name="publisher.image"
+            label={publisherType === 'person'
+              ? m.settings_publisher_avatar()
+              : m.settings_publisher_logo()}
+            hint={publisherType === 'person'
+              ? m.settings_publisher_avatar_hint()
+              : m.settings_publisher_logo_hint()}
+            kind="image"
+            value={data.publisherImage}
+            invalid={bad('image')}
+            error={bad('image') && reason ? mediaErrorText(reason) : null}
+          />
           <div class="grid gap-2">
-            <Label for="publisher-name">{m.settings_publisher_name()}</Label>
-            <Input
-              id="publisher-name"
-              name="publisher.name"
-              value={site.publisher.name}
-              placeholder={site.name}
-              aria-invalid={bad('publisher.name')}
-            />
-            {@render hint(m.settings_publisher_name_hint())}
+            <Label for="publisher-sameAs">{m.settings_publisher_same_as()}</Label>
+            <textarea
+              id="publisher-sameAs"
+              name="publisher.sameAs"
+              class={textareaClass}
+              placeholder="https://"
+              aria-invalid={bad('publisher.sameAs')}
+              value={site.publisher.sameAs.join('\n')}></textarea>
+            {@render hint(m.settings_lines_url_hint())}
+            {#if bad('publisher.sameAs')}
+              <p class="text-destructive text-sm">{m.settings_field_url()}</p>
+            {/if}
           </div>
-        </div>
-        <div class="grid gap-2">
-          <Label for="publisher-author">{m.settings_publisher_author()}</Label>
-          <select
-            id="publisher-author"
-            name="publisher.authorId"
-            class={selectClass}
-            value={data.publisherAuthor ?? ''}
-            aria-invalid={bad('publisher.authorId')}
-          >
-            <option value="">{m.settings_publisher_author_none()}</option>
-            {#each data.authors as author (author.id)}
-              <option value={author.id}>
-                {author.names[data.primaryLanguage] ?? Object.values(author.names)[0] ?? '—'}
-              </option>
-            {/each}
-          </select>
-          {@render hint(m.settings_publisher_author_hint())}
-        </div>
-        <MediaPicker
-          id="publisher-image"
-          name="publisher.image"
-          label={publisherType === 'person'
-            ? m.settings_publisher_avatar()
-            : m.settings_publisher_logo()}
-          hint={publisherType === 'person'
-            ? m.settings_publisher_avatar_hint()
-            : m.settings_publisher_logo_hint()}
-          kind="image"
-          value={data.publisherImage}
-          invalid={bad('image')}
-          error={bad('image') && reason ? mediaErrorText(reason) : null}
-        />
-        <div class="grid gap-2">
-          <Label for="publisher-sameAs">{m.settings_publisher_same_as()}</Label>
-          <textarea
-            id="publisher-sameAs"
-            name="publisher.sameAs"
-            class={textareaClass}
-            placeholder="https://"
-            aria-invalid={bad('publisher.sameAs')}
-            value={site.publisher.sameAs.join('\n')}></textarea>
-          {@render hint(m.settings_lines_url_hint())}
-          {#if bad('publisher.sameAs')}
-            <p class="text-destructive text-sm">{m.settings_field_url()}</p>
-          {/if}
-        </div>
+        </section>
         <div><Button type="submit">{m.save()}</Button></div>
       </Card.Content>
     </Card.Root>

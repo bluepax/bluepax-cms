@@ -21,7 +21,7 @@
     ].filter(Boolean);
     return parts.length > 0 ? `${page.url.pathname}?${parts.join('&')}` : page.url.pathname;
   };
-  const th = 'py-2 pr-3 font-normal whitespace-nowrap';
+  const th = 'py-2 pr-3 text-xs font-medium whitespace-nowrap';
 </script>
 
 <svelte:head>
@@ -66,7 +66,7 @@
         {m.insights_visits_empty()}
       </p>
     {:else}
-      <div class="overflow-x-auto">
+      <div class="relative overflow-x-auto">
         <table class="w-full min-w-[52rem] text-left text-sm" data-testid="visits">
           <thead>
             <tr class="text-muted-foreground border-b">
@@ -75,7 +75,7 @@
               <th scope="col" class="{th} w-full">{m.insights_health_address()}</th>
               <th scope="col" class="{th} text-right">{m.insights_crawlers_status()}</th>
               <th scope="col" class={th}>{m.insights_visits_ip()}</th>
-              <th scope="col" class="py-2 font-normal whitespace-nowrap">
+              <th scope="col" class="py-2 text-xs font-medium whitespace-nowrap">
                 {m.insights_visits_result()}
               </th>
             </tr>
@@ -104,7 +104,7 @@
                   {visit.ip ?? '—'}
                 </td>
                 <td class="min-w-48 py-2 text-xs" data-reason={visit.reason}>
-                  <Badge variant={visit.verified ? 'default' : 'secondary'}>
+                  <Badge variant={visit.verified ? 'success' : 'neutral'}>
                     {visit.verified
                       ? m.insights_crawlers_verified()
                       : m.insights_crawlers_unverified()}

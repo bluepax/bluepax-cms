@@ -26,7 +26,7 @@
       .filter((row) => row.key !== 'other' || row.hits > 0),
   );
   const share = (hits: number) => (total > 0 ? `${Math.round((hits / total) * 100)}%` : '0%');
-  const th = 'py-1.5 pr-3 font-normal whitespace-nowrap';
+  const th = 'py-1.5 pr-3 text-xs font-medium whitespace-nowrap';
 </script>
 
 <div class="grid grid-cols-1 gap-6" data-crawler-report>
@@ -39,10 +39,10 @@
     </p>
     <div class="flex flex-wrap gap-4 text-sm">
       {#if visits}
-        <a href={visits} class="underline underline-offset-4">{m.insights_crawlers_visits()}</a>
+        <a href={visits} class="link">{m.insights_crawlers_visits()}</a>
       {/if}
       {#if list}
-        <a href={list} class="underline underline-offset-4">{m.insights_crawlers_list()}</a>
+        <a href={list} class="link">{m.insights_crawlers_list()}</a>
       {/if}
     </div>
   </div>
@@ -66,7 +66,7 @@
     <div class="grid grid-cols-1 gap-8 lg:grid-cols-2">
       <section class="grid min-w-0 grid-cols-1 content-start gap-3" data-crawlers="by-crawler">
         <h3 class="font-medium">{m.insights_crawlers_by_crawler()}</h3>
-        <div class="overflow-x-auto">
+        <div class="relative overflow-x-auto">
           <table class="w-full text-left text-sm">
             <thead>
               <tr class="text-muted-foreground border-b">
@@ -110,7 +110,7 @@
             <tr class="text-muted-foreground border-b">
               <th scope="col" class="{th} w-full">{m.insights_crawlers_status()}</th>
               <th scope="col" class="{th} text-right">{m.insights_crawlers_hits()}</th>
-              <th scope="col" class="py-1.5 text-right font-normal whitespace-nowrap">
+              <th scope="col" class="py-1.5 text-right text-xs font-medium whitespace-nowrap">
                 {m.insights_crawlers_share()}
               </th>
             </tr>
@@ -138,7 +138,7 @@
         <table class="w-full text-left text-sm">
           <thead>
             <tr class="text-muted-foreground border-b">
-              <th scope="col" class="w-full py-1.5 pr-3 font-normal">
+              <th scope="col" class="w-full py-1.5 pr-3 text-xs font-medium">
                 {m.insights_health_address()}
               </th>
               <th scope="col" class="{th} text-right">{m.insights_crawlers_hits()}</th>

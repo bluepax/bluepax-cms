@@ -10,37 +10,42 @@
 
 :root {
   --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --foreground: oklch(0.21 0.008 264);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.21 0.008 264);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --popover-foreground: oklch(0.21 0.008 264);
+  --primary: oklch(0.51 0.183 260);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.965 0.003 264);
+  --secondary-foreground: oklch(0.3 0.012 264);
+  --muted: oklch(0.97 0.003 264);
+  --muted-foreground: oklch(0.5 0.017 264);
+  --accent: oklch(0.955 0.02 260);
+  --accent-foreground: oklch(0.42 0.15 260);
+  --destructive: oklch(0.53 0.2 27);
+  --success: oklch(0.6 0.14 155);
+  --warning: oklch(0.7 0.15 70);
+  --info: oklch(0.58 0.17 255);
+  --warning-text: oklch(0.48 0.1 65);
+  --success-text: oklch(0.46 0.11 155);
+  --border: oklch(0.92 0.005 264);
+  --input: oklch(0.87 0.008 264);
+  --ring: oklch(0.6 0.16 260);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
+  --radius: 0.5rem;
+  --sidebar: oklch(0.98 0.003 264);
+  --sidebar-foreground: oklch(0.36 0.015 264);
+  --sidebar-primary: oklch(0.51 0.183 260);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar-accent: oklch(0.945 0.024 260);
+  --sidebar-accent-foreground: oklch(0.42 0.15 260);
+  --sidebar-border: oklch(0.92 0.005 264);
+  --sidebar-ring: oklch(0.6 0.16 260);
 }
 
 .dark {
@@ -59,6 +64,11 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
+  --success: oklch(0.7 0.14 155);
+  --warning: oklch(0.78 0.14 75);
+  --info: oklch(0.7 0.14 255);
+  --warning-text: oklch(0.84 0.11 80);
+  --success-text: oklch(0.82 0.11 155);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
@@ -77,10 +87,21 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* Motion (docs/adr/0070): strong curves, because the built-in ones start too gently. */
+@theme static {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
 @theme inline {
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-warning-text: var(--warning-text);
+  --color-success-text: var(--success-text);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -130,6 +151,252 @@
   }
   html {
     @apply font-sans;
+  }
+}
+
+/* The h1 of every admin page. */
+@utility page-title {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/*
+ * A state: a dot and a word (chapter 5, "界面样式"). The dot is grey until a tone says otherwise;
+ * the tones mean the same everywhere in the admin.
+ */
+@utility status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  &::before {
+    content: '';
+    flex-shrink: 0;
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: 50%;
+    background: var(--tone, oklch(0.7 0.01 264));
+  }
+}
+@utility tone-success {
+  --tone: var(--success);
+}
+@utility tone-warning {
+  --tone: var(--warning);
+}
+@utility tone-info {
+  --tone: var(--info);
+}
+@utility tone-danger {
+  --tone: var(--destructive);
+}
+
+/* A link in running text: the colour says link, the line says it to whoever does not see blue. */
+@utility link {
+  color: var(--primary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklch, currentColor, transparent 65%);
+  text-underline-offset: 0.2em;
+  @media (hover: hover) {
+    &:hover {
+      text-decoration-color: currentColor;
+    }
+  }
+}
+
+/* Rows of links to the sections of a module or to the languages of a record. */
+@utility tabs {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+@utility tab {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: -1px;
+  padding-block: 0.5rem;
+  border-bottom: 2px solid transparent;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--muted-foreground);
+  &[aria-current] {
+    border-color: var(--primary);
+    color: var(--foreground);
+    font-weight: 500;
+  }
+  @media (hover: hover) {
+    &:hover {
+      color: var(--foreground);
+    }
+  }
+}
+
+/* A few choices of which one applies: a range, all or failed only. */
+@utility segments {
+  display: inline-flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+@utility segment {
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--radius-sm);
+  color: var(--muted-foreground);
+  &[aria-current] {
+    background: var(--background);
+    color: var(--primary);
+    font-weight: 500;
+    box-shadow: 0 1px 2px oklch(0 0 0 / 0.12);
+  }
+  @media (hover: hover) {
+    &:not([aria-current]):hover {
+      color: var(--foreground);
+    }
+  }
+}
+
+/* The state and the buttons of an editor: they stay in view however long the page is. */
+@utility action-bar {
+  position: sticky;
+  top: var(--topbar, 0px);
+  z-index: 30;
+  margin-inline: calc(var(--page-x) * -1);
+  padding: 0.625rem var(--page-x);
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+}
+
+/*
+ * What opens on top of the page: transitions, not keyframes, so that closing one that is still
+ * opening turns it around from where it is. `allow-discrete` keeps it shown while it leaves.
+ */
+:root {
+  /* Results of actions show below what is stuck to the top of the screen. */
+  --toast-top: 1rem;
+  &:has(.action-bar) {
+    --toast-top: 4.25rem;
+  }
+  @media (width < 48rem) {
+    --toast-top: 3.75rem;
+    &:has(.action-bar) {
+      --toast-top: 6.75rem;
+    }
+  }
+}
+
+@layer components {
+  .modal {
+    opacity: 0;
+    transform: scale(0.97);
+    transition:
+      opacity 150ms var(--ease-out),
+      transform 150ms var(--ease-out),
+      overlay 150ms allow-discrete,
+      display 150ms allow-discrete;
+  }
+  .modal[open] {
+    opacity: 1;
+    transform: none;
+    transition-duration: 200ms;
+  }
+  .drawer {
+    transform: translateX(-100%);
+    transition:
+      transform 200ms var(--ease-drawer),
+      opacity 200ms var(--ease-out),
+      overlay 200ms allow-discrete,
+      display 200ms allow-discrete;
+  }
+  .drawer:popover-open {
+    transform: none;
+    transition-duration: 280ms;
+  }
+  /* While it leaves, it no longer takes the clicks meant for the page. */
+  .modal:not([open]),
+  .drawer:not(:popover-open) {
+    pointer-events: none;
+  }
+  .modal::backdrop,
+  .drawer::backdrop {
+    background: oklch(0.2 0.02 264 / 40%);
+    opacity: 0;
+    transition:
+      opacity 200ms var(--ease-out),
+      overlay 200ms allow-discrete,
+      display 200ms allow-discrete;
+  }
+  .modal[open]::backdrop,
+  .drawer:popover-open::backdrop {
+    opacity: 1;
+  }
+  @starting-style {
+    .modal[open] {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+    .drawer:popover-open {
+      transform: translateX(-100%);
+    }
+    .modal[open]::backdrop,
+    .drawer:popover-open::backdrop {
+      opacity: 0;
+    }
+  }
+  .toast {
+    transition:
+      opacity 200ms var(--ease-out),
+      transform 200ms var(--ease-out);
+  }
+  @starting-style {
+    .toast {
+      opacity: 0;
+      transform: translateY(-0.5rem);
+    }
+  }
+  /* Fewer movements, not none: these only fade. */
+  @media (prefers-reduced-motion: reduce) {
+    .modal,
+    .drawer {
+      transform: none;
+    }
+    .drawer {
+      opacity: 0;
+    }
+    .drawer:popover-open {
+      opacity: 1;
+    }
+    @starting-style {
+      .modal[open],
+      .toast {
+        transform: none;
+      }
+      .drawer:popover-open {
+        opacity: 0;
+        transform: none;
+      }
+    }
+  }
+
+  /* The browser's own select, with our arrow. */
+  select.native-select {
+    appearance: none;
+    width: 100%;
+    text-overflow: ellipsis;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23676d7a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.5rem center;
+  }
+  select.native-select:dir(rtl) {
+    background-position: left 0.5rem center;
   }
 }
 

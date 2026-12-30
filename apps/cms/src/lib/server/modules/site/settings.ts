@@ -24,7 +24,7 @@ import { MediaError } from '../media/errors.ts';
 import { inquiriesInLanguages } from '../inquiries/form.ts';
 import { pagesUsingSlugs } from '../pages/slugs.ts';
 import { postsUsingSlugs } from '../posts/slugs.ts';
-import { recordMoves } from '../seo/auto.ts';
+import { claimListPages, recordMoves } from '../seo/auto.ts';
 import {
   prepareMediaUse,
   setMediaUsages,
@@ -330,7 +330,9 @@ const SHOWN_CHANGES = 20;
  * changes that move published addresses until the admin
  * confirms their number (`confirm_required`, with the number and the first moves). A change is
  * audited as `site.routes_change` with the templates before and after and every moved address,
- * and every moved address gets a 301 in the redirect table (docs/adr/0023).
+ * and every moved address gets a 301 in the redirect table (docs/adr/0023). The templates of the
+ * list pages may be empty: that switches the page off, and its address answers 404
+ * (docs/adr/0069).
  */
 export function saveRouteTemplates(db: Database, input: RouteTemplatesInput, actor: Actor) {
   return saveConfig(
@@ -395,7 +397,9 @@ export function saveRouteTemplates(db: Database, input: RouteTemplatesInput, act
         },
         ip: actor.ip,
       });
-      await recordMoves(tx, changes, actor, 'routes_change', { setup: routingSetup(after) });
+      const setup = routingSetup(after);
+      await recordMoves(tx, changes, actor, 'routes_change', { setup });
+      await claimListPages(tx, setup, before.frontend.routes, actor);
     },
   );
 }

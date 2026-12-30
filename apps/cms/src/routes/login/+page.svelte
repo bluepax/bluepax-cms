@@ -93,7 +93,7 @@
           </div>
           <Button type="submit" class="w-full">{m.login_submit()}</Button>
           {#if data.canReset}
-            <a class="text-muted-foreground text-center text-sm underline" href="/forgot-password">
+            <a class="link text-muted-foreground text-center text-sm" href="/forgot-password">
               {m.login_forgot()}
             </a>
           {/if}

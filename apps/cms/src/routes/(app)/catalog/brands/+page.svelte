@@ -18,6 +18,13 @@
   <title>{m.catalog_brands_title()} · {m.app_name()}</title>
 </svelte:head>
 
+<div class="mb-4 flex flex-wrap items-center justify-between gap-4">
+  <h1 class="page-title">{m.catalog_brands_title()}</h1>
+  <a href="/catalog/brands/new" class={buttonVariants({ size: 'sm' })}>
+    <PlusIcon class="size-4" />
+    {m.catalog_brands_new()}
+  </a>
+</div>
 <CatalogNav
   current="/catalog/brands"
   items={data.catalogNav.items}
@@ -32,16 +39,7 @@
   errorText={(code) => definitionError(code, form)}
 />
 
-<div class="mb-6 flex max-w-4xl flex-wrap items-start justify-between gap-4">
-  <div class="grid gap-1.5">
-    <h1 class="text-xl font-semibold">{m.catalog_brands_title()}</h1>
-    <p class="text-muted-foreground text-sm">{m.catalog_brands_hint()}</p>
-  </div>
-  <a href="/catalog/brands/new" class={buttonVariants({ size: 'sm' })}>
-    <PlusIcon class="size-4" />
-    {m.catalog_brands_new()}
-  </a>
-</div>
+<p class="mb-4 text-muted-foreground text-sm">{m.catalog_brands_hint()}</p>
 
 <div class="grid max-w-4xl gap-6">
   <form method="POST" action="?/switch" {@attach enhance(keepValues)}>

@@ -4,7 +4,7 @@
 
 A minimal SvelteKit frontend for [BluePax CMS](../../README.md). It only depends on the public SDK
 [`@bluepax/cms-client`](../../packages/cms-client/README.md) and renders the home page, block pages,
-posts, categories, tags, authors, search results, 404 pages and previews from the Delivery API. Styles are kept to a
+posts, the lists of all posts and of all categories, categories, tags, authors, search results, 404 pages and previews from the Delivery API. Styles are kept to a
 minimum on purpose: copy it as a starting point, not as a theme. It also serves the sitemap,
 robots.txt, llms.txt and RSS feeds, and reports its 404s, the visits of crawlers and the hits of
 301 entries to the CMS.
@@ -15,8 +15,8 @@ takes, in a framework-neutral way; this page says where the step is done here.
 - **Server-side only.** Pages render on the server (`csr = false`); the Delivery Token is read from
   `$app/env/private` in `src/lib/server/` and never reaches a browser. Server-side calls need no CORS.
 - **One catch-all route.** Every path goes to `GET /routes/resolve`: a 301 redirects, a 410 or a 404
-  renders the error page with that status, a 200 renders the page, post, category, tag, author,
-  catalog type, catalog category or catalog item it names. Addresses always come from the CMS's route templates. The CMS's redirect table answers
+  renders the error page with that status, a 200 renders the page, post, list page, category, tag, author,
+  catalog type, catalog category or catalog item it names, and a type this example does not know is a 404. Addresses always come from the CMS's route templates. The CMS's redirect table answers
   there too: its 301s may lead to another site (`redirectTarget` keeps the visitor's query unless
   the target has its own), deleted content answers 410.
 - **SEO files** (`src/routes/`): `/sitemap.xml` (the index, which robots.txt names) and
@@ -94,8 +94,10 @@ takes, in a framework-neutral way; this page says where the step is done here.
   a GTM container injects needs its host listed in the CMS (inline "Custom HTML" tags are blocked).
   The conversion events switched on in the CMS (`events`) are pushed to `dataLayer` by
   `static/tracking.js`: `im_click`, `phone_click`, `email_click`, `search` and `inquiry_submit`
-  (once per inquiry). With no container and
-  no custom code, and on preview pages, nothing is output and the policy stays `script-src 'self'`.
+  (once per inquiry). With no container and no custom code nothing is output, but the listed hosts
+  are still allowed: a proxy in front of the site may add a script by itself, such as Cloudflare Web
+  Analytics (list `static.cloudflareinsights.com`). With no hosts either, and on preview pages, the
+  policy stays `script-src 'self'`.
   Do not let a CDN cache the HTML of pages with tracking code: a cached page repeats its nonce.
 - **Preview** at `/preview?token=…` (the editors' "预览" button): `Cache-Control: no-store` and
   `X-Robots-Tag: noindex, nofollow`.

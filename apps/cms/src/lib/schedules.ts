@@ -32,11 +32,11 @@ export function scheduleBadge(schedule: ScheduleView, timeZone: string): string 
     : m.schedule_badge({ time: scheduleTime(schedule.publishAt, timeZone) });
 }
 
-/** Badge colours: waiting, or in trouble (failed, or overdue). */
+/** How a schedule looks: waiting, or in trouble (failed, or overdue). */
 export function scheduleClass(schedule: ScheduleView): string {
   return schedule.status === 'failed' || schedule.overdue
-    ? 'bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200'
-    : 'bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200';
+    ? 'status tone-danger'
+    : 'status tone-info';
 }
 
 /**

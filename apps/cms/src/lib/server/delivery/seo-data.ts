@@ -19,7 +19,13 @@ import {
   type SitemapType,
 } from '@bluepax/cms-client/contract';
 import { schema, type SeoFields } from '@bluepax/db';
-import { absoluteUrl, routePath, type RouteKind } from '@bluepax/presets';
+import {
+  absoluteUrl,
+  isListRoute,
+  LIST_ROUTE_KINDS,
+  routePath,
+  type RouteKind,
+} from '@bluepax/presets';
 import { and, asc, count, eq, max, sql } from 'drizzle-orm';
 import { entryPath } from '../content/routes.ts';
 import { emptySeo } from '../content/seo.ts';
@@ -29,6 +35,7 @@ import { readRobots, readSeoData } from '../modules/seo/settings.ts';
 import { DeliveryError, iso, requestLocale, type DeliveryContext } from './context.ts';
 import type { HandlerResult } from './operations.ts';
 import { listPosts } from './posts.ts';
+import { listPageTexts } from './list-pages.ts';
 import { ogImageOf } from './media.ts';
 
 /** One language version that has an address, with what decides whether it is listed. */
@@ -51,6 +58,55 @@ interface Listed {
   category?: string;
 }
 
+/**
+ * The page of all posts and the page of all post categories (docs/adr/0069), listed among the
+ * pages: a segment type of their own would be one that frontends with an older SDK do not serve.
+ * They change with what they list.
+ */
+async function listPageRows(ctx: DeliveryContext): Promise<Listed[]> {
+  const p = schema.postsTranslations;
+  const c = schema.postCategoriesTranslations;
+  const settings = await readSeoData(ctx.db, 'seo.lists');
+  const languages = {
+    postList: () =>
+      ctx.db
+        .select({
+          locale: p.locale,
+          updatedAt:
+            sql<Date>`max(coalesce(${p.modifiedAt}, ${p.publishedAt}, ${p.updatedAt}))`.mapWith(
+              p.updatedAt,
+            ),
+        })
+        .from(p)
+        .where(eq(p.status, 'published'))
+        .groupBy(p.locale),
+    postCategoryList: () =>
+      ctx.db
+        .select({ locale: c.locale, updatedAt: max(c.updatedAt) })
+        .from(c)
+        .groupBy(c.locale),
+  };
+  const result: Listed[] = [];
+  for (const [sortOrder, type] of LIST_ROUTE_KINDS.entries()) {
+    if (ctx.routing.templates[type] === '') continue;
+    for (const { locale, updatedAt } of await languages[type]()) {
+      result.push({
+        type: 'page',
+        id: type,
+        locale,
+        route: type,
+        slug: '',
+        ...listPageTexts(settings, type, locale),
+        seo: emptySeo(),
+        publishedAt: null,
+        lastModified: updatedAt,
+        sortOrder,
+      });
+    }
+  }
+  return result;
+}
+
 async function rowsOf(ctx: DeliveryContext, type: SitemapType): Promise<Listed[]> {
   const db = ctx.db;
   // Nothing of the catalog has an address while its module is off.
@@ -71,7 +127,7 @@ async function rowsOf(ctx: DeliveryContext, type: SitemapType): Promise<Listed[]
         .from(t)
         .innerJoin(schema.pages, eq(schema.pages.id, t.entityId))
         .where(eq(t.status, 'published'));
-      return rows.map((r) => ({
+      const pages = rows.map((r): Listed => ({
         type,
         id: r.id,
         locale: r.locale,
@@ -84,6 +140,7 @@ async function rowsOf(ctx: DeliveryContext, type: SitemapType): Promise<Listed[]
         lastModified: r.updatedAt,
         sortOrder: 0,
       }));
+      return [...pages, ...(await listPageRows(ctx))];
     }
     case 'post': {
       const t = schema.postsTranslations;
@@ -369,7 +426,7 @@ async function sitemapEntries(ctx: DeliveryContext, type: SitemapType) {
 
 /** An address the sitemap lists. */
 export interface SitemapAddress {
-  /** What the address shows, and the ID of that content. */
+  /** What the address shows, and the ID of that content; a list page's own type (type `page`). */
   type: SitemapType;
   id: string;
   path: string;
@@ -518,7 +575,7 @@ export function llmsText(data: Omit<Llms, 'text'>): string {
   const lines = [`# ${oneLine(data.title)}`, ''];
   if (data.summary) lines.push(`> ${oneLine(data.summary)}`, '');
   for (const section of data.sections) {
-    const main = [...(section.home ? [section.home] : []), ...section.pages];
+    const main = [...(section.home ? [section.home] : []), ...section.pages, ...section.lists];
     // A language with nothing listed yet gets no heading.
     const listed =
       main.length +
@@ -573,8 +630,12 @@ export async function llms(ctx: DeliveryContext): Promise<HandlerResult> {
           }
         : null,
       pages: pages
-        .filter((p) => p.locale === locale && p.route !== 'home')
+        .filter((p) => p.locale === locale && p.route === 'page')
         .sort(byTitle)
+        .map(link),
+      lists: pages
+        .filter((p) => p.locale === locale && isListRoute(p.route))
+        .sort((a, b) => a.sortOrder - b.sortOrder)
         .map(link),
       posts: posts
         .filter((p) => p.locale === locale)

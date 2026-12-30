@@ -5,13 +5,14 @@
   import { inquiriesReason } from '#lib/inquiries.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { failedFields, keepValues } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import Notice from '../../../settings/notice.svelte';
   import FieldForm from '../field-form.svelte';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
   const confirmDelete = (event: MouseEvent) => {
-    if (!confirm(m.inquiries_field_delete_confirm())) event.preventDefault();
+    confirmSubmit(event, m.inquiries_field_delete_confirm());
   };
 </script>
 
@@ -22,9 +23,10 @@
   </title>
 </svelte:head>
 
-<a href="/inquiries/fields" class="text-muted-foreground mb-4 inline-block text-sm">
+<a href="/inquiries/fields" class="text-muted-foreground mb-2 inline-block text-sm">
   ← {m.inquiries_nav_fields()}
 </a>
+<h1 class="mb-6 page-title">{data.field.label[data.primaryLanguage] ?? data.field.key}</h1>
 <Notice
   {form}
   arrived={data.created && 'create'}
@@ -34,9 +36,6 @@
 
 <form method="POST" action="?/update" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
-    <Card.Header>
-      <Card.Title>{data.field.label[data.primaryLanguage] ?? data.field.key}</Card.Title>
-    </Card.Header>
     <Card.Content class="grid gap-4">
       {#key data.field.key}
         <FieldForm

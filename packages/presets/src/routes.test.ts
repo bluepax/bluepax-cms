@@ -9,6 +9,7 @@ import {
   routePath,
   routeTemplateIssues,
   type RouteTemplates,
+  withListTemplates,
 } from './routes.ts';
 
 const templates = (patch: Partial<RouteTemplates>): RouteTemplates => ({
@@ -24,7 +25,9 @@ describe('route templates', () => {
       home: '/{locale}',
       page: '/{locale}/{slug}',
       post: '/{locale}/blog/{slug}',
+      postList: '/{locale}/blog',
       postCategory: '/{locale}/blog/category/{slug}',
+      postCategoryList: '/{locale}/blog/category',
       tag: '/{locale}/blog/tag/{slug}',
       author: '/{locale}/authors/{slug}',
       catalogType: '/{locale}/{type}',
@@ -97,6 +100,42 @@ describe('route templates', () => {
     expect(issues({ post: '/{locale}/{type}/{slug}' })).toEqual(['post:placeholders']);
     expect(issues({ home: '/{locale}/{slug}' })).toEqual(['home:placeholders']);
     expect(issues({ home: '/{locale}/start' })).toEqual([]);
+  });
+
+  it('lets the list pages be switched off, and only those', () => {
+    expect(issues({ postList: '', postCategoryList: '' })).toEqual([]);
+    expect(issues({ postList: '/{locale}/blog/{slug}' })).toContain('postList:placeholders');
+    expect(issues({ postList: '/{locale}' })).toEqual(['home:overlap', 'postList:overlap']);
+    expect(issues({ tag: '' })).toEqual(['tag:format']);
+    expect(routeFixedSegments(templates({ postList: '' }))).toEqual(routeFixedSegments());
+  });
+
+  it('takes missing list templates from the posts and categories', () => {
+    const without = (patch: Partial<RouteTemplates>) => {
+      const result = withListTemplates({
+        ...templates({}),
+        postList: undefined,
+        postCategoryList: undefined,
+        ...patch,
+      });
+      return [result.postList, result.postCategoryList];
+    };
+    expect(without({})).toEqual(['/{locale}/blog', '/{locale}/blog/category']);
+    expect(
+      without({ post: '/{locale}/news/{slug}', postCategory: '/{locale}/topics/{slug}' }),
+    ).toEqual(['/{locale}/news', '/{locale}/topics']);
+    // What the configuration has stays, an empty one too.
+    expect(without({ postList: '', postCategoryList: '/{locale}/all' })).toEqual([
+      '',
+      '/{locale}/all',
+    ]);
+    // Without an address of their own they are off: the home page has `/{locale}`, a category
+    // could be called `post`, and a template that goes on after the slug names no list.
+    expect(without({ page: '/{locale}/p/{slug}', post: '/{locale}/{slug}' })[0]).toBe('');
+    expect(
+      without({ post: '/{locale}/blog/post/{slug}', postCategory: '/{locale}/blog/{slug}' }),
+    ).toEqual(['', '/{locale}/blog']);
+    expect(without({ post: '/{locale}/blog/{slug}/read' })[0]).toBe('');
   });
 
   it('refuses templates that can produce the same address', () => {

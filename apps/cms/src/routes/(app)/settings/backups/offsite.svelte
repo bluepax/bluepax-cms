@@ -13,6 +13,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import type { OffsiteState, OffsiteTestStep } from '#lib/server/offsite.ts';
   import { failedFields, formatDateIn, selectClass } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import { r2ErrorText } from '../../media/storage/r2-errors.ts';
 
   // The off-site backup of chapter 23 (docs/adr/0032): the private bucket's credentials, the
@@ -38,10 +39,10 @@
   const test = $derived(s?.lastTest?.revision === s?.revision ? s?.lastTest : null);
   const paused = $derived(!!s?.enabled && !s.tested);
   const badge = $derived.by(() => {
-    if (!s) return { text: m.backups_offsite_not_set(), variant: 'outline' as const };
+    if (!s) return { text: m.backups_offsite_not_set(), variant: 'neutral' as const };
     if (paused) return { text: m.backups_offsite_paused(), variant: 'destructive' as const };
-    if (s.enabled) return { text: m.backups_offsite_on(), variant: 'default' as const };
-    return { text: m.backups_offsite_off(), variant: 'outline' as const };
+    if (s.enabled) return { text: m.backups_offsite_on(), variant: 'success' as const };
+    return { text: m.backups_offsite_off(), variant: 'neutral' as const };
   });
 
   // Filled by "使用媒体 R2 的 Account ID"; kept after saving, unlike the Secret.
@@ -62,7 +63,7 @@
     };
 
   const confirmDisable = (event: MouseEvent) => {
-    if (!confirm(m.backups_offsite_disable_confirm())) event.preventDefault();
+    confirmSubmit(event, m.backups_offsite_disable_confirm());
   };
 
   const stepNames = {
@@ -124,7 +125,7 @@
               {const why = $derived(reason(step))}
               <li class="flex gap-2">
                 {#if step.status === 'ok'}
-                  <CircleCheckIcon class="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                  <CircleCheckIcon class="mt-0.5 size-4 shrink-0 text-success" />
                 {:else if step.status === 'failed'}
                   <CircleXIcon class="text-destructive mt-0.5 size-4 shrink-0" />
                 {:else}
@@ -177,7 +178,7 @@
           <p class="text-muted-foreground text-xs">{m.backups_offsite_needs_test()}</p>
         {/if}
         {#if s.enabled && !backupsEnabled}
-          <p class="text-sm text-amber-700 dark:text-amber-400">
+          <p class="text-sm text-warning-text">
             {m.backups_offsite_backups_off()}
           </p>
         {/if}
@@ -196,7 +197,7 @@
 
     <form method="POST" action="?/offsiteSave" {@attach enhance(submit)} class="grid gap-4">
       <div class="grid gap-4 sm:grid-cols-[2fr_1fr]">
-        <div class="grid content-start gap-2">
+        <div class="grid grid-cols-1 content-start gap-2">
           <Label for="offsite-account">{m.media_r2_account_id()}</Label>
           <Input
             id="offsite-account"
@@ -219,7 +220,7 @@
             </div>
           {/if}
         </div>
-        <div class="grid content-start gap-2">
+        <div class="grid grid-cols-1 content-start gap-2">
           <Label for="offsite-jurisdiction">{m.media_r2_jurisdiction()}</Label>
           <select
             id="offsite-jurisdiction"
@@ -234,7 +235,7 @@
         </div>
       </div>
       <div class="grid gap-4 sm:grid-cols-2">
-        <div class="grid content-start gap-2">
+        <div class="grid grid-cols-1 content-start gap-2">
           <Label for="offsite-key-id">{m.media_r2_access_key_id()}</Label>
           <Input
             id="offsite-key-id"
@@ -246,7 +247,7 @@
             aria-invalid={bad('accessKeyId')}
           />
         </div>
-        <div class="grid content-start gap-2">
+        <div class="grid grid-cols-1 content-start gap-2">
           <Label for="offsite-secret">{m.media_r2_secret()}</Label>
           <Input
             id="offsite-secret"

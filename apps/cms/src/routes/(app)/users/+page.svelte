@@ -15,7 +15,7 @@
 </svelte:head>
 
 <div class="mb-6 flex items-center justify-between gap-4">
-  <h1 class="text-2xl font-semibold">{m.users_title()}</h1>
+  <h1 class="page-title">{m.users_title()}</h1>
   <Button href="/users/new">{m.users_new()}</Button>
 </div>
 <UsersNav current="/users" />
@@ -43,11 +43,11 @@
         <Table.Cell>{user.roleName}</Table.Cell>
         <Table.Cell>
           {#if user.disabledAt}
-            <Badge variant="secondary">{m.users_disabled()}</Badge>
+            <Badge variant="neutral">{m.users_disabled()}</Badge>
           {:else if user.locked}
             <Badge variant="destructive">{m.users_locked()}</Badge>
           {:else}
-            <Badge variant="outline">{m.users_active()}</Badge>
+            <Badge variant="success">{m.users_active()}</Badge>
           {/if}
         </Table.Cell>
         <Table.Cell>{user.totp ? '✓' : '—'}</Table.Cell>

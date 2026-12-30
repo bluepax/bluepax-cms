@@ -17,14 +17,14 @@
   <title>{m.regions_office_new()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/regions" class="text-muted-foreground mb-4 inline-block text-sm">
+<a href="/regions" class="text-muted-foreground mb-2 inline-block text-sm">
   ← {m.regions_title()}
 </a>
+<h1 class="mb-6 page-title">{m.regions_office_new()}</h1>
 <Notice {form} reasonText={regionsReason} />
 
 <form method="POST" {@attach enhance(keepValues)} class="max-w-3xl">
   <Card.Root>
-    <Card.Header><Card.Title>{m.regions_office_new()}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">
       <OfficeForm
         languages={data.languages}

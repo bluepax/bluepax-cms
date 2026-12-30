@@ -10,6 +10,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDate, keepValues } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import ApiConsole from './api-console.svelte';
   import TokenCard from './token-card.svelte';
   import type { PageProps } from './$types';
@@ -69,17 +70,13 @@
   const scopeLabel = (scope: string) => scopeLabels[scope]?.() ?? scope;
   // On the button: `enhance` submits whatever a submit listener does.
   const confirmRotate = (event: MouseEvent) => {
-    if (data.frontend.previewSecretSet && !confirm(m.api_preview_rotate_confirm())) {
-      event.preventDefault();
-    }
+    if (data.frontend.previewSecretSet) confirmSubmit(event, m.api_preview_rotate_confirm());
   };
   const confirmFormKeyRotate = (event: MouseEvent) => {
-    if (data.frontend.formKeySet && !confirm(m.api_form_key_rotate_confirm())) {
-      event.preventDefault();
-    }
+    if (data.frontend.formKeySet) confirmSubmit(event, m.api_form_key_rotate_confirm());
   };
   const confirmWebhookRotate = (event: MouseEvent) => {
-    if (data.webhook.secretSet && !confirm(m.api_webhook_rotate_confirm())) event.preventDefault();
+    if (data.webhook.secretSet) confirmSubmit(event, m.api_webhook_rotate_confirm());
   };
 
   const deliveryStates: Record<string, () => string> = {
@@ -89,7 +86,7 @@
     failed: m.api_delivery_failed,
   };
   const stateVariant = (state: string) =>
-    state === 'delivered' ? 'secondary' : state === 'failed' ? 'destructive' : 'outline';
+    state === 'delivered' ? 'success' : state === 'failed' ? 'destructive' : 'warning';
   const resendable = (state: string) => state === 'delivered' || state === 'failed';
 
   let copied = $state<string | null>(null);
@@ -108,7 +105,7 @@
   <title>{m.nav_api()} · {m.app_name()}</title>
 </svelte:head>
 
-<h1 class="mb-2 text-2xl font-semibold">{m.nav_api()}</h1>
+<h1 class="mb-2 page-title">{m.nav_api()}</h1>
 <p class="text-muted-foreground mb-6 max-w-3xl text-sm">{m.api_intro()}</p>
 
 <div class="grid max-w-3xl gap-6">
@@ -173,9 +170,9 @@
       <Card.Title class="flex items-center gap-2">
         {m.api_preview()}
         {#if data.frontend.previewSecretSet}
-          <Badge variant="secondary">{m.api_preview_set()}</Badge>
+          <Badge variant="success">{m.api_preview_set()}</Badge>
         {:else}
-          <Badge variant="outline">{m.api_preview_unset()}</Badge>
+          <Badge variant="neutral">{m.api_preview_unset()}</Badge>
         {/if}
       </Card.Title>
       <Card.Description>{m.api_preview_hint()}</Card.Description>
@@ -222,9 +219,9 @@
         <Card.Title class="flex items-center gap-2">
           {m.api_form_key()}
           {#if data.frontend.formKeySet}
-            <Badge variant="secondary">{m.api_preview_set()}</Badge>
+            <Badge variant="success">{m.api_preview_set()}</Badge>
           {:else}
-            <Badge variant="outline">{m.api_preview_unset()}</Badge>
+            <Badge variant="neutral">{m.api_preview_unset()}</Badge>
           {/if}
         </Card.Title>
         <Card.Description>{m.api_form_key_hint()}</Card.Description>
@@ -279,9 +276,9 @@
       <Card.Title class="flex items-center gap-2">
         {m.api_webhook()}
         {#if data.webhook.configured}
-          <Badge variant="secondary">{m.api_webhook_configured()}</Badge>
+          <Badge variant="success">{m.api_webhook_configured()}</Badge>
         {:else}
-          <Badge variant="outline">{m.api_webhook_unconfigured()}</Badge>
+          <Badge variant="neutral">{m.api_webhook_unconfigured()}</Badge>
         {/if}
       </Card.Title>
       <Card.Description>{m.api_webhook_hint()}</Card.Description>
@@ -377,17 +374,13 @@
       <Card.Description>{m.api_deliveries_hint()}</Card.Description>
     </Card.Header>
     <Card.Content class="grid gap-4">
-      <nav class="flex gap-4 text-sm" aria-label={m.api_deliveries()}>
-        <a
-          href="?"
-          class={data.failedOnly ? 'text-muted-foreground' : 'font-medium underline'}
-          aria-current={data.failedOnly ? undefined : 'page'}
-        >
+      <nav class="segments" aria-label={m.api_deliveries()}>
+        <a href="?" class="segment" aria-current={data.failedOnly ? undefined : 'page'}>
           {m.api_deliveries_all()}
         </a>
         <a
           href="?deliveries=failed"
-          class={data.failedOnly ? 'font-medium underline' : 'text-muted-foreground'}
+          class="segment"
           aria-current={data.failedOnly ? 'page' : undefined}
         >
           {m.api_deliveries_failed_only()}
@@ -425,10 +418,7 @@
                 </Table.Cell>
                 <Table.Cell>
                   <div class="flex items-center justify-end gap-2">
-                    <a
-                      class="text-primary text-sm underline underline-offset-4"
-                      href="/integration/webhooks/{delivery.id}"
-                    >
+                    <a class="link text-sm" href="/integration/webhooks/{delivery.id}">
                       {m.api_delivery_details()}
                     </a>
                     {#if resendable(delivery.state)}
@@ -457,7 +447,7 @@
     <Card.Content class="grid gap-4">
       <div class="flex flex-wrap gap-x-6 gap-y-2">
         <a
-          class="text-primary w-fit text-sm underline underline-offset-4"
+          class="link w-fit text-sm"
           href="/api/delivery/v1/openapi.json"
           target="_blank"
           rel="noopener"
@@ -465,7 +455,7 @@
           {m.api_docs_openapi()}
         </a>
         <a
-          class="text-primary w-fit text-sm underline underline-offset-4"
+          class="link w-fit text-sm"
           href="/api/manage/v1/openapi.json"
           target="_blank"
           rel="noopener"
@@ -474,7 +464,7 @@
         </a>
         {#if data.inquiries}
           <a
-            class="text-primary w-fit text-sm underline underline-offset-4"
+            class="link w-fit text-sm"
             href="/api/inquiry/v1/openapi.json"
             target="_blank"
             rel="noopener"

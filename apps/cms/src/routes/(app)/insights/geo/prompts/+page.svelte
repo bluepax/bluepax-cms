@@ -25,7 +25,7 @@
         : result.mentioned
           ? m.insights_geo_result_mentioned()
           : m.insights_geo_result_absent();
-  const th = 'py-2 pr-3 font-normal whitespace-nowrap';
+  const th = 'py-2 pr-3 text-xs font-medium whitespace-nowrap';
 </script>
 
 <svelte:head>
@@ -80,13 +80,13 @@
           {m.insights_geo_prompts_empty()}
         </p>
       {:else}
-        <div class="overflow-x-auto">
+        <div class="relative overflow-x-auto">
           <table class="w-full text-left text-sm" data-testid="prompts">
             <thead>
               <tr class="text-muted-foreground border-b">
                 <th scope="col" class="{th} w-full min-w-56">{m.insights_geo_prompt()}</th>
                 <th scope="col" class={th}>{m.insights_geo_prompt_state()}</th>
-                <th scope="col" class="py-2 font-normal whitespace-nowrap">
+                <th scope="col" class="py-2 text-xs font-medium whitespace-nowrap">
                   {m.insights_geo_prompt_latest()}
                 </th>
               </tr>
@@ -95,15 +95,12 @@
               {#each data.prompts as prompt (prompt.id)}
                 <tr class="border-b align-top last:border-0">
                   <td class="py-2 pr-3">
-                    <a
-                      href="/insights/geo/prompts/{prompt.id}"
-                      class="underline underline-offset-4"
-                    >
+                    <a href="/insights/geo/prompts/{prompt.id}" class="link">
                       {prompt.text}
                     </a>
                   </td>
                   <td class="py-2 pr-3 whitespace-nowrap" data-enabled={prompt.enabled}>
-                    <Badge variant={prompt.enabled ? 'default' : 'secondary'}>
+                    <Badge variant={prompt.enabled ? 'success' : 'neutral'}>
                       {prompt.enabled
                         ? m.insights_geo_prompt_active()
                         : m.insights_geo_prompt_paused()}

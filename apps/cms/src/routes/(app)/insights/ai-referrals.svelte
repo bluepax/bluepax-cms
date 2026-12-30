@@ -53,7 +53,7 @@
       })),
     },
   ]);
-  const th = 'py-1.5 pr-3 font-normal whitespace-nowrap';
+  const th = 'py-1.5 pr-3 text-xs font-medium whitespace-nowrap';
   const td = 'py-1.5 pr-3 text-right tabular-nums';
 </script>
 
@@ -88,7 +88,7 @@
         <section class="grid min-w-0 grid-cols-1 content-start gap-3" data-ai-list={list.key}>
           <h3 class="font-medium">{list.heading}</h3>
           {#if list.rows.length > 0}
-            <div class="overflow-x-auto">
+            <div class="relative overflow-x-auto">
               <table class="w-full text-left text-sm">
                 <thead>
                   <tr class="text-muted-foreground border-b">
@@ -97,7 +97,7 @@
                     <th scope="col" class="{th} text-right">
                       {m.insights_ga4_engaged_sessions()}
                     </th>
-                    <th scope="col" class="py-1.5 text-right font-normal whitespace-nowrap">
+                    <th scope="col" class="py-1.5 text-right text-xs font-medium whitespace-nowrap">
                       {m.insights_ga4_key_events()}
                     </th>
                   </tr>
@@ -129,7 +129,7 @@
   <p class="text-muted-foreground text-xs">
     {m.insights_ai_note({ count: plainNumber(GA4_LIMITS.sourcesPerDay, locale) })}
     {#if settings}
-      <a href="{settings}#ai-sources" class="underline underline-offset-4">
+      <a href="{settings}#ai-sources" class="link">
         {m.insights_ai_sources_edit()}
       </a>
     {/if}

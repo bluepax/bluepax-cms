@@ -3,11 +3,13 @@
 // every language and the pages that show it — taken before and after a change, their union is
 // what the frontend refreshes, so old and new addresses are both in it.
 import { schema, type Executor } from '@bluepax/db';
+import type { ListRouteKind } from '@bluepax/presets';
 import { and, eq, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import { hasCard } from '../modules/catalog/references.ts';
 import {
   addressesOf,
   contentAddresses,
+  listRef,
   type ContentRef,
   type RoutableType,
   type RoutingSetup,
@@ -66,6 +68,10 @@ async function pagesWhere(db: Executor, setup: RoutingSetup, blocks: SQL): Promi
 /** Published pages with a post list, in the languages they are published in. */
 const postListPages = (db: Executor, setup: RoutingSetup) =>
   pagesWithBlocks(db, setup, POST_LIST_BLOCKS);
+
+/** The addresses of the page of all posts or of all categories, in every language that has it. */
+const listAddresses = async (db: Executor, setup: RoutingSetup, type: ListRouteKind) =>
+  Object.values(await contentAddresses(db, setup, listRef(type)));
 
 /** IDs linked to a post: its categories, tags and authors. */
 async function linksOfPost(db: Executor, postId: string) {
@@ -200,8 +206,9 @@ async function postsOf(
 
 /**
  * The addresses a change of `ref` may affect, as they are now: its own in every language, and
- * for posts the category, tag and author pages and the pages with post lists; for categories,
- * tags and authors the posts that name them and the pages with post lists; for catalog items
+ * for posts the category, tag and author pages, the page of all posts and the pages with post
+ * lists; for categories, tags and authors the posts that name them, the same lists (their cards
+ * name them) and, for categories, the page of all categories; for catalog items
  * the pages of their category and type, the items related to them and the pages, posts and
  * items that show them outside the catalog (`catalogShownOn`). Pages show nothing of each
  * other (menus are `site.updated`); catalog types and categories send `catalog.updated`.
@@ -218,6 +225,7 @@ export async function snapshotPaths(
     for (const type of ['postCategory', 'tag', 'author'] as const) {
       related.push(...values(await addressesOf(db, setup, type, links[type])));
     }
+    related.push(...(await listAddresses(db, setup, 'postList')));
     related.push(...(await postListPages(db, setup)));
   } else if (ref.type === 'catalogItem') {
     if (setup.catalog) {
@@ -238,6 +246,10 @@ export async function snapshotPaths(
   } else if (ref.type === 'postCategory' || ref.type === 'tag' || ref.type === 'author') {
     const posts = await postsOf(db, { type: ref.type, id: ref.id });
     related.push(...values(await addressesOf(db, setup, 'post', posts)));
+    related.push(...(await listAddresses(db, setup, 'postList')));
+    if (ref.type === 'postCategory') {
+      related.push(...(await listAddresses(db, setup, 'postCategoryList')));
+    }
     related.push(...(await postListPages(db, setup)));
   }
   return { own, related };

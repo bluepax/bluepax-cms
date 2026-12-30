@@ -279,6 +279,23 @@ CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓�
 
 从 1.1.0 升到 1.1.2 只需换镜像：没有数据库迁移，也没有要手工做的事。1.1.1 只有标签，没有发布镜像。
 
+### 从 1.1 升到 1.2
+
+照上面的步骤，把 `BLUEPAX_IMAGE` 改成 `ghcr.io/bluepax/bluepax-cms:1.2.1`，执行 `docker compose up -d`。从 1.0 可以直接升到
+1.2，上一节说的事同时发生。只有一处很小的数据库迁移，迁移前的自动备份照常。升级后有这几件事要看：
+
+- **先看前台有没有“全部文章”与“全部分类”两页。** 升级后 CMS 认识这两种列表页并自动打开，地址由已有的文章与分类模板
+  推出（默认是 `/{locale}/blog` 与 `/{locale}/blog/category`），会写进 sitemap 与 llms.txt。前台还没有这两页时，升级后马上到
+  “设置 → 前台”把“全部文章”与“全部分类”两个模板清空，前台做好后再填回，否则访客与搜索引擎打开的是错误页
+  （照 1.1.2 及更早的示例前台做的会答 500）。做法见[前台接入指南](../docs/frontend-integration.zh-CN.md)。
+- **后台换了样式。** 菜单、页面、地址与权限都没有变，也没有要设置的东西。
+- **`docker-compose.yml` 不用换。** 仍可用原来的文件，只换镜像。如果换用这一版的 compose 文件，CMS 不再在宿主机上开放
+  3001 端口，网关也要是容器（见“[快速开始](#快速开始)”）；装在宿主机上、转发到 `127.0.0.1:3001` 的网关会得到 502。
+
+从 1.2.0 升到 1.2.1 只需换镜像：没有数据库迁移，也没有要手工做的事。这一版修的是示例前台，照它做的网站不会自动得到修复：
+请把自己前台的 `Content-Security-Policy` 与示例的 [`csp.ts`](../examples/minimal-site/src/lib/server/csp.ts) 对照一下；
+前台用内网地址连接 CMS 的，确认这个地址没有出现在策略里。
+
 ### PostgreSQL 扩展
 
 目录模块的迁移会执行 `CREATE EXTENSION IF NOT EXISTS pg_trgm`：目录的型号搜索（`GET /catalog/{type}/items?q=`，
@@ -896,8 +913,17 @@ services:
 在 `.env` 里加一行 `COMPOSE_FILE=docker-compose.yml:docker-compose.worker.yml`，再执行 `docker compose up -d`。worker 不接入网关的
 网络；`docker compose logs worker` 看它的日志。原地恢复备份时要把两个都停下：`docker compose stop cms worker`。
 
-按进程计数的上限由每个 `web` 容器各自计算：起多个 `web` 容器时，Management API 的搜索是每个容器同时最多 2 个，
-而不是整个实例 2 个。按 Token、按分钟的限速不受影响。
+**`web` 角色只建议开一个容器。** 技术上可以让多个 `web` 容器同时运行：它们共用同一个数据库和同样的卷。但不建议这样
+做，本文也不提供这种部署的步骤：
+
+- 限速与并发上限记在每个进程的内存里，各算各的，整个实例的实际上限最多是设定值乘以 `web` 容器数。登录、重置密码、
+  Delivery API、Management API（包括搜索同时最多 2 个）、Event API 与询盘提交的限速都是如此。账号锁定存在数据库里，
+  不受影响。
+- 网关要自己配置怎样把请求分给几个容器，`deploy/gateway/` 里的示例只转发到一个。
+- 多个 `web` 容器同时运行没有做过验收。
+
+负载变大时，先把 worker 分出去，再调大 `BLUEPAX_IMAGE_CONCURRENCY`；`worker` 角色可以有多个容器，每个任务只由其中
+一个领取。
 
 上传图片的衍生图由 worker 在后台生成：约 480、960、1600 像素宽的 AVIF 与 WebP，1200×630 的 OG 图，以及站点
 图标。生成好之前，后台显示“处理中”，接口只返回原文件。`BLUEPAX_IMAGE_CONCURRENCY`（默认 2）设置每个 worker

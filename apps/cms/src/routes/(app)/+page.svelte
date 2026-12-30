@@ -15,6 +15,8 @@
   let { data }: PageProps = $props();
 
   const board = $derived(data.dashboard);
+  // Sections, not boxes: a heading, a line and rows.
+  const section = 'min-w-0 gap-3 overflow-visible rounded-none border-0 bg-transparent py-0';
   const kindName = (kind: string) =>
     kind === 'page'
       ? m.dashboard_kind_page()
@@ -55,13 +57,13 @@
   <title>{m.home_title()} · {m.app_name()}</title>
 </svelte:head>
 
-<h1 class="text-2xl font-semibold">{m.home_welcome({ name: data.user.displayName })}</h1>
+<h1 class="page-title">{m.home_welcome({ name: data.user.displayName })}</h1>
 
 {#if board.reminders.length > 0}
   <div class="mt-4 grid max-w-3xl gap-2" data-reminders>
     {#each board.reminders as reminder (reminder.kind)}
       <Alert.Root data-reminder={reminder.kind}>
-        <Alert.Description class="text-amber-700 dark:text-amber-400">
+        <Alert.Description class="text-warning-text">
           {#if reminder.kind === 'system'}
             {reminder.status === 'fail'
               ? m.dashboard_reminder_system_fail()
@@ -73,7 +75,7 @@
           {:else}
             {m.dashboard_reminder_push_failed({ count: reminder.count })}
           {/if}
-          <a href={reminderLink[reminder.kind]!.href} class="underline">
+          <a href={reminderLink[reminder.kind]!.href} class="link">
             {reminderLink[reminder.kind]!.text()}
           </a>
         </Alert.Description>
@@ -95,22 +97,22 @@
 
 {#snippet meta(kind: string, locale: string)}
   <span class="text-muted-foreground shrink-0 text-xs">{itemName(kind)}</span>
-  <Badge variant="outline" class="shrink-0 font-mono text-xs">{locale}</Badge>
+  <span class="text-muted-foreground shrink-0 font-mono text-xs">{locale}</span>
 {/snippet}
 
 {#snippet counts(rows: { kind: string; locale: string; count: number; href: string }[])}
   {#if rows.length > 0}
-    <ul class="flex flex-wrap gap-2" aria-label={m.dashboard_counts()} data-counts>
+    <ul class="flex flex-wrap gap-x-4 gap-y-1" aria-label={m.dashboard_counts()} data-counts>
       {#each rows as row (`${row.kind}/${row.locale}`)}
         <li>
           <a
             href={row.href}
-            class="hover:bg-muted inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs"
+            class="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs hover:underline"
             data-count={`${row.kind}/${row.locale}`}
           >
             {kindName(row.kind)}
             <span class="font-mono">{row.locale}</span>
-            <span class="font-semibold">{row.count}</span>
+            <span class="text-foreground font-medium">{row.count}</span>
           </a>
         </li>
       {/each}
@@ -121,23 +123,23 @@
 {#if board.cards.length === 0}
   <p class="text-muted-foreground mt-4" data-no-cards>{m.dashboard_none()}</p>
 {:else}
-  <div class="mt-6 grid gap-6 lg:grid-cols-2">
+  <div class="mt-8 grid gap-x-10 gap-y-10 lg:grid-cols-2">
     {#each board.cards as card (card)}
       {#if card === 'pending-drafts' && board.pending}
-        <Card.Root class="min-w-0" data-card="pending-drafts">
-          <Card.Header>
+        <Card.Root class={section} data-card="pending-drafts">
+          <Card.Header class="border-b px-0 pb-2!">
             <Card.Title>{m.dashboard_pending_title()}</Card.Title>
           </Card.Header>
-          <Card.Content class="grid grid-cols-1 gap-3">
+          <Card.Content class="grid grid-cols-1 gap-3 px-0">
             {#if board.pending.total === 0}
               <p class="text-muted-foreground">{m.dashboard_pending_empty()}</p>
             {:else}
               <p data-total>{m.dashboard_pending_total({ count: board.pending.total })}</p>
               {@render counts(board.pending.counts)}
-              <ul class="grid grid-cols-1 gap-3">
+              <ul class="grid grid-cols-1 divide-y">
                 {#each board.pending.latest as entry (`${entry.kind}/${entry.id}/${entry.locale}`)}
                   <li>
-                    <a href={entry.href} class="group grid min-w-0 gap-1">
+                    <a href={entry.href} class="group grid min-w-0 gap-0.5 py-2">
                       {@render title(entry)}
                       <span class="flex min-w-0 items-center gap-2">
                         {@render meta(entry.kind, entry.locale)}
@@ -153,36 +155,33 @@
           </Card.Content>
         </Card.Root>
       {:else if card === 'scheduled' && board.scheduled}
-        <Card.Root class="min-w-0" data-card="scheduled">
-          <Card.Header>
+        <Card.Root class={section} data-card="scheduled">
+          <Card.Header class="border-b px-0 pb-2!">
             <Card.Title>{m.dashboard_scheduled_title()}</Card.Title>
           </Card.Header>
-          <Card.Content class="grid grid-cols-1 gap-3">
+          <Card.Content class="grid grid-cols-1 gap-3 px-0">
             <p data-total>{m.dashboard_scheduled_total({ count: board.scheduled.total })}</p>
             {#if board.scheduled.trouble > 0}
-              <p class="text-red-700 dark:text-red-400" data-trouble>
+              <p class="text-destructive" data-trouble>
                 {m.dashboard_scheduled_trouble({ count: board.scheduled.trouble })}
               </p>
             {/if}
             {@render counts(board.scheduled.counts)}
-            <ul class="grid grid-cols-1 gap-3">
+            <ul class="grid grid-cols-1 divide-y">
               {#each board.scheduled.next as entry (`${entry.kind}/${entry.id}/${entry.locale}`)}
                 <li>
-                  <a href={entry.href} class="group grid min-w-0 gap-1">
+                  <a href={entry.href} class="group grid min-w-0 gap-0.5 py-2">
                     {@render title(entry)}
                     <span class="flex min-w-0 items-center gap-2">
                       {@render meta(entry.kind, entry.locale)}
                       {#if entry.status === 'failed'}
-                        <Badge
-                          class="ml-auto shrink-0 bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200"
-                          data-failed
-                        >
+                        <Badge variant="destructive" class="ml-auto" data-failed>
                           {m.schedule_failed_badge()}
                         </Badge>
                       {:else}
                         <span
                           class="ml-auto shrink-0 text-xs {entry.overdue
-                            ? 'text-red-700 dark:text-red-400'
+                            ? 'text-destructive'
                             : 'text-muted-foreground'}"
                         >
                           {#if entry.overdue}{m.dashboard_scheduled_overdue()} ·{/if}
@@ -197,18 +196,18 @@
           </Card.Content>
         </Card.Root>
       {:else if card === 'recent-published' && board.recent}
-        <Card.Root class="min-w-0" data-card="recent-published">
-          <Card.Header>
+        <Card.Root class={section} data-card="recent-published">
+          <Card.Header class="border-b px-0 pb-2!">
             <Card.Title>{m.dashboard_recent_title()}</Card.Title>
           </Card.Header>
-          <Card.Content class="grid grid-cols-1 gap-3">
+          <Card.Content class="grid grid-cols-1 gap-3 px-0">
             {#if board.recent.latest.length === 0}
               <p class="text-muted-foreground">{m.dashboard_recent_empty()}</p>
             {:else}
-              <ul class="grid grid-cols-1 gap-3">
+              <ul class="grid grid-cols-1 divide-y">
                 {#each board.recent.latest as entry (`${entry.kind}/${entry.id}/${entry.locale}`)}
                   <li>
-                    <a href={entry.href} class="group grid min-w-0 gap-1">
+                    <a href={entry.href} class="group grid min-w-0 gap-0.5 py-2">
                       {@render title(entry)}
                       <span class="flex min-w-0 items-center gap-2">
                         {@render meta(entry.kind, entry.locale)}
@@ -223,38 +222,38 @@
               <p class="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
                 {m.dashboard_recent_links()}
                 {#each board.recent.links as link (link.kind)}
-                  <a href={link.href} class="underline">{kindName(link.kind)}</a>
+                  <a href={link.href} class="link">{kindName(link.kind)}</a>
                 {/each}
               </p>
             {/if}
           </Card.Content>
         </Card.Root>
       {:else if card === 'new-inquiries' && board.inquiries}
-        <Card.Root class="min-w-0" data-card="new-inquiries">
-          <Card.Header>
+        <Card.Root class={section} data-card="new-inquiries">
+          <Card.Header class="border-b px-0 pb-2!">
             <Card.Title>{m.dashboard_inquiries_title()}</Card.Title>
           </Card.Header>
-          <Card.Content class="grid grid-cols-1 gap-3">
+          <Card.Content class="grid grid-cols-1 gap-3 px-0">
             {#if board.inquiries.total === 0}
               <p class="text-muted-foreground">
                 {m.dashboard_inquiries_empty({ days: board.inquiries.days })}
-                <a href="/inquiries" class="underline">{m.dashboard_inquiries_all()}</a>
+                <a href="/inquiries" class="link">{m.dashboard_inquiries_all()}</a>
               </p>
             {:else}
               <p>
-                <a href={board.inquiries.href} class="underline" data-total>
+                <a href={board.inquiries.href} class="link" data-total>
                   {m.dashboard_inquiries_total({
                     days: board.inquiries.days,
                     count: board.inquiries.total,
                   })}
                 </a>
               </p>
-              <ul class="grid grid-cols-1 gap-3">
+              <ul class="grid grid-cols-1 divide-y">
                 {#each board.inquiries.latest as inquiry (inquiry.id)}
                   <li>
                     <a
                       href="/inquiries/{inquiry.id}"
-                      class="flex min-w-0 items-baseline gap-2 hover:underline"
+                      class="flex min-w-0 items-baseline gap-2 py-2 hover:underline"
                     >
                       <span
                         class="max-w-[60%] min-w-0 shrink-0 truncate font-medium"
@@ -284,8 +283,8 @@
         </Card.Root>
       {:else if card === 'search-summary' && board.insights}
         {const search = $derived(board.insights.search)}
-        <Card.Root class="min-w-0" data-card="search-summary">
-          <Card.Header>
+        <Card.Root class={section} data-card="search-summary">
+          <Card.Header class="border-b px-0 pb-2!">
             <Card.Title>{m.dashboard_search_title()}</Card.Title>
             <Card.Description>
               {m.insights_range_days({ days: board.insights.days })}
@@ -296,13 +295,13 @@
               {/if}
             </Card.Description>
           </Card.Header>
-          <Card.Content class="grid grid-cols-1 gap-3">
+          <Card.Content class="grid grid-cols-1 gap-3 px-0">
             {#if !search.hasData}
               <GscNote standing={search.standing} empty settings={board.insights.settings} />
             {:else}
               <dl class="grid grid-cols-2 gap-3" data-totals>
                 {#each [{ key: 'clicks', label: m.insights_gsc_clicks(), value: number(search.totals.clicks) }, { key: 'impressions', label: m.insights_gsc_impressions(), value: number(search.totals.impressions) }, { key: 'ctr', label: m.insights_gsc_ctr(), value: percent(search.totals.ctr) }, { key: 'position', label: m.insights_gsc_position(), value: position(search.totals.position) }] as total (total.key)}
-                  <div class="rounded-md border px-3 py-2" data-total={total.key}>
+                  <div class="py-1" data-total={total.key}>
                     <dt class="text-muted-foreground text-xs">{total.label}</dt>
                     <dd class="text-xl font-semibold tabular-nums">{total.value}</dd>
                   </div>
@@ -315,26 +314,26 @@
               />
             {/if}
             <p class="text-xs">
-              <a href={search.href} class="underline">{m.dashboard_search_link()}</a>
+              <a href={search.href} class="link">{m.dashboard_search_link()}</a>
             </p>
           </Card.Content>
         </Card.Root>
       {:else if card === 'conversion-summary' && board.insights}
         {const conversions = $derived(board.insights.conversions)}
-        <Card.Root class="min-w-0" data-card="conversion-summary">
-          <Card.Header>
+        <Card.Root class={section} data-card="conversion-summary">
+          <Card.Header class="border-b px-0 pb-2!">
             <Card.Title>{m.dashboard_conversion_title()}</Card.Title>
             <Card.Description>
               {m.insights_range_days({ days: board.insights.days })}
             </Card.Description>
           </Card.Header>
-          <Card.Content class="grid grid-cols-1 gap-3">
+          <Card.Content class="grid grid-cols-1 gap-3 px-0">
             {#if !conversions.hasData}
               <Ga4Note standing={conversions.standing} empty settings={board.insights.settings} />
             {:else}
               <dl class="grid grid-cols-2 gap-3" data-totals>
                 {#each [{ key: 'key-events', label: m.insights_ga4_key_events(), value: number(conversions.keyEvents) }, { key: 'sessions', label: m.insights_ga4_sessions(), value: number(conversions.sessions) }] as total (total.key)}
-                  <div class="rounded-md border px-3 py-2" data-total={total.key}>
+                  <div class="py-1" data-total={total.key}>
                     <dt class="text-muted-foreground text-xs">{total.label}</dt>
                     <dd class="text-xl font-semibold tabular-nums">{total.value}</dd>
                   </div>
@@ -364,25 +363,25 @@
               />
             {/if}
             <p class="text-xs">
-              <a href={conversions.href} class="underline">{m.dashboard_traffic_link()}</a>
+              <a href={conversions.href} class="link">{m.dashboard_traffic_link()}</a>
             </p>
           </Card.Content>
         </Card.Root>
       {:else if card === 'popular-posts' && board.insights}
         {const popular = $derived(board.insights.popular)}
-        <Card.Root class="min-w-0" data-card="popular-posts">
-          <Card.Header>
+        <Card.Root class={section} data-card="popular-posts">
+          <Card.Header class="border-b px-0 pb-2!">
             <Card.Title>{m.dashboard_popular_title()}</Card.Title>
             <Card.Description>
               {m.insights_range_days({ days: board.insights.days })}
             </Card.Description>
           </Card.Header>
-          <Card.Content class="grid grid-cols-1 gap-3">
+          <Card.Content class="grid grid-cols-1 gap-3 px-0">
             {#if !popular.hasData}
               <Ga4Note standing={popular.standing} empty settings={board.insights.settings} />
             {:else}
               {#if popular.posts.length > 0}
-                <ol class="grid grid-cols-1 gap-2 text-sm" data-posts>
+                <ol class="grid grid-cols-1 divide-y text-sm [&>li]:py-2" data-posts>
                   {#each popular.posts as post (`${post.postId}/${post.locale}`)}
                     <li class="flex min-w-0 items-baseline gap-2">
                       <span class="min-w-0 truncate" title={post.path} dir="auto">
@@ -420,7 +419,7 @@
               />
             {/if}
             <p class="text-xs">
-              <a href={popular.href} class="underline">{m.dashboard_traffic_link()}</a>
+              <a href={popular.href} class="link">{m.dashboard_traffic_link()}</a>
             </p>
           </Card.Content>
         </Card.Root>

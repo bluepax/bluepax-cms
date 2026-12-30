@@ -2,6 +2,45 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.2.1 - 2026-12-29
+
+### Bug fixes
+
+- **minimal-site:** Allow the listed hosts without tracking code
+- **minimal-site:** Keep the server's address of the cms out of the policy
+
+### Documentation
+
+- **cms:** Record the release of 1.2.0
+- **cms:** Check the documents before the release of 1.2.1
+
+## 1.2.0 - 2026-12-29
+
+### Features
+
+- **posts:** Add addresses for all posts and all categories
+- **minimal-site:** Show all posts and all categories
+- **cms:** Redesign the admin
+
+### Bug fixes
+
+- **deploy:** Let a gateway container reach the CMS over a shared network
+- **site:** Put the site and its publisher in one settings card
+- **media:** Add the missing space before the size of an image
+
+### Documentation
+
+- **cms:** Record the release of 1.1.2 and why 1.1.1 was not published
+- **deploy:** Support docker containers as the only way to deploy
+- **deploy:** Describe the container gateway in the other guides
+- **deploy:** Record the installation done by following the guide
+- **deploy:** Recommend a single container with the web role
+- **posts:** Add addresses for all posts and all categories to the spec
+- **posts:** Explain the list pages in the integration guide
+- **cms:** Describe the redesigned admin in the spec
+- **cms:** Retake the screenshots of the admin
+- **cms:** Check the documents before the release of 1.2.0
+
 ## 1.1.2 - 2026-12-28
 
 ### Documentation

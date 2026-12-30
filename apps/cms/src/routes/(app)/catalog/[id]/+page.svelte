@@ -74,27 +74,24 @@
   >
     ← {m.nav_catalog()}
   </a>
-  <h1 class="mt-2 text-2xl font-semibold"><span {dir}>{heading}</span></h1>
+  <h1 class="mt-2 page-title"><span {dir}>{heading}</span></h1>
 </div>
 
-<nav class="mb-6 flex flex-wrap gap-1 border-b" aria-label={m.pages_languages()}>
+<nav class="mb-6 tabs" aria-label={m.pages_languages()}>
   {#each data.languages as language (language.code)}
     {const v = $derived(version(language.code))}
     <a
       href="?locale={encodeURIComponent(language.code)}"
-      class="-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm {data.locale ===
-      language.code
-        ? 'border-primary font-medium'
-        : 'text-muted-foreground border-transparent'}"
+      class="tab"
       aria-current={data.locale === language.code ? 'page' : undefined}
     >
       <span class="font-mono">{language.code}</span>
-      <span class="rounded px-1.5 py-0.5 text-xs {statusClass(v?.status ?? null)}">
+      <span class={statusClass(v?.status ?? null)}>
         {v ? statusText(v.status) : m.pages_status_missing()}
       </span>
       {#if v?.copy}
         <span
-          class="size-2 rounded-full bg-amber-500"
+          class="bg-warning size-2 rounded-full"
           title={v.copy === 'in_review' ? m.pages_copy_in_review() : m.pages_copy_draft()}
         ></span>
         <span class="sr-only">

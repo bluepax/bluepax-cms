@@ -332,6 +332,32 @@ upgrade does:
 From 1.1.0 to 1.1.2, changing the image is all there is to do: no database migrations and no manual steps. 1.1.1
 has a tag only; no image was published for it.
 
+### Upgrading from 1.1 to 1.2
+
+Follow the steps above: set `BLUEPAX_IMAGE` to `ghcr.io/bluepax/bluepax-cms:1.2.1` and run `docker compose up -d`. You can
+go from 1.0 straight to 1.2; what the previous section describes then happens too. There is one small database
+migration, with the usual backup before it. Look at these after the upgrade:
+
+- **Check that your frontend has the pages of all posts and of all categories.** The CMS now knows these two list
+  pages and switches them on by itself, at addresses taken from your templates for posts and categories
+  (`/{locale}/blog` and `/{locale}/blog/category` by default); they go into the sitemap and llms.txt. If your frontend
+  does not have them yet, clear the "All posts" and "All post categories" templates under "Settings → Frontend" right
+  after the upgrade and fill them in again when it does. Otherwise visitors and search engines find an error page
+  there (a frontend made after the example of 1.1.2 or earlier answers 500). See the
+  [frontend integration guide](../docs/frontend-integration.md).
+- **The admin has a new look.** The menu entries, pages, addresses and permissions are the same, and there is nothing
+  to set up.
+- **Keep your `docker-compose.yml`.** The file you have still works; only the image changes. If you switch to the
+  compose file of this version, the CMS no longer publishes port 3001 on the server and the gateway has to be a
+  container too (see "[Quick start](#quick-start)"): a gateway installed on the server that forwards to
+  `127.0.0.1:3001` would answer 502.
+
+From 1.2.0 to 1.2.1, changing the image is all there is to do: no database migrations and no manual steps. The fixes
+are in the example frontend, so a site made after it does not get them by itself: compare the
+`Content-Security-Policy` of your frontend with
+[`csp.ts`](../examples/minimal-site/src/lib/server/csp.ts) of the example. If your frontend reaches the CMS at an
+internal address, check that this address is not in the policy.
+
 ### PostgreSQL extensions
 
 The migrations of the catalog module run `CREATE EXTENSION IF NOT EXISTS pg_trgm`: the model
@@ -1136,9 +1162,22 @@ Add the line `COMPOSE_FILE=docker-compose.yml:docker-compose.worker.yml` to `.en
 `docker compose up -d`. The worker is not on the gateway's network; `docker compose logs worker`
 shows its log. When you restore a backup in place, stop both: `docker compose stop cms worker`.
 
-Limits that count per process are kept by each `web` container on its own: with several `web`
-containers the Management API's search runs at most 2 searches at once in each of them, not 2
-for the whole instance. The limits per token and per minute are not affected.
+**Run only one container with the `web` role.** Several `web` containers can technically run at
+the same time, as they share the database and the volumes. It is not recommended, and this guide
+has no steps for it:
+
+- Rate limits and concurrency limits are counted in the memory of each process, so the limit of
+  the whole instance becomes up to the configured one times the number of `web` containers. This
+  holds for logins, password resets, the Delivery API, the Management API (its 2 searches at once
+  included), the Event API and inquiry submissions. Account lockout is stored in the database and
+  is not affected.
+- The gateway has to be set up to spread requests over the containers; the example in
+  `deploy/gateway/` forwards to one.
+- Several `web` containers running together have not been through an acceptance test.
+
+Under more load, first move the worker into its own container, then raise
+`BLUEPAX_IMAGE_CONCURRENCY`. The `worker` role may have several containers: each job is taken by
+only one of them.
 
 The worker makes the derived images of uploads in the background: AVIF and WebP about 480, 960
 and 1600 pixels wide, the 1200×630 OG image and the site icons. Until they are ready the admin

@@ -62,9 +62,9 @@
           {m.media_storage_mirror_paused()}
         </Badge>
       {:else if mirror.enabled}
-        <Badge data-testid="storage-mode">{m.media_storage_mirror()}</Badge>
+        <Badge variant="success" data-testid="storage-mode">{m.media_storage_mirror()}</Badge>
       {:else}
-        <Badge variant="outline" data-testid="storage-mode">{m.media_storage_local_only()}</Badge>
+        <Badge variant="neutral" data-testid="storage-mode">{m.media_storage_local_only()}</Badge>
       {/if}
     </Card.Title>
     <Card.Description>{m.media_storage_status_hint()}</Card.Description>
@@ -73,9 +73,9 @@
     <table class="w-full max-w-md text-left">
       <thead class="text-muted-foreground">
         <tr>
-          <th class="py-1 font-normal">{m.media_storage_where()}</th>
-          <th class="py-1 text-right font-normal">{m.media_storage_objects()}</th>
-          <th class="py-1 text-right font-normal">{m.media_storage_bytes()}</th>
+          <th class="py-1 text-xs font-medium">{m.media_storage_where()}</th>
+          <th class="py-1 text-right text-xs font-medium">{m.media_storage_objects()}</th>
+          <th class="py-1 text-right text-xs font-medium">{m.media_storage_bytes()}</th>
         </tr>
       </thead>
       <tbody>
@@ -223,7 +223,7 @@
             </div>
           </div>
         {:else if latest?.status === 'interrupted'}
-          <p class="text-amber-700 dark:text-amber-500">{m.media_verify_interrupted()}</p>
+          <p class="text-warning-text">{m.media_verify_interrupted()}</p>
         {/if}
 
         {#if finished?.finishedAt}

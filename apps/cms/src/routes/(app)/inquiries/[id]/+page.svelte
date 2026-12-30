@@ -16,6 +16,7 @@
   import { mailKindLabel, mailStateLabel, mailStateVariant } from '#lib/mail-labels.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { failedFields, formatDateIn, mailtoHref, selectClass, textareaClass } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import Notice from '../../settings/notice.svelte';
   import type { PageProps } from './$types';
 
@@ -27,7 +28,7 @@
   // Visitors wrote these: only http(s) addresses become links.
   const isWeb = (url: string) => /^https?:\/\//i.test(url);
   const confirmDelete = (event: MouseEvent) => {
-    if (!confirm(m.inquiries_delete_confirm())) event.preventDefault();
+    confirmSubmit(event, m.inquiries_delete_confirm());
   };
 
   // Also after a refusal: when somebody else was faster, the form shows what they chose.
@@ -91,8 +92,8 @@
 </a>
 
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <h1 class="text-2xl font-semibold" dir="auto">{inquiry.name}</h1>
-  <span class="rounded px-2 py-0.5 text-xs {inquiryStatusClass(inquiry.status)}">
+  <h1 class="page-title" dir="auto">{inquiry.name}</h1>
+  <span class={inquiryStatusClass(inquiry.status)}>
     {INQUIRY_STATUS_TEXT[inquiry.status]()}
   </span>
   {#if inquiry.turnstile === 'unverified'}
@@ -119,13 +120,13 @@
       <dt class="text-muted-foreground">{row.label}</dt>
       <dd class="min-w-0 break-words whitespace-pre-wrap" dir="auto">
         {#if row.href}
-          <a href={row.href} class="underline underline-offset-4">{row.value}</a>
+          <a href={row.href} class="link">{row.value}</a>
         {:else if isWeb(row.value)}
           <a
             href={row.value}
             target="_blank"
             rel="noopener noreferrer nofollow"
-            class="break-all underline underline-offset-4"
+            class="link break-all"
           >
             {row.value}
           </a>
@@ -258,10 +259,7 @@
           {#each data.mails as mail (mail.id)}
             <div class="grid gap-1 border-b pb-3 last:border-0 last:pb-0">
               <div class="flex flex-wrap items-center gap-2">
-                <a
-                  href="/settings/email/{mail.id}"
-                  class="min-w-0 break-all underline underline-offset-4"
-                >
+                <a href="/settings/email/{mail.id}" class="link min-w-0 break-all">
                   {mail.recipient}
                 </a>
                 <Badge variant={mailStateVariant(mail.state)}>{mailStateLabel(mail.state)}</Badge>

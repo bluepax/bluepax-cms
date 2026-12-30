@@ -29,9 +29,7 @@
     fail: m.status_fail,
   };
   const variant = (value: CheckStatus) =>
-    value === 'ok' ? 'secondary' : value === 'fail' ? 'destructive' : 'outline';
-  const warnClass = (value: CheckStatus) =>
-    value === 'warn' ? 'border-amber-500 text-amber-700 dark:text-amber-400' : '';
+    value === 'ok' ? 'success' : value === 'fail' ? 'destructive' : 'warning';
 
   const names: Record<SystemCheckName, () => string> = {
     database: m.status_check_database,
@@ -344,7 +342,7 @@
   <Card.Header>
     <Card.Title class="flex items-center gap-2">
       {m.about_status()}
-      <Badge variant={variant(status.status)} class={warnClass(status.status)}>
+      <Badge variant={variant(status.status)}>
         {statusLabels[status.status]()}
       </Badge>
     </Card.Title>
@@ -358,7 +356,7 @@
         <li class="grid gap-x-4 gap-y-1 py-3 sm:grid-cols-[10rem_5rem_1fr]">
           <span class="font-medium">{names[row.name]()}</span>
           <span>
-            <Badge variant={variant(row.status)} class={warnClass(row.status)}>
+            <Badge variant={variant(row.status)}>
               {statusLabels[row.status]()}
             </Badge>
           </span>

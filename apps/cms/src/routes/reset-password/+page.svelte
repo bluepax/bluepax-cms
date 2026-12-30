@@ -33,9 +33,9 @@
           <Alert.Description>{m.reset_invalid()}</Alert.Description>
         </Alert.Root>
         {#if data.canRequest}
-          <a class="text-center text-sm underline" href="/forgot-password">{m.reset_again()}</a>
+          <a class="link text-center text-sm" href="/forgot-password">{m.reset_again()}</a>
         {/if}
-        <a class="text-muted-foreground text-center text-sm underline" href="/login">
+        <a class="link text-muted-foreground text-center text-sm" href="/login">
           {m.forgot_back()}
         </a>
       {:else}

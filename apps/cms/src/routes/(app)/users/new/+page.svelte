@@ -23,7 +23,7 @@
   <title>{m.users_new()} · {m.app_name()}</title>
 </svelte:head>
 
-<h1 class="mb-6 text-2xl font-semibold">{m.users_new()}</h1>
+<h1 class="mb-6 page-title">{m.users_new()}</h1>
 
 <Card.Root class="max-w-xl">
   <Card.Content class="pt-6">

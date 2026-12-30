@@ -22,7 +22,7 @@
 </svelte:head>
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-4">
-  <h1 class="text-2xl font-semibold">{m.inquiries_nav_fields()}</h1>
+  <h1 class="page-title">{m.inquiries_nav_fields()}</h1>
   <a href="/inquiries/fields/new" class={buttonVariants({ size: 'sm' })}>
     <PlusIcon class="size-4" />
     {m.inquiries_field_new()}
@@ -36,7 +36,7 @@
 
 <p class="text-muted-foreground mb-4 max-w-3xl text-sm">
   {m.inquiries_fields_hint()}
-  <a href="/inquiries/settings" class="underline">{m.inquiries_fields_built_in_link()}</a>
+  <a href="/inquiries/settings" class="link">{m.inquiries_fields_built_in_link()}</a>
 </p>
 
 <div class="max-w-5xl">
@@ -77,7 +77,7 @@
                   <Badge variant="secondary">{m.inquiries_field_required()}</Badge>
                 {/if}
                 {#if !field.enabled}
-                  <Badge variant="outline">{m.inquiries_field_off()}</Badge>
+                  <Badge variant="neutral">{m.inquiries_field_off()}</Badge>
                 {/if}
               </div>
             </Table.Cell>

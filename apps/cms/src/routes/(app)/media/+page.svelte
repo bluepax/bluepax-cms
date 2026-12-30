@@ -133,7 +133,7 @@
 </svelte:head>
 
 <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
-  <h1 class="text-2xl font-semibold">{m.nav_media()}</h1>
+  <h1 class="page-title">{m.nav_media()}</h1>
   {#if data.canStorage}
     <a href="/media/storage" class={buttonVariants({ variant: 'outline', size: 'sm' })}>
       <HardDriveIcon class="size-4" />
@@ -204,10 +204,7 @@
             <li class="flex flex-wrap gap-x-2">
               <span class="font-medium break-all">{result.name}</span>
               {#if result.id}
-                <a
-                  href="/media/{result.id}"
-                  class="text-green-700 hover:underline dark:text-green-400"
-                >
+                <a href="/media/{result.id}" class="text-success-text hover:underline">
                   {m.media_uploaded()}
                 </a>
               {:else}
@@ -353,8 +350,9 @@
           <div class="p-2 text-xs">
             <p class="truncate font-medium group-hover:underline" title={item.name}>{item.name}</p>
             <p class="text-muted-foreground">
-              {formatBytes(item.size)}{#if item.width && item.height}
-                · {item.width}×{item.height}{/if}
+              {formatBytes(item.size)}{item.width && item.height
+                ? ` · ${item.width}×${item.height}`
+                : ''}
             </p>
           </div>
         </a>

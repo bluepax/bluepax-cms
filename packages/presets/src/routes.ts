@@ -3,7 +3,7 @@
 // webhook paths) and resolves paths with them; the frontend implements its routes from the same
 // templates, which `GET /site` delivers. They live in the `frontend` configuration section.
 // No Zod here: the admin's browser code imports this file (`@bluepax/presets/routes`).
-import { routePath } from '@bluepax/cms-client/routes';
+import { LIST_PAGE_TYPES, routePath, type ListPageType } from '@bluepax/cms-client/routes';
 import { isSlug } from '@bluepax/core';
 
 export const ROUTE_PLACEHOLDERS = ['{locale}', '{slug}', '{type}', '{category}'] as const;
@@ -17,7 +17,9 @@ export const ROUTE_KINDS = [
   'home',
   'page',
   'post',
+  'postList',
   'postCategory',
+  'postCategoryList',
   'tag',
   'author',
   'catalogType',
@@ -25,14 +27,28 @@ export const ROUTE_KINDS = [
   'catalogItem',
 ] as const;
 export type RouteKind = (typeof ROUTE_KINDS)[number];
+/** The templates; those of the list pages may be empty: the frontend does not have the page. */
 export type RouteTemplates = Readonly<Record<RouteKind, string>>;
+
+/**
+ * The list pages (docs/adr/0069): all posts and all post categories. They are no content of
+ * their own — no ID, no slug — and the frontend may leave them out (an empty template).
+ */
+export const LIST_ROUTE_KINDS = LIST_PAGE_TYPES;
+export type ListRouteKind = ListPageType;
+
+export function isListRoute(kind: string): kind is ListRouteKind {
+  return (LIST_ROUTE_KINDS as readonly string[]).includes(kind);
+}
 
 /** Defaults of chapter 16; the corporate and blog presets use the same ones. */
 export const DEFAULT_ROUTE_TEMPLATES: RouteTemplates = {
   home: '/{locale}',
   page: '/{locale}/{slug}',
   post: '/{locale}/blog/{slug}',
+  postList: '/{locale}/blog',
   postCategory: '/{locale}/blog/category/{slug}',
+  postCategoryList: '/{locale}/blog/category',
   tag: '/{locale}/blog/tag/{slug}',
   author: '/{locale}/authors/{slug}',
   catalogType: '/{locale}/{type}',
@@ -54,7 +70,9 @@ export const ROUTE_KIND_RULES: Readonly<Record<RouteKind, RouteKindRule>> = {
   home: { placeholders: ['{locale}'], reservedSlugs: false },
   page: { placeholders: ['{locale}', '{slug}'], reservedSlugs: true },
   post: { placeholders: ['{locale}', '{slug}'], reservedSlugs: true },
+  postList: { placeholders: ['{locale}'], reservedSlugs: false },
   postCategory: { placeholders: ['{locale}', '{slug}'], reservedSlugs: false },
+  postCategoryList: { placeholders: ['{locale}'], reservedSlugs: false },
   tag: { placeholders: ['{locale}', '{slug}'], reservedSlugs: false },
   author: { placeholders: ['{locale}', '{slug}'], reservedSlugs: false },
   catalogType: { placeholders: ['{locale}', '{type}'], reservedSlugs: false },
@@ -188,12 +206,14 @@ function sharedAddress(a: string[], ka: RouteKind, b: string[], kb: RouteKind): 
  * segments are reserved slugs, so a page or post `{slug}` never takes one; categories, tags and
  * authors are not checked against reserved slugs, so their `{slug}` can. Catalog type keys are
  * reserved slugs too and never a fixed segment, so `/{locale}/{type}` and `/{locale}/{slug}` do
- * not meet; the slugs of catalog categories and items are free.
+ * not meet; the slugs of catalog categories and items are free. The template of a list page may
+ * be empty: the page is switched off then.
  */
 export function routeTemplateIssues(templates: RouteTemplates): RouteTemplateIssue[] {
   const issues: RouteTemplateIssue[] = [];
   const valid: [RouteKind, string[]][] = [];
   for (const kind of ROUTE_KINDS) {
+    if (isListRoute(kind) && templates[kind] === '') continue;
     const issue = ownIssue(kind, templates[kind]);
     if (issue) issues.push(issue);
     else valid.push([kind, segmentsOf(templates[kind])!]);
@@ -221,6 +241,40 @@ export function routeTemplateIssues(templates: RouteTemplates): RouteTemplateIss
   return issues;
 }
 
+/** The content whose template a list page's template comes from when a configuration has none. */
+const LISTED_KIND: Readonly<Record<ListRouteKind, SlugRouteKind>> = {
+  postList: 'post',
+  postCategoryList: 'postCategory',
+};
+
+/**
+ * The templates with those of the list pages filled in where a configuration does not have them
+ * (docs/adr/0069: instances and config files from before the list pages): the template of the
+ * listed content without its last `/{slug}`, e.g. `/{locale}/news/{slug}` → `/{locale}/news`.
+ * Its fixed segments are reserved slugs already, so no content has the address. Empty where the
+ * template does not end that way or the result would meet another template.
+ */
+export function withListTemplates(
+  templates: Omit<RouteTemplates, ListRouteKind> & {
+    readonly [K in ListRouteKind]?: string | undefined;
+  },
+): RouteTemplates {
+  const result = {
+    ...templates,
+    postList: templates.postList ?? '',
+    postCategoryList: templates.postCategoryList ?? '',
+  };
+  for (const kind of LIST_ROUTE_KINDS) {
+    if (templates[kind] !== undefined) continue;
+    const listed = templates[LISTED_KIND[kind]];
+    if (!listed.endsWith('/{slug}')) continue;
+    const template = listed.slice(0, -'/{slug}'.length);
+    const issues = routeTemplateIssues({ ...result, [kind]: template });
+    if (!issues.some((issue) => issue.kind === kind)) result[kind] = template;
+  }
+  return result;
+}
+
 /**
  * Fixed segments of the templates, e.g. `blog` and `authors`. They are reserved slugs
  * (chapter 16: "模板中的固定段自动加入保留 slug"), so no page or post can take their address.
@@ -241,7 +295,10 @@ export function routeFixedSegments(templates: RouteTemplates = DEFAULT_ROUTE_TEM
 export { routePath, type RouteValues } from '@bluepax/cms-client/routes';
 
 /** Route kinds whose address needs only the language and a slug. */
-export type SlugRouteKind = Exclude<RouteKind, 'catalogType' | 'catalogCategory' | 'catalogItem'>;
+export type SlugRouteKind = Exclude<
+  RouteKind,
+  ListRouteKind | 'catalogType' | 'catalogCategory' | 'catalogItem'
+>;
 
 /** The frontend address of a content item in one language. */
 export function contentPath(

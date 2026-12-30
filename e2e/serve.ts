@@ -3,6 +3,7 @@
 // throw-away secrets, so every run begins at the setup wizard (chapter 28, docs/adr/0016).
 //   TEST_DATABASE_URL=postgres://… node e2e/serve.ts
 import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
 import { mkdir, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { freshTestDatabase } from '../packages/db/src/testing.ts';
@@ -50,6 +51,12 @@ Object.assign(process.env, {
   // R2 goes to the S3 emulator when there is one (deploy/dev/compose.yaml, CI; docs/adr/0027).
   ...(process.env.TEST_S3_ENDPOINT ? { BLUEPAX_R2_ENDPOINT: process.env.TEST_S3_ENDPOINT } : {}),
 });
+
+// Where webhook deliveries go once the webhook's own test is over (E2E.sink).
+createServer((request, response) => {
+  request.resume();
+  request.on('end', () => response.writeHead(200).end('{"ok":true}'));
+}).listen(E2E.sinkPort, '127.0.0.1');
 
 // A variable keeps TypeScript from resolving the build output, which does not exist before
 // `pnpm build`.

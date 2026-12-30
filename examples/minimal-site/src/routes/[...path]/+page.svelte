@@ -3,7 +3,9 @@
   import CatalogCategoryView from '#lib/components/catalog/CatalogCategoryView.svelte';
   import CatalogItemView from '#lib/components/catalog/CatalogItemView.svelte';
   import CatalogTypeView from '#lib/components/catalog/CatalogTypeView.svelte';
+  import CategoryListView from '#lib/components/CategoryListView.svelte';
   import PageView from '#lib/components/PageView.svelte';
+  import PostListView from '#lib/components/PostListView.svelte';
   import PostView from '#lib/components/PostView.svelte';
   import Seo from '#lib/components/Seo.svelte';
   import TermView from '#lib/components/TermView.svelte';
@@ -18,6 +20,12 @@
 {:else if view.kind === 'post'}
   <Seo seo={view.post.seo} />
   <PostView post={view.post} site={data.site} />
+{:else if view.kind === 'postList'}
+  <Seo seo={view.list.seo} />
+  <PostListView list={view.list} posts={view.posts} site={data.site} />
+{:else if view.kind === 'postCategoryList'}
+  <Seo seo={view.list.seo} />
+  <CategoryListView list={view.list} categories={view.categories} site={data.site} />
 {:else if view.kind === 'author'}
   <Seo seo={view.author.seo} />
   <AuthorView author={view.author} posts={view.posts} site={data.site} />

@@ -7,6 +7,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { regionsReason } from '#lib/regions.ts';
   import { failedFields, keepValues } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import LocalizedField from '../../localized-field.svelte';
   import Notice from '../../notice.svelte';
   import EntityForm from '../entity-form.svelte';
@@ -26,7 +27,7 @@
   ] as const;
 
   const confirmDelete = (message: string) => (event: Event) => {
-    if (!confirm(message)) event.preventDefault();
+    confirmSubmit(event, message);
   };
   const label = (location: Location) =>
     location.name[data.primaryLanguage] ??

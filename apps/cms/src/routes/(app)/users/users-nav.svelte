@@ -9,15 +9,9 @@
   ];
 </script>
 
-<nav class="mb-4 flex gap-1 border-b">
+<nav class="mb-4 tabs">
   {#each links as link (link.href)}
-    <a
-      href={link.href}
-      class="-mb-px border-b-2 px-3 py-2 text-sm {current === link.href
-        ? 'border-primary font-medium'
-        : 'text-muted-foreground border-transparent'}"
-      aria-current={current === link.href ? 'page' : undefined}
-    >
+    <a href={link.href} class="tab" aria-current={current === link.href ? 'page' : undefined}>
       {link.label}
     </a>
   {/each}

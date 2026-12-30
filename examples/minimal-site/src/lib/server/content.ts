@@ -11,21 +11,26 @@ import {
   type CatalogItemList,
   type CmsClient,
   type CmsErrorKind,
+  type ListPage,
   type Page,
   type Post,
   type PostList,
   type Resolution,
   type Site,
   type Term,
+  type TermList,
 } from '@bluepax/cms-client';
 import { error, redirect } from '@sveltejs/kit';
 
 export const POSTS_PER_PAGE = 10;
 export const ITEMS_PER_PAGE = 12;
+export const CATEGORIES_PER_PAGE = 24;
 
 export type View =
   | { kind: 'page'; page: Page }
   | { kind: 'post'; post: Post }
+  | { kind: 'postList'; list: ListPage; posts: PostList }
+  | { kind: 'postCategoryList'; list: ListPage; categories: TermList }
   | { kind: 'postCategory' | 'tag'; term: Term; posts: PostList }
   | { kind: 'author'; author: Author; posts: PostList }
   | { kind: 'catalogType'; catalog: CatalogCategoryList; items: CatalogItemList | null }
@@ -93,8 +98,9 @@ export function logUnknownBlocks(page: Page): void {
 }
 
 /**
- * The content of a resolved path; `page` is the list page of categories, tags and authors, and
- * `params` the address's own query: the filters of a catalog category page.
+ * The content of a resolved path; `page` is the page of a list (all posts, those of a category,
+ * tag or author, all categories), and `params` the address's own query: the filters of a catalog
+ * category page. A type this frontend does not know, from a newer CMS, is a 404.
  */
 export async function viewOf(
   client: CmsClient,
@@ -112,6 +118,20 @@ export async function viewOf(
     }
     case 'post':
       return { kind: 'post', post: await client.getPost(slug, { locale }) };
+    case 'postList': {
+      const [list, posts] = await Promise.all([
+        client.getListPage('postList', { locale }),
+        client.listPosts(paging),
+      ]);
+      return { kind: 'postList', list, posts };
+    }
+    case 'postCategoryList': {
+      const [list, categories] = await Promise.all([
+        client.getListPage('postCategoryList', { locale }),
+        client.listPostCategories({ locale, page, pageSize: CATEGORIES_PER_PAGE }),
+      ]);
+      return { kind: 'postCategoryList', list, categories };
+    }
     case 'postCategory':
     case 'tag': {
       const [terms, posts] = await Promise.all([
@@ -187,5 +207,8 @@ export async function viewOf(
         kind: 'catalogItem',
         item: await client.getCatalogItem(route.catalogType!, slug, { locale }),
       };
+    default:
+      console.warn(`[cms] unknown content type ${(route as Found).type} at ${route.path}`);
+      error(404, 'Not found', { code: 'not_found' });
   }
 }

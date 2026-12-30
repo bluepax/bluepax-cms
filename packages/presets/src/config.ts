@@ -19,6 +19,7 @@ import {
   ROUTE_TEMPLATE_MAX_LENGTH,
   routeFixedSegments,
   routeTemplateIssues,
+  withListTemplates,
 } from './routes.ts';
 import { regionsConfigSchema, type RelationType } from './regions.ts';
 import { insightsConfigSchema } from './insights.ts';
@@ -123,16 +124,22 @@ export const slug = z
 const routeTemplate = (fallback: string) =>
   z.string().trim().max(ROUTE_TEMPLATE_MAX_LENGTH).default(fallback);
 
+const listTemplate = z.string().trim().max(ROUTE_TEMPLATE_MAX_LENGTH).optional();
+
 /**
  * Route templates (chapter 16, "路由模板"); templates left out keep their default, so config files
- * from before the templates stay valid. Checked as a whole: no two may share an address.
+ * from before the templates stay valid; those of the two list pages follow the post and category
+ * templates instead (`withListTemplates`), and may be empty. Checked as a whole: no two may share
+ * an address.
  */
 export const routeTemplatesSchema = z
   .strictObject({
     home: routeTemplate(DEFAULT_ROUTE_TEMPLATES.home),
     page: routeTemplate(DEFAULT_ROUTE_TEMPLATES.page),
     post: routeTemplate(DEFAULT_ROUTE_TEMPLATES.post),
+    postList: listTemplate,
     postCategory: routeTemplate(DEFAULT_ROUTE_TEMPLATES.postCategory),
+    postCategoryList: listTemplate,
     tag: routeTemplate(DEFAULT_ROUTE_TEMPLATES.tag),
     author: routeTemplate(DEFAULT_ROUTE_TEMPLATES.author),
     catalogType: routeTemplate(DEFAULT_ROUTE_TEMPLATES.catalogType),
@@ -140,6 +147,7 @@ export const routeTemplatesSchema = z
     catalogItem: routeTemplate(DEFAULT_ROUTE_TEMPLATES.catalogItem),
   })
   .prefault({})
+  .transform(withListTemplates)
   .superRefine((routes, ctx) => {
     for (const issue of routeTemplateIssues(routes)) {
       ctx.addIssue({ code: 'custom', path: [issue.kind], message: issue.message });

@@ -3,6 +3,7 @@
 // `insights` is on from the start. Each later 1.1 feature adds its tests here.
 import { spawn } from 'node:child_process';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { acceptConfirms } from './confirm.ts';
 import { E2E } from './config.ts';
 import { createFakeEngines } from './fake-engines.ts';
 import { FAKE_OAUTH_CLIENT } from './fake-google-oauth.ts';
@@ -157,7 +158,7 @@ test('the content panels list a problem and drop it at the next scan after the f
   page,
 }) => {
   test.setTimeout(120_000);
-  page.on('dialog', (dialog) => void dialog.accept());
+  await acceptConfirms(page);
   // An editor may view the dashboards, so an editor may scan.
   await logIn(page, E2E.editor);
   await page.goto('/pages/new');
@@ -309,7 +310,7 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
   page,
 }) => {
   test.setTimeout(150_000);
-  page.on('dialog', (dialog) => void dialog.accept());
+  await acceptConfirms(page);
   await logIn(page, E2E.admin);
 
   // The list of crawlers: the built-in ones, with the tick the robots form set earlier (m2).
@@ -521,7 +522,7 @@ test('Search Console: the authorization, a property, a sync and the three panels
   await new Promise<void>((resolve) =>
     google.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
   );
-  page.on('dialog', (dialog) => void dialog.accept());
+  await acceptConfirms(page);
   const key = page.getByTestId('insights-google');
   const gsc = page.getByTestId('insights-gsc');
   /** Reloads the settings until the latest sync has ended. */
@@ -829,10 +830,7 @@ test('GA4: the property, a sync, traffic and AI referrals', async ({ page }) => 
     google.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
   );
   const dialogs: string[] = [];
-  page.on('dialog', (dialog) => {
-    dialogs.push(dialog.message());
-    void dialog.accept();
-  });
+  await acceptConfirms(page, dialogs);
   const key = page.getByTestId('insights-google');
   const ga4 = page.getByTestId('insights-ga4');
   const ai = page.getByTestId('insights-ai-sources');
@@ -1120,10 +1118,7 @@ test('citation monitoring: engines, the question library, a run, a failure and t
     engines.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
   );
   const dialogs: string[] = [];
-  page.on('dialog', (dialog) => {
-    dialogs.push(dialog.message());
-    void dialog.accept();
-  });
+  await acceptConfirms(page, dialogs);
   const card = page.getByTestId('insights-geo-engines');
   const monitoring = page.getByTestId('insights-geo-monitoring');
   const engine = (key: string) => card.locator(`[data-engine="${key}"]`);

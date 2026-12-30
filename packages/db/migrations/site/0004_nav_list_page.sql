@@ -1,0 +1,2 @@
+ALTER TABLE "nav_items" ADD COLUMN "list_page" text;--> statement-breakpoint
+ALTER TABLE "nav_items" ADD CONSTRAINT "nav_items_list_page_check" CHECK ("nav_items"."list_page" in ('postList', 'postCategoryList'));

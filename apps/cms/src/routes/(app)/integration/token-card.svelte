@@ -11,6 +11,7 @@
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { formatDate, selectClass } from '#lib/ui.ts';
+  import { confirmSubmit } from '#lib/confirm.svelte.ts';
 
   interface Token {
     id: string;
@@ -73,7 +74,7 @@
 
   // On the button: `enhance` submits whatever a submit listener does.
   const confirmRevoke = (event: MouseEvent) => {
-    if (!confirm(m.api_token_revoke_confirm())) event.preventDefault();
+    confirmSubmit(event, m.api_token_revoke_confirm());
   };
 
   let copied = $state<string | null>(null);
@@ -156,7 +157,7 @@
                 </div>
               </Table.Cell>
               <Table.Cell>
-                <Badge variant={token.status === 'active' ? 'secondary' : 'outline'}>
+                <Badge variant={token.status === 'active' ? 'success' : 'neutral'}>
                   {statusLabel(token.status)}
                 </Badge>
               </Table.Cell>

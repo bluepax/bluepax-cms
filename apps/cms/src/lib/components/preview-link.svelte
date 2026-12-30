@@ -41,12 +41,7 @@
 {#if link}
   <p class="text-muted-foreground basis-full text-xs break-all" role="status">
     {m.preview_link_ready({ date: formatDate(link.expiresAt) })}
-    <a
-      class="text-primary underline underline-offset-4"
-      href={link.url}
-      target="_blank"
-      rel="noopener"
-    >
+    <a class="link" href={link.url} target="_blank" rel="noopener">
       {m.preview_open_link()}
     </a>
   </p>

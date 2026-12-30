@@ -74,7 +74,7 @@
       {m.media_check_private({
         state: check.allowPrivate ? m.media_check_private_on() : m.media_check_private_off(),
       })}
-      <a class="underline underline-offset-4" href="/integration">{m.nav_api()}</a>
+      <a class="link" href="/integration">{m.nav_api()}</a>
     </p>
 
     <form method="POST" action="?/checkStart" {@attach enhance(keepValues)} class="grid gap-2">
@@ -139,7 +139,7 @@
         </div>
       </div>
     {:else if latest?.error === 'interrupted' && !latest.finishedAt}
-      <p class="text-amber-700 dark:text-amber-500">{m.media_check_interrupted()}</p>
+      <p class="text-warning-text">{m.media_check_interrupted()}</p>
     {/if}
 
     {#if report?.finishedAt}
@@ -155,7 +155,7 @@
           })}
         </p>
         {#if outdated}
-          <p class="text-amber-700 dark:text-amber-500" data-testid="check-outdated">
+          <p class="text-warning-text" data-testid="check-outdated">
             {m.media_check_outdated()}
           </p>
         {/if}
@@ -215,12 +215,7 @@
                   <span class="font-mono text-xs break-all" dir="ltr">{address.url}</span>
                   <span class="flex flex-wrap items-center gap-1 text-xs">
                     {#each address.problems as problem (problem)}
-                      <Badge
-                        variant={problem === 'mismatch' ? 'outline' : 'destructive'}
-                        class={problem === 'mismatch'
-                          ? 'border-amber-500 text-amber-700 dark:text-amber-400'
-                          : ''}
-                      >
+                      <Badge variant={problem === 'mismatch' ? 'warning' : 'destructive'}>
                         {problemText(problem)}
                       </Badge>
                     {/each}
@@ -253,7 +248,7 @@
         {/if}
         <div>
           <a
-            class="text-sm underline underline-offset-4"
+            class="link text-sm"
             href="/media/storage/checks/{report.id}"
             data-testid="check-report-link"
           >
@@ -271,10 +266,10 @@
         <table class="mt-2 w-full text-left">
           <thead class="text-muted-foreground">
             <tr>
-              <th class="py-1 pr-2 font-normal">{m.media_check_col_time()}</th>
-              <th class="py-1 pr-2 font-normal">{m.media_check_col_source()}</th>
-              <th class="py-1 pr-2 font-normal">{m.media_check_col_state()}</th>
-              <th class="py-1 font-normal">{m.media_check_col_result()}</th>
+              <th class="py-1 pr-2 text-xs font-medium">{m.media_check_col_time()}</th>
+              <th class="py-1 pr-2 text-xs font-medium">{m.media_check_col_source()}</th>
+              <th class="py-1 pr-2 text-xs font-medium">{m.media_check_col_state()}</th>
+              <th class="py-1 text-xs font-medium">{m.media_check_col_result()}</th>
             </tr>
           </thead>
           <tbody>

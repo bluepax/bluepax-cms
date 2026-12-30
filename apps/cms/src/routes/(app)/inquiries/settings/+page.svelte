@@ -37,7 +37,7 @@
   <title>{m.inquiries_nav_settings()} · {m.nav_inquiries()} · {m.app_name()}</title>
 </svelte:head>
 
-<h1 class="mb-4 text-2xl font-semibold">{m.inquiries_nav_settings()}</h1>
+<h1 class="mb-4 page-title">{m.inquiries_nav_settings()}</h1>
 <InquiriesNav
   current="/inquiries/settings"
   view={data.inquiriesNav.view}
@@ -148,9 +148,9 @@
         <Card.Title class="flex items-center gap-2">
           Cloudflare Turnstile
           {#if data.turnstile.siteKey && data.turnstile.hasSecret}
-            <Badge variant="secondary">{m.inquiries_turnstile_on()}</Badge>
+            <Badge variant="success">{m.inquiries_turnstile_on()}</Badge>
           {:else}
-            <Badge variant="outline">{m.inquiries_turnstile_off()}</Badge>
+            <Badge variant="neutral">{m.inquiries_turnstile_off()}</Badge>
           {/if}
         </Card.Title>
         <Card.Description>{m.inquiries_turnstile_hint()}</Card.Description>

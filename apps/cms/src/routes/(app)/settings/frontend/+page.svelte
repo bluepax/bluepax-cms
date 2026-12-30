@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    isListRoute,
     ROUTE_KIND_RULES,
     ROUTE_KINDS,
     routePath,
@@ -64,14 +65,20 @@
   // Route templates as typed, checked while typing with the same rules as the server. Saved
   // values come back with the reloaded data.
   let routes: Record<RouteKind, string> = $derived({ ...data.frontend.routes });
-  const issues = $derived(routeTemplateIssues(routes as RouteTemplates));
+  const trimmed = (values: Record<RouteKind, string>) =>
+    Object.fromEntries(
+      Object.entries(values).map(([kind, value]) => [kind, value.trim()]),
+    ) as RouteTemplates;
+  const issues = $derived(routeTemplateIssues(trimmed(routes)));
   const issueOf = (kind: RouteKind) => issues.find((i) => i.kind === kind);
 
   const LABELS: Record<RouteKind, () => string> = {
     home: m.settings_routes_home,
     page: m.settings_routes_page,
     post: m.settings_routes_post,
+    postList: m.settings_routes_postList,
     postCategory: m.settings_routes_postCategory,
+    postCategoryList: m.settings_routes_postCategoryList,
     tag: m.settings_routes_tag,
     author: m.settings_routes_author,
     catalogType: m.settings_routes_catalogType,
@@ -82,7 +89,9 @@
     home: '',
     page: 'about',
     post: 'hello-world',
+    postList: '',
     postCategory: 'news',
+    postCategoryList: '',
     tag: 'tips',
     author: 'alex',
     catalogType: '',
@@ -101,6 +110,10 @@
     switch (kind) {
       case 'home':
         return m.settings_routes_home_note(placeholders);
+      case 'postList':
+        return m.settings_routes_postList_note(placeholders);
+      case 'postCategoryList':
+        return m.settings_routes_postCategoryList_note(placeholders);
       case 'author':
         return m.settings_routes_author_note(placeholders);
       case 'catalogType':
@@ -131,6 +144,9 @@
         });
     }
   }
+
+  /** A list page may have no template: the frontend does not have the page then. */
+  const switchedOff = (kind: RouteKind) => isListRoute(kind) && routes[kind].trim() === '';
 
   const example = (kind: RouteKind) =>
     data.frontend.baseUrl +
@@ -189,7 +205,7 @@
     <ul class="list-disc ps-5">
       {#each inUse as item (item.key)}
         <li>
-          <a href="{item.href}?locale={encodeURIComponent(item.locale)}" class="underline">
+          <a href="{item.href}?locale={encodeURIComponent(item.locale)}" class="link">
             {item.title}
           </a>
           <span class="font-mono text-xs">· {item.locale} · {item.slug}</span>
@@ -228,7 +244,7 @@
               dir="ltr"
               autocomplete="off"
               spellcheck={false}
-              placeholder={data.defaults[kind]}
+              placeholder={isListRoute(kind) ? undefined : data.defaults[kind]}
               aria-invalid={Boolean(issue) || invalidRoute(`routes.${kind}`)}
               aria-describedby="route-{kind}-note"
               value={routes[kind]}
@@ -250,6 +266,8 @@
               <p class="text-destructive text-xs" role="alert">
                 {m.settings_routes_issue_type_key()}
               </p>
+            {:else if switchedOff(kind)}
+              <p class="text-muted-foreground text-xs">{m.settings_routes_off()}</p>
             {:else}
               <p class="text-muted-foreground font-mono text-xs break-all" dir="ltr">
                 {m.settings_routes_example({ url: example(kind) })}

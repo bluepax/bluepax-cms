@@ -45,7 +45,7 @@
           <Button type="submit" class="w-full">{m.forgot_submit()}</Button>
         </form>
       {/if}
-      <a class="text-muted-foreground text-center text-sm underline" href="/login">
+      <a class="link text-muted-foreground text-center text-sm" href="/login">
         {m.forgot_back()}
       </a>
     </Card.Content>

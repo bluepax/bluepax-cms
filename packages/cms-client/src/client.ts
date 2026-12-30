@@ -14,6 +14,7 @@ import type {
   DeliveryEvent,
   EventsResult,
   Feed,
+  ListPage,
   Llms,
   Page,
   Post,
@@ -37,6 +38,7 @@ import {
   OPENAPI_PATH,
   type OperationId,
 } from './endpoints.ts';
+import type { ListPageType } from './routes.ts';
 import type { SearchType } from './search.ts';
 import type { SitemapType } from './seo-constants.ts';
 
@@ -337,6 +339,20 @@ export class CmsClient {
   /** `GET /post-categories`: categories in the editors' order. */
   listPostCategories(query: TermListQuery = {}, options?: RequestOptions): Promise<TermList> {
     return this.#call('listPostCategories', {}, { ...query }, options);
+  }
+
+  /**
+   * `GET /list-pages/{type}`: the title, address and `seo` of the page of all posts (`postList`)
+   * or of all post categories (`postCategoryList`), which `resolveRoute` names without an ID.
+   * What it lists comes from `listPosts` and `listPostCategories`. 404 in a language without such
+   * a page, and for one whose route template is empty.
+   */
+  getListPage(
+    type: ListPageType,
+    query: LocaleQuery = {},
+    options?: RequestOptions,
+  ): Promise<ListPage> {
+    return this.#call('getListPage', { type }, { ...query }, options);
   }
 
   /** `GET /tags`: tags by name. */

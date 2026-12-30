@@ -9,6 +9,7 @@ import { expect, test, type Locator, type Page, type Request } from '@playwright
 import type { Network } from '../packages/cms-client/src/contract.ts';
 import { systemStatusSchema, type SystemStatus } from '../packages/cms-client/src/manage.ts';
 import { createPool } from '../packages/db/src/index.ts';
+import { acceptConfirms, answerConfirm } from './confirm.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
 import { expectToastWith } from './toast.ts';
@@ -67,8 +68,8 @@ test('the admin changes the schedule, downloads and deletes a backup', async ({ 
   expect(file.suggestedFilename()).toBe(BACKUP);
   expect(await readFile(await file.path(), 'utf8')).toBe('PGDMP fake backup for the e2e tests');
 
-  page.once('dialog', (dialog) => void dialog.accept());
   await row.getByRole('button', { name: 'Delete' }).click();
+  await answerConfirm(page);
   await expectToastWith(page, 'Backup deleted.');
   await expect(page.getByRole('row').filter({ hasText: BACKUP })).toHaveCount(0);
   expect((await page.request.get(`/settings/backups/${BACKUP}`)).status()).toBe(404);
@@ -77,7 +78,7 @@ test('the admin changes the schedule, downloads and deletes a backup', async ({ 
 test('a published page changes only when published, and a rollback only fills the working copy', async ({
   page,
 }) => {
-  page.on('dialog', (dialog) => void dialog.accept());
+  await acceptConfirms(page);
   // A Delivery Token to read what the frontend gets.
   await logIn(page, E2E.admin);
   await page.goto('/integration');
@@ -189,7 +190,7 @@ async function scheduleJob(pageId: string): Promise<string> {
 test('a scheduled page goes live at its time, a cancelled one never, and writers cannot schedule', async ({
   page,
 }) => {
-  page.on('dialog', (dialog) => void dialog.accept());
+  await acceptConfirms(page);
   // The admin issues a Delivery Token and creates a role that writes pages but may not publish.
   await logIn(page, E2E.admin);
   await page.goto('/integration');
@@ -381,7 +382,7 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
   page,
 }) => {
   test.setTimeout(120_000);
-  page.on('dialog', (dialog) => void dialog.accept());
+  await acceptConfirms(page);
 
   // A receiver in front of the example frontend: passes deliveries on, and can lose the answer
   // (the frontend handled it, the CMS does not know) or refuse with 410.
@@ -571,6 +572,12 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
     expect(relayedOf(resent).map((entry) => entry.answer)).toEqual([
       { status: 200, body: '{"ok":true}' },
     ]);
+    // The receiver goes away with this test, but later tests keep publishing: from here on the
+    // deliveries go to a sink that takes them all, instead of failing and being retried.
+    await page.goto('/integration');
+    await settings.locator('input[name=webhookUrl]').fill(`${E2E.sink}/hook`);
+    await settings.getByRole('button', { name: 'Save' }).click();
+    await expectToastWith(page, 'Webhook settings saved.');
   } finally {
     site.kill();
     receiver.closeAllConnections();
@@ -690,7 +697,7 @@ test('moved and deleted content answer 301 and 410, and the redirect table impor
   page,
 }) => {
   test.setTimeout(120_000);
-  page.on('dialog', (dialog) => void dialog.accept());
+  await acceptConfirms(page);
   expect(seoToken, 'the previous test issues the token').not.toBe('');
   const site = await startSite(seoToken);
   try {
@@ -958,7 +965,7 @@ test('visitors search the published content of the example frontend in English a
 test('the admin issues a Management Token that reads the system status, and nothing else', async ({
   page,
 }) => {
-  page.on('dialog', (dialog) => void dialog.accept());
+  await acceptConfirms(page);
   await logIn(page, E2E.admin);
   await page.goto('/integration');
   const issue = page.locator('main form[action="?/issueManagement"]');
@@ -1136,11 +1143,8 @@ async function clickAndCancel(page: Page, button: Locator, question: string): Pr
   };
   const asked: string[] = [];
   page.on('request', record);
-  page.once('dialog', (dialog) => {
-    asked.push(dialog.message());
-    void dialog.dismiss();
-  });
   await button.click();
+  asked.push(await answerConfirm(page, false));
   // A form sent by the click has started its request before the page runs a later task.
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
   page.off('request', record);
@@ -1150,8 +1154,8 @@ async function clickAndCancel(page: Page, button: Locator, question: string): Pr
 
 /** Clicks a button that asks first and answers OK. */
 async function clickAndConfirm(page: Page, button: Locator): Promise<void> {
-  page.once('dialog', (dialog) => void dialog.accept());
   await button.click();
+  await answerConfirm(page);
 }
 
 /** The stored (encrypted) preview and webhook secrets: replacing one changes it. */

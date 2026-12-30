@@ -40,7 +40,7 @@
   <title>{m.account_title()} · {m.app_name()}</title>
 </svelte:head>
 
-<h1 class="mb-6 text-2xl font-semibold">{m.account_title()}</h1>
+<h1 class="mb-6 page-title">{m.account_title()}</h1>
 
 <div class="grid max-w-2xl gap-6">
   <Card.Root>
@@ -102,7 +102,7 @@
     <Card.Header>
       <Card.Title class="flex items-center gap-2">
         {m.account_totp()}
-        <Badge variant={data.totpEnabled ? 'default' : 'secondary'}>
+        <Badge variant={data.totpEnabled ? 'success' : 'neutral'}>
           {data.totpEnabled ? m.account_totp_on() : m.account_totp_off()}
         </Badge>
       </Card.Title>

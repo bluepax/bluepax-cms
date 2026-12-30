@@ -5,6 +5,7 @@
 // (chapter 28). Pure Zod, no server imports. Importing this module registers the schemas, with
 // their `.meta({ id })`, in Zod's global registry.
 import { z } from 'zod';
+import { LIST_PAGE_TYPES, type ListPageType } from './routes.ts';
 import {
   MAX_EVENTS_PER_REQUEST,
   REDIRECTS_PAGE_SIZE,
@@ -319,6 +320,17 @@ export const termSchema = z
   })
   .meta({ id: 'Term' });
 
+export const listPageSchema = z
+  .object({
+    type: z.enum(LIST_PAGE_TYPES),
+    locale: z.string(),
+    title: z.string(),
+    description: z.string().describe('Empty when none is entered; `seo` has the fallback'),
+    path,
+    seo: seoSchema,
+  })
+  .meta({ id: 'ListPage' });
+
 export const authorSchema = z
   .object({
     id: z.uuid(),
@@ -585,8 +597,16 @@ export interface NavItem {
   href: string | null;
   newTab: boolean;
   target: {
-    type: 'page' | 'post' | 'postCategory' | 'catalogType' | 'catalogCategory' | 'catalogItem';
-    id: string;
+    type:
+      | 'page'
+      | 'post'
+      | 'postCategory'
+      | 'catalogType'
+      | 'catalogCategory'
+      | 'catalogItem'
+      | ListPageType;
+    /** Null for the list pages, which are no content of their own. */
+    id: string | null;
   } | null;
   children: NavItem[];
 }
@@ -609,8 +629,9 @@ export const navItemSchema: z.ZodType<NavItem> = z
           'catalogType',
           'catalogCategory',
           'catalogItem',
+          ...LIST_PAGE_TYPES,
         ]),
-        id: z.uuid(),
+        id: z.uuid().nullable().describe('Null for the list pages'),
       })
       .nullable(),
     get children() {
@@ -634,7 +655,11 @@ const routeTemplates = z.object({
   home: z.string(),
   page: z.string(),
   post: z.string(),
+  postList: z.string().describe('The page of all posts; empty when the frontend has none'),
   postCategory: z.string(),
+  postCategoryList: z
+    .string()
+    .describe('The page of all post categories; empty when the frontend has none'),
   tag: z.string(),
   author: z.string(),
   catalogType: z.string().describe('`{type}` is the key of a catalog type'),
@@ -774,7 +799,7 @@ export const siteSchema = z
         cspDomains: z
           .array(z.string())
           .describe(
-            'Sources the Content-Security-Policy has to allow for this code, e.g. `https://www.googletagmanager.com`, `https://*.example.com`',
+            'Sources the Content-Security-Policy has to allow, also when there is no code above, e.g. `https://www.googletagmanager.com`, `https://*.example.com`',
           ),
       })
       .nullable()
@@ -791,7 +816,9 @@ export const resolutionSchema = z
       type: z.enum([
         'page',
         'post',
+        'postList',
         'postCategory',
+        'postCategoryList',
         'tag',
         'author',
         'catalogType',
@@ -802,16 +829,20 @@ export const resolutionSchema = z
         'home',
         'page',
         'post',
+        'postList',
         'postCategory',
+        'postCategoryList',
         'tag',
         'author',
         'catalogType',
         'catalogCategory',
         'catalogItem',
       ]),
-      id: z.uuid(),
+      id: z.uuid().nullable().describe('Null for the list pages (`postList`, `postCategoryList`)'),
       locale: z.string(),
-      slug: z.string().describe('The slug in that language; the key of a catalog type'),
+      slug: z
+        .string()
+        .describe('The slug in that language; the key of a catalog type; empty for the list pages'),
       catalogType: z
         .string()
         .optional()
@@ -925,6 +956,7 @@ export const llmsSchema = z
         name: z.string().describe('Name of the language in itself'),
         home: llmsLink.nullable(),
         pages: z.array(llmsLink),
+        lists: z.array(llmsLink).describe('The pages of all posts and of all post categories'),
         posts: z.array(llmsLink).describe('The latest 50 posts'),
         categories: z.array(llmsLink),
         catalog: z
@@ -1099,6 +1131,7 @@ export type DeliveredBlock = z.infer<typeof blockSchema>;
 export type Page = z.infer<typeof pageSchema>;
 export type Post = z.infer<typeof postSchema>;
 export type Term = z.infer<typeof termSchema>;
+export type ListPage = z.infer<typeof listPageSchema>;
 export type Author = z.infer<typeof authorSchema>;
 export type Publisher = z.infer<typeof publisherSchema>;
 export type Site = z.infer<typeof siteSchema>;
