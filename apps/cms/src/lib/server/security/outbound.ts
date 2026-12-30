@@ -1,5 +1,6 @@
 // Requests the CMS sends to addresses an admin entered, other than webhooks: the R2 public domain
-// in "测试连接" (docs/adr/0027), later the frontend pages of the origin check (chapter 10). The same
+// in "测试连接" (docs/adr/0027), later the frontend pages of the origin check (chapter 10) and the
+// providers of AI writing and translation, which are sent a POST (docs/adr/0074). The same
 // rules as for webhooks apply (webhooks/target.ts): http(s) only, every address the host resolves
 // to is checked, the connection uses only the checked addresses (no DNS rebinding), no redirects
 // are followed, the answer is read only up to a limit and everything ends after a timeout.
@@ -29,7 +30,9 @@ export type OutboundResult =
   { ok: true; response: OutboundResponse } | { ok: false; error: OutboundError };
 
 export interface OutboundOptions {
-  method?: 'GET' | 'HEAD';
+  method?: 'GET' | 'HEAD' | 'POST';
+  /** The body of a POST, sent as it is. */
+  body?: string;
   /** Loopback and private networks; only for development set-ups. */
   allowPrivate: boolean;
   timeoutMs: number;
@@ -49,7 +52,7 @@ function errorOf(error: unknown): OutboundError {
   return 'connection_failed';
 }
 
-/** Sends one checked GET or HEAD request; never throws. */
+/** Sends one checked request; never throws. */
 export async function fetchChecked(
   value: string,
   options: OutboundOptions,
@@ -83,7 +86,13 @@ export async function fetchChecked(
       url,
       {
         method: options.method ?? 'GET',
-        headers: { 'user-agent': 'BluePax CMS', ...options.headers },
+        headers: {
+          'user-agent': 'BluePax CMS',
+          ...options.headers,
+          ...(options.body !== undefined && {
+            'content-length': String(Buffer.byteLength(options.body)),
+          }),
+        },
         lookup,
         agent: false,
       },
@@ -123,7 +132,7 @@ export async function fetchChecked(
       Math.max(0, deadline - Date.now()),
     );
     req.on('error', (error) => finish({ ok: false, error: errorOf(error) }));
-    req.end();
+    req.end(options.body);
   });
 }
 
