@@ -5,23 +5,32 @@
 // the internal links as the model got them — and the brief a person filled in. Nothing of it
 // is asked of a model, and nothing of it reaches a post: the editor marks the places on the
 // screen, and the keys of the claims someone checked by hand are kept on the record.
-import { schema, type Database, type Executor } from '@bluepax/db';
+//
+// A translation is checked the same way (docs/adr/0078), for posts, pages and catalog items:
+// against the source text it was made from, kept on its translation record.
+import { schema, type AiTranslationType, type Database, type Executor } from '@bluepax/db';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import {
   AI_CHECK_LIMITS,
+  fieldClaims,
   groundingIndex,
   isClaimKey,
   postClaims,
   type CheckedContent,
+  type FieldClaim,
   type GroundingIndex,
 } from '#lib/ai-grounding.ts';
+import { checkedTexts, type SlotField } from '#lib/ai-translation.ts';
 import { audit } from '../../audit.ts';
 import { isUuid } from '../../content/status.ts';
 import type { Actor } from '../site/settings.ts';
 
 const b = schema.aiBriefs;
+const r = schema.aiTranslations;
 
 export interface DraftCheck {
+  /** What wrote the text: a draft from a brief, or a translation of another language. */
+  kind: 'draft' | 'translation';
   /** What the grounding of the draft gives grounds for. */
   index: GroundingIndex;
   /** Keys of the claims checked by hand. */
@@ -47,6 +56,134 @@ const recordOf = (db: Executor, postId: string, locale: string) =>
     .orderBy(desc(b.finishedAt))
     .limit(1);
 
+/** The latest translation that wrote a language of a content item, with its source text. */
+const translationOf = (db: Executor, type: AiTranslationType, entityId: string, locale: string) =>
+  db
+    .select()
+    .from(r)
+    .where(
+      and(
+        eq(r.entityType, type),
+        eq(r.entityId, entityId),
+        eq(r.targetLocale, locale),
+        eq(r.status, 'done'),
+        isNotNull(r.grounding),
+      ),
+    )
+    .orderBy(desc(r.finishedAt))
+    .limit(1);
+
+type BriefRow = typeof b.$inferSelect;
+type TranslationRow = typeof r.$inferSelect;
+
+/**
+ * The record whose run wrote the AI text of a language last: the writing record a post was
+ * drafted from, or the translation that wrote the language — the later of the two.
+ */
+async function latestRecord(
+  db: Executor,
+  type: AiTranslationType,
+  entityId: string,
+  locale: string,
+  lock = false,
+): Promise<{ brief: BriefRow } | { translation: TranslationRow } | null> {
+  const [brief] = type === 'post' ? await recordOf(db, entityId, locale) : [];
+  const [translation] = await translationOf(db, type, entityId, locale);
+  const pick =
+    brief && translation
+      ? (brief.finishedAt ?? brief.updatedAt) > (translation.finishedAt ?? translation.updatedAt)
+        ? 'brief'
+        : 'translation'
+      : brief
+        ? 'brief'
+        : translation
+          ? 'translation'
+          : null;
+  if (pick === null) return null;
+  if (pick === 'brief') {
+    if (!lock) return { brief: brief! };
+    const [row] = await db.select().from(b).where(eq(b.id, brief!.id)).for('update');
+    return row ? { brief: row } : null;
+  }
+  if (!lock) return { translation: translation! };
+  const [row] = await db.select().from(r).where(eq(r.id, translation!.id)).for('update');
+  return row ? { translation: row } : null;
+}
+
+function briefIndex(row: BriefRow): GroundingIndex {
+  const { facts, catalogItems, links } = row.grounding!;
+  return groundingIndex([
+    facts,
+    catalogItems,
+    links ?? '',
+    row.topic,
+    row.keywords,
+    row.intent,
+    row.audience,
+    row.outline,
+    row.linkLines,
+  ]);
+}
+
+/**
+ * What the AI text of a language is checked against, or null when there is nothing to check it
+ * against: for a draft, what the model was given and the brief; for a translation, the source
+ * text as it was translated — a figure or a standard number of the translation that the source
+ * does not have was added or changed on the way. Null too when the record is gone (deleted, or
+ * a copy into another language). Whether to check at all — the language is AI text nobody
+ * reviewed yet, the module is on — is the caller's to decide.
+ */
+export async function aiCheckOf(
+  db: Executor,
+  type: AiTranslationType,
+  entityId: string,
+  locale: string,
+): Promise<DraftCheck | null> {
+  if (!isUuid(entityId)) return null;
+  const record = await latestRecord(db, type, entityId, locale);
+  if (!record) return null;
+  if ('brief' in record) {
+    return {
+      kind: 'draft',
+      index: briefIndex(record.brief),
+      verified: record.brief.verifiedClaims,
+    };
+  }
+  return {
+    kind: 'translation',
+    index: groundingIndex((record.translation.grounding ?? '').split('\n')),
+    verified: record.translation.verifiedClaims,
+  };
+}
+
+export type ContentClaim = FieldClaim<SlotField>;
+
+/**
+ * The figures and standard numbers of a content item's language that its check gives no
+ * grounds for (pages and catalog items; posts have `postClaims`).
+ */
+export function contentClaims(
+  type: AiTranslationType,
+  content: unknown,
+  check: DraftCheck,
+): ContentClaim[] {
+  return fieldClaims(
+    checkedTexts(type, content).map(({ field, text }) => [field, text] as const),
+    check.index,
+  );
+}
+
+/** How many claims of a page or catalog item still wait to be checked; 0 without a check. */
+export function openContentClaims(
+  type: AiTranslationType,
+  content: unknown,
+  check: DraftCheck | null,
+): number {
+  if (!check) return 0;
+  return contentClaims(type, content, check).filter((claim) => !check.verified.includes(claim.key))
+    .length;
+}
+
 /**
  * What the draft of a post's language is checked against, or null when there is nothing to
  * check it against: the language was not drafted by AI from a record that still exists (a
@@ -58,24 +195,7 @@ export async function draftCheckOf(
   postId: string,
   locale: string,
 ): Promise<DraftCheck | null> {
-  if (!isUuid(postId)) return null;
-  const [row] = await recordOf(db, postId, locale);
-  if (!row?.grounding) return null;
-  const { facts, catalogItems, links } = row.grounding;
-  return {
-    index: groundingIndex([
-      facts,
-      catalogItems,
-      links ?? '',
-      row.topic,
-      row.keywords,
-      row.intent,
-      row.audience,
-      row.outline,
-      row.linkLines,
-    ]),
-    verified: row.verifiedClaims,
-  };
+  return aiCheckOf(db, 'post', postId, locale);
 }
 
 /** How many claims of the content still wait to be checked; 0 without a check. */
@@ -97,24 +217,44 @@ export async function setClaimVerified(
   input: { key: unknown; verified: boolean },
   actor: Actor,
 ): Promise<string[]> {
+  return setContentClaimVerified(db, 'post', postId, locale, input, actor);
+}
+
+const CLAIM_AUDIT: Record<AiTranslationType, string> = {
+  post: 'posts',
+  page: 'pages',
+  catalog_item: 'catalog.item',
+};
+
+/** The same for any of the three kinds of content, on the record `aiCheckOf` reads. */
+export async function setContentClaimVerified(
+  db: Database,
+  type: AiTranslationType,
+  entityId: string,
+  locale: string,
+  input: { key: unknown; verified: boolean },
+  actor: Actor,
+): Promise<string[]> {
   const { key } = input;
   if (!isClaimKey(key)) throw new AiCheckError('invalid');
-  if (!isUuid(postId)) throw new AiCheckError('not_found');
+  if (!isUuid(entityId)) throw new AiCheckError('not_found');
   return db.transaction(async (tx) => {
-    const [row] = await recordOf(tx, postId, locale).for('update');
-    if (!row) throw new AiCheckError('not_found');
+    const record = await latestRecord(tx, type, entityId, locale, true);
+    if (!record) throw new AiCheckError('not_found');
+    const row = 'brief' in record ? record.brief : record.translation;
     const kept = row.verifiedClaims.filter((entry) => entry !== key);
     if (input.verified) {
       if (kept.length >= AI_CHECK_LIMITS.verified) throw new AiCheckError('limit');
       kept.push(key);
     }
     if (kept.length === row.verifiedClaims.length) return row.verifiedClaims;
-    await tx.update(b).set({ verifiedClaims: kept }).where(eq(b.id, row.id));
+    if ('brief' in record) await tx.update(b).set({ verifiedClaims: kept }).where(eq(b.id, row.id));
+    else await tx.update(r).set({ verifiedClaims: kept }).where(eq(r.id, row.id));
     await audit(tx, {
-      action: input.verified ? 'posts.ai_claim_verify' : 'posts.ai_claim_unverify',
+      action: `${CLAIM_AUDIT[type]}${type === 'catalog_item' ? '_' : '.'}ai_claim_${input.verified ? 'verify' : 'unverify'}`,
       actorId: actor.id,
-      targetType: 'post',
-      targetId: postId,
+      targetType: type,
+      targetId: entityId,
       details: { locale, claim: key },
       ip: actor.ip,
     });

@@ -7,7 +7,7 @@
   import BusinessTypeSelect from '#lib/components/business-type-select.svelte';
   import ItemPicker, { type PickedItem } from '#lib/components/item-picker.svelte';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
-  import RichTextEditor from '#lib/components/rich-text-editor.svelte';
+  import RichTextEditor, { type FlagText } from '#lib/components/rich-text-editor.svelte';
   import ScheduleControl from '#lib/components/schedule-control.svelte';
   import ScheduleNotice from '#lib/components/schedule-notice.svelte';
   import PreviewLink from '#lib/components/preview-link.svelte';
@@ -101,7 +101,10 @@
     timeZone,
     now,
     form,
+    flag,
   }: {
+    /** Marks figures of an AI draft still to check in the rich text. */
+    flag?: FlagText | undefined;
     item: Shared;
     translation: Translation;
     media: Record<string, PickedMedia>;
@@ -466,6 +469,8 @@
       invalid={invalid('description')}
       bind:items={related}
       cards
+      {flag}
+      flagTitle={m.ai_check_translation_mark()}
       onchange={(doc) => {
         description = doc;
         markDirty();

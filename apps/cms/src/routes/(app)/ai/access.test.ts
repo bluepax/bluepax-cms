@@ -14,6 +14,10 @@ import { load as layoutLoad } from './+layout.server.ts';
 import { actions as providerActions, load as providersLoad } from './+page.server.ts';
 import { actions as factActions, load as factsLoad } from './facts/+page.server.ts';
 import { actions as promptActions, load as promptsLoad } from './prompts/+page.server.ts';
+import {
+  actions as translationActions,
+  load as translationsLoad,
+} from './translations/+page.server.ts';
 import { actions as usageActions, load as usageLoad } from './usage/+page.server.ts';
 import { actions as writingActions, load as writingLoad } from './writing/+page.server.ts';
 import { actions as briefActions, load as briefLoad } from './writing/[id]/+page.server.ts';
@@ -66,8 +70,8 @@ const managed = [
   { name: 'prompts', method: 'GET', run: promptsLoad as Handler },
   ...actionsOf('prompts', promptActions),
 ];
-// For whoever may use AI (`ai.use`): writing (docs/adr/0076) and the brand fact library
-// (docs/adr/0075).
+// For whoever may use AI (`ai.use`): writing (docs/adr/0076), the translation records
+// (docs/adr/0078) and the brand fact library (docs/adr/0075).
 const used = [
   { name: 'writing', method: 'GET', run: writingLoad as Handler },
   ...actionsOf('writing', writingActions),
@@ -75,6 +79,8 @@ const used = [
   ...actionsOf('brief', briefActions),
   { name: 'facts', method: 'GET', run: factsLoad as Handler },
   ...actionsOf('facts', factActions),
+  { name: 'translations', method: 'GET', run: translationsLoad as Handler },
+  ...actionsOf('translations', translationActions),
 ];
 /** Asking for a draft makes a post: it also takes the permission to edit posts. */
 const drafting = used.filter((h) => h.name === 'brief ?/generate');
@@ -116,6 +122,10 @@ describe('ai access', () => {
       'facts ?/move',
       'facts ?/sources',
       'facts ?/terms',
+      'translations',
+      'translations ?/cancel',
+      'translations ?/retry',
+      'translations ?/remove',
     ]);
   });
 

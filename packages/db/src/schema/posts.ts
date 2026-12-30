@@ -19,7 +19,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { users } from './core.ts';
-import type { ContentStatus, SeoFields } from './pages.ts';
+import { translationOriginColumns, type ContentStatus, type SeoFields } from './pages.ts';
 import { SEO_SEARCH_FIELDS, searchVectorOf, tsvector } from './search.ts';
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
@@ -194,6 +194,7 @@ export const postsTranslations = pgTable(
      */
     aiReviewedAt: timestamptz('ai_reviewed_at'),
     aiReviewedBy: uuid('ai_reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+    ...translationOriginColumns(),
     /** Publication date (JSON-LD datePublished): set on the first publish, editable later. */
     publishedAt: timestamptz('published_at'),
     /** Last time the live content changed (JSON-LD dateModified). */

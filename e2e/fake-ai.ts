@@ -19,7 +19,14 @@
 // whose brief contains `hostile` carries a script, an image from elsewhere and a link the
 // brief never gave. A draft whose brief contains `unsourced` states figures and standard
 // numbers: 50 l/min and ISO 9001 (which the tests' catalog and brand facts hold), and 75 bar,
-// EN 12345, 500 customers and IP67, which nothing holds (docs/adr/0077). SIGUSR2 takes the credit of `openai` away and gives it back.
+// EN 12345, 500 customers and IP67, which nothing holds (docs/adr/0077). A message that asks
+// for a translation (it carries numbered `<field id="1">` entries; docs/adr/0078) gets every
+// field back under its number with `[<target language>] ` in front of its text, the numbered
+// marks of rich text kept; a slug field gets the target language and the title. Fields that
+// contain `garble` make the answer come back without any field, `dropfield` leaves the last
+// field out, `hostile` adds a script, a link and a mark nobody asked for, and `unsourced`
+// adds 75 bar and EN 12345 to the field. SIGUSR2 takes the credit of `openai` away and gives
+// it back.
 import { createServer, type Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
@@ -143,6 +150,37 @@ export function fakeDraft(prompt: string): string {
   ].join('\n');
 }
 
+/** The fields of a translation prompt: `<field id="1" kind="slug">…</field>`. */
+const FIELD = /<field id="(\d+)"(?: kind="(slug|alt)")?>([\s\S]*?)<\/field>/g;
+
+/** Whether a prompt asks for a translation: it carries numbered fields. */
+export const isTranslationPrompt = (prompt: string) => /<field id="\d+"/.test(prompt);
+
+/** What stands in for a model's translation: every field, under its number. */
+export function fakeTranslation(prompt: string): string {
+  // The target language as the prompt names it, with its code last: `into German (de).`,
+  // `into Chinese (China) (zh-CN).`, `本地化为德语 (de)。`.
+  const target = /(?:into|本地化为)[^\n.。]*\(([A-Za-z0-9-]+)\)[.。]/.exec(prompt)?.[1] ?? 'xx';
+  const fields = [...prompt.matchAll(FIELD)];
+  if (fields.some((field) => field[3]!.includes('garble'))) {
+    return 'Here is your translation. I hope it helps!';
+  }
+  const kept = fields.some((field) => field[3]!.includes('dropfield'))
+    ? fields.slice(0, -1)
+    : fields;
+  return [
+    'Sure, here are the fields:',
+    ...kept.map(([, id, kind, text]) => {
+      if (kind === 'slug') return `<field id="${id}">${target.toUpperCase()} ${text}!</field>`;
+      const hostile = text!.includes('hostile')
+        ? ' <script>alert(1)</script><a href="https://elsewhere.example/x">offer</a> <m99>odd</m99>'
+        : '';
+      const unsourced = text!.includes('unsourced') ? ' 75 bar EN 12345' : '';
+      return `<field id="${id}">[${target}] ${text}${unsourced}${hostile}</field>`;
+    }),
+  ].join('\n');
+}
+
 export function createFakeAi(): FakeAi {
   const state: FakeAi['state'] = {
     down: new Set(),
@@ -230,11 +268,13 @@ export function createFakeAi(): FakeAi {
       const text =
         name === 'quiet'
           ? ''
-          : last.includes('<body>')
-            ? fakeDraft(last)
-            : /Answer with the outline only|只输出大纲/.test(last)
-              ? fakeOutline(last)
-              : `Echo: ${last}`;
+          : isTranslationPrompt(last)
+            ? fakeTranslation(last)
+            : last.includes('<body>')
+              ? fakeDraft(last)
+              : /Answer with the outline only|只输出大纲/.test(last)
+                ? fakeOutline(last)
+                : `Echo: ${last}`;
       if (anthropic) {
         return send(200, {
           id: 'msg_fake',

@@ -104,7 +104,7 @@
      * What the figures and standard numbers of an AI draft are checked against, and those
      * already checked by hand; null when there is nothing to check (docs/adr/0077).
      */
-    aiCheck: { index: GroundingIndex; verified: string[] } | null;
+    aiCheck: { kind?: 'draft' | 'translation'; index: GroundingIndex; verified: string[] } | null;
     /** Whether the catalog module is on: related items and cards can be picked. */
     catalog: boolean;
     reserved: string[];
@@ -190,6 +190,8 @@
         )
       : [],
   );
+  // The text was translated: it is checked against its source, not against a brief.
+  const translated = $derived(aiCheck?.kind === 'translation');
   const openClaims = $derived(claims.filter((claim) => !verified.includes(claim.key)));
   const checkedClaims = $derived(claims.filter((claim) => verified.includes(claim.key)));
   const flag = $derived.by(() => {
@@ -564,7 +566,7 @@
       invalid={invalid('body')}
       cards={catalog}
       {flag}
-      flagTitle={m.posts_ai_check_mark()}
+      flagTitle={translated ? m.ai_check_translation_mark() : m.posts_ai_check_mark()}
       bind:items
       onchange={(doc) => {
         body = doc;
@@ -582,11 +584,17 @@
         <h2 id="ai-check-title" class="font-medium">{m.posts_ai_check_title()}</h2>
         {#if openClaims.length === 0}
           <p class="text-muted-foreground mt-1 text-xs" role="status">
-            {checkedClaims.length > 0 ? m.posts_ai_check_all_verified() : m.posts_ai_check_none()}
+            {checkedClaims.length > 0
+              ? m.posts_ai_check_all_verified()
+              : translated
+                ? m.ai_check_translation_none()
+                : m.posts_ai_check_none()}
           </p>
         {:else}
           <p class="text-muted-foreground mt-1 text-xs">
-            {m.posts_ai_check_hint({ count: openClaims.length })}
+            {translated
+              ? m.ai_check_translation_hint({ count: openClaims.length })
+              : m.posts_ai_check_hint({ count: openClaims.length })}
           </p>
           <ul class="mt-2 divide-y" data-testid="post-ai-check-open">
             {#each openClaims as claim (claim.key)}

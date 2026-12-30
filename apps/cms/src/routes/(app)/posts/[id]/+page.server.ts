@@ -45,12 +45,15 @@ import {
   setClaimVerified,
 } from '#lib/server/modules/ai/grounding.ts';
 import { altSuggestionsOf } from '#lib/server/modules/ai/writing.ts';
+import { aiContentActions, aiContentData } from '#lib/server/ai-content-actions.ts';
 import { getDatabase, getJobs } from '#lib/server/runtime.ts';
 import { parseZonedInput } from '#lib/time.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
-export const load: PageServerLoad = async ({ locals, params, url }) => {
+export const load: PageServerLoad = async ({ locals, params, url, depends }) => {
   const user = requirePermission(locals, POSTS_EDIT);
+  // Translations on their way are asked about again while they run.
+  depends('ai:translations');
   const { db, storage } = mediaContext();
   const post = await loadOr404(() => getPost(db, params.id));
   const setup = await currentPostsSetup();
@@ -74,7 +77,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
   ];
   // The AI module's own data shows only while the module is on (docs/adr/0076, 0077).
   const ai = translation?.source === 'ai' && !user.inactiveModules?.has('ai');
-  const [views, categories, tags, authors, { site }, revisions, items, aiAlts, aiCheck] =
+  const [views, categories, tags, authors, { site }, revisions, items, aiAlts, aiContent] =
     await Promise.all([
       getMediaViews(db, storage, mediaIds),
       termOptions(db, 'category'),
@@ -85,10 +88,12 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
       itemIds.length > 0 ? pickItems(db, { locale, ids: [...new Set(itemIds)] }) : [],
       // What the model suggested for images when it drafted this language (docs/adr/0076).
       ai ? altSuggestionsOf(db, post.id) : [],
-      // What the figures and standard numbers of an AI draft are checked against, until
-      // someone confirms the review (chapter 14, "核实提示").
-      ai && translation.aiReview === null ? draftCheckOf(db, post.id, locale) : null,
+      // What the page shows of translations, and what the figures and standard numbers of an
+      // AI draft are checked against until someone confirms the review (chapter 14,
+      // "核实提示"; docs/adr/0078).
+      aiContentData(user, 'post', post.id, locale, translation),
     ]);
+  const aiCheck = aiContent.check;
   return {
     post,
     locale,
@@ -116,6 +121,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     items: Object.fromEntries(items.map((item) => [item.id, item])),
     aiAlts,
     aiCheck,
+    ai: aiContent,
     /** Whether catalog items can be picked: the catalog module is on. */
     catalog: !user.inactiveModules?.has('catalog'),
     site: { name: site.name, publisher: site.publisher },
@@ -189,6 +195,8 @@ const save =
     });
 
 export const actions: Actions = {
+  // "用 AI 翻译", "仍然有效" and "采用" (docs/adr/0078).
+  ...aiContentActions('post'),
   save: save('save', []),
   submit: save('submit', [], 'submit'),
   withdraw: save('withdraw', [], 'withdraw'),

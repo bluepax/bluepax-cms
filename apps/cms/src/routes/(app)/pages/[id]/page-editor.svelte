@@ -14,6 +14,7 @@
   import { failedIn, pageErrorText, statusClass, statusText, type Status } from '#lib/pages.ts';
   import { scheduleBadge, scheduleClass, type ScheduleDetails } from '#lib/schedules.ts';
   import { formatDate } from '#lib/ui.ts';
+  import type { FlagText } from '#lib/components/rich-text-editor.svelte';
   import SeoPanel, { type SchemaBase, type SeoState } from '#lib/components/seo-panel.svelte';
   import { guardUnsaved } from '#lib/confirm.svelte.ts';
   import BlockEditor, {
@@ -67,7 +68,10 @@
     timeZone,
     now,
     form,
+    flag,
   }: {
+    /** Marks figures of an AI draft still to check in the rich text. */
+    flag?: FlagText | undefined;
     translation: Translation;
     media: Record<string, PickedMedia>;
     dir: 'ltr' | 'rtl';
@@ -324,6 +328,7 @@
         {dir}
         lang={translation.locale}
         {invalid}
+        {flag}
         onchange={markDirty}
       />
     </div>

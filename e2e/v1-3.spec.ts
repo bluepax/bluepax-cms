@@ -984,3 +984,299 @@ test('AI check: figures and standards without grounds are marked until the revie
     await new Promise((resolve) => ai.server.close(resolve));
   }
 });
+
+// docs/acceptance/1.3.md, AT (docs/adr/0078): a post and a page translated into the other
+// content language by a job in the background — as drafts that wait for their review, with
+// the figures the source does not have listed, the mark of a translation whose source moved
+// on, a translation that fails and leaves nothing behind, and the list of all of them.
+test('AI translation: drafts in another language, their review, the check and the stale mark', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const ai = createFakeAi();
+  await new Promise<void>((resolve) =>
+    ai.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
+  );
+  const dialogs: string[] = [];
+  await acceptConfirms(page, dialogs);
+  const completions = () => ai.state.requests.filter((request) => request.call === 'complete');
+  const promptOf = (n: number) =>
+    (completions().at(n)!.body!.messages as { content: string }[]).at(-1)!.content;
+
+  const gateway = page.getByTestId('ai-providers').locator('[data-provider="Gateway"]');
+  const add = page.getByTestId('ai-provider-new');
+  const defaults = page.getByTestId('ai-defaults');
+  const panel = page.getByTestId('ai-translate');
+  const form = page.getByTestId('ai-translate-form');
+  const record = page.getByTestId('ai-translate-record');
+  const review = page.getByTestId('ai-review');
+  const body = page.locator('.ProseMirror').first();
+  const tab = (locale: string) => page.locator(`a[href="?locale=${locale}"]`).first();
+  const listed = page.getByTestId('ai-translation-record');
+
+  try {
+    await logIn(page, E2E.admin);
+    await page.goto('/ai');
+    await add.locator('input[name=name]').fill('Gateway');
+    await add.locator('input[name=baseUrl]').fill(`${AI}/custom/v1`);
+    await add.locator('input[name=apiKey]').fill('sk-e2e-translate-0005');
+    await add.locator('textarea[name=models]').fill('gpt-6.2-sol');
+    await add.getByRole('button', { name: 'Add provider' }).click();
+    await expectToast(page, 'Provider added. Test its connection next.');
+    await gateway.getByRole('button', { name: 'Test connection of Gateway' }).click();
+    await expectToastWith(page, 'The connection test passed');
+
+    // The tab lists nothing yet; the editor says that no model is chosen for translation.
+    await page.getByRole('link', { name: 'Translation', exact: true }).click();
+    await expect(page).toHaveURL(`${E2E.cms}/ai/translations`);
+    await expect(page.locator('nav.tabs a[aria-current=page]')).toHaveText('Translation');
+    await expect(page.getByTestId('ai-translations-empty')).toBeVisible();
+
+    // A post, live in English: one figure the translation keeps, and a word that makes the
+    // stand-in add figures of its own.
+    await page.goto('/posts/new');
+    await page.locator('input[name=title]').fill('Valve care');
+    await page.locator('input[name=slug]').fill('valve-care');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page).toHaveURL(/\/posts\/[0-9a-f-]{36}/);
+    const postUrl = page.url().split('?')[0]!;
+    await body.click();
+    await page.keyboard.type('Rated for 16 bar. An unsourced line.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expectToastWith(page, 'Saved');
+    await expect(panel).toContainText('AI translation');
+    await expect(page.getByTestId('ai-translate-model-missing')).toContainText(
+      'No model is chosen for translation yet',
+    );
+    await page.goto('/ai');
+    await defaults
+      .locator('select[name=translation]')
+      .selectOption({ label: 'Gateway · gpt-6.2-sol' });
+    await defaults.getByRole('button', { name: 'Save default models' }).click();
+    await expectToast(page, 'Default models saved.');
+    await page.goto(`${postUrl}?locale=en`);
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expectToastWith(page, 'published');
+    await expect(page.getByTestId('ai-translate-model-missing')).toHaveCount(0);
+
+    // Asked for on the editor: a job in the background writes the other language as a draft.
+    await expect(form).toContainText('does not exist yet and is created as a draft');
+    await expect(form.getByRole('button', { name: 'Translate with AI' })).toBeDisabled();
+    await form.locator('input[name=to][value=zh-CN]').check();
+    await form.getByRole('button', { name: 'Translate with AI' }).click();
+    await expectToast(page, 'Queued. When it is done, the translation is written as a draft.');
+    await expect(record).toHaveCount(1);
+    await expect(record).toContainText('en → zh-CN');
+    await expect(record).toContainText('Translated', { timeout: 60_000 });
+    expect(completions()).toHaveLength(1);
+    // The prompt: both languages, numbered fields, the marks of rich text, no address.
+    expect(promptOf(0)).toContain('<field id="1">Valve care</field>');
+    expect(promptOf(0)).toContain('kind="slug">Valve care</field>');
+    expect(promptOf(0)).toContain('Rated for 16 bar. An unsourced line.');
+    expect(promptOf(0)).toContain('Answer format.');
+    await record.getByRole('link', { name: 'Open the zh-CN version' }).click();
+    await expect(page).toHaveURL(`${postUrl}?locale=zh-CN`);
+    await expect(page.locator('input[name=title]')).toHaveValue('[zh-CN] Valve care');
+    await expect(page.locator('input[name=slug]')).toHaveValue('zh-cn-valve-care');
+    await expect(body).toContainText(
+      '[zh-CN] Rated for 16 bar. An unsourced line. 75 bar EN 12345',
+    );
+    await expect(tab('zh-CN')).toContainText('AI draft');
+
+    // What the source does not have is listed and marked; what it has is left alone.
+    const check = page.getByTestId('post-ai-check');
+    const open = page.getByTestId('post-ai-check-open').locator('li');
+    await expect(check).toContainText(
+      '2 figures or standard numbers below are not in the source text',
+    );
+    await expect(open).toHaveCount(2);
+    await expect(open.nth(0)).toContainText('75 bar');
+    await expect(open.nth(1)).toContainText('EN 12345');
+    await expect(body.locator('.flagged')).toHaveText(['75 bar', 'EN 12345']);
+    await expect(body.locator('.flagged').first()).toHaveAttribute(
+      'title',
+      'Not in the source text of this translation. Please check it.',
+    );
+    await open.nth(0).getByRole('button', { name: 'Checked' }).click();
+    await expect(open).toHaveCount(1);
+    await expect(body.locator('.flagged')).toHaveText(['EN 12345']);
+
+    // No way online before the review.
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expectToastWith(page, 'This is an AI draft that nobody has reviewed yet.');
+    await page.getByRole('button', { name: 'Mark as reviewed' }).click();
+    await expectToast(page, 'Marked as reviewed. It can be published now.');
+    expect(dialogs.at(-1)).toContain('1 figures or standard numbers are not marked as checked');
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expectToastWith(page, 'published');
+
+    // The source is published with other words: the translation may be out of date.
+    await page.goto(`${postUrl}?locale=en`);
+    await expect(tab('zh-CN')).not.toContainText('May be out of date');
+    await page.locator('input[name=title]').fill('Valve care, revised');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expectToastWith(page, 'Saved as unpublished changes');
+    await expect(tab('zh-CN')).not.toContainText('May be out of date');
+    await page.getByRole('button', { name: 'Publish changes' }).click();
+    await expectToastWith(page, 'published');
+    await expect(tab('zh-CN')).toContainText('May be out of date');
+    await page.goto('/posts?locale=zh-CN');
+    await expect(
+      page.locator('tr', { hasText: '[zh-CN] Valve care' }).getByText('May be out of date'),
+    ).toBeVisible();
+    await page.goto(`${postUrl}?locale=zh-CN`);
+    const stale = page.getByTestId('ai-translate-stale');
+    await expect(stale).toContainText('This translation was made from en.');
+    await stale.getByRole('button', { name: 'Still valid' }).click();
+    await expectToast(page, 'The “May be out of date” mark was removed.');
+    await expect(stale).toHaveCount(0);
+    await expect(tab('zh-CN')).not.toContainText('May be out of date');
+
+    // A page with a block: the block is translated in place, the page waits for its review.
+    await page.goto('/pages/new');
+    await page.locator('input[name=title]').fill('Service plans');
+    await page.locator('input[name=slug]').fill('service-plans');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page).toHaveURL(/\/pages\/[0-9a-f-]{36}/);
+    const pageUrl = page.url().split('?')[0]!;
+    await page.getByLabel('Block type').selectOption('hero');
+    await page.getByRole('button', { name: 'Add block' }).click();
+    await page
+      .getByRole('region', { name: 'Blocks' })
+      .getByLabel('Title', { exact: true })
+      .fill('Plans with an unsourced promise');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expectToastWith(page, 'Saved.');
+    await form.locator('input[name=to][value=zh-CN]').check();
+    await form.getByRole('button', { name: 'Translate with AI' }).click();
+    await expectToast(page, 'Queued. When it is done, the translation is written as a draft.');
+    await expect(record).toContainText('Translated', { timeout: 60_000 });
+    await page.goto(`${pageUrl}?locale=zh-CN`);
+    await expect(page.locator('input[name=title]')).toHaveValue('[zh-CN] Service plans');
+    await expect(page.locator('input[name=slug]')).toHaveValue('zh-cn-service-plans');
+    await expect(
+      page.getByRole('region', { name: 'Blocks' }).getByLabel('Title', { exact: true }),
+    ).toHaveValue('[zh-CN] Plans with an unsourced promise 75 bar EN 12345');
+    await expect(tab('zh-CN')).toContainText('AI draft');
+    await expect(review).toContainText(
+      'The text of this language version is a draft written by AI.',
+    );
+    const pageOpen = page.getByTestId('ai-check-open').locator('li');
+    await expect(pageOpen).toHaveCount(2);
+    await expect(pageOpen.nth(0)).toContainText('75 bar');
+    await expect(pageOpen.nth(0)).toContainText('Figure · Blocks');
+    await pageOpen.nth(1).getByRole('button', { name: 'Checked' }).click();
+    await expect(pageOpen).toHaveCount(1);
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expectToastWith(page, 'was written by AI and nobody has reviewed it yet');
+    await page.goto('/pages?locale=zh-CN');
+    await expect(
+      page.locator('tr', { hasText: '[zh-CN] Service plans' }).getByText('AI draft'),
+    ).toBeVisible();
+    await page.goto(`${pageUrl}?locale=zh-CN`);
+    await review.getByRole('button', { name: 'Mark as reviewed' }).click();
+    await expectToast(page, 'Marked as reviewed. It can be published now.');
+    expect(dialogs.at(-1)).toContain('1 figures or standard numbers are not marked as checked');
+    await expect(review).toHaveCount(0);
+    await expect(page.getByTestId('ai-reviewed')).toContainText('reviewed by E2E Admin');
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expectToastWith(page, 'ublished');
+
+    // Translated again: asked first, since the language has content; live stays what it is
+    // and the translation waits in the unpublished changes, unreviewed again.
+    await page.goto(`${pageUrl}?locale=en`);
+    await expect(form).toContainText('has content, which the translation replaces');
+    await form.locator('input[name=to][value=zh-CN]').check();
+    await form.getByRole('button', { name: 'Translate with AI' }).click();
+    await expectToast(page, 'Queued. When it is done, the translation is written as a draft.');
+    expect(dialogs.at(-1)).toContain('zh-CN has content already.');
+    await expect.poll(() => completions().length, { timeout: 60_000 }).toBe(3);
+    await expect(async () => {
+      await page.goto(`${pageUrl}?locale=zh-CN`);
+      await expect(review).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 60_000 });
+    await expect(tab('zh-CN')).toContainText('Unpublished changes');
+    await expect(page.locator('input[name=slug]')).toHaveValue('zh-cn-service-plans');
+
+    // A translation that fails writes nothing and says why; it is asked for again by hand.
+    await page.goto(`${pageUrl}?locale=en`);
+    await page
+      .getByRole('region', { name: 'Blocks' })
+      .getByLabel('Title', { exact: true })
+      .fill('Please garble this');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expectToastWith(page, 'Saved');
+    await form.locator('input[name=to][value=zh-CN]').check();
+    await form.getByRole('button', { name: 'Translate with AI' }).click();
+    await expectToast(page, 'Queued. When it is done, the translation is written as a draft.');
+    await expect(record).toContainText('Failed', { timeout: 60_000 });
+    await expect(record).toContainText('The answer is not in the form asked for');
+    await expect(record.getByRole('button', { name: 'Translate into zh-CN again' })).toBeVisible();
+    await page.goto(`${pageUrl}?locale=zh-CN`);
+    await expect(
+      page.getByRole('region', { name: 'Blocks' }).getByLabel('Title', { exact: true }),
+    ).toHaveValue('[zh-CN] Plans with an unsourced promise 75 bar EN 12345');
+
+    // The tab lists every translation; the editor sees it too and may act on what they may
+    // edit. A record goes without its translation.
+    await page.goto('/ai/translations');
+    await expect(listed).toHaveCount(4);
+    await expect(listed.nth(0)).toContainText('Service plans');
+    await expect(listed.nth(0)).toContainText('Page · en → zh-CN');
+    await expect(listed.nth(0)).toContainText('Failed');
+    await expect(listed.nth(1)).toContainText('Replaced the existing text');
+    await expect(listed.nth(2)).toContainText('Created the language version');
+    await expect(listed.nth(3)).toContainText('Valve care');
+    await expect(listed.nth(3)).toContainText('Post · en → zh-CN');
+    await expect(listed.nth(3)).toContainText('Translated');
+    await listed
+      .nth(0)
+      .getByRole('button', { name: 'Remove the record of translating “Service plans” into zh-CN' })
+      .click();
+    await expectToast(page, 'The translation record was removed.');
+    await expect(listed).toHaveCount(3);
+    await page.context().clearCookies();
+    await logIn(page, E2E.editor);
+    await page.goto('/ai/translations');
+    await expect(listed).toHaveCount(3);
+    await expect(page.getByRole('link', { name: 'Providers', exact: true })).toHaveCount(0);
+    await page.context().clearCookies();
+    await logIn(page, E2E.admin);
+
+    // The audit log has the requests, the reviews and the cleared mark.
+    await page.goto('/users/audit');
+    for (const action of [
+      'ai.translation_request',
+      'ai.translation_delete',
+      'pages.ai_review',
+      'pages.ai_claim_verify',
+      'posts.translation_keep',
+    ]) {
+      await expect(page.getByText(action).first()).toBeVisible();
+    }
+
+    // Left tidy for later tests.
+    await page.goto(`${pageUrl}?locale=en`);
+    await page.getByRole('button', { name: 'Delete page' }).click();
+    await expectToastWith(page, 'The page was deleted.');
+    await page.goto(`${postUrl}?locale=en`);
+    await page.getByRole('button', { name: 'Delete post' }).click();
+    await expectToastWith(page, 'The post was deleted.');
+    await page.goto('/ai/translations');
+    for (const left of [2, 1, 0]) {
+      await listed
+        .first()
+        .getByRole('button', { name: /^Remove the record of translating/ })
+        .click();
+      await expect(listed).toHaveCount(left);
+    }
+    await expect(page.getByTestId('ai-translations-empty')).toBeVisible();
+    await page.goto('/ai');
+    await gateway.getByRole('button', { name: 'Delete Gateway' }).click();
+    await expectToast(page, 'Provider deleted.');
+    await expect(page.getByTestId('ai-providers-empty')).toBeVisible();
+  } finally {
+    ai.server.closeAllConnections();
+    await new Promise((resolve) => ai.server.close(resolve));
+  }
+});

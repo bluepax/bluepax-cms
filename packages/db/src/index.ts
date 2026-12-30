@@ -28,7 +28,11 @@ export {
 export {
   AI_PROVIDER_KINDS,
   AI_PURPOSES,
+  AI_TRANSLATION_TYPES,
+  type AiAltSuggestion,
   type AiCallStatus,
+  type AiTranslationStatus,
+  type AiTranslationType,
   type AiBriefGrounding,
   type AiBriefOrigin,
   type AiModel,
@@ -63,7 +67,7 @@ export type {
   VerificationProblem,
   VerificationResult,
 } from './schema/media.ts';
-export type { ContentStatus, SeoFields } from './schema/pages.ts';
+export type { ContentStatus, SeoFields, TextSource } from './schema/pages.ts';
 export type { PostSource, RichTextJson } from './schema/posts.ts';
 export { OFFICE_LINK_TYPES, type OfficeLinkType } from './schema/regions.ts';
 export {

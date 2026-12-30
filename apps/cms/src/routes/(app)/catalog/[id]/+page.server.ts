@@ -10,6 +10,11 @@ import {
   loadOr404,
 } from '#lib/server/catalog-actions.ts';
 import type { StatusAction } from '#lib/server/content/status.ts';
+import {
+  aiContentActions,
+  aiContentData,
+  aiReviewActions,
+} from '#lib/server/ai-content-actions.ts';
 import { field, requirePermission } from '#lib/server/guard.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
 import { listBrands } from '#lib/server/modules/catalog/brands.ts';
@@ -42,8 +47,10 @@ import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 // The editor of one catalog item (chapter 8, "目录项"; docs/adr/0037): a language at a time,
 // with the fields shared by all languages and the SEO panel.
-export const load: PageServerLoad = async ({ locals, params, url }) => {
+export const load: PageServerLoad = async ({ locals, params, url, depends }) => {
   const user = requirePermission(locals, CATALOG_EDIT);
+  // Translations on their way are asked about again while they run.
+  depends('ai:translations');
   const { db, storage } = mediaContext();
   const item = await loadOr404(() => getItem(db, params.id));
   const setup = await catalogSetup(db);
@@ -61,26 +68,30 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     ...(translation ? richTextMedia(translation.description) : []),
     ...(translation?.seo.ogImage ? [translation.seo.ogImage] : []),
   ];
-  const [views, types, categories, specs, brands, related, revisions, uses] = await Promise.all([
-    getMediaViews(db, storage, mediaIds),
-    categoryTypes(db),
-    categoryOptions(db),
-    specFields(db),
-    setup.brandsEnabled ? listBrands(db) : [],
-    // The related items and the items the description shows as cards.
-    pickItems(db, {
-      locale,
-      ids: [
-        ...new Set([
-          ...item.relatedIds,
-          ...(translation ? richTextCatalogItems(translation.description) : []),
-        ]),
-      ],
-    }),
-    translation ? itemRevisions(db, item.id, locale) : [],
-    // Where the item is used outside the catalog: what is used cannot be deleted.
-    catalogItemUses(db, item.id, setup.primary),
-  ]);
+  const [views, types, categories, specs, brands, related, revisions, uses, ai] = await Promise.all(
+    [
+      getMediaViews(db, storage, mediaIds),
+      categoryTypes(db),
+      categoryOptions(db),
+      specFields(db),
+      setup.brandsEnabled ? listBrands(db) : [],
+      // The related items and the items the description shows as cards.
+      pickItems(db, {
+        locale,
+        ids: [
+          ...new Set([
+            ...item.relatedIds,
+            ...(translation ? richTextCatalogItems(translation.description) : []),
+          ]),
+        ],
+      }),
+      translation ? itemRevisions(db, item.id, locale) : [],
+      // Where the item is used outside the catalog: what is used cannot be deleted.
+      catalogItemUses(db, item.id, setup.primary),
+      // AI text: translations, the check of an AI draft, image descriptions (docs/adr/0078).
+      aiContentData(user, 'catalog_item', item.id, locale, translation),
+    ],
+  );
   return {
     item,
     locale,
@@ -109,6 +120,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     /** Null while the brand dictionary is switched off: the editor shows no brand field. */
     brands: setup.brandsEnabled ? brands.map((b) => ({ id: b.id, name: b.name })) : null,
     related: Object.fromEntries(related.map((r) => [r.id, r])),
+    ai,
     revisions,
     /** Set after a rollback or a copy, which redirect here. */
     rolledBack: url.searchParams.has('rolledBack'),
@@ -161,6 +173,9 @@ const editor = (id: string, locale: string, flag = '') =>
   `/catalog/${id}?locale=${encodeURIComponent(locale)}${flag}`;
 
 export const actions: Actions = {
+  // "用 AI 翻译", "仍然有效", "采用", "已审核" and "已核对" (docs/adr/0078).
+  ...aiContentActions('catalog_item'),
+  ...aiReviewActions('catalog_item'),
   save: save('save', []),
   submit: save('submit', [], 'submit'),
   withdraw: save('withdraw', [], 'withdraw'),

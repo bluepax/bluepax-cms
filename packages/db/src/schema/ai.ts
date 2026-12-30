@@ -13,6 +13,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { users } from './core.ts';
@@ -195,5 +196,71 @@ export const aiBriefs = pgTable(
     check('ai_briefs_status', sql`${t.status} in ('draft', 'queued', 'running', 'failed', 'done')`),
     index('ai_briefs_updated_at_idx').on(t.updatedAt.desc()),
     index('ai_briefs_post_idx').on(t.postId),
+  ],
+);
+
+/** The kinds of content AI translates (chapter 14, "翻译"): those with a publication of their own. */
+export const AI_TRANSLATION_TYPES = ['post', 'page', 'catalog_item'] as const;
+export type AiTranslationType = (typeof AI_TRANSLATION_TYPES)[number];
+
+export const AI_TRANSLATION_STATUSES = ['queued', 'running', 'failed', 'done'] as const;
+export type AiTranslationStatus = (typeof AI_TRANSLATION_STATUSES)[number];
+
+/** A suggested image description in the target language, for one media item. */
+export interface AiAltSuggestion {
+  mediaId: string;
+  alt: string;
+}
+
+/**
+ * A translation record (chapter 14, "翻译"; docs/adr/0078): one language version of a content
+ * item translated into one other language, and where that stands. `job_id` names the run in
+ * progress, as on `ai_briefs`. The translated text is not kept here — it goes into the content
+ * — but the source text is (`grounding`), so the figures and standard numbers of the
+ * translation can be checked against it. No foreign key to the content: three modules have it.
+ */
+export const aiTranslations = pgTable(
+  'ai_translations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    entityType: text('entity_type').$type<AiTranslationType>().notNull(),
+    entityId: uuid('entity_id').notNull(),
+    /** Title or name of the source language when the translation was asked for. */
+    title: text('title').notNull().default(''),
+    sourceLocale: text('source_locale').notNull(),
+    targetLocale: text('target_locale').notNull(),
+    status: text('status').$type<AiTranslationStatus>().notNull().default('queued'),
+    /** Why the run failed; null otherwise. */
+    error: text('error'),
+    jobId: uuid('job_id'),
+    requestedBy: uuid('requested_by').references(() => users.id, { onDelete: 'set null' }),
+    queuedAt: timestamptz('queued_at'),
+    startedAt: timestamptz('started_at'),
+    /** Last sign of life of the run: set when it starts and after every call of the model. */
+    progressAt: timestamptz('progress_at'),
+    finishedAt: timestamptz('finished_at'),
+    /** Calls of the model the run needs, and how many of them are answered. */
+    callsTotal: integer('calls_total').notNull().default(0),
+    callsDone: integer('calls_done').notNull().default(0),
+    /** Whether the run created the language version (else it replaced the text of one). */
+    created: boolean('created').notNull().default(false),
+    /** The source text as it was translated, one field per line; null before the run is done. */
+    grounding: text('grounding'),
+    /** Figures and standard numbers of the translation someone checked by hand, by their keys. */
+    verifiedClaims: jsonb('verified_claims').$type<string[]>().notNull().default([]),
+    /** Image descriptions translated along, waiting to be adopted into the media library. */
+    altSuggestions: jsonb('alt_suggestions').$type<AiAltSuggestion[]>().notNull().default([]),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    check('ai_translations_status', sql`${t.status} in ('queued', 'running', 'failed', 'done')`),
+    check('ai_translations_type', sql`${t.entityType} in ('post', 'page', 'catalog_item')`),
+    index('ai_translations_updated_at_idx').on(t.updatedAt.desc()),
+    index('ai_translations_entity_idx').on(t.entityType, t.entityId, t.targetLocale),
+    // One run at a time per content item and target language.
+    uniqueIndex('ai_translations_running_unique')
+      .on(t.entityType, t.entityId, t.targetLocale)
+      .where(sql`${t.status} in ('queued', 'running')`),
   ],
 );

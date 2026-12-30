@@ -24,6 +24,34 @@ const timestamps = {
   updatedAt: timestamptz('updated_at').notNull().defaultNow(),
 };
 
+/** Where the text of a language version comes from (chapter 14): written by hand, or by AI. */
+export const TEXT_SOURCES = ['manual', 'ai'] as const;
+export type TextSource = (typeof TEXT_SOURCES)[number];
+
+/**
+ * The review of AI text (chapter 14, "审核"; docs/adr/0076, 0078), for the language versions
+ * AI can write: a version whose `source` is `ai` and that nobody confirmed as reviewed is an
+ * AI draft and cannot be published. `ai_reviewed_at` is NULL again whenever AI writes the
+ * language anew.
+ */
+export const aiReviewColumns = () => ({
+  source: text('source').$type<TextSource>().notNull().default('manual'),
+  aiReviewedAt: timestamptz('ai_reviewed_at'),
+  aiReviewedBy: uuid('ai_reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+});
+
+/**
+ * Where an AI translation came from (chapter 14, "可能已过时"; docs/adr/0078): the language it
+ * was translated from and the fingerprint of the source text at that moment. When the source
+ * language is published with other content, `source_changed_at` is set: the translation may be
+ * out of date. All NULL for a language nobody translated by AI.
+ */
+export const translationOriginColumns = () => ({
+  translatedFrom: text('translated_from'),
+  translatedHash: text('translated_hash'),
+  sourceChangedAt: timestamptz('source_changed_at'),
+});
+
 /** Status of one language of a routable content item (chapter 6, "状态"). */
 export const CONTENT_STATUSES = ['draft', 'in_review', 'published', 'unpublished'] as const;
 export type ContentStatus = (typeof CONTENT_STATUSES)[number];
@@ -82,6 +110,8 @@ export const pagesTranslations = pgTable(
     /** Last time this language was taken offline. */
     unpublishedAt: timestamptz('unpublished_at'),
     seo: jsonb('seo').$type<SeoFields>().notNull(),
+    ...aiReviewColumns(),
+    ...translationOriginColumns(),
     /**
      * Plain text of the blocks, written with them (docs/adr/0024); NULL for rows written before
      * search existed, until the startup fills it in.
@@ -104,6 +134,7 @@ export const pagesTranslations = pgTable(
       'pages_translations_status_check',
       sql`${t.status} in ('draft', 'in_review', 'published', 'unpublished')`,
     ),
+    check('pages_translations_source_check', sql`${t.source} in ('manual', 'ai')`),
   ],
 );
 

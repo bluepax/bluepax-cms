@@ -73,6 +73,11 @@ export interface JobData {
    * the record carries the same one while this job is the one to write it.
    */
   'ai-draft': { briefId: string; jobId: string };
+  /**
+   * One AI translation of a content item into one language (docs/adr/0078). `jobId` names the
+   * run: the translation record carries the same one while this job is the one to write it.
+   */
+  'ai-translate': { translationId: string; jobId: string };
 }
 
 export type QueueName = keyof JobData;
@@ -82,6 +87,12 @@ export const GEO_MONITOR_TIMEOUT_SECONDS = 2 * 60 * 60;
 
 /** How long the job of an AI draft may take: one call of at most ten minutes, and its setup. */
 export const AI_DRAFT_TIMEOUT_SECONDS = 15 * 60;
+
+/**
+ * How long the job of an AI translation may take: at most 40 calls of at most five minutes
+ * each, one after another, and its setup.
+ */
+export const AI_TRANSLATE_TIMEOUT_SECONDS = 4 * 60 * 60;
 
 /** How long one backup may run before pg-boss stops it (its `job.signal` aborts) and retries. */
 export const BACKUP_TIMEOUT_SECONDS = 4 * 60 * 60;
@@ -336,6 +347,15 @@ export const QUEUES = {
     // recorded on the writing record and a person asks again.
     retryLimit: 0,
     expireInSeconds: AI_DRAFT_TIMEOUT_SECONDS,
+    deleteAfterSeconds: 7 * 24 * 60 * 60,
+  },
+  'ai-translate': {
+    name: 'ai-translate',
+    policy: 'standard',
+    // Never retried, like a draft: a second try would call the model, and pay, again. A
+    // failure is recorded on the translation record and a person asks again.
+    retryLimit: 0,
+    expireInSeconds: AI_TRANSLATE_TIMEOUT_SECONDS,
     deleteAfterSeconds: 7 * 24 * 60 * 60,
   },
   cleanup: {

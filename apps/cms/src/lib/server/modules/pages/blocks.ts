@@ -98,6 +98,22 @@ export function readBlockData(type: string, data: unknown): unknown {
 }
 
 /**
+ * Copies of blocks under new IDs, each checked against its schema again; null when one does
+ * not fit. For blocks the system built out of saved ones (an AI translation, docs/adr/0078):
+ * the offer is not asked, since their types and settings were saved by an editor before.
+ */
+export function rebuiltBlocks(blocks: readonly Block[], newId: () => string): Block[] | null {
+  const built: Block[] = [];
+  for (const block of blocks) {
+    if (!isBlockKey(block.type)) return null;
+    const parsed = blockSchemas[block.type].safeParse(block.data);
+    if (!parsed.success) return null;
+    built.push({ id: newId(), type: block.type, data: parsed.data } as Block);
+  }
+  return built.length <= MAX_BLOCKS ? built : null;
+}
+
+/**
  * Validates the blocks of a language. `stored` are its current blocks by ID; blocks keep their
  * ID, new ones (or IDs this language does not have) get a fresh one. Field errors name form
  * paths such as `blocks.2.data.buttons.0.url`.
