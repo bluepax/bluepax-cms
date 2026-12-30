@@ -496,6 +496,34 @@ export const dataSourcesCheckSchema = z
   })
   .register(managementRegistry, { id: 'DataSourcesCheck' });
 
+/** Why the AI providers check warns (docs/adr/0074). */
+export const AI_PROVIDERS_REASONS = [
+  'not_configured',
+  'default_untested',
+  'default_refused',
+  'cost_limit',
+] as const;
+
+export const aiProvidersCheckSchema = z
+  .object({
+    status: checkStatus.describe('`ok` or `warn`: nothing else depends on the AI providers'),
+    reasons: z
+      .array(z.enum(AI_PROVIDERS_REASONS))
+      .describe(
+        'not_configured (with `ok`): no provider is set up; default_untested: the default ' +
+          'provider of writing or translation has not passed its connection test; ' +
+          'default_refused: the latest call to a default provider was refused for its key, ' +
+          'credit or permission; cost_limit: the estimated cost of this month has reached the limit',
+      ),
+    providers: z.int().describe('How many providers are set up'),
+    defaults: z
+      .object({ writing: z.boolean(), translation: z.boolean() })
+      .describe('Whether a default provider and model is chosen for each task'),
+    spentUsd: z.number().describe('Estimated cost of this UTC month in US dollars'),
+    limitUsd: z.number().nullable().describe('The monthly limit in US dollars; null: none'),
+  })
+  .register(managementRegistry, { id: 'AiProvidersCheck' });
+
 export const modulesCheckSchema = z
   .object({
     status: checkStatus,
@@ -550,6 +578,9 @@ export const systemStatusSchema = z
       dataSources: dataSourcesCheckSchema
         .optional()
         .describe('Data sources of the insights dashboards; left out while that module is off'),
+      aiProviders: aiProvidersCheckSchema
+        .optional()
+        .describe('Providers of AI writing and translation; left out while the ai module is off'),
       modules: modulesCheckSchema,
       clientAddress: clientAddressCheckSchema,
     }),
@@ -970,6 +1001,7 @@ export type StorageCheck = z.infer<typeof storageCheckSchema>;
 export type OriginCheckCheck = z.infer<typeof originCheckCheckSchema>;
 export type DataSourceStatus = z.infer<typeof dataSourceStatusSchema>;
 export type DataSourcesCheck = z.infer<typeof dataSourcesCheckSchema>;
+export type AiProvidersCheck = z.infer<typeof aiProvidersCheckSchema>;
 export type ModulesCheck = z.infer<typeof modulesCheckSchema>;
 export type ClientAddressCheck = z.infer<typeof clientAddressCheckSchema>;
 export type SystemStatus = z.infer<typeof systemStatusSchema>;

@@ -16,6 +16,7 @@
   import NewspaperIcon from '@lucide/svelte/icons/newspaper';
   import PlugIcon from '@lucide/svelte/icons/plug';
   import SettingsIcon from '@lucide/svelte/icons/settings';
+  import SparklesIcon from '@lucide/svelte/icons/sparkles';
   import UserIcon from '@lucide/svelte/icons/user';
   import UsersIcon from '@lucide/svelte/icons/users';
   import XIcon from '@lucide/svelte/icons/x';
@@ -44,6 +45,7 @@
     nav_inquiries: { icon: InboxIcon, group: 'growth' },
     nav_seo: { icon: GlobeIcon, group: 'growth' },
     nav_insights: { icon: ChartColumnIcon, group: 'growth' },
+    nav_ai: { icon: SparklesIcon, group: 'growth' },
     nav_tracking: { icon: ActivityIcon, group: 'growth' },
     nav_regions: { icon: MapPinIcon, group: 'site' },
     nav_settings: { icon: SettingsIcon, group: 'site' },

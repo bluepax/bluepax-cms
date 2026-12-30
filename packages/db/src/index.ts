@@ -1,5 +1,6 @@
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
+import * as ai from './schema/ai.ts';
 import * as api from './schema/api.ts';
 import * as catalog from './schema/catalog.ts';
 import * as core from './schema/core.ts';
@@ -24,6 +25,15 @@ export {
   type ManagementScope,
   type TokenKind,
 } from './schema/api.ts';
+export {
+  AI_PROVIDER_KINDS,
+  AI_PURPOSES,
+  type AiCallStatus,
+  type AiModel,
+  type AiProviderKind,
+  type AiProviderSource,
+  type AiPurpose,
+} from './schema/ai.ts';
 export type { WebhookAttempt, WebhookDeliveryStatus } from './schema/api.ts';
 export { SPEC_TYPES, type ItemDownload, type SpecType } from './schema/catalog.ts';
 export type { DraftStatus, MailStatus, ScheduleStatus } from './schema/core.ts';
@@ -78,6 +88,7 @@ export const fullSchema = {
   ...catalog,
   ...inquiries,
   ...insights,
+  ...ai,
 };
 export type Database = NodePgDatabase<typeof fullSchema>;
 /** A database or a transaction on it; functions that write take this so callers can group writes. */

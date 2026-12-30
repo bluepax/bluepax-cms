@@ -43,6 +43,7 @@ import { cleanupCrawlerData } from './modules/insights/crawler-stats.ts';
 import { GA4_SCHEDULE, GA4_SYNC } from './modules/insights/ga4.ts';
 import { cleanupGa4Data, runGa4Sync } from './modules/insights/ga4-sync.ts';
 import { geoEndpoints } from './modules/insights/geo-engines.ts';
+import { cleanupAiCalls } from './modules/ai/calls.ts';
 import { cleanupGeoData, GEO_SCHEDULE, runGeoMonitor } from './modules/insights/geo-run.ts';
 import { GSC_SCHEDULE, GSC_SYNC } from './modules/insights/gsc.ts';
 import { cleanupGscData, runGscSync } from './modules/insights/gsc-sync.ts';
@@ -264,6 +265,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     const ga4Data = await cleanupGa4Data(db);
     // Citation monitoring: answers and links 90 days, results 490 (docs/adr/0060).
     const geoData = await cleanupGeoData(db);
+    // AI call records: 90 days, also while the module is off (docs/adr/0074).
+    const aiCalls = await cleanupAiCalls(db);
     log('info', 'cleaned up', {
       webhookDeliveries,
       inquiryPushes,
@@ -277,6 +280,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       ...gscData,
       ...ga4Data,
       ...geoData,
+      aiCalls,
     });
   });
   // The content scan of the insights dashboards (docs/adr/0056): daily at 03:00 of the site's

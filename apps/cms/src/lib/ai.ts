@@ -1,0 +1,170 @@
+// What the pages and the server of the ai module share (docs/spec/README.md chapter 14,
+// "AI 供应商"; docs/adr/0074): the two interfaces a provider can speak, the limits of what an
+// admin can register, the built-in price list and the estimate made from it, and which
+// monitoring engines of citation monitoring can be imported as providers.
+import type { GeoEngineKey } from './insights.ts';
+
+export const AI_PROVIDER_KINDS = ['openai', 'anthropic'] as const;
+export type AiProviderKind = (typeof AI_PROVIDER_KINDS)[number];
+
+/** What a default can be chosen for. */
+export const AI_TASKS = ['writing', 'translation'] as const;
+export type AiTask = (typeof AI_TASKS)[number];
+
+export const AI_PURPOSES = [...AI_TASKS, 'test'] as const;
+export type AiPurpose = (typeof AI_PURPOSES)[number];
+
+export const AI_LIMITS = {
+  providers: 10,
+  models: 10,
+  nameLength: 60,
+  modelLength: 100,
+  urlLength: 300,
+  /** The highest price per million tokens one can enter, in US dollars. */
+  priceMax: 10_000,
+  /** Days a call record is kept; the monthly totals stay. */
+  callKeepDays: 90,
+  /** Call records one page of the usage tab lists. */
+  callsListed: 50,
+  /** Tokens an answer may run to unless the caller asks for fewer. */
+  maxOutputTokens: 16_000,
+  /** What the connection test asks for when it has to send a message. */
+  testOutputTokens: 16,
+  /** Minutes after which a call that never finished counts as broken off. */
+  staleMinutes: 15,
+} as const;
+
+/** Where Anthropic's own API is; the page fills it in for the Anthropic interface. */
+export const ANTHROPIC_BASE_URL = 'https://api.anthropic.com/v1';
+
+/** US dollars per million input and output tokens. */
+export interface AiPrices {
+  input: number;
+  output: number;
+}
+
+/**
+ * The built-in price list: what each provider's pricing page said on 2026-12-30 (docs/adr/0074
+ * names the pages). A starting point — model names and prices change, which is why an admin
+ * can enter prices and they win. Where a provider has peak and off-peak prices or cache
+ * discounts, the highest applies: an estimate must not come out low.
+ */
+export const AI_MODEL_PRICES: Readonly<Record<string, AiPrices>> = {
+  'claude-fable-5-2': { input: 8, output: 40 },
+  'claude-opus-5-6': { input: 4, output: 20 },
+  'claude-opus-5-5': { input: 4, output: 20 },
+  'claude-sonnet-5-6': { input: 2, output: 10 },
+  'claude-sonnet-5-5': { input: 2, output: 10 },
+  // Prompts over 100,000 tokens cost five times this; writing and translation stay far below.
+  'claude-haiku-5-5': { input: 0.1, output: 0.5 },
+  'gpt-6.3-astra': { input: 8, output: 40 },
+  'gpt-6.2-sol': { input: 2, output: 10 },
+  'gpt-6.1-terra': { input: 1, output: 5 },
+  'gpt-6-luna': { input: 0.1, output: 0.5 },
+  'deepseek-flash': { input: 0.3, output: 1.2 },
+  'deepseek-v4-pro': { input: 1.32, output: 3.96 },
+  'gemini-4-carbon': { input: 4, output: 20 },
+  'gemini-4-neon': { input: 3, output: 15 },
+  'gemini-helium': { input: 1.5, output: 7.5 },
+  // The price from 2027-01-01 on, twice the one that ends with 2026.
+  'gemini-3.8-flash': { input: 1.5, output: 7.5 },
+};
+
+export interface AiModelEntry {
+  id: string;
+  input: number | null;
+  output: number | null;
+}
+
+/**
+ * The prices a model is estimated with: what the admin entered, else the built-in list;
+ * null when neither knows it — the model is unpriced.
+ */
+export function aiPricesOf(model: AiModelEntry): AiPrices | null {
+  const known = AI_MODEL_PRICES[model.id];
+  const input = model.input ?? known?.input ?? null;
+  const output = model.output ?? known?.output ?? null;
+  return input === null || output === null ? null : { input, output };
+}
+
+/** The estimated cost of a call in millionths of a US dollar, rounded up. */
+export function aiCostMicros(
+  prices: AiPrices,
+  usage: { inputTokens: number; outputTokens: number },
+): number {
+  return Math.ceil(usage.inputTokens * prices.input + usage.outputTokens * prices.output);
+}
+
+/**
+ * The estimated cost of one call or one model as dollars, rounded up. A call often costs a
+ * fraction of a cent, so amounts below a dollar keep four decimals: `0.0040`.
+ */
+export function aiCostText(micros: number): string {
+  if (micros <= 0) return '0.00';
+  return micros >= 1_000_000
+    ? (Math.ceil(micros / 10_000) / 100).toFixed(2)
+    : (Math.ceil(micros / 100) / 10_000).toFixed(4);
+}
+
+/**
+ * How many tokens a text is at most. Providers count differently and none is asked before the
+ * call, so this errs high: one token per UTF-8 byte is more than any tokenizer makes of text.
+ */
+export function aiTokenCeiling(texts: readonly string[]): number {
+  let bytes = 0;
+  for (const text of texts) bytes += new TextEncoder().encode(text).length;
+  // What the provider adds around the messages (roles, separators).
+  return bytes + 16 * texts.length + 64;
+}
+
+/**
+ * The monitoring engines that can be imported as providers, with the interface, the address
+ * and the model each starts with. Perplexity is not among them: its API answers with web
+ * search and has no plain chat interface. The model is one for writing and translation, not
+ * the one monitoring asks.
+ */
+export const AI_IMPORTS: Partial<
+  Record<GeoEngineKey, { kind: AiProviderKind; baseUrl: string; model: string }>
+> = {
+  openai: { kind: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-6.2-sol' },
+  anthropic: { kind: 'anthropic', baseUrl: ANTHROPIC_BASE_URL, model: 'claude-opus-5-6' },
+  // Google's OpenAI-compatible entry, which Google marks as beta.
+  gemini: {
+    kind: 'openai',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    model: 'gemini-helium',
+  },
+  // The OpenAI-compatible base address of DeepSeek has no version in its path.
+  deepseek: { kind: 'openai', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-pro' },
+};
+
+export const AI_IMPORT_ENGINES = Object.keys(AI_IMPORTS) as GeoEngineKey[];
+
+/**
+ * Why a call gave no text: the providers' own failures (provider-api.ts) and the ones the
+ * call entry adds. `not_configured`: no default provider is chosen for this task.
+ * `provider_untested`: the provider has not passed its test since its key or address changed.
+ * `key_unreadable`: the stored key cannot be decrypted with this ENCRYPTION_KEY.
+ * `cost_limit`: the monthly limit is reached. `refused`: the model declined to answer.
+ * `address_not_allowed`: the provider's address is not a public one.
+ */
+export const AI_ERRORS = [
+  'auth_failed',
+  'billing',
+  'permission_denied',
+  'model_not_found',
+  'rate_limited',
+  'unavailable',
+  'timeout',
+  'unreachable',
+  'invalid_request',
+  'invalid_response',
+  'no_answer',
+  'not_configured',
+  'provider_untested',
+  'key_unreadable',
+  'cost_limit',
+  'refused',
+  'address_not_allowed',
+] as const;
+export type AiError = (typeof AI_ERRORS)[number];

@@ -1,0 +1,190 @@
+// Stands in for the providers of AI writing and translation in the tests and in local
+// walk-throughs (docs/adr/0074): the list of models and the one call of each interface, under
+// `/ai/<name>/…`. The CMS is pointed at it with BLUEPAX_AI_ENDPOINT; no request leaves the
+// machine and nothing is spent.
+//   node e2e/fake-ai.ts [port]   # on its own, for a dev server
+// `<name>` is anything: a provider's base address is `<endpoint>/<name>/v1` (or whatever path
+// follows — an imported engine gets the path of its official address). The interface is told
+// by the call: `…/chat/completions` answers like OpenAI's API, `…/messages` like Anthropic's.
+// Any key works except one that contains `bad` (401). Some names behave in their own way:
+// `nolist` has no list of models (404), so the connection test has to send a message; `quiet`
+// has none either and answers that message with tokens but no text, like a model that only
+// thought; `gemini` lists its models as `models/<name>`; `strict` refuses `max_tokens` and
+// wants `max_completion_tokens`. A model whose name starts with `missing` does not exist
+// (404); a message that contains `refuse` is declined; one that contains `long` is cut off at
+// the token limit. SIGUSR2 takes the credit of `openai` away and gives it back.
+import { createServer, type Server } from 'node:http';
+import { pathToFileURL } from 'node:url';
+
+/** The models every list names (`nolist` and `quiet` have no list). */
+export const FAKE_AI_MODELS = [
+  'gpt-6.2-sol',
+  'claude-opus-5-6',
+  'gemini-helium',
+  'deepseek-v4-pro',
+  'fake-model',
+] as const;
+
+/** The usage every answer reports. */
+export const FAKE_AI_USAGE = { input: 1000, output: 200 };
+
+export interface FakeAiRequest {
+  name: string;
+  interface: 'openai' | 'anthropic';
+  call: 'models' | 'complete';
+  /** The key as it arrived. */
+  key: string;
+  model: string;
+  body: Record<string, unknown> | null;
+}
+
+export interface FakeAi {
+  server: Server;
+  /** Changed by the test while it runs. */
+  state: {
+    /** Names that answer 503. */
+    down: Set<string>;
+    /** Names that answer 429 without `retry`: asked too often. */
+    busy: Set<string>;
+    /** Names whose account has run dry. */
+    noCredit: Set<string>;
+    /** Every request as it arrived. */
+    requests: FakeAiRequest[];
+  };
+}
+
+type Json = Record<string, unknown>;
+
+export function createFakeAi(): FakeAi {
+  const state: FakeAi['state'] = {
+    down: new Set(),
+    busy: new Set(),
+    noCredit: new Set(),
+    requests: [],
+  };
+
+  const server = createServer((request, response) => {
+    let raw = '';
+    request.on('data', (chunk) => (raw += String(chunk)));
+    request.on('end', () => {
+      const send = (status: number, body: unknown) => {
+        response.writeHead(status, { 'content-type': 'application/json' });
+        response.end(JSON.stringify(body));
+      };
+      const path = new URL(request.url ?? '/', 'http://ai.test').pathname;
+      const [, root, name = '', ...after] = path.split('/');
+      if (root !== 'ai' || name === '') return send(404, {});
+      const call = after.join('/');
+      const anthropic =
+        call.endsWith('messages') || typeof request.headers['x-api-key'] === 'string';
+      const kind = anthropic ? 'anthropic' : 'openai';
+      const key = anthropic
+        ? String(request.headers['x-api-key'] ?? '')
+        : String(request.headers.authorization ?? '').replace(/^Bearer /, '');
+      const refuse = (status: number, type: string, message: string) =>
+        send(
+          status,
+          anthropic
+            ? { type: 'error', error: { type, message } }
+            : { error: { message, type, param: null, code: type } },
+        );
+      if (key === '' || key.includes('bad')) {
+        return refuse(401, anthropic ? 'authentication_error' : 'invalid_api_key', 'Invalid key');
+      }
+      if (anthropic && typeof request.headers['anthropic-version'] !== 'string') {
+        return refuse(400, 'invalid_request_error', 'anthropic-version: header is required');
+      }
+
+      if (request.method === 'GET' && call.endsWith('models')) {
+        state.requests.push({ name, interface: kind, call: 'models', key, model: '', body: null });
+        if (name === 'nolist' || name === 'quiet') return send(404, {});
+        const prefix = name === 'gemini' ? 'models/' : '';
+        return send(200, {
+          object: 'list',
+          data: FAKE_AI_MODELS.map((id) => ({ id: `${prefix}${id}`, object: 'model' })),
+          has_more: false,
+        });
+      }
+      const completes = anthropic ? call.endsWith('messages') : call.endsWith('chat/completions');
+      if (request.method !== 'POST' || !completes) return send(404, {});
+
+      let body: Json;
+      try {
+        body = JSON.parse(raw) as Json;
+      } catch {
+        return refuse(400, 'invalid_request_error', 'not JSON');
+      }
+      const model = typeof body.model === 'string' ? body.model : '';
+      state.requests.push({ name, interface: kind, call: 'complete', key, model, body });
+      if (state.down.has(name)) {
+        return refuse(503, anthropic ? 'overloaded_error' : 'server_error', 'Overloaded');
+      }
+      if (state.busy.has(name)) return refuse(429, 'rate_limit_error', 'Rate limit reached');
+      if (state.noCredit.has(name)) {
+        return anthropic
+          ? refuse(400, 'invalid_request_error', 'Your credit balance is too low')
+          : refuse(429, 'insufficient_quota', 'You exceeded your current quota');
+      }
+      if (name === 'strict' && 'max_tokens' in body) {
+        return refuse(
+          400,
+          'invalid_request_error',
+          "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead.",
+        );
+      }
+      if (model.startsWith('missing')) {
+        return refuse(404, anthropic ? 'not_found_error' : 'model_not_found', `model: ${model}`);
+      }
+      const messages = Array.isArray(body.messages) ? (body.messages as Json[]) : [];
+      const last = String(messages.at(-1)?.content ?? '');
+      const declined = last.includes('refuse');
+      const cut = last.includes('long');
+      const text = name === 'quiet' ? '' : `Echo: ${last}`;
+      if (anthropic) {
+        return send(200, {
+          id: 'msg_fake',
+          type: 'message',
+          role: 'assistant',
+          model,
+          content: declined ? [] : [{ type: 'text', text }],
+          stop_reason: declined ? 'refusal' : cut ? 'max_tokens' : 'end_turn',
+          usage: {
+            input_tokens: FAKE_AI_USAGE.input,
+            output_tokens: declined ? 0 : FAKE_AI_USAGE.output,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+        });
+      }
+      return send(200, {
+        id: 'chatcmpl_fake',
+        object: 'chat.completion',
+        model,
+        choices: [
+          {
+            index: 0,
+            finish_reason: declined ? 'content_filter' : cut ? 'length' : 'stop',
+            message: { role: 'assistant', content: declined ? null : text, refusal: null },
+          },
+        ],
+        usage: {
+          prompt_tokens: FAKE_AI_USAGE.input,
+          completion_tokens: declined ? 0 : FAKE_AI_USAGE.output,
+          total_tokens: FAKE_AI_USAGE.input + (declined ? 0 : FAKE_AI_USAGE.output),
+        },
+      });
+    });
+  });
+  return { server, state };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const port = Number(process.argv[2] ?? 7175);
+  const ai = createFakeAi();
+  // SIGUSR2 takes the credit of `openai` away and gives it back.
+  process.on('SIGUSR2', () => {
+    if (!ai.state.noCredit.delete('openai')) ai.state.noCredit.add('openai');
+    console.log(`openai without credit: ${ai.state.noCredit.has('openai')}`);
+  });
+  ai.server.listen(port, '127.0.0.1', () => console.log(`fake AI on http://127.0.0.1:${port}/ai`));
+}

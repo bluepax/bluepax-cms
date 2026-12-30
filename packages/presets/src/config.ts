@@ -22,6 +22,7 @@ import {
   withListTemplates,
 } from './routes.ts';
 import { regionsConfigSchema, type RelationType } from './regions.ts';
+import { aiConfigSchema } from './ai.ts';
 import { insightsConfigSchema } from './insights.ts';
 import { trackingConfigSchema } from './tracking.ts';
 
@@ -366,6 +367,8 @@ export const instanceConfigSchema = z
     tracking: trackingConfigSchema,
     /** Chapter 3, "运营：看板"; kept while the insights module is off (docs/adr/0055). */
     insights: insightsConfigSchema,
+    /** Chapter 3, "运营：AI"; kept while the ai module is off (docs/adr/0074). */
+    ai: aiConfigSchema,
     /** Chapter 3, "区域"; kept while the regions module is off (docs/adr/0036). */
     regions: regionsConfigSchema,
     /** Chapter 3, "目录"; kept while the catalog module is off (docs/adr/0037). */
