@@ -3,11 +3,18 @@
   import { m } from '#lib/paraglide/messages.js';
   import type { LayoutProps } from './$types';
 
-  let { children }: LayoutProps = $props();
+  let { data, children }: LayoutProps = $props();
 
+  // Who may only use AI sees the fact library alone (docs/adr/0075).
   const tabs = $derived([
-    { href: '/ai', label: m.ai_tab_providers() },
-    { href: '/ai/usage', label: m.ai_tab_usage() },
+    ...(data.aiTabs.manage
+      ? [
+          { href: '/ai', label: m.ai_tab_providers() },
+          { href: '/ai/usage', label: m.ai_tab_usage() },
+        ]
+      : []),
+    ...(data.aiTabs.use ? [{ href: '/ai/facts', label: m.ai_tab_facts() }] : []),
+    ...(data.aiTabs.manage ? [{ href: '/ai/prompts', label: m.ai_tab_prompts() }] : []),
   ]);
   const current = $derived(
     tabs.findLast(
@@ -17,12 +24,16 @@
 </script>
 
 <h1 class="mb-6 page-title">{m.nav_ai()}</h1>
-<nav class="mb-6 tabs" aria-label={m.nav_ai()}>
-  {#each tabs as tab (tab.href)}
-    <a href={tab.href} class="tab" aria-current={current?.href === tab.href ? 'page' : undefined}>
-      {tab.label}
-    </a>
-  {/each}
-</nav>
+{#if tabs.length > 1}
+  <nav class="mb-6 tabs" aria-label={m.nav_ai()}>
+    {#each tabs as tab (tab.href)}
+      <a href={tab.href} class="tab" aria-current={current?.href === tab.href ? 'page' : undefined}>
+        {tab.label}
+      </a>
+    {/each}
+  </nav>
+{:else}
+  <h2 class="mb-6 text-lg font-medium">{tabs[0]?.label}</h2>
+{/if}
 
 {@render children()}

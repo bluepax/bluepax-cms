@@ -570,7 +570,11 @@ describe('ai manifest', () => {
         { name: AI_USE, kind: 'content' },
         { name: AI_MANAGE, kind: 'settings' },
       ],
-      menu: [{ label: 'nav_ai', href: '/ai', permission: AI_MANAGE }],
+      // Two entries under one label: the menu keeps the first a user may open.
+      menu: [
+        { label: 'nav_ai', href: '/ai', permission: AI_MANAGE },
+        { label: 'nav_ai', href: '/ai/facts', permission: AI_USE },
+      ],
     });
     expect(registry.editorPermissions(['ai'])).toEqual([AI_USE]);
     expect(migrationSetNames()).toContain('ai');

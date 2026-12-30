@@ -5,8 +5,9 @@ import { AI_MANAGE, AI_USE } from './settings.ts';
 // ai module (chapter 4; chapter 14, "AI 供应商"; docs/adr/0073, 0074), optional, new in 1.3:
 // the providers AI writing and translation call, the record of every call and the monthly
 // cost. Whoever may use it (`ai.use`, editors included) will write and translate with it once
-// those features are there; the providers, keys, defaults, limit and usage are for admins
-// only (`ai.manage`). While it is off the menu entry, the pages and its system-status check
+// those features are there, and maintains the brand fact library (docs/adr/0075); the
+// providers, keys, defaults, limit, usage and prompt templates are for admins only
+// (`ai.manage`). While it is off the menu entry, the pages and its system-status check
 // are gone, nothing is called and everything stored stays.
 export const aiModule = defineModule({
   id: 'ai',
@@ -18,6 +19,11 @@ export const aiModule = defineModule({
     { name: AI_USE, kind: 'content' },
     { name: AI_MANAGE, kind: 'settings' },
   ],
-  menu: [{ label: 'nav_ai', href: '/ai', permission: AI_MANAGE }],
+  // One entry: admins land on the providers, who may only use AI on the fact library (the menu
+  // keeps the first entry of a label a user may see; docs/adr/0075).
+  menu: [
+    { label: 'nav_ai', href: '/ai', permission: AI_MANAGE },
+    { label: 'nav_ai', href: '/ai/facts', permission: AI_USE },
+  ],
   settings: { ai: aiConfigSchema.parse(undefined) },
 });

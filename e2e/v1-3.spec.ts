@@ -322,3 +322,221 @@ test('AI providers: the switch, a provider, its test, the import from monitoring
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+// docs/acceptance/1.3.md, B (docs/adr/0075): the brand fact library — a fact, the site data
+// brought along, the words not to translate — maintained by an editor too; and the prompt
+// templates — a refused edit, a saved one, the preview with the real facts, the reset and the
+// prompt language — for admins only. No model is called anywhere here.
+test('AI facts and prompts: a fact, a changed template with its preview, and the reset', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const dialogs: string[] = [];
+  await acceptConfirms(page, dialogs);
+  const add = page.getByTestId('ai-fact-new');
+  const auto = page.getByTestId('ai-fact-auto');
+  const sources = page.getByTestId('ai-fact-sources');
+  const terms = page.getByTestId('ai-keep-terms');
+  const outline = page.getByTestId('ai-prompt-outline');
+  const outlineText = page.locator('#prompt-outline');
+
+  await logIn(page, E2E.admin);
+  await page.goto('/ai');
+  await page.getByRole('link', { name: 'Facts', exact: true }).click();
+  await expect(page).toHaveURL(`${E2E.cms}/ai/facts`);
+  await expect(page.getByTestId('ai-facts-empty')).toBeVisible();
+  await expect(page.getByTestId('ai-facts-used')).toContainText('0 of 100 facts');
+
+  // A fact, in its group; the form starts over.
+  await add.locator('select[name=group]').selectOption('standards');
+  await add.locator('input[name=name]').fill('Quality system');
+  await add.locator('textarea[name=text]').fill('Certified to ISO 9001:2015 since 2016.');
+  await add.getByRole('button', { name: 'Add', exact: true }).click();
+  await expectToast(page, 'Fact added.');
+  const group = page.getByTestId('ai-fact-group-standards');
+  await expect(group.getByRole('heading', { name: 'Certifications and standards' })).toBeVisible();
+  await expect(group.getByTestId('ai-fact')).toContainText(
+    'Certified to ISO 9001:2015 since 2016.',
+  );
+  await expect(add.locator('input[name=name]')).toHaveValue('');
+  await expect(page.getByTestId('ai-facts-used')).toContainText('1 of 100 facts, 38 of 20,000');
+
+  // Changing it keeps what was typed and shows the new text.
+  const fact = group.getByTestId('ai-fact');
+  await fact.locator('summary').click();
+  await fact.locator('textarea[name=text]').fill('Certified to ISO 9001:2015 and ISO 14001:2015.');
+  await fact.getByRole('button', { name: 'Save', exact: true }).click();
+  await expectToast(page, 'Fact saved.');
+  await expect(fact.locator('p').nth(1)).toHaveText(
+    'Certified to ISO 9001:2015 and ISO 14001:2015.',
+  );
+
+  // What the site already knows is brought along, and can be switched off by kind.
+  await expect(auto).toContainText('Site name');
+  await sources.locator('input[name=source][value=site]').uncheck();
+  await sources.getByRole('button', { name: 'Save the switches' }).click();
+  await expectToast(page, 'Switches saved.');
+  await expect(auto).not.toContainText('Site name');
+  await sources.locator('input[name=source][value=site]').check();
+  await sources.getByRole('button', { name: 'Save the switches' }).click();
+  await expectToast(page, 'Switches saved.');
+  await expect(auto).toContainText('Site name');
+
+  // The words a translation leaves alone; a repeated one is kept once.
+  await terms.locator('textarea[name=terms]').fill('FlowMaster 3000\nflowmaster 3000\nAquaSeal');
+  await terms.getByRole('button', { name: 'Save the list' }).click();
+  await expectToast(page, 'Words saved.');
+  await expect(terms.locator('textarea[name=terms]')).toHaveValue('FlowMaster 3000\nAquaSeal');
+
+  // The prompt templates: built-in until somebody changes one.
+  await page.getByRole('link', { name: 'Prompts', exact: true }).click();
+  await expect(page).toHaveURL(`${E2E.cms}/ai/prompts`);
+  await expect(outline.getByTestId('ai-prompt-status')).toHaveText('Built-in');
+  const builtIn = await outlineText.inputValue();
+  expect(builtIn).toContain('You are an editor planning an article');
+
+  // A template without a required placeholder, or with one it does not have, is not saved.
+  await outlineText.fill('Write an outline about {{topic}} with {{outline}}.');
+  await outline.getByRole('button', { name: 'Save “Outline”' }).click();
+  await expectToast(page, 'The template was not saved; see the note below it.');
+  await expect(outline.getByTestId('ai-prompt-issues')).toContainText(
+    'Required placeholders are missing: {{language}}',
+  );
+  await expect(outline.getByTestId('ai-prompt-issues')).toContainText(
+    'This template has no such placeholders: {{outline}}',
+  );
+  // What was typed is still there to correct.
+  await expect(outlineText).toHaveValue('Write an outline about {{topic}} with {{outline}}.');
+  await page.reload();
+  await expect(outline.getByTestId('ai-prompt-status')).toHaveText('Built-in');
+  await expect(outlineText).toHaveValue(builtIn);
+
+  // The preview fills what is typed, saved or not, with example material and the real facts.
+  const mine = `${builtIn}\n\nKeep every heading under eight words.`;
+  await outlineText.fill(mine);
+  await outline.getByRole('button', { name: 'Preview “Outline”' }).click();
+  const preview = outline.getByTestId('ai-prompt-preview');
+  await expect(preview).toContainText('Topic: How to choose a printer for a small office');
+  await expect(preview).toContainText(
+    'Quality system: Certified to ISO 9001:2015 and ISO 14001:2015.',
+  );
+  await expect(preview).toContainText('Keep every heading under eight words.');
+  await expect(preview.locator('pre')).not.toContainText('{{');
+  await expect(outline.getByTestId('ai-prompt-status')).toHaveText('Built-in');
+  await preview.getByRole('button', { name: 'Close the preview' }).click();
+  await expect(preview).toHaveCount(0);
+
+  await outline.getByRole('button', { name: 'Save “Outline”' }).click();
+  await expectToast(page, 'Template saved.');
+  await expect(outline.getByTestId('ai-prompt-status')).toHaveText('Changed');
+  await page.reload();
+  await expect(outlineText).toHaveValue(mine);
+  await expect(outline.getByTestId('ai-prompt-builtin')).toBeVisible();
+  await expect(page.getByTestId('ai-prompt-draft').getByTestId('ai-prompt-status')).toHaveText(
+    'Built-in',
+  );
+
+  // The prompt language switches the unchanged templates; the changed one stays.
+  const options = page.getByTestId('ai-prompt-options');
+  await options.locator('select[name=language]').selectOption('zh');
+  await options.locator('textarea[name=style]').fill('Plain words, short sentences.');
+  await options.getByRole('button', { name: 'Save', exact: true }).click();
+  await expectToast(page, 'Prompt language and writing style saved.');
+  await expect(page.locator('#prompt-draft')).toHaveValue(/^你是一名撰稿人/);
+  await expect(outlineText).toHaveValue(mine);
+  await options.locator('select[name=language]').selectOption('en');
+  await options.getByRole('button', { name: 'Save', exact: true }).click();
+  await expectToast(page, 'Prompt language and writing style saved.');
+  await expect(page.locator('#prompt-draft')).toHaveValue(/^You are a writer/);
+
+  // Back to the built-in prompt, after a question.
+  await outline.getByRole('button', { name: 'Reset “Outline”' }).click();
+  await expectToast(page, 'Template reset to the built-in prompt.');
+  expect(dialogs.at(-1)).toContain('Reset the template “Outline” to the built-in prompt?');
+  await expect(outline.getByTestId('ai-prompt-status')).toHaveText('Built-in');
+  await expect(outlineText).toHaveValue(builtIn);
+  await expect(outline.getByTestId('ai-prompt-builtin')).toHaveCount(0);
+
+  // The export of the configuration carries the facts and the style note.
+  const exported = await page.request.get('/settings/config/download');
+  expect(exported.ok()).toBe(true);
+  const yaml = await exported.text();
+  expect(yaml).toContain('aiFacts:');
+  expect(yaml).toContain('Quality system');
+  expect(yaml).toContain('Plain words, short sentences.');
+
+  // Editors may use AI: their menu entry leads to the fact library, which they maintain; the
+  // providers, the usage and the prompts stay closed to them.
+  await page.context().clearCookies();
+  await logIn(page, E2E.editor);
+  await expect(page.locator('nav a[href="/ai"]')).toHaveCount(0);
+  await page.locator('nav a[href="/ai/facts"]').first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'AI' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Prompts', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Providers', exact: true })).toHaveCount(0);
+  await expect(fact).toContainText('Certified to ISO 9001:2015 and ISO 14001:2015.');
+  await add.locator('input[name=name]').fill('Founded');
+  await add.locator('textarea[name=text]').fill('Founded in 2009.');
+  await add.getByRole('button', { name: 'Add', exact: true }).click();
+  await expectToast(page, 'Fact added.');
+  await expect(page.getByTestId('ai-fact-group-brand')).toContainText('Founded in 2009.');
+  expect((await page.goto('/ai/prompts'))?.status()).toBe(403);
+  for (const action of ['options', 'save', 'reset', 'preview']) {
+    expect((await post(page, `/ai/prompts?/${action}`, { key: 'outline' })).status(), action).toBe(
+      403,
+    );
+  }
+
+  // Deleting asks first.
+  await page.goto('/ai/facts');
+  await page
+    .getByTestId('ai-fact-group-brand')
+    .getByRole('button', { name: 'Delete “Founded”' })
+    .click();
+  await expectToast(page, 'Fact deleted.');
+  expect(dialogs.at(-1)).toContain('Delete the fact “Founded”?');
+  await expect(page.getByTestId('ai-fact-group-brand')).toHaveCount(0);
+  await page.context().clearCookies();
+  await logIn(page, E2E.admin);
+
+  // What was done is in the audit log, without what a fact or a template says.
+  await page.goto('/users/audit');
+  for (const action of [
+    'ai.fact_create',
+    'ai.fact_delete',
+    'ai.prompt_update',
+    'ai.prompt_reset',
+  ]) {
+    await expect(page.getByText(action).first()).toBeVisible();
+  }
+  expect(await page.content()).not.toContain('Keep every heading');
+
+  // With the module off the pages are gone for everyone; the library is kept.
+  const moduleRow = page.locator('li[data-module="ai"]');
+  await page.goto('/settings/modules');
+  await moduleRow.getByRole('button', { name: 'Switch off AI' }).click();
+  await expectToast(page, 'The module is off. Its data is kept.');
+  expect((await page.goto('/ai/facts'))?.status()).toBe(404);
+  expect((await page.goto('/ai/prompts'))?.status()).toBe(404);
+  expect((await post(page, '/ai/facts?/save', { name: 'While off' })).status()).toBe(404);
+  await page.goto('/settings/modules');
+  await moduleRow.getByRole('button', { name: 'Switch on AI' }).click();
+  await expectToast(page, 'The module is on.');
+  await page.goto('/ai/facts');
+  await expect(fact).toContainText('Certified to ISO 9001:2015 and ISO 14001:2015.');
+
+  // Left tidy for later tests: no fact, no word, no style note.
+  await fact.getByRole('button', { name: 'Delete “Quality system”' }).click();
+  await expectToast(page, 'Fact deleted.');
+  await expect(page.getByTestId('ai-facts-empty')).toBeVisible();
+  await terms.locator('textarea[name=terms]').fill('');
+  await terms.getByRole('button', { name: 'Save the list' }).click();
+  await expectToast(page, 'Words saved.');
+  await page.goto('/ai/prompts');
+  await page.getByTestId('ai-prompt-options').locator('textarea[name=style]').fill('');
+  await page
+    .getByTestId('ai-prompt-options')
+    .getByRole('button', { name: 'Save', exact: true })
+    .click();
+  await expectToast(page, 'Prompt language and writing style saved.');
+});

@@ -18,6 +18,7 @@ import {
 } from '@bluepax/presets';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { catalogSeeds, seedCatalog } from './modules/catalog/seeds.ts';
+import { aiFactsSeeds, aiPromptsSeeds, seedAiLibrary } from './modules/ai/library-seeds.ts';
 import { inquiryRoutingSeeds, seedInquiryRouting } from './modules/inquiries/routing-seeds.ts';
 import { postCategorySeeds, seedPostCategories } from './modules/posts/seeds.ts';
 import { createUser, seedDefaultRoles, type NewUser } from './modules/users/accounts.ts';
@@ -148,6 +149,8 @@ export async function initializeInstance(
     await seedCatalog(tx, config.catalog);
     // The routing rules of inquiries (both presets: a default one that names nobody yet).
     await seedInquiryRouting(tx, config.inquiryRouting);
+    // The brand facts and the changed prompt templates of the configuration (presets: none).
+    await seedAiLibrary(tx, config.aiFacts, config.aiPrompts);
 
     return { adminId: options.admin ? await createFirstAdmin(tx, options.admin) : null };
   });
@@ -303,9 +306,13 @@ export async function createInitialAdmin(
 /**
  * The configuration without the sections that live in tables of their own (`posts`: the post
  * categories, `catalog`: its types, categories and dictionaries, `inquiryRouting`: the routing
- * rules of inquiries).
+ * rules of inquiries) or in settings rows that requests do not need (`aiFacts`, `aiPrompts`: the
+ * brand fact library and the prompt templates, docs/adr/0075).
  */
-export type InstanceSettings = Omit<InstanceConfig, 'posts' | 'catalog' | 'inquiryRouting'>;
+export type InstanceSettings = Omit<
+  InstanceConfig,
+  'posts' | 'catalog' | 'inquiryRouting' | 'aiFacts' | 'aiPrompts'
+>;
 
 /**
  * The stored configuration sections and the module switches: what requests need all the time
@@ -327,6 +334,8 @@ export async function instanceSettings(db: Executor): Promise<InstanceSettings> 
   delete settings.posts;
   delete settings.catalog;
   delete settings.inquiryRouting;
+  delete settings.aiFacts;
+  delete settings.aiPrompts;
   return settings as InstanceSettings;
 }
 
@@ -344,6 +353,8 @@ export async function exportInstanceConfig(db: Executor): Promise<InstanceConfig
     posts: { categories: await postCategorySeeds(db, codes) },
     catalog: await catalogSeeds(db, codes),
     inquiryRouting: await inquiryRoutingSeeds(db),
+    aiFacts: await aiFactsSeeds(db),
+    aiPrompts: await aiPromptsSeeds(db),
   };
 }
 
@@ -379,7 +390,13 @@ export async function updateInstanceConfig(
   const wanted = change(structuredClone(before));
   const checked = validateConfig(
     typeof wanted === 'object' && wanted !== null
-      ? { ...wanted, catalog: undefined, inquiryRouting: undefined }
+      ? {
+          ...wanted,
+          catalog: undefined,
+          inquiryRouting: undefined,
+          aiFacts: undefined,
+          aiPrompts: undefined,
+        }
       : wanted,
   );
   const after = {
@@ -389,6 +406,9 @@ export async function updateInstanceConfig(
       checked.languages.content.map((l) => l.code),
     ),
     inquiryRouting: before.inquiryRouting,
+    // Edited on the AI pages, never through `change`.
+    aiFacts: before.aiFacts,
+    aiPrompts: before.aiPrompts,
   };
   if (after.modules.enabled.join() !== before.modules.enabled.join()) {
     throw new Error('module switches are not changed through updateInstanceConfig');
