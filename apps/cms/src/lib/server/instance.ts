@@ -40,6 +40,7 @@ const SECTIONS = [
   'logs',
   'tracking',
   'insights',
+  'ai',
   'regions',
   'inquiries',
 ] as const;

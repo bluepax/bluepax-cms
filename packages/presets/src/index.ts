@@ -2,6 +2,7 @@ export * from './blocks.ts';
 export * from './catalog.ts';
 export * from './config.ts';
 export * from './inquiries.ts';
+export * from './ai.ts';
 export * from './insights.ts';
 export * from './presets.ts';
 export * from './routes.ts';

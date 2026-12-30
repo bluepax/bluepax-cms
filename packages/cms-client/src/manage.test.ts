@@ -129,6 +129,14 @@ const status: SystemStatus = {
         },
       ],
     },
+    aiProviders: {
+      status: 'warn',
+      reasons: ['default_untested', 'cost_limit'],
+      providers: 2,
+      defaults: { writing: true, translation: false },
+      spentUsd: 20.01,
+      limitUsd: 20,
+    },
     modules: { status: 'ok', reasons: [], enabled: ['api', 'media', 'site'] },
     clientAddress: {
       status: 'ok',
