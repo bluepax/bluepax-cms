@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { enhance } from '$app/forms';
   import { invalidateAll } from '$app/navigation';
   import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
@@ -203,6 +204,7 @@
             maxlength={1000}
             invalid={bad}
           />
+          <AiFill kind="media" />
           <div><Button type="submit">{m.save()}</Button></div>
         </Card.Content>
       </Card.Root>

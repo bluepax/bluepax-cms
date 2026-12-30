@@ -56,7 +56,7 @@
 </script>
 
 {#each rows as row, index (row.id)}
-  <fieldset class="grid gap-3 border-b pb-5">
+  <fieldset class="grid gap-3 border-b pb-5" data-ai-group>
     <div class="flex flex-wrap items-end gap-2">
       <label class="grid min-w-48 flex-1 gap-1 text-sm">
         <span class="font-medium">{m.inquiries_key()}</span>
@@ -111,6 +111,7 @@
         </span>
         <Input
           name="{name}Label.{language.code}"
+          data-ai-fill="label"
           aria-label="{m.inquiries_name()} ({language.code})"
           dir={language.dir}
           lang={language.code}

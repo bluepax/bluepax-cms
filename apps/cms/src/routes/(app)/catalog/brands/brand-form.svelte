@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import MediaPicker from '#lib/components/media-picker.svelte';
   import { Input } from '#lib/components/ui/input/index.js';
@@ -54,3 +55,4 @@
     aria-invalid={invalid('sortOrder')}
   />
 </div>
+<AiFill kind="catalog_dictionary" />

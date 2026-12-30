@@ -82,6 +82,7 @@
     locale={data.locale}
     {dir}
     {otherSlug}
+    others={data.author.translations.filter((t) => t.locale !== data.locale)}
     media={data.media}
     accounts={data.accounts}
     frontendBaseUrl={data.frontendBaseUrl}

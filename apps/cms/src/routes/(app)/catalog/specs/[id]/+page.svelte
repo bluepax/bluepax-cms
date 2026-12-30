@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { enhance } from '$app/forms';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -100,6 +101,7 @@
               maxlength={200}
               invalid={badOption}
             />
+            <AiFill kind="catalog_dictionary" compact />
             <div class="flex flex-wrap items-end gap-3">
               <div class="grid w-32 gap-2">
                 <Label for="sortOrder-{option.id}">{m.settings_sort_order()}</Label>
@@ -142,6 +144,7 @@
             maxlength={200}
             invalid={badNew}
           />
+          <AiFill kind="catalog_dictionary" compact />
           <div class="flex flex-wrap items-end gap-3">
             <div class="grid w-32 gap-2">
               <Label for="sortOrder-new">{m.settings_sort_order()}</Label>

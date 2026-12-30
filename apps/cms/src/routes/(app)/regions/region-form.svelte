@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
@@ -40,3 +41,4 @@
     aria-invalid={invalid('sortOrder')}
   />
 </div>
+<AiFill kind="regions" />

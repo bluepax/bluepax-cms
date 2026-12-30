@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { untrack } from 'svelte';
   import PlusIcon from '@lucide/svelte/icons/plus';
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -43,7 +44,7 @@
   <Card.Root>
     <Card.Content class="grid gap-4">
       {#each rows as row, index (row.id)}
-        <fieldset class="grid gap-3 border-b pb-5">
+        <fieldset class="grid gap-3 border-b pb-5" data-ai-group>
           <div class="flex items-end gap-2">
             <label class="grid flex-1 gap-1 text-sm">
               <span class="font-medium">{m.regions_relation_key()}</span>
@@ -75,6 +76,7 @@
               </span>
               <Input
                 name="label.{language.code}"
+                data-ai-fill="label"
                 aria-label="{m.regions_relation_label()} ({language.code})"
                 dir={language.dir}
                 lang={language.code}
@@ -90,6 +92,7 @@
         <p class="text-muted-foreground text-sm">{m.regions_relation_none()}</p>
       {/each}
       <p class="text-muted-foreground text-xs">{m.regions_relation_key_hint()}</p>
+      <AiFill kind="regions" />
       <div class="flex gap-2">
         <Button type="submit">{m.save()}</Button>
         <Button

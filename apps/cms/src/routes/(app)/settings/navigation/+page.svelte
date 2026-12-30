@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { enhance } from '$app/forms';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -105,6 +106,7 @@
     maxlength={100}
     {invalid}
   />
+  <AiFill kind="site" compact />
   {const link = $derived(chosenLink[key] ?? linkOf(node))}
   <div class="grid gap-2">
     <Label for="link-{key}">{m.settings_nav_page()}</Label>
@@ -315,6 +317,7 @@
           maxlength={1000}
           invalid={failedFields(form, 'footer')}
         />
+        <AiFill kind="site" />
         <div><Button type="submit">{m.save()}</Button></div>
       </Card.Content>
     </Card.Root>
