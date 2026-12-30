@@ -3322,5 +3322,19 @@
   "ai_draft_error_module_off": "The AI module is switched off.",
   "posts_ai_write": "Draft with AI",
   "posts_ai_alts_title": "Image suggestions from AI",
-  "posts_ai_alts_hint": "What the model suggested when it wrote the draft. For reference only; no image is inserted."
+  "posts_ai_alts_hint": "What the model suggested when it wrote the draft. For reference only; no image is inserted.",
+  "posts_ai_check_title": "Figures and standards to check",
+  "posts_ai_check_hint": "{count} figures or standard numbers below are not in the brand facts, the cited catalog items or the brief this draft was written from. Check each one against a source you trust: choose “Checked” when it is right, or correct the text.",
+  "posts_ai_check_none": "Every figure and standard number in this draft is in the brand facts, the cited catalog items or the brief.",
+  "posts_ai_check_all_verified": "Every figure and standard number without a source is marked as checked.",
+  "posts_ai_check_verify": "Checked",
+  "posts_ai_check_undo": "Undo",
+  "posts_ai_check_verified_title": "Marked as checked: {count}",
+  "posts_ai_check_kind_number": "Figure",
+  "posts_ai_check_kind_standard": "Standard number",
+  "posts_ai_check_times": "{count} places",
+  "posts_ai_check_mark": "Not in the sources of this draft. Please check it.",
+  "posts_ai_check_failed": "That could not be saved. Reload the page and try again.",
+  "posts_ai_check_field_description": "Meta description",
+  "posts_ai_review_confirm_open": "{count} figures or standard numbers are not marked as checked yet. Mark this AI draft as reviewed anyway? Once confirmed, it can be published."
 }

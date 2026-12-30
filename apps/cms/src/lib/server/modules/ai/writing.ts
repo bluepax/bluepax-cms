@@ -838,7 +838,13 @@ export async function runDraftJob(
           jobId: null,
           postId: post.id,
           altSuggestions: draft.imageAlts,
-          grounding: { facts: prompt.facts?.text ?? '', catalogItems: material.catalogItems },
+          // What the model was given, word for word: the draft's figures and standard numbers
+          // are checked against it later (grounding.ts, docs/adr/0077).
+          grounding: {
+            facts: prompt.facts?.text ?? '',
+            catalogItems: material.catalogItems,
+            links: material.links,
+          },
           finishedAt: now(),
           updatedAt: now(),
         })

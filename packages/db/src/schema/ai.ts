@@ -140,6 +140,8 @@ export interface AiBriefGrounding {
   facts: string;
   /** The catalog items as injected: names, models, specs. */
   catalogItems: string;
+  /** The internal links as injected: titles and addresses (docs/adr/0077). */
+  links?: string;
 }
 
 /**
@@ -179,6 +181,11 @@ export const aiBriefs = pgTable(
     /** Image suggestions of the draft, shown in the post editor; never inserted. */
     altSuggestions: jsonb('alt_suggestions').$type<string[]>().notNull().default([]),
     grounding: jsonb('grounding').$type<AiBriefGrounding | null>(),
+    /**
+     * The figures and standard numbers of the draft someone checked by hand, by their keys
+     * (docs/adr/0077): the post editor no longer marks them.
+     */
+    verifiedClaims: jsonb('verified_claims').$type<string[]>().notNull().default([]),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamptz('created_at').notNull().defaultNow(),

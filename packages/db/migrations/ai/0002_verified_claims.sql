@@ -1,0 +1,1 @@
+ALTER TABLE "ai_briefs" ADD COLUMN "verified_claims" jsonb DEFAULT '[]'::jsonb NOT NULL;
