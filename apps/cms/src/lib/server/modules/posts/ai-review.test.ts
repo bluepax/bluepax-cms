@@ -154,7 +154,7 @@ describe.skipIf(!baseUrl)('the review of AI drafts', { timeout: 60_000 }, () => 
     admin = { id: adminId!, ip: '203.0.113.7' };
     root = await mkdtemp(join(tmpdir(), 'bluepax-aireview-'));
     ctx = { db, storage: createLocalDriver({ root, publicBaseUrl: '/uploads' }) };
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await pool?.end();

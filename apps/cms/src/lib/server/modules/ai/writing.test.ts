@@ -341,7 +341,7 @@ describe.skipIf(!baseUrl)('ai writing', { timeout: 120_000 }, () => {
       { locale: 'en', title: 'Not live', slug: 'not-live' },
       admin,
     );
-  });
+  }, 60_000);
 
   afterAll(async () => {
     fake.server.closeAllConnections();
