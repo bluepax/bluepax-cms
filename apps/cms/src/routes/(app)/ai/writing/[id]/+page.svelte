@@ -65,11 +65,12 @@
     </div>
     {#if brief.origin.kind !== 'manual'}
       <p class="text-muted-foreground text-xs" data-testid="ai-brief-origin">
-        {brief.origin.kind === 'opportunity'
-          ? m.ai_writing_from_opportunity()
-          : m.ai_writing_from_question()}{#if brief.origin.text}
-          · {m.ai_writing_from_text({ text: brief.origin.text })}
-        {/if}
+        {[
+          brief.origin.kind === 'opportunity'
+            ? m.ai_writing_from_opportunity()
+            : m.ai_writing_from_question(),
+          ...(brief.origin.text ? [m.ai_writing_from_text({ text: brief.origin.text })] : []),
+        ].join(' · ')}
       </p>
     {/if}
   </div>

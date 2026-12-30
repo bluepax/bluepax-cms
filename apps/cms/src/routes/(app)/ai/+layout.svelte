@@ -17,10 +17,13 @@
     ...(data.aiTabs.use ? [{ href: '/ai/facts', label: m.ai_tab_facts() }] : []),
     ...(data.aiTabs.manage ? [{ href: '/ai/prompts', label: m.ai_tab_prompts() }] : []),
   ]);
+  // The longest address that fits: `/ai` is also the start of every other tab's.
   const current = $derived(
-    tabs.findLast(
-      (tab) => page.url.pathname === tab.href || page.url.pathname.startsWith(`${tab.href}/`),
-    ),
+    tabs
+      .filter(
+        (tab) => page.url.pathname === tab.href || page.url.pathname.startsWith(`${tab.href}/`),
+      )
+      .toSorted((a, b) => b.href.length - a.href.length)[0],
   );
 </script>
 

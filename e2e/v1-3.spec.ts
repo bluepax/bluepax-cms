@@ -585,6 +585,7 @@ test('AI writing: a topic, its brief, the draft in the background, and the revie
       'No model is chosen for writing yet',
     );
     await expect(page.getByTestId('ai-writing-empty')).toBeVisible();
+    await expect(page.locator('nav.tabs a[aria-current=page]')).toHaveText('Writing');
     await page
       .getByRole('link', { name: 'Choose the model for writing on the Providers tab.' })
       .click();
