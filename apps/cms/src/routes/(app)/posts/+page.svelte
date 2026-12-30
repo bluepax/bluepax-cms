@@ -136,6 +136,11 @@
                     {scheduleBadge(item.schedule, data.timeZone)}
                   </span>
                 {/if}
+                {#if item.ai === 'draft'}
+                  <span class="status tone-warning">{m.posts_source_ai()}</span>
+                {:else if item.ai === 'reviewed'}
+                  <span class="status tone-info">{m.posts_ai_reviewed_badge()}</span>
+                {/if}
               </div>
             </Table.Cell>
             <Table.Cell class="max-w-48 truncate text-xs">

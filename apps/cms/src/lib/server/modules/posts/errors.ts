@@ -39,6 +39,13 @@ export const POST_ERROR_CODES = [
   'schedule_past',
   /** The language has no scheduled publication to cancel. */
   'not_scheduled',
+  /**
+   * An AI draft nobody confirmed having reviewed: it can be neither published nor scheduled
+   * (chapter 14, "审核"; docs/adr/0076).
+   */
+  'ai_unreviewed',
+  /** There is nothing to confirm: the language is not an AI draft waiting for its review. */
+  'ai_not_draft',
 ] as const;
 
 export type PostErrorCode = (typeof POST_ERROR_CODES)[number];
@@ -61,7 +68,13 @@ export interface PostErrorDetails {
 /** HTTP status of each code: conflicts are 409 (chapter 15), a missing record 404, others 400. */
 export function postErrorStatus(code: PostErrorCode): 400 | 404 | 409 {
   if (code === 'not_found') return 404;
-  if (code === 'slug_taken' || code === 'edit_conflict' || code === 'shared_confirm') return 409;
+  if (
+    code === 'slug_taken' ||
+    code === 'edit_conflict' ||
+    code === 'shared_confirm' ||
+    code === 'ai_unreviewed'
+  )
+    return 409;
   return 400;
 }
 

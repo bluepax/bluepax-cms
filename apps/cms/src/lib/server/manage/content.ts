@@ -262,6 +262,7 @@ export async function postBody(db: Database, id: string): Promise<ManagedPost> {
       locale: t.locale,
       status: t.status,
       source: t.source,
+      aiReviewedAt: iso(t.aiReviewedAt),
       publishedAt: iso(t.publishedAt),
       modifiedAt: iso(t.modifiedAt),
       unpublishedAt: iso(t.unpublishedAt),

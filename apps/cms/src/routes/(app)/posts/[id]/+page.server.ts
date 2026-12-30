@@ -15,6 +15,7 @@ import {
   getPost,
   getPostTranslation,
   postRevisions,
+  reviewPost,
   rollbackPost,
   savePost,
   unschedulePost,
@@ -152,6 +153,11 @@ export const actions: Actions = {
   unschedule: (event) =>
     postAction(event, [POSTS_EDIT, POSTS_PUBLISH], 'unschedule', (form, actor) =>
       unschedulePost(getDatabase(), getJobs(), event.params.id, field(form, 'locale'), actor),
+    ),
+  // Confirms the review of an AI draft: only then can it be published (docs/adr/0076).
+  review: (event) =>
+    postAction(event, [POSTS_EDIT, POSTS_PUBLISH], 'review', (form, actor) =>
+      reviewPost(getDatabase(), event.params.id, field(form, 'locale'), actor),
     ),
   // The live versions stay; the working copies go (docs/adr/0020).
   discard: (event) =>

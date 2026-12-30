@@ -37,6 +37,7 @@
     keyTakeaways: string[];
     status: Status;
     source: string;
+    aiReview: { at: Date; by: string | null } | null;
     publishedAt: Date | null;
     pendingPublishedAt: Date | null;
     modifiedAt: Date | null;
@@ -149,6 +150,9 @@
 
   const invalid = $derived(failedIn(form));
   const status = $derived(translation.status);
+  // AI text waits for its review: until someone who may publish confirms it, the server
+  // refuses to publish or schedule it (docs/adr/0076).
+  const aiDraft = $derived(translation.source === 'ai' && translation.aiReview === null);
   // Unpublished changes this editor shows: the language's working copy and the shared one,
   // in review only when both are (status.ts copyState).
   const parts = $derived(
@@ -267,10 +271,10 @@
       <span class={statusClass(status)}>
         {statusText(status)}
       </span>
-      {#if translation.source === 'ai'}
-        <span class="bg-secondary rounded-sm px-1.5 py-0.5 text-xs">
-          {m.posts_source_ai()}
-        </span>
+      {#if aiDraft}
+        <span class="status tone-warning">{m.posts_source_ai()}</span>
+      {:else if translation.source === 'ai'}
+        <span class="status tone-info">{m.posts_ai_reviewed_badge()}</span>
       {/if}
       {#if copy}
         <span class="status tone-warning">
@@ -398,6 +402,36 @@
       <p class="text-muted-foreground -mt-4 text-xs">{m.pages_copy_offline_hint()}</p>
     {:else if status === 'published'}
       <p class="text-muted-foreground -mt-4 text-xs">{m.posts_live_hint()}</p>
+    {/if}
+    {#if aiDraft}
+      <div
+        class="border-warning/40 bg-warning/10 flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm"
+        role="status"
+      >
+        <p class="min-w-0 flex-1">
+          {can.publish ? m.posts_ai_draft_notice() : m.posts_ai_draft_notice_wait()}
+        </p>
+        {#if can.publish}
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            formaction={act('review')}
+            formnovalidate
+            data-confirm={m.posts_ai_review_confirm()}
+            disabled={submitting}
+          >
+            {m.posts_ai_review()}
+          </Button>
+        {/if}
+      </div>
+    {:else if translation.aiReview}
+      <p class="text-muted-foreground -mt-4 text-xs">
+        {m.posts_ai_reviewed_by({
+          name: translation.aiReview.by ?? '—',
+          time: formatDate(translation.aiReview.at),
+        })}
+      </p>
     {/if}
     {#if translation.schedule}
       <ScheduleNotice

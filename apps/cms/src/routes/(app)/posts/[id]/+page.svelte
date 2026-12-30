@@ -42,6 +42,7 @@
         ),
       }),
     unschedule: m.schedule_cancelled,
+    review: m.posts_ai_reviewed_done,
   };
   /** A save that went into the working copy says that the live version did not change. */
   const savedMessage = (saved: string) =>
@@ -100,6 +101,9 @@
       {/if}
       {#if v?.schedule}
         <ScheduleMark schedule={v.schedule} timeZone={data.timeZone} />
+      {/if}
+      {#if v?.ai === 'draft'}
+        <span class="status tone-warning">{m.posts_source_ai()}</span>
       {/if}
     </a>
   {/each}
