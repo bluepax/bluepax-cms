@@ -627,6 +627,34 @@ describe.skipIf(!baseUrl)('ai writing', { timeout: 120_000 }, () => {
         reason: 'billing',
       });
     });
+
+    it('leaves a model that thinks first room to do so (docs/adr/0082)', async () => {
+      // DeepSeek's default model spent the 4,000 tokens the outline once allowed on thinking
+      // and answered with nothing. The stand-in's `thinker` needs more than 5,000.
+      const thinker = await saveAiProvider(
+        db,
+        {
+          id: '',
+          name: 'Thinker',
+          kind: 'openai',
+          baseUrl: `${prefix}/thinker/v1`,
+          apiKey: 'sk-live-secret-EFGH',
+          models: [{ id: 'gpt-6.2-sol', input: '', output: '' }],
+        },
+        admin,
+        services,
+      );
+      await testAiProvider(db, thinker.id, services, (secrets) =>
+        aiPing(db, services, secrets, admin.id, { retryDelayMs: 0 }),
+      );
+      await saveAiDefaults(db, { writing: `${thinker.id}:gpt-6.2-sol`, translation: '' }, admin);
+      try {
+        const id = await ready({ outline: '' });
+        expect(await generateOutline(db, services, id, editor)).toContain('What Pump sizing is');
+      } finally {
+        await saveAiDefaults(db, { writing: `${providerId}:gpt-6.2-sol`, translation: '' }, admin);
+      }
+    });
   });
 
   describe('the draft', () => {

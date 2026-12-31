@@ -9,7 +9,9 @@
 // Any key works except one that contains `bad` (401). Some names behave in their own way:
 // `nolist` has no list of models (404), so the connection test has to send a message; `quiet`
 // has none either and answers that message with tokens but no text, like a model that only
-// thought; `gemini` lists its models as `models/<name>`; `strict` refuses `max_tokens` and
+// thought; `thinker` thinks before it answers, as the models of the real providers do by
+// default (docs/adr/0082): the thinking takes FAKE_AI_THINKING tokens of the limit, and a
+// call that allows no more gets an answer without text that was cut off; `gemini` lists its models as `models/<name>`; `strict` refuses `max_tokens` and
 // wants `max_completion_tokens`. A model whose name starts with `missing` does not exist
 // (404); a message that contains `refuse` is declined; one that contains `long` is cut off at
 // the token limit. A message that asks for a draft (it names the `<body>` section of the
@@ -41,6 +43,9 @@ export const FAKE_AI_MODELS = [
   'deepseek-v4-pro',
   'fake-model',
 ] as const;
+
+/** Tokens the `thinker` spends before its answer starts. */
+export const FAKE_AI_THINKING = 5_000;
 
 /** The usage every answer reports. */
 export const FAKE_AI_USAGE = { input: 1000, output: 200 };
@@ -289,9 +294,13 @@ export function createFakeAi(): FakeAi {
       const messages = Array.isArray(body.messages) ? (body.messages as Json[]) : [];
       const last = String(messages.at(-1)?.content ?? '');
       const declined = last.includes('refuse');
-      const cut = last.includes('long');
+      const limit = Number(body.max_completion_tokens ?? body.max_tokens ?? 0);
+      const thinks = name === 'thinker';
+      /** The limit ran out while the model was still thinking. */
+      const spent = thinks && limit <= FAKE_AI_THINKING;
+      const cut = spent || last.includes('long');
       const text =
-        name === 'quiet'
+        name === 'quiet' || spent
           ? ''
           : isTranslationPrompt(last)
             ? fakeTranslation(last)
@@ -306,7 +315,14 @@ export function createFakeAi(): FakeAi {
           type: 'message',
           role: 'assistant',
           model,
-          content: declined ? [] : [{ type: 'text', text }],
+          content: declined
+            ? []
+            : [
+                ...(thinks
+                  ? [{ type: 'thinking', thinking: 'Let me see.', signature: 'fake' }]
+                  : []),
+                ...(spent ? [] : [{ type: 'text', text }]),
+              ],
           stop_reason: declined ? 'refusal' : cut ? 'max_tokens' : 'end_turn',
           ...(name !== 'nousage' && {
             usage: {
@@ -343,7 +359,12 @@ export function createFakeAi(): FakeAi {
           {
             index: 0,
             finish_reason: declined ? 'content_filter' : cut ? 'length' : 'stop',
-            message: { role: 'assistant', content: declined ? null : text, refusal: null },
+            message: {
+              role: 'assistant',
+              content: declined ? null : text,
+              ...(thinks && { reasoning_content: 'Let me see.' }),
+              refusal: null,
+            },
           },
         ],
         usage: {

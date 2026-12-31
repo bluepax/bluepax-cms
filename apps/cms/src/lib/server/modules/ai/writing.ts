@@ -514,8 +514,9 @@ export async function generateOutline(
   const result = await aiComplete(db, services, {
     purpose: 'writing',
     actorId: actor.id,
+    // No limit of its own: a model that thinks first spends several thousand tokens on that
+    // before the outline starts (docs/adr/0082).
     messages: [{ role: 'user', content: `${prompt.text}\n\n${OUTLINE_FORMAT[prompt.language]}` }],
-    maxOutputTokens: 4_000,
   });
   if (!result.ok) throw new AiBriefError('ai_failed', { reason: result.error });
   if (result.truncated) throw new AiBriefError('ai_failed', { reason: 'truncated' });

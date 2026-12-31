@@ -312,6 +312,25 @@ describe('ai: the OpenAI-compatible interface', () => {
       ),
     ).toEqual({ ok: false, error: 'refused', usage });
     expect(await complete(chat('  '))).toEqual({ ok: false, error: 'no_answer', usage });
+    // A model that thinks first and spent the whole limit on that (DeepSeek's answer to a
+    // limit that is too low, docs/adr/0082): cut off, with what it used.
+    expect(
+      await complete(
+        ok({
+          choices: [
+            {
+              finish_reason: 'length',
+              message: { content: '', reasoning_content: 'First, the topic' },
+            },
+          ],
+          usage: {
+            prompt_tokens: 12,
+            completion_tokens: 7,
+            completion_tokens_details: { reasoning_tokens: 7 },
+          },
+        }),
+      ),
+    ).toEqual({ ok: true, text: '', usage, truncated: true });
     // Answered, but with nothing in it: the call may have been billed (docs/adr/0081).
     expect(await complete(ok({ choices: [] }))).toEqual({
       ok: false,
@@ -459,6 +478,17 @@ describe('ai: the Anthropic interface', () => {
       ok: false,
       error: 'no_answer',
       usage: { inputTokens: 10, outputTokens: 7 },
+    });
+    // The limit ran out while the model was still thinking: cut off, not silent.
+    expect(
+      await complete(
+        message({ stop_reason: 'max_tokens', content: [{ type: 'thinking', thinking: 'Hm' }] }),
+      ),
+    ).toEqual({
+      ok: true,
+      text: '',
+      usage: { inputTokens: 10, outputTokens: 7 },
+      truncated: true,
     });
     expect(await complete(ok({ type: 'message' }))).toEqual({
       ok: false,
