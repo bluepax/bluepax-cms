@@ -297,7 +297,7 @@ The frontend has a folder of its own. Set `VERSION` to the version of your CMS (
 About page); the SDK the frontend uses has to be the same version:
 
 ```bash
-VERSION=1.2.1
+VERSION=1.3.0
 mkdir -p ~/bluepax-site && cd ~/bluepax-site
 curl -fsSL "https://github.com/bluepax/bluepax-cms/archive/refs/tags/v$VERSION.tar.gz" \
   | tar -xz --strip-components=3 "bluepax-cms-$VERSION/examples/minimal-site"
