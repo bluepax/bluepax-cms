@@ -163,6 +163,7 @@
 独立审查之后改了几处，上文是 2026-12-30 定下时的原样：
 
 - “已审核”确认的是审核人看到的那一版：之后这个语言版本又被保存或被 AI 重写过的，拒绝（`edit_conflict`）并提示刷新。
+  点“已审核”除了发布权限还要这种内容的编辑权限。
 - 翻译期间源文被改过的（写入时在锁内重读源文、重算指纹，与任务开始时不同），译文照常写入，同时立即标“可能已过时”。
 - `target_changed` 的范围变大：翻译记录记下发起时目标语言的版本（`target_version`），任务开始时比一次（不同就不调用
   模型），写入时在锁内再比一次；从发起到写入之间目标语言版本被别人新建、**修改**或删除的，都记失败、不写入。
@@ -183,3 +184,8 @@
 - 数据：`pages_translations`、`posts_translations`、`catalog_items_translations` 各加 `ai_translation_id` 与
   `ai_before`，`ai_translations` 加 `target_version`（迁移 `pages/0003`、`posts/0004`、`catalog/0004`、`ai/0004`）。
 - Management API 里页面与目录项的语言版本也带 `source` 与 `aiReviewedAt`。
+
+## 补记（2026-12-31，第二段）
+
+上文“影响”里的“第二段没做”已经不成立：第二段（各种名称的翻译，以及目录项里文字类的规格值与下载标题）已经做了，见
+[0080](0080-ai-translation-names.md)。
