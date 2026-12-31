@@ -16,6 +16,8 @@ export default defineConfig({
   use: {
     baseURL: E2E.cms,
     locale: 'en-US',
+    // The admin shows times in the browser's zone (docs/adr/0084): the same everywhere, CI included.
+    timezoneId: 'UTC',
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
