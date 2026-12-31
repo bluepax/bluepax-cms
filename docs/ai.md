@@ -58,7 +58,7 @@ Choose "Add provider" on "AI → Providers":
 - **Models**: 1–10 per provider, one per line. A name alone uses the built-in price; for a model the built-in prices
   do not know, add the input and output prices after it (US dollars per million tokens, e.g. `my-model, 1.5, 6`).
   Without prices it counts as "Unpriced": it works as usual, its cost is recorded as 0, and the monthly limit does
-  not hold it back.
+  not hold it back. Give both prices or neither: a model with one price only is not saved.
 - **API key**: stored encrypted and never shown again, only its last four characters; it is not part of the
   configuration export or the audit log. Another base URL needs the key typed again.
 - At most 10 providers.
@@ -75,13 +75,17 @@ default models". A task without a model cannot be used, and the pages say so.
 
 When the dashboards (`insights`) are on and citation monitoring has an engine that passed its test and can be used
 for chat, the Providers tab shows "Import from citation monitoring": "Import …" creates a provider without typing
-the key again. With no such engine the section is not shown.
+the key again. With no such engine the section is not shown. Importing reads the key of a monitoring engine, so the
+account needs the permission to manage the dashboards (`insights.manage`) besides `ai.manage`; without it the section
+is not shown.
 
 - What is imported is **a copy** of the key. From then on the two sides are independent: removing the engine or
   switching the dashboards off does not affect writing and translation, and the other way round.
 - The model is one suggested for writing and translation, not the one monitoring uses; you can change it.
 - The cost and limit of monitoring and those of AI are counted apart.
-- After the engine got another key, choose "Import key of … again" on the imported provider.
+- After the engine got another key, choose "Import key of … again" on the imported provider. A provider whose base
+  URL or API type was changed after the import no longer counts as imported and cannot import the key again (so that
+  the key is never sent to another address); type the new key by hand there.
 
 ### Cost limit and usage
 
@@ -91,6 +95,9 @@ the key again. With no such engine the section is not shown.
   the highest possible cost of each call is set aside first, and a call that would pass the limit is refused with a
   message that the AI cost limit of the month is reached; calls work again next month or after raising the limit.
   Cost is added up per UTC month.
+- Where a provider's answer states no usage, the cost is estimated from the text sent and received. A call that
+  fails after the request was sent (a timeout, an answer that breaks off or cannot be read) counts at the amount
+  set aside, because the provider may have charged it.
 - A call record holds the time, purpose, user, model, tokens, estimated cost and result. **Prompts and answers are
   not stored.** Records are kept for 90 days.
 - The system status on the "About" page has a check "AI providers": it warns when the provider of a default model
@@ -152,8 +159,9 @@ AI drafts **posts** only. The steps: topic → brief → outline → draft → c
 7. **Publish.** After the review, publish or schedule it like any other post.
 
 A failed generation creates no post. The record states the reason (the model refused, the answer was cut off or not
-in the form asked for, the provider failed, the cost limit was reached, and so on), and a person chooses "Try
-again"; nothing is retried automatically.
+in the form asked for, the provider failed, the cost limit was reached, the server failed, and so on), and a person
+chooses "Try again"; nothing is retried automatically. A generation interrupted on the way counts as failed after 20
+minutes; one that is only waiting in the queue does not, and fails after 4 hours in the queue.
 
 Limits to know:
 
@@ -180,6 +188,8 @@ the cited catalog items as they were at that moment, and what people wrote into 
 - Someone who may publish then chooses "Mark as reviewed". If figures are still not marked as checked, the
   confirmation says how many, and it can be confirmed all the same. Reviewing and publishing are two steps; the
   author of a draft may review it.
+- "Mark as reviewed" confirms the version you opened. If someone saved that language version or AI rewrote it since
+  you opened it, the review is refused with a message to reload; reload, read it again and confirm then.
 - After the review the mark reads "AI-written · reviewed" and the fact check is gone. Later edits by people need no
   new review; when AI rewrites that language version, it is unreviewed again.
 
@@ -199,7 +209,10 @@ These three kinds of content go through publishing, so a translation starts as a
    the translation as its working copy, and what is live does not change.
 4. Once written, that language version is an "AI draft": as with posts written by AI, someone who may publish has
    to choose "Mark as reviewed" before it can be published. For pages and catalog items the review confirms the
-   saved content, so save your changes first.
+   saved content, so save your changes first; if the language version was saved or rewritten since you opened it,
+   reload before confirming.
+5. To drop a translation AI wrote into a working copy, discard the working copy: the language version is back to
+   what it was before (its earlier source and review). After publishing there is no such way back.
 
 What is translated and what is not:
 
@@ -215,11 +228,22 @@ Limits to know:
   language's addresses by hand where needed.
 - If any call fails, the whole translation fails and nothing is written (calls already sent are charged); nothing is
   retried automatically.
+- Bold, italics and links inside a paragraph travel as numbered markers. If the model loses, adds or does not close
+  a marker, the whole translation fails as not in the form asked for; try again.
+- **If someone touched the target language version meanwhile** (created, changed or deleted it), the translation
+  fails and their content is not replaced; start it again.
+- **If the source was changed meanwhile**, the translation is written and marked "May be out of date" at once.
+- A translation interrupted on the way counts as failed after 20 minutes without progress; one that is only waiting
+  in the queue does not, and fails after 4 hours in the queue.
 - Content longer than one translation can take is not translated, and the record says so.
-- An unreviewed translation has a fact check as well, with the source text at that moment as its source: figures and
-  standard numbers that were added or changed on the way are listed.
-- At most 500 translation records are kept, without the translated text; removing a record leaves the translation it
-  wrote in place.
+- An unreviewed translation has a fact check as well, with the source text of the translation run that wrote this
+  language version as its source: figures and standard numbers that were added or changed on the way are listed. A
+  translation follows its source, so two things differ from a draft: years are checked too, and every number the
+  source has (years, dates, ordinals and so on) counts as sourced.
+- At most 500 translation records are kept, without the translated text. Beyond that, finished records are removed:
+  first those no longer needed (failed ones, and those whose translation is reviewed or was replaced by other
+  content), and only then those an unreviewed translation still needs for its fact check. Removing a record leaves
+  the translation it wrote in place, but the fact check of that unreviewed translation goes with it.
 
 ### Suggested image descriptions
 
@@ -233,7 +257,8 @@ replaced.
 When other text is published in the source language after a translation was written, the translation is marked "May
 be out of date" on content lists, language tabs and in the editor. The mark does not stop publishing and appears in
 no public API. Choose "Translate again", or "Still valid" where nothing needs to change. Only language versions
-translated by AI carry this mark.
+translated by AI carry this mark. Only text and numbers are compared: a change of spaces, bold, italics or links
+alone is no change, a change in the order of the text is.
 
 ## Translating names: inputs are filled in, a person saves
 
@@ -284,5 +309,5 @@ records and call records are data: they are in the database backup, not in the c
 
 AI does not change the Delivery API: what the frontend gets carries no AI marks. The Management API is read-only and
 has two additions (see the [`@bluepax/cms-client` README](../packages/cms-client/README.md#management-api)): the
-`aiProviders` check of the system status, and `source` and `aiReviewedAt` on every language version of a post. No
-API can start a generation, a translation or a publication.
+`aiProviders` check of the system status, and `source` and `aiReviewedAt` on every language version of a post, a
+page and a catalog item. No API can start a generation, a translation or a publication.

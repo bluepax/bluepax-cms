@@ -4,10 +4,10 @@ import { AI_MANAGE, AI_USE } from './settings.ts';
 
 // ai module (chapter 4; chapter 14, "AI 供应商"; docs/adr/0073, 0074), optional, new in 1.3:
 // the providers AI writing and translation call, the record of every call and the monthly
-// cost. Whoever may use it (`ai.use`, editors included) writes with it (docs/adr/0076), will
-// translate with it once that is there, and maintains the brand fact library (docs/adr/0075); the
-// providers, keys, defaults, limit, usage and prompt templates are for admins only
-// (`ai.manage`). While it is off the menu entry, the pages and its system-status check
+// cost. Whoever may use it (`ai.use`, editors included) writes with it (docs/adr/0076),
+// translates with it (docs/adr/0078, 0080) and maintains the brand fact library
+// (docs/adr/0075); the providers, keys, defaults, limit, usage and prompt templates are for
+// admins only (`ai.manage`). While it is off the menu entry, the pages and its system-status check
 // are gone, nothing is called and everything stored stays.
 export const aiModule = defineModule({
   id: 'ai',
