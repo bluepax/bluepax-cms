@@ -81,7 +81,9 @@ development, and the tests never ask Google. `BLUEPAX_GEO_ENDPOINT` does the sam
 of citation monitoring (`node e2e/fake-engines.ts`): no API key is needed for development, and the
 tests never ask an engine or spend anything. `BLUEPAX_AI_ENDPOINT` does it for the providers of AI
 writing and translation (`node e2e/fake-ai.ts`): below that address a provider's base URL may be http
-and local, and a monitoring engine imported as a provider is asked there. `BLUEPAX_INSIGHTS_SCHEDULES=off` (set by `e2e/serve.ts`)
+and local, and a monitoring engine imported as a provider is asked there. Only the development server
+(`vite dev`) uses it; a built instance ignores it unless `BLUEPAX_INSIGHTS_SCHEDULES=off` is set as well, as
+the end-to-end tests do. `BLUEPAX_INSIGHTS_SCHEDULES=off` (set by `e2e/serve.ts`)
 keeps the worker from starting the dashboards' timed jobs by itself, so an end-to-end run cannot
 meet the daily scan, a sync or a monitoring run it did not start.
 

@@ -5,16 +5,16 @@ English | [简体中文](ai.zh-CN.md)
 This guide covers the optional `ai` module (since 1.3): connecting a model provider, keeping the brand facts and the
 prompts, drafting posts with AI, translating content into other languages, and turning opportunity keywords of the
 dashboards into topics. The rules come from chapter 14 of the [design spec](spec/README.md) (Chinese) and ADRs
-[0074](adr/0074-ai-providers.md)–[0080](adr/0080-ai-translation-names.md).
+[0074](adr/0074-ai-providers.md)–[0082](adr/0082-v1-3-real-acceptance.md).
 
 Names of menus and buttons are given as the English admin shows them.
 
 ## Before you start
 
 - **Nothing AI writes goes live by itself.** Posts, pages and catalog items written by AI are always an "AI draft".
-  Someone who may publish has to check the text and choose "Mark as reviewed" before it can be published or
-  scheduled; there is no automatic way to publish. For names that take effect when saved, AI only fills in the
-  inputs, and a person saves.
+  Someone who may both edit and publish that content has to check the text and choose "Mark as reviewed" before it can
+  be published or scheduled; there is no automatic way to publish. For names that take effect when saved, AI only fills
+  in the inputs, and a person saves.
 - **Content is sent to the provider you choose.** Each call sends the prompt, the brand facts, the brief or the text
   to translate to the provider's API. What is sent and to whom is your decision: read the provider's data terms
   first, and keep what must not leave your server out of the facts and the briefs. Image and file data, admin
@@ -30,8 +30,8 @@ Names of menus and buttons are given as the English admin shows them.
 
 ## Switching the module on, and permissions
 
-1. An admin switches "AI" on under "Settings → Modules". On an instance upgraded from 1.2 it starts switched off; a
-   newly initialised instance follows its preset.
+1. An admin switches "AI" on under "Settings → Modules". On an instance upgraded from 1.2 it starts switched off; on a
+   newly initialised instance it is on with either preset (unless the configuration file leaves it out).
 2. The menu then has an entry "AI" with six tabs: "Writing", "Translation", "Providers", "Usage", "Facts" and
    "Prompts".
 3. The module has two permissions:
@@ -42,18 +42,20 @@ Names of menus and buttons are given as the English admin shows them.
    | `ai.manage` | Providers and keys, default models, the monthly cost limit, usage and call records, prompts | Admins only                                               |
 
    `ai.use` alone does not change content: generating a draft also takes the permission to edit posts, a translation
-   the permission to edit that kind of content, and "Mark as reviewed" the permission to publish it.
+   the permission to edit that kind of content, and "Mark as reviewed" the permissions to edit and to publish it.
 
-While the module is off, the "AI" menu, its pages and its background jobs are unavailable; providers, facts, prompts
-and all records are kept and come back when it is switched on again. The "AI draft" mark and the review check belong
-to the content itself and stay in force while the module is off.
+While the module is off, the "AI" menu and its pages are unavailable; background jobs that have not started are no
+longer run (they are recorded as failed), and the one in progress is finished. Providers, facts, prompts and all records are kept and come back when
+it is switched on again. The "AI draft" mark and the review check belong to the content itself and stay in force while
+the module is off. While it is off, the fact check and the suggested image descriptions are not shown; "Mark as
+reviewed" and "Still valid" can still be chosen.
 
 ## Connecting a provider (admins)
 
 Choose "Add provider" on "AI → Providers":
 
-- **API type**: "OpenAI-compatible API" (base URL, API key and models) or "Anthropic API" (the base URL is the
-  official address unless you change it).
+- **API type**: "OpenAI-compatible API" (base URL, API key and models) or "Anthropic API" (leave the base URL empty to
+  use the official address, or enter another one).
 - **Base URL**: public HTTPS addresses only.
 - **Models**: 1–10 per provider, one per line. A name alone uses the built-in price; for a model the built-in prices
   do not know, add the input and output prices after it (US dollars per million tokens, e.g. `my-model, 1.5, 6`).
@@ -76,10 +78,11 @@ When choosing a model:
 - **A model that thinks before it answers is slow and costs more.** Some models think first by default. The thinking
   is billed as output tokens and counts towards the length limit of one answer (16,000 tokens). The CMS does not
   switch thinking on or off; it uses the provider's default. What a test with real providers showed: such a model
-  can take two or three minutes for an outline, and a call that passes 3 minutes is recorded as timed out;
-  translating a short text can use more than ten thousand tokens; when the thinking uses up the length limit, the
-  call is recorded as "cut off", nothing is written, and you can try again. Where calls often time out or are cut
-  off, choose a model that does not think by default or thinks less.
+  can take two or three minutes for an outline, and an outline that passes 3 minutes is recorded as timed out (the one
+  call of a draft may take up to 10 minutes, each call of a translation up to 5 minutes); translating content that is
+  not long can use more than ten thousand tokens in one call; when the thinking uses up the length limit, the call fails
+  because the answer was cut off at the length limit, nothing is written, and you can try again. Where calls often time
+  out or are cut off, choose a model that does not think by default or thinks less.
 - **Put the company and brand names on the list of words not to translate first.** A name that is not on it may be
   translated into something else.
 
@@ -113,16 +116,18 @@ is not shown.
 - A call record holds the time, purpose, user, model, tokens, estimated cost and result. **Prompts and answers are
   not stored.** Records are kept for 90 days.
 - The system status on the "About" page has a check "AI providers": it warns when the provider of a default model
-  has not passed its test, when its latest call was refused for its key or balance, and when the limit of the month
-  is reached.
+  has not passed its test, when its latest call was refused for its key, balance or permissions, and when the limit of
+  the month is reached.
 
 ## Brand facts
 
-"AI → Facts" holds what AI writing may state as fact; everyone with `ai.use` keeps it. Every draft gets all of it.
+"AI → Facts" holds what AI writing may state as fact; everyone with `ai.use` keeps it. Every draft gets all the facts
+you write; of the facts brought along, at most 50 of each kind (for the brands of the catalog, at most 100 names), and
+the page says where there are more.
 
 - **Facts you write**: a name and a text each, in one of five groups: "Brand and company", "Services", "Products
-  and technology", "Certifications and standards", "Other". Each fact is written once, in any content language. At
-  most 100 facts of up to 500 characters each.
+  and technology", "Certifications and standards", "Other". Each fact is written once, in any content language. At most
+  100 facts of up to 500 characters each, and no more than 20,000 characters for all of them together.
 - **Facts brought along**: site data (name, publisher, brand terms, frontend address), legal entities and their
   locations, regions and offices, and the brands of the catalog, without retyping; each kind can be switched off.
   Registration numbers and tax IDs that are not public are not brought along.
@@ -142,8 +147,8 @@ language a post is written in.
   through placeholders written `{{name}}`; the required and optional ones are listed below each template. A template
   that lacks a required placeholder or names an unknown one is not saved, and the page says why.
 - "Writing style notes" is an optional text the outline and draft templates use.
-- "Preview" fills the placeholders with example material and the current facts. No model is called and nothing is
-  charged.
+- Each template has a preview button that carries its name (such as "Preview “Outline”"); it fills the placeholders with
+  example material and the current facts. No model is called and nothing is charged.
 - The output format is added by the system outside the template and cannot be changed.
 - When a new version brings new built-in prompts, unchanged templates follow them; changed ones stay as they are,
   and the page tells you.
@@ -165,8 +170,9 @@ AI drafts **posts** only. The steps: topic → brief → outline → draft → c
 4. **Draft.** Choose "Generate draft" (it takes the permission to edit posts). The job runs in the background, and
    the page shows "Queued", "Generating", "Failed" or "Generated"; before it has finished you can choose "Cancel
    generation", though a call already sent is charged.
-5. **The result is a new post** with one language version, a draft marked "AI draft". Choose "Open the post" on the
-   record. A record produces one post and no longer changes afterwards; "Copy as a new topic" starts another.
+5. **The result is a new post** with one language version, a draft marked "AI draft". Choose "Open the post" on the list
+   of writing records, or the title of the post on the record's page. A record produces one post and no longer changes
+   afterwards; "Copy as a new topic" starts another.
 6. **Check and review.** See the next section.
 7. **Publish.** After the review, publish or schedule it like any other post.
 
@@ -188,18 +194,23 @@ Limits to know:
 
 For an AI draft that is not reviewed yet, the editor lists "Figures and standards to check": those in the current
 content that were not in the sources the draft was written from. The sources are the brand facts and the specs of
-the cited catalog items as they were at that moment, and what people wrote into the brief.
+the cited catalog items as they were at that moment, and what people wrote into the brief. The outline is part of the
+brief: figures in an outline the model generated that you did not change are not marked once they are in the draft, so
+check the figures of the outline before generating the draft.
 
 - These places are marked in the body, and a list stands below it. The marks are only shown in the editor: they are
   not written into the post and appear in no preview or API.
 - Check each one against a source you trust: choose "Checked" when it is right ("Undo" takes that back), or correct
   the text. What you correct is no longer listed.
-- The comparison follows fixed rules and calls no model: a figure is sourced only when its value and its unit are
-  the same, and units are not converted; years and dates, ordinal numbers, whole numbers from 0 to 10 without a
-  unit and codes such as model numbers are not checked.
-- Someone who may publish then chooses "Mark as reviewed". If figures are still not marked as checked, the
-  confirmation says how many, and it can be confirmed all the same. Reviewing and publishing are two steps; the
-  author of a draft may review it.
+- The comparison follows fixed rules and calls no model: a figure is sourced only when its value and its unit are the
+  same; where one side names no unit, only the values are compared, and units are not converted; years and dates, times
+  of day, ordinal numbers, whole numbers from 0 to 10 without a unit and codes such as model numbers are not checked.
+- What the rules miss: figures written in Chinese numerals (such as "三千台"), standards of bodies that are not on the
+  built-in list and standard prefixes in lower case, and whole numbers from 1900 to 2099 without a unit (taken for
+  years). Only reading the text finds these.
+- Someone who may both edit and publish that content then chooses "Mark as reviewed". If figures are still not marked as
+  checked, the confirmation says how many, and it can be confirmed all the same. Reviewing and publishing are two steps;
+  the author of a draft may review it.
 - "Mark as reviewed" confirms the version you opened. If someone saved that language version or AI rewrote it since
   you opened it, the review is refused with a message to reload; reload, read it again and confirm then.
 - After the review the mark reads "AI-written · reviewed" and the fact check is gone. Later edits by people need no
@@ -211,18 +222,19 @@ the cited catalog items as they were at that moment, and what people wrote into 
 
 These three kinds of content go through publishing, so a translation starts as a draft:
 
-1. Open the editor of the content and **save first** (the saved content is what gets translated). Under "AI
-   translation", choose the source language and one or more target languages, then "Translate with AI". It takes
-   `ai.use` and the permission to edit that kind of content.
+1. Open the editor of the content and **save first** (the saved content is what gets translated). On the tab of a
+   language that has content, tick one or more target languages under "AI translation", then choose "Translate with AI";
+   or open the tab of a language that has no content yet, choose the language to translate from, then "Translate with
+   AI". It takes `ai.use` and the permission to edit that kind of content.
 2. Each target language is a translation record of its own, runs in the background and succeeds or fails by itself.
    "AI → Translation" lists all records with their progress; "Cancel" and "Try again" are there.
 3. A target language that **does not exist yet** is created as a draft. One that **has content** is announced as
    "has content, which the translation replaces": a version that is not live is replaced directly, a live one gets
    the translation as its working copy, and what is live does not change.
-4. Once written, that language version is an "AI draft": as with posts written by AI, someone who may publish has
-   to choose "Mark as reviewed" before it can be published. For pages and catalog items the review confirms the
-   saved content, so save your changes first; if the language version was saved or rewritten since you opened it,
-   reload before confirming.
+4. Once written, that language version is an "AI draft": as with posts written by AI, someone who may both edit and
+   publish that content has to choose "Mark as reviewed" before it can be published. For pages and catalog items the
+   review confirms the saved content, so save your changes first; if the language version was saved or rewritten since
+   you opened it, reload before confirming.
 5. To drop a translation AI wrote into a working copy, discard the working copy: the language version is back to
    what it was before (its earlier source and review). After publishing there is no such way back.
 
@@ -260,9 +272,9 @@ Limits to know:
 ### Suggested image descriptions
 
 Where an image used in the source has a description (alt text) in the source language and none in the target
-language, the translated description is listed in the editor as a suggestion. Someone who may edit media chooses
-"Use" for each one to write it into the media library; a description that already exists in that language is not
-replaced.
+language, the translated description is listed in the editor as a suggestion. Someone who may edit that content and may
+edit media chooses "Use" for each one to write it into the media library; a description that already exists in that
+language is not replaced.
 
 ### "May be out of date"
 

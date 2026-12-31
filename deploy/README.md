@@ -1179,10 +1179,10 @@ Preparation (at each engine you want to use):
 | DeepSeek      | [platform.deepseek.com](https://platform.deepseek.com/)                      | The account needs credit; keep the built-in model `deepseek-flash` (the only one that searches) |
 
 OpenAI, Google Gemini and DeepSeek were connected for real on 2026-12-27: top up the account first (US$5 each is enough to try it), then create a key — nothing else had to be enabled; Anthropic and Perplexity were not tried. Where a provider's key page is and how it bills may change; where it differs, its own documentation decides. These keys
-have nothing to do with the Google account authorization. From 1.3, an engine that passed its test can be imported
-on "AI → Providers" as a provider of the `ai` module (for writing and translation): the key is copied, and the two
-sides are independent from then on (see "[AI](#ai)"). Make a key of its own for monitoring and give it a spending
-limit at the engine.
+have nothing to do with the Google account authorization. From 1.3, an engine that passed its test (except
+Perplexity) can be imported on "AI → Providers" as a provider of the `ai` module (for writing and translation): the key
+is copied, and the two sides are independent from then on (see "[AI](#ai)"). Make a key of its own for monitoring and
+give it a spending limit at the engine.
 
 Then in the CMS (Insights → Settings, admins only):
 
@@ -1259,14 +1259,16 @@ After that:
 
 ## AI
 
-AI writing and translation (the `ai` module, from 1.3) is switched on by an admin under "Settings → Modules"; a model
-provider is then connected on "AI → Providers". How to use it — facts, prompts, writing, translation and their
+AI writing and translation (the `ai` module, from 1.3) is an optional module: an instance installed
+with 1.3 has it on, as its preset says; an instance upgraded from an earlier version has it off, and an admin switches
+it on under "Settings → Modules" (see "[Upgrading from 1.2 to 1.3](#upgrading-from-12-to-13)"). A model provider is
+then connected on "AI → Providers". How to use it — facts, prompts, writing, translation and their
 limits — is in [Using AI writing and translation](../docs/ai.md). For a deployment, this is what matters:
 
 - **Outbound connections.** The CMS calls the provider addresses you registered straight from the server (public
-  HTTPS addresses only, port 443); both the `web` and the `worker` role make such calls. Where the server's network
-  cannot reach an address, the connection test fails: choose a provider it can reach, or a compatible endpoint it can
-  reach. The CMS has no proxy setting for these requests.
+  HTTPS addresses only; the port is the one in the address, usually 443); both the `web` and the `worker` role make such
+  calls. Where the server's network cannot reach an address, the connection test fails: choose a provider it can reach,
+  or a compatible endpoint it can reach. The CMS has no proxy setting for these requests.
 - **Content is sent to the provider.** Each call sends the prompt, the brand facts, the brief or the text to
   translate. Who receives it is the provider you chose: check that its data terms and its region meet your
   requirements first. Image and file data, accounts, inquiries and visitor data are never sent.
@@ -1274,12 +1276,13 @@ limits — is in [Using AI writing and translation](../docs/ai.md). For a deploy
   Usage" takes an optional monthly cost limit. It can differ from the provider's bill, which is what counts; give the
   key a spending limit at the provider as well.
 - **Keys.** Stored encrypted with `ENCRYPTION_KEY`; they are not part of the instance configuration or its export.
-  After changing `ENCRYPTION_KEY`, or after rebuilding an instance from a configuration file, add the providers again
-  and test them. The monthly limit, the facts and the prompts are instance configuration and are exported.
-- **Citation monitoring.** A monitoring engine of the dashboards that passed its test can be imported as a provider on
-  "AI → Providers": the key is copied, the two sides are independent from then on, and their cost and limits are
-  counted apart. Importing takes the permissions to manage both AI and the dashboards (`ai.manage`,
-  `insights.manage`).
+  After changing `ENCRYPTION_KEY` the providers are still there: enter the key of each one again and test it. Only
+  after rebuilding an instance from a configuration file do the providers have to be added again and tested. The monthly
+  limit, the facts and the prompts are instance configuration and are exported.
+- **Citation monitoring.** While the dashboards are on, a monitoring engine that passed its test (except
+  Perplexity) can be imported as a provider on "AI → Providers": the key is copied, the two sides are independent from
+  then on, and their cost and limits are counted apart. Importing takes the permissions to manage both AI and the
+  dashboards (`ai.manage`, `insights.manage`).
 - **System status** gains a check "AI providers" (while the module is on): it warns when the provider of a default
   model has not passed its test, when its latest call was refused, and when the limit of the month is reached.
 - **Nothing is published automatically.** Whatever AI writes is a draft until someone who may publish marks it as

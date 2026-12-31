@@ -45,12 +45,12 @@ const messages = m as unknown as Record<string, ((p?: object) => string) | undef
 
 /** Why a translation failed, in words. */
 export function translationErrorText(code: string | null): string {
-  if (!code) return m.ai_draft_error_interrupted();
+  if (!code) return m.ai_translation_error_interrupted();
   return (
     messages[`ai_translation_error_${code}`]?.() ??
     messages[`ai_call_error_${code}`]?.() ??
     messages[`ai_draft_error_${code}`]?.() ??
-    m.ai_draft_error_interrupted()
+    m.ai_translation_error_interrupted()
   );
 }
 

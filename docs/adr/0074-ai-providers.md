@@ -170,3 +170,8 @@
 - `BLUEPAX_AI_ENDPOINT` 在构建出来的实例里被忽略，除非同时设了 `BLUEPAX_INSIGHTS_SCHEDULES=off`（测试运行的标志）。
 - 预留与写调用记录放进同一个事务；数据库出错时 `aiComplete` 回 `unavailable`，仍然不抛异常。每日清理先关掉没有结束
   的调用记录。
+
+## 补记（2026-12-31，菜单与页签）
+
+上文“模块”一节写的“‘AI’入口只有 `ai.manage` 看得到；两个页签”后来变了：有 `ai.use` 的账号也看得到“AI”，页签增至
+六个。见 [0075](0075-ai-facts-and-prompts.md)、[0076](0076-ai-writing.md)、[0078](0078-ai-translation.md)。
