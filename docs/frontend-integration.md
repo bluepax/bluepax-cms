@@ -204,9 +204,10 @@ for (const element of document.querySelectorAll<HTMLTimeElement>('time[datetime]
 
 > In the example: `static/local-time.js`, `src/lib/components/LocalTime.svelte`.
 
-`GET /site` had a `timezone` field up to 1.3; 1.4 has removed it. An SDK of 1.3 or earlier refuses
-the answer of a 1.4 CMS, so the frontend moves to `@bluepax/cms-client` 1.4 **before** the CMS is
-upgraded (see [the deployment guide](../deploy/README.md#upgrading-from-13-to-14)).
+`GET /site` had a `timezone` field up to 1.3; 1.4 has removed it. A frontend that still reads it keeps
+working: the value is `undefined`, and `Intl` then takes the time zone of the frontend's server
+(UTC in most containers). With `@bluepax/cms-client` 1.4 the field is gone from the types as well, so
+the type check names every place to change.
 
 ## 4. Resolve paths: one route for every address
 
