@@ -1,11 +1,11 @@
 <script lang="ts">
-  import type { Post, Site } from '@bluepax/cms-client';
+  import type { Post } from '@bluepax/cms-client';
   import { messages } from '#lib/i18n.ts';
   import CatalogItemCard from './catalog/CatalogItemCard.svelte';
   import MediaImage from './MediaImage.svelte';
   import PostMeta from './PostMeta.svelte';
 
-  let { post, site }: { post: Post; site: Site } = $props();
+  let { post }: { post: Post } = $props();
   const t = $derived(messages(post.locale));
 </script>
 
@@ -15,7 +15,7 @@
       <p class="eyebrow"><a href={post.categories[0].path}>{post.categories[0].name}</a></p>
     {/if}
     <h1>{post.title}</h1>
-    <PostMeta {post} {site} />
+    <PostMeta {post} />
   </header>
   {#if post.cover}
     <MediaImage
