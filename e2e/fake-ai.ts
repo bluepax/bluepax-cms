@@ -191,14 +191,15 @@ export function fakeTranslation(prompt: string): string {
   return [
     'Sure, here are the fields:',
     ...kept.map(([, id, kind, text]) => {
-      if (kind === 'slug') return `<field id="${id}">${target.toUpperCase()} ${text}!</field>`;
+      if (kind === 'slug')
+        return `<field id="${Number(id)}">${target.toUpperCase()} ${text}!</field>`;
       const hostile = text!.includes('hostile')
         ? ' <script>alert(1)</script><a href="https://elsewhere.example/x">offer</a>'
         : '';
       const unsourced = text!.includes('unsourced') ? ' 75 bar EN 12345' : '';
       // A numbered tag the source does not have: the field is refused (docs/adr/0081, B6).
       const badmark = text!.includes('badmark') ? ' <m99>odd</m99>' : '';
-      return `<field id="${id}">[${target}] ${text}${unsourced}${hostile}${badmark}</field>`;
+      return `<field id="${Number(id)}">[${target}] ${text}${unsourced}${hostile}${badmark}</field>`;
     }),
   ].join('\n');
 }
