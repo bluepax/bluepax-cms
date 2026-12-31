@@ -71,6 +71,18 @@ has to be tested again.
 Then choose one model each for "Writing" and "Translation" under "Default models" on the same page and choose "Save
 default models". A task without a model cannot be used, and the pages say so.
 
+When choosing a model:
+
+- **A model that thinks before it answers is slow and costs more.** Some models think first by default. The thinking
+  is billed as output tokens and counts towards the length limit of one answer (16,000 tokens). The CMS does not
+  switch thinking on or off; it uses the provider's default. What a test with real providers showed: such a model
+  can take two or three minutes for an outline, and a call that passes 3 minutes is recorded as timed out;
+  translating a short text can use more than ten thousand tokens; when the thinking uses up the length limit, the
+  call is recorded as "cut off", nothing is written, and you can try again. Where calls often time out or are cut
+  off, choose a model that does not think by default or thinks less.
+- **Put the company and brand names on the list of words not to translate first.** A name that is not on it may be
+  translated into something else.
+
 ### Import from citation monitoring
 
 When the dashboards (`insights`) are on and citation monitoring has an engine that passed its test and can be used

@@ -269,10 +269,13 @@ const openai: AiAdapter = {
     const message = object(choice.message);
     const answer = text(message.content);
     if (choice.finish_reason === 'content_filter') return { ok: false, error: 'refused', usage };
+    const truncated = choice.finish_reason === 'length';
     if (answer.trim() === '') {
+      // A model that thinks first can spend the whole limit on that: cut off, not silent.
+      if (truncated) return { ok: true, text: '', usage, truncated };
       return { ok: false, error: text(message.refusal) ? 'refused' : 'no_answer', usage };
     }
-    return { ok: true, text: answer, usage, truncated: choice.finish_reason === 'length' };
+    return { ok: true, text: answer, usage, truncated };
   },
 };
 
@@ -317,8 +320,13 @@ const anthropic: AiAdapter = {
       .filter((block) => block.type === 'text')
       .map((block) => text(block.text))
       .join('');
-    if (answer.trim() === '') return { ok: false, error: 'no_answer', usage };
-    return { ok: true, text: answer, usage, truncated: reply.body.stop_reason === 'max_tokens' };
+    const truncated = reply.body.stop_reason === 'max_tokens';
+    if (answer.trim() === '') {
+      // The limit ran out while the model was still thinking: cut off, not silent.
+      if (truncated) return { ok: true, text: '', usage, truncated };
+      return { ok: false, error: 'no_answer', usage };
+    }
+    return { ok: true, text: answer, usage, truncated };
   },
 };
 
