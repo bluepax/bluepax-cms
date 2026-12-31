@@ -620,8 +620,8 @@ before migrating runs as usual. After the upgrade:
 ### Upgrading from 1.3 to 1.4
 
 Follow the steps above with `BLUEPAX_IMAGE` set to `ghcr.io/bluepax/bluepax-cms:1.4.0` and run `docker compose up -d`.
-There is one small database migration, with the usual backup before it. 1.4 removes the setting "Time zone for
-display" of the site and the `timezone` field of `GET /site`.
+There is one small database migration, with the usual backup before it. 1.4 removes the setting "Display time
+zone" of the site and the `timezone` field of `GET /site`.
 
 **The frontend can follow later.** One made for 1.3 keeps working with a 1.4 CMS; it only shows dates in the time zone of its
 own server (UTC in most containers) instead of the site's. To show visitors their own time, set `@bluepax/cms-client` to
