@@ -124,7 +124,7 @@ export const load: PageServerLoad = async ({ locals, params, url, depends }) => 
     /** Set after a rollback or a copy, which redirect here. */
     rolledBack: url.searchParams.has('rolledBack'),
     copied: url.searchParams.has('copied'),
-    /** Scheduled publications are entered and shown in the site's time zone (docs/adr/0021). */
+    /** Scheduled publications are entered and shown in the time zone of the account (docs/adr/0084). */
     now: new Date().toISOString(),
     can: {
       publish: can(user, CATALOG_PUBLISH),

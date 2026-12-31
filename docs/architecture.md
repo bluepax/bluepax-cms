@@ -281,7 +281,7 @@ touches paths or an object storage SDK.
 ## Backups and observability
 
 - **Backups.** A full `pg_dump` every day, keeping the daily backups of the last 7 days and the
-  Sunday backups of the last 4 weeks, and one before every upgrade. Optionally the daily backups
+  Sunday (UTC) backups of the last 4 weeks, and one before every upgrade. Optionally the daily backups
   are encrypted (AES-256-GCM, with a key derived from `ENCRYPTION_KEY`) and synced to a private R2
   bucket of their own; the image contains the command to restore from it (ADRs
   [0019](adr/0019-jobs-and-daily-backups.md), [0032](adr/0032-offsite-backup.md)). Media files

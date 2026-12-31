@@ -1,5 +1,5 @@
 // Running the content scan and reading its results (docs/spec/README.md chapter 14, "看板";
-// docs/adr/0056). The worker scans once a day at 03:00 of the site's time zone; whoever may
+// docs/adr/0056). The worker scans once a day at 03:00 UTC (docs/adr/0084); whoever may
 // view the dashboards can start one more at any time. One scan at a time. The pages read the
 // latest finished scan and the counts of the earlier ones; nothing is worked out when a page
 // opens. Scans are kept 90 days, the problems themselves only of the latest finished scan.

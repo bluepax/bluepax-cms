@@ -4,6 +4,9 @@
 - 涉及：规范第 2 章、第 9 章（未初始化时跳转向导）、第 12 章（初始化与配置），`packages/presets`，
   `apps/cms/src/lib/server/instance.ts`，`apps/cms/src/routes/setup`
 
+> **2027-01-01 补记**：配置文件“站点”一组里的时区已随 1.4 取消（[0084](0084-time-zones.md)）：旧文件里的 `site.timezone` 读入时忽略，
+> `backups.time` 按 UTC 理解。
+
 ## 背景
 
 规范要求实例可由初始化向导或部署仓库中的 YAML 配置文件初始化，导出的配置与配置文件格式相同、
