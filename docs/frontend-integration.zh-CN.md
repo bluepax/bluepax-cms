@@ -181,8 +181,9 @@ for (const element of document.querySelectorAll<HTMLTimeElement>('time[datetime]
 
 > 示例前台：`static/local-time.js`、`src/lib/components/LocalTime.svelte`。
 
-到 1.3 为止 `GET /site` 有一个 `timezone` 字段，1.4 已删除。1.3 及更早的 SDK 会拒收 1.4 的 CMS 给的响应，所以要
-**先**把前台换到 `@bluepax/cms-client` 1.4，**再**升级 CMS（见[部署说明](../deploy/README.zh-CN.md#从-13-升到-14)）。
+到 1.3 为止 `GET /site` 有一个 `timezone` 字段，1.4 已删除。还在读它的前台照常工作：读到的是 `undefined`，`Intl` 就按前台
+服务器自己的时区显示（容器里多半是 UTC）。`@bluepax/cms-client` 1.4 的类型里也没有这个字段了，类型检查会指出每一处要改的
+地方。
 
 ## 4. 解析路径：一个路由接住所有地址
 

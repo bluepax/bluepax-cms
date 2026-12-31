@@ -492,8 +492,7 @@ Some cloud servers cannot reach their own public address. In that case use
   container is replaced, with a few seconds of downtime. If the build fails, the old container keeps
   running.
 - **After an upgrade of the CMS**: set the version of `@bluepax/cms-client` in `package.json` to that of
-  the CMS and run `docker compose up -d --build`. Upgrade the CMS first, then the frontend; to 1.4 it is
-  the other way round (see [Upgrading from 1.3 to 1.4](#upgrading-from-13-to-14)).
+  the CMS and run `docker compose up -d --build`. Upgrade the CMS first, then the frontend.
 - Every rebuild leaves the old image on the server; `docker image prune` removes those no longer
   used.
 
@@ -620,14 +619,15 @@ before migrating runs as usual. After the upgrade:
 
 ### Upgrading from 1.3 to 1.4
 
-**Upgrade the frontend first, then the CMS.** 1.4 removes the setting "Time zone for display" of the site and the
-`timezone` field of `GET /site`. A frontend with `@bluepax/cms-client` 1.3 or earlier refuses the answer of a 1.4 CMS and
-shows errors on every page; the SDK of 1.4 works with a CMS of 1.3 too, so this order has no gap:
+Follow the steps above with `BLUEPAX_IMAGE` set to `ghcr.io/bluepax/bluepax-cms:1.4.0` and run `docker compose up -d`.
+There is one small database migration, with the usual backup before it. 1.4 removes the setting "Time zone for
+display" of the site and the `timezone` field of `GET /site`.
 
-1. Set `@bluepax/cms-client` to `1.4.0` in the frontend, take out what reads `site.timezone`, convert times in the
-   browser (see the [frontend integration guide](../docs/frontend-integration.md)) and put it online.
-2. Set `BLUEPAX_IMAGE` to `ghcr.io/bluepax/bluepax-cms:1.4.0` and run `docker compose up -d`. There is one small database
-   migration, with the usual backup before it.
+**The frontend can follow later.** One made for 1.3 keeps working with a 1.4 CMS; it only shows dates in the time zone of its
+own server (UTC in most containers) instead of the site's. To show visitors their own time, set `@bluepax/cms-client` to
+`1.4.0`, take out what reads `site.timezone` and convert times in the browser (see the
+[frontend integration guide](../docs/frontend-integration.md)). A frontend of 1.4 works with a 1.3 CMS too, so the order is
+free.
 
 After the upgrade:
 

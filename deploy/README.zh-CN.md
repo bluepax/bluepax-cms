@@ -431,8 +431,7 @@ docker compose exec site wget -qO- http://bluepax-cms:3001/api/health
   不会读入新的设置。
 - **改了代码**：执行 `docker compose up -d --build`。先构建新镜像再换容器，中断几秒。构建失败时，原来的容器继续运行。
 - **CMS 升级以后**：把 `package.json` 里 `@bluepax/cms-client` 的版本号改成与 CMS 相同，再执行
-  `docker compose up -d --build`。先升级 CMS，再更新前台；
-  升到 1.4 时顺序相反（见“[从 1.3 升到 1.4](#从-13-升到-14)”）。
+  `docker compose up -d --build`。先升级 CMS，再更新前台。
 - 每次重建会在服务器上留下旧镜像，`docker image prune` 可以清掉不再使用的。
 
 ### 换成自己的前台
@@ -527,14 +526,12 @@ docker compose exec site wget -qO- http://bluepax-cms:3001/api/health
 
 ### 从 1.3 升到 1.4
 
-**先升级前台，再升级 CMS。** 1.4 去掉了站点的“前台显示时区”设置，也删掉了 `GET /site` 的 `timezone` 字段。前台用的
-`@bluepax/cms-client` 若是 1.3 或更早，会拒收 1.4 的 CMS 给的响应，每个页面都出错；1.4 的 SDK 则也能配 1.3 的 CMS，
-所以按这个顺序不会中断：
+照上面的步骤，把 `BLUEPAX_IMAGE` 改为 `ghcr.io/bluepax/bluepax-cms:1.4.0`，执行 `docker compose up -d`。有一个很小的数据库迁移，
+迁移前照常自动备份。1.4 去掉了站点的“前台显示时区”设置，也删掉了 `GET /site` 的 `timezone` 字段。
 
-1. 前台把 `@bluepax/cms-client` 改为 `1.4.0`，去掉读取 `site.timezone` 的地方，改成在浏览器里换算时间
-   （见[前台接入指南](../docs/frontend-integration.zh-CN.md)），然后上线。
-2. 把 `BLUEPAX_IMAGE` 改为 `ghcr.io/bluepax/bluepax-cms:1.4.0`，执行 `docker compose up -d`。有一个很小的数据库迁移，
-   迁移前照常自动备份。
+**前台可以晚些再升级。** 为 1.3 做的前台配 1.4 的 CMS 照常工作，只是日期不再按站点时区，而是按前台服务器自己的时区显示（容器里
+多半是 UTC）。要让访客看到自己的时间，把 `@bluepax/cms-client` 改为 `1.4.0`，去掉读取 `site.timezone` 的地方，改成在浏览器里
+换算（见[前台接入指南](../docs/frontend-integration.zh-CN.md)）。1.4 的前台也能配 1.3 的 CMS，所以先后都可以。
 
 升级之后：
 
