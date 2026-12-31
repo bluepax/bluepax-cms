@@ -3,6 +3,9 @@ import type { FetchLike } from './client.ts';
 import {
   CmsError,
   createManagementClient,
+  managedItemSchema,
+  managedPageSchema,
+  managedPostSchema,
   managementRegistry,
   storageCheckSchema,
   systemStatusSchema,
@@ -190,6 +193,17 @@ describe('the Management contract', () => {
     expect(() =>
       systemStatusSchema.parse({ ...status, checks: { ...status.checks, database: {} } }),
     ).toThrow();
+  });
+
+  it('gives the AI state of every language version of pages, posts and catalog items', () => {
+    // An `ai` version without `aiReviewedAt` is an unreviewed AI draft (docs/adr/0081).
+    for (const schema of [managedPageSchema, managedPostSchema, managedItemSchema]) {
+      const version = schema.shape.translations.element;
+      expect(version.shape.source.options).toEqual(['manual', 'ai']);
+      expect(version.shape.aiReviewedAt.safeParse(null).success).toBe(true);
+      expect(version.shape.aiReviewedAt.safeParse('2026-12-30T08:00:00.000Z').success).toBe(true);
+      expect(version.shape.aiReviewedAt.safeParse(undefined).success).toBe(false);
+    }
   });
 
   it('orders the states from ok to fail', () => {

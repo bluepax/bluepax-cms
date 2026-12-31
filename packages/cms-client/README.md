@@ -507,9 +507,9 @@ const inquiry = await manage.getInquiry(inquiries.items[0]!.id);
 slug), `page` and `pageSize` (1–100, default 20); a page beyond the last is an empty list.
 `getPage`, `getPost` and `getCatalogItem` give each language as stored (blocks and rich text as
 JSON with IDs, not rendered like the Delivery API), its working copy and schedule. Each language
-version of a post also has `source` (`manual` or `ai`) and `aiReviewedAt`: a version with the source `ai` and
-`aiReviewedAt` of `null` is an AI draft nobody has reviewed yet, which the admin refuses to publish (from CMS 1.3;
-pages and catalog items do not carry the two fields yet).
+version of a page, a post and a catalog item also has `source` (`manual` or `ai`) and `aiReviewedAt`: a
+version with the source `ai` and `aiReviewedAt` of `null` is an AI draft nobody has reviewed yet, which the
+admin refuses to publish (from CMS 1.3).
 `searchContent` looks at titles and slugs (and models) of every language version, published or
 not. `listInquiries` takes the filters of the admin list (without `status`, everything but spam).
 Unknown or repeated parameters are a 400 (`invalid_query`, the parameter in `details.parameter`);

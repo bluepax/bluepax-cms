@@ -718,6 +718,10 @@ export const managedPageSchema = z
       z.object({
         locale: z.string(),
         status: contentStatus,
+        source: z.enum(['manual', 'ai']),
+        aiReviewedAt: isoDate
+          .nullable()
+          .describe('When an AI text was confirmed as reviewed; an AI text without is a draft'),
         publishedAt: isoDate.nullable(),
         unpublishedAt: isoDate.nullable(),
         updatedAt: isoDate.describe('When the language version itself last changed'),
@@ -869,6 +873,10 @@ export const managedItemSchema = z
       z.object({
         locale: z.string(),
         status: contentStatus,
+        source: z.enum(['manual', 'ai']),
+        aiReviewedAt: isoDate
+          .nullable()
+          .describe('When an AI text was confirmed as reviewed; an AI text without is a draft'),
         publishedAt: isoDate.nullable(),
         modifiedAt: isoDate.nullable(),
         unpublishedAt: isoDate.nullable(),
