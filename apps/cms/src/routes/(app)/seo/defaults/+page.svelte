@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { enhance } from '$app/forms';
   import MediaPicker from '#lib/components/media-picker.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
@@ -41,6 +42,7 @@
           maxlength={data.max}
           invalid={bad}
         />
+        <AiFill kind="seo" />
         <MediaPicker
           id="image"
           name="image"
@@ -101,6 +103,7 @@
             />
           </section>
         {/each}
+        <AiFill kind="seo" />
         <div><Button type="submit">{m.save()}</Button></div>
       </Card.Content>
     </Card.Root>

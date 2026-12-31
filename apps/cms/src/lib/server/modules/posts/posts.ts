@@ -99,6 +99,20 @@ import {
 } from '../seo/auto.ts';
 import { postBodyText } from '../../search/text.ts';
 import { containsFolded } from '../../search/admin.ts';
+import {
+  aiStateOf,
+  clearStaleMark,
+  forgetAiBefore,
+  markAiText as markAiTextOf,
+  noteSourcePublished,
+  restoreAiText,
+  staleOf,
+  targetStillExpected,
+  textFingerprint,
+  type AiState,
+  type AiTargetExpectation,
+  type StaleMark,
+} from '../../content/ai-text.ts';
 import { PostError } from './errors.ts';
 import { blockUses, navUses } from './references.ts';
 import { missingCatalogItems } from '../catalog/references.ts';
@@ -166,7 +180,13 @@ export interface LanguageStatus {
   copy: DraftStatus | null;
   /** The language's scheduled publication; null without one (docs/adr/0021). */
   schedule: ScheduleMark | null;
+  /** How far an AI text is: a draft still to review, or reviewed; null when written by hand. */
+  ai: AiState | null;
+  /** An AI translation whose source language was published with other text since. */
+  stale: boolean;
 }
+
+export { aiStateOf, type AiState };
 
 export interface PostListItem {
   id: string;
@@ -179,6 +199,10 @@ export interface PostListItem {
   copy: DraftStatus | null;
   /** Scheduled publication of the listed language; null without. */
   schedule: ScheduleMark | null;
+  /** AI state of the listed language; null when written by hand or missing. */
+  ai: AiState | null;
+  /** Whether the listed language is an AI translation that may be out of date. */
+  stale: boolean;
   publishedAt: Date | null;
   updatedAt: Date;
   /** Status of every language version, for the list's language column. */
@@ -212,16 +236,27 @@ async function languageStatuses(db: Executor, ids: string[]) {
   if (ids.length === 0) return map;
   const t = schema.postsTranslations;
   const rows = await db
-    .select({ postId: t.entityId, locale: t.locale, status: t.status, title: t.title })
+    .select({
+      postId: t.entityId,
+      locale: t.locale,
+      status: t.status,
+      title: t.title,
+      source: t.source,
+      aiReviewedAt: t.aiReviewedAt,
+      translatedFrom: t.translatedFrom,
+      sourceChangedAt: t.sourceChangedAt,
+    })
     .from(t)
     .where(inArray(t.entityId, ids))
     .orderBy(asc(t.locale));
   const copies = await copyStates(db, 'post', ids);
   const schedules = await scheduleMarks(db, 'post', ids);
-  for (const row of rows) {
+  for (const { source, aiReviewedAt, translatedFrom, sourceChangedAt, ...row } of rows) {
     const copy = languageCopy(copies.get(row.postId), row.locale);
     const schedule = schedules.get(row.postId)?.get(row.locale) ?? null;
-    map.set(row.postId, [...(map.get(row.postId) ?? []), { ...row, copy, schedule }]);
+    const ai = aiStateOf({ source, aiReviewedAt });
+    const stale = staleOf({ translatedFrom, sourceChangedAt }) !== null;
+    map.set(row.postId, [...(map.get(row.postId) ?? []), { ...row, copy, schedule, ai, stale }]);
   }
   return map;
 }
@@ -290,7 +325,10 @@ export async function listPosts(
         ? sql`false`
         : undefined;
 
-  let rows: Omit<PostListItem, 'languages' | 'categoryIds' | 'copy' | 'schedule'>[];
+  let rows: Omit<
+    PostListItem,
+    'languages' | 'categoryIds' | 'copy' | 'schedule' | 'ai' | 'stale'
+  >[];
   let total: number;
   if (filter.status === 'missing') {
     const where = and(
@@ -378,11 +416,15 @@ export async function listPosts(
         title: row.locale ? row.title : (versions[0]?.title ?? ''),
         copy: own?.copy ?? null,
         schedule: own?.schedule ?? null,
-        languages: versions.map(({ locale, status, copy, schedule }) => ({
+        ai: own?.ai ?? null,
+        stale: own?.stale ?? false,
+        languages: versions.map(({ locale, status, copy, schedule, ai, stale }) => ({
           locale,
           status,
           copy,
           schedule,
+          stale,
+          ai,
         })),
         categoryIds: categories.get(row.id) ?? [],
       };
@@ -471,7 +513,16 @@ export async function getPost(db: Executor, id: string): Promise<PostSummary> {
   const [translations, copies, sharedCopy, schedules] = await allQueries(db, [
     () =>
       db
-        .select({ locale: t.locale, status: t.status, title: t.title, slug: t.slug })
+        .select({
+          locale: t.locale,
+          status: t.status,
+          title: t.title,
+          slug: t.slug,
+          source: t.source,
+          aiReviewedAt: t.aiReviewedAt,
+          translatedFrom: t.translatedFrom,
+          sourceChangedAt: t.sourceChangedAt,
+        })
         .from(t)
         .where(eq(t.entityId, id))
         .orderBy(asc(t.locale)),
@@ -485,11 +536,15 @@ export async function getPost(db: Executor, id: string): Promise<PostSummary> {
     updatedAt: sharedCopy?.updatedAt ?? row.updatedAt,
     ...(sharedCopy ? readShared(sharedCopy.content) : await sharedOf(db, id, row.cover)),
     sharedCopy: sharedCopy ? { status: sharedCopy.status, updatedAt: sharedCopy.updatedAt } : null,
-    translations: translations.map((v) => ({
-      ...v,
-      copy: languageCopy(copies.get(id), v.locale),
-      schedule: schedules.get(id)?.get(v.locale) ?? null,
-    })),
+    translations: translations.map(
+      ({ source, aiReviewedAt, translatedFrom, sourceChangedAt, ...v }) => ({
+        ...v,
+        copy: languageCopy(copies.get(id), v.locale),
+        schedule: schedules.get(id)?.get(v.locale) ?? null,
+        ai: aiStateOf({ source, aiReviewedAt }),
+        stale: staleOf({ translatedFrom, sourceChangedAt }) !== null,
+      }),
+    ),
   };
 }
 
@@ -519,6 +574,10 @@ export interface PostTranslation extends PostContent {
   locale: string;
   status: ContentStatus;
   source: PostSource;
+  /** Who confirmed having reviewed the AI text, and when; null before that and for manual text. */
+  aiReview: { at: Date; by: string | null } | null;
+  /** Set while this AI translation may be out of date (chapter 14, "可能已过时"). */
+  stale: StaleMark | null;
   publishedAt: Date | null;
   /** A publication date waiting in the working copy; null without. */
   pendingPublishedAt: Date | null;
@@ -605,6 +664,12 @@ export async function getPostTranslation(
         .from(schema.users)
         .where(eq(schema.users.id, editorId))
     : [];
+  const [reviewer] = row.aiReviewedBy
+    ? await db
+        .select({ name: schema.users.displayName })
+        .from(schema.users)
+        .where(eq(schema.users.id, row.aiReviewedBy))
+    : [];
   return {
     id: row.id,
     postId: row.entityId,
@@ -612,6 +677,8 @@ export async function getPostTranslation(
     ...(stored ? contentOf(stored) : rowContent(row)),
     status: row.status,
     source: row.source,
+    aiReview: row.aiReviewedAt ? { at: row.aiReviewedAt, by: reviewer?.name ?? null } : null,
+    stale: staleOf(row),
     publishedAt: row.publishedAt,
     pendingPublishedAt: stored?.publishedAt ? new Date(stored.publishedAt) : null,
     modifiedAt: row.modifiedAt,
@@ -631,6 +698,8 @@ export interface PostLanguageVersions {
   locale: string;
   status: ContentStatus;
   source: PostSource;
+  /** When the AI text was confirmed as reviewed; null before that and for manual text. */
+  aiReviewedAt: Date | null;
   publishedAt: Date | null;
   modifiedAt: Date | null;
   unpublishedAt: Date | null;
@@ -683,6 +752,7 @@ export async function postVersions(
       locale: row.locale,
       status: row.status,
       source: row.source,
+      aiReviewedAt: row.aiReviewedAt,
       publishedAt: row.publishedAt,
       modifiedAt: row.modifiedAt,
       unpublishedAt: row.unpublishedAt,
@@ -1108,6 +1178,8 @@ export async function createPostTranslation(
     body: EMPTY_RICH_TEXT,
     keyTakeaways: [],
   };
+  // A copy of an AI draft nobody reviewed is one itself: copying is no way around the review.
+  let unreviewed = false;
   if (input.copyFrom) {
     // The version its editor shows: the working copy when there is one.
     const source = await getPostTranslation(ctx.db, postId, input.copyFrom).catch(
@@ -1121,6 +1193,7 @@ export async function createPostTranslation(
       body: parseBody(source.body),
       keyTakeaways: source.keyTakeaways,
     };
+    unreviewed = source.source === 'ai' && source.aiReview === null;
   }
   const uses = contentMediaUses({ body: copied.body, seo: emptySeo() });
   await prepareMedia(ctx, uses);
@@ -1145,6 +1218,7 @@ export async function createPostTranslation(
         ...copied,
         bodyText: postBodyText(copied.body),
         seo: emptySeo(),
+        ...(unreviewed && { source: 'ai' as const }),
         createdBy: actor.id,
         updatedBy: actor.id,
       });
@@ -1218,6 +1292,8 @@ export interface SaveResult {
   slugChanged: boolean;
   /** When the language is now scheduled to be published, if this save scheduled it. */
   scheduledAt?: Date;
+  /** The version of the language after this save: what a review right after it confirms. */
+  version: string;
 }
 
 interface ParsedPost {
@@ -1355,6 +1431,8 @@ async function storePost(
       await writeCopy(tx, 'post', postId, locale, stored, actor);
     } else if (copy) {
       await removeCopies(tx, 'post', postId, [locale]);
+      // Back to what the language itself says: AI text of the working copy went with it.
+      await restoreAiText(tx, 'post', postId, locale);
     }
     await writeUsages(tx, target(postId, locale), unionUses(contentMediaUses(own), uses));
   } else {
@@ -1443,6 +1521,17 @@ async function sharedReach(
 }
 
 /**
+ * The review of AI text (chapter 14, "审核"; docs/adr/0076): a language whose text an AI wrote
+ * goes live only after someone who may publish confirmed having reviewed it. Checked where a
+ * language is published and where its publication is scheduled — `publishLocked` is the one
+ * publish path, so the publish buttons, save-and-publish and a scheduled publication at its
+ * time all pass here, whether the ai module is on or off.
+ */
+function requireReviewed(row: TranslationRow): void {
+  if (aiStateOf(row) === 'draft') throw new PostError('ai_unreviewed');
+}
+
+/**
  * Publishes a locked language: its working copy (or the version itself when it is not live)
  * together with the shared fields' working copy. When the shared changes reach other published
  * languages, those must be in `confirmShared` (chapter 6: "影响其他已发布语言时先提示"), else
@@ -1467,6 +1556,7 @@ async function publishLocked(
   const part = { type: 'post' as const, id: postId, locale };
   // A stale job stops here, before anything else is checked or recorded.
   const scheduled = claim ? await claimSchedule(tx, part, claim) : undefined;
+  requireReviewed(row);
   if (!copy && !sharedCopy && row.status === 'published') throw new PostError('no_changes');
 
   const {
@@ -1519,6 +1609,9 @@ async function publishLocked(
   );
   await writeUsages(tx, target(postId, locale), contentMediaUses(content));
   if (copy) await removeCopies(tx, 'post', postId, [locale]);
+  await forgetAiBefore(tx, 'post', postId, locale);
+  // AI translations made from this language out of other text may be out of date now.
+  await noteSourcePublished(tx, 'post', postId, locale, content);
   if (sharedChanged && others.length > 0) {
     // Their live content changed with the shared fields (dateModified, docs/adr/0010).
     const t = schema.postsTranslations;
@@ -1651,6 +1744,7 @@ async function scheduleLocked(
 ): Promise<string | undefined> {
   const post = await lockPost(tx, postId);
   const { row, copy } = await lockLanguage(tx, postId, locale);
+  requireReviewed(row);
   const parts = [copy, post.sharedCopy].filter((p) => p !== undefined);
   if (!canAct(row.status, copyState(parts), 'publish')) throw new PostError('no_changes');
   const { changed, others } = await sharedReach(tx, postId, locale, post, confirmShared);
@@ -1720,7 +1814,13 @@ async function savePostContent(
       if (schedule) {
         stale = await scheduleLocked(tx, postId, locale, schedule, actor, options.confirmShared);
       }
-      return { status, ...stored, ...(schedule && { scheduledAt: schedule.at }) };
+      const after = await lockLanguage(tx, postId, locale);
+      return {
+        status,
+        ...stored,
+        ...(schedule && { scheduledAt: schedule.at }),
+        version: versionOf(after.copy, after.row.updatedAt),
+      };
     });
   } catch (error) {
     if (error instanceof PostError) throw error;
@@ -1792,6 +1892,325 @@ export async function changePostStatus(
 }
 
 /**
+ * Confirms that someone reviewed the AI text of a language (chapter 14, "审核"; docs/adr/0076):
+ * from then on it can be published and scheduled like any other. For users who may publish;
+ * whoever started the draft may review it too. Edits by hand afterwards leave it reviewed.
+ */
+export async function reviewPost(
+  db: Database,
+  postId: string,
+  locale: string,
+  actor: Actor,
+  /** Figures and standard numbers still marked for checking at that moment (docs/adr/0077). */
+  openClaims?: number,
+  /**
+   * The version of the language the reviewer looked at. AI text written since is another
+   * text: confirming it is refused with `edit_conflict` (docs/adr/0081, B1).
+   */
+  version?: string,
+): Promise<{ reviewedAt: Date }> {
+  return db.transaction(async (tx) => {
+    await lockPost(tx, postId);
+    const { row, copy } = await lockLanguage(tx, postId, locale);
+    if (aiStateOf(row) !== 'draft') throw new PostError('ai_not_draft');
+    if (version && versionOf(copy, row.updatedAt) !== version) throw new PostError('edit_conflict');
+    const t = schema.postsTranslations;
+    const [updated] = await tx
+      .update(t)
+      .set({ aiReviewedAt: sql`now()`, aiReviewedBy: actor.id })
+      .where(eq(t.id, row.id))
+      .returning({ at: t.aiReviewedAt });
+    await audit(tx, {
+      action: 'posts.ai_review',
+      actorId: actor.id,
+      targetType: 'post',
+      targetId: postId,
+      details: { locale, ...(openClaims !== undefined && { openClaims }) },
+      ip: actor.ip,
+    });
+    return { reviewedAt: updated!.at! };
+  });
+}
+
+/**
+ * Marks a language as written by AI anew: it is an AI draft again and needs its review before
+ * it can be published (chapter 14: "再次由 AI 生成或重写这个语言版本时回到未审核"). For whatever
+ * writes AI text into an existing language — translation does; the caller holds the row lock or
+ * runs in the transaction that writes the text. A pending scheduled publication stays and fails
+ * at its time unless the language is reviewed before.
+ */
+export async function markAiText(tx: Executor, postId: string, locale: string): Promise<void> {
+  await markAiTextOf(tx, 'post', postId, locale);
+}
+
+/**
+ * Notes that an AI translation marked as possibly out of date is still right (chapter 14,
+ * "可能已过时"; docs/adr/0078): the mark goes until the source language is published with
+ * other text again.
+ */
+export async function keepPostTranslation(
+  db: Database,
+  postId: string,
+  locale: string,
+  actor: Actor,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockPost(tx, postId);
+    const kept = await clearStaleMark(tx, 'post', postId, locale, async (from) => {
+      const source = await findTranslation(tx, postId, from);
+      return source ? rowContent(source) : null;
+    });
+    if (!kept) throw new PostError('not_found');
+    await audit(tx, {
+      action: 'posts.translation_keep',
+      actorId: actor.id,
+      targetType: 'post',
+      targetId: postId,
+      details: { locale, from: kept.from },
+      ip: actor.ip,
+    });
+  });
+}
+
+/** The content of a language as its editor shows it, and its title; null without the language. */
+export async function postSource(
+  db: Executor,
+  postId: string,
+  locale: string,
+): Promise<{ title: string; content: PostContent; mediaIds: string[]; version: string } | null> {
+  if (!isUuid(postId)) return null;
+  const row = await findTranslation(db, postId, locale);
+  if (!row) return null;
+  const copy = await findCopy(db, 'post', postId, locale);
+  const content = copy ? contentOf(readContent(copy.content)) : rowContent(row);
+  const [post] = await db
+    .select({ cover: schema.posts.cover })
+    .from(schema.posts)
+    .where(eq(schema.posts.id, postId));
+  const sharedCopy = await findCopy(db, 'post', postId, SHARED);
+  const cover = sharedCopy ? readShared(sharedCopy.content).cover : (post?.cover ?? null);
+  return {
+    title: content.title,
+    content,
+    version: versionOf(copy, row.updatedAt),
+    mediaIds: [
+      ...new Set([
+        ...(cover ? [cover] : []),
+        ...richTextMedia(content.body),
+        ...(content.seo.ogImage ? [content.seo.ogImage] : []),
+      ]),
+    ],
+  };
+}
+
+export interface AiTranslationWrite<C> {
+  /** The language translated from, and the fingerprint of its text. */
+  from: string;
+  hash: string;
+  locale: string;
+  /**
+   * The translated content. Its slug is what a new language version gets (made free here);
+   * a language that exists keeps its own slug and canonical URL.
+   */
+  content: C;
+  /** The translation record that writes (docs/adr/0081, B15). */
+  translationId?: string;
+  /** What the run was asked to write into; anything else is refused with `edit_conflict` (B4). */
+  expect?: AiTargetExpectation;
+}
+
+/**
+ * Writes an AI translation into a language of a post (chapter 14, "翻译的调用与写入";
+ * docs/adr/0078), in the caller's transaction: a language that does not exist yet is created
+ * as a draft; one that exists gets its texts replaced — in its working copy when it is live,
+ * so the live content stays. Either way the content passes the checks of a save, and the
+ * language is an AI draft afterwards. The post row is locked first, as by a save: nothing of
+ * the post is saved or published meanwhile, so the source language read here is the one the
+ * translation is compared with (docs/adr/0081, B3).
+ */
+export async function writeAiPostTranslation(
+  tx: Executor,
+  postId: string,
+  input: AiTranslationWrite<PostContent>,
+  actor: Actor,
+  details: Record<string, unknown> = {},
+): Promise<{ created: boolean }> {
+  const { locale, from } = input;
+  await requireLanguage(tx, locale);
+  const post = await lockPost(tx, postId);
+  const source = await postSource(tx, postId, from);
+  const changed = source !== null && textFingerprint('post', source.content) !== input.hash;
+  const row = await findTranslation(tx, postId, locale, true);
+  const copy = row ? await findCopy(tx, 'post', postId, locale, true) : undefined;
+  if (
+    input.expect &&
+    !targetStillExpected(input.expect, row ? versionOf(copy, row.updatedAt) : null)
+  ) {
+    throw new PostError('edit_conflict');
+  }
+  const origin = { source: 'ai', translatedFrom: from, ...details };
+  let workingCopy = false;
+  if (!row) {
+    const { content } = parsePostInput({
+      ...input.content,
+      seo: { ...input.content.seo, canonical: '' },
+    });
+    await requireCards(tx, content.body);
+    const slug = await freeSlug(tx, locale, content.slug);
+    await tx.insert(schema.postsTranslations).values({
+      entityId: postId,
+      locale,
+      slug,
+      title: content.title,
+      excerpt: content.excerpt,
+      body: content.body,
+      bodyText: postBodyText(content.body),
+      keyTakeaways: content.keyTakeaways,
+      seo: content.seo,
+      source: 'ai',
+      createdBy: actor.id,
+      updatedBy: actor.id,
+    });
+    await writeUsages(tx, target(postId, locale), contentMediaUses(content));
+    await audit(tx, {
+      action: 'posts.translation_create',
+      actorId: actor.id,
+      targetType: 'post',
+      targetId: postId,
+      details: { locale, slug, ...origin },
+      ip: actor.ip,
+    });
+  } else {
+    const before = copy ? contentOf(readContent(copy.content)) : rowContent(row);
+    const parsed = parsePostInput({
+      ...input.content,
+      slug: before.slug,
+      seo: { ...input.content.seo, canonical: before.seo.canonical },
+    });
+    const stored = await storePost(
+      tx,
+      postId,
+      locale,
+      { post, language: { row, copy } },
+      parsed,
+      contentMediaUses(parsed.content),
+      actor,
+      {},
+      { action: 'posts.update', details: origin },
+    );
+    workingCopy = stored.workingCopy;
+    // The translation says exactly what the live language says: no working copy is left, and
+    // the language stays what it was.
+    if (workingCopy && !(await findCopy(tx, 'post', postId, locale))) return { created: false };
+  }
+  await markAiTextOf(tx, 'post', postId, locale, {
+    from,
+    hash: input.hash,
+    changed,
+    workingCopy,
+    ...(input.translationId && { translationId: input.translationId }),
+  });
+  return { created: !row };
+}
+
+export interface AiDraftInput {
+  locale: string;
+  title: string;
+  /** The slug wanted; a number is appended when it is taken or reserved. */
+  slug: string;
+  excerpt: string;
+  body: RichTextDoc;
+  keyTakeaways: string[];
+  /** The meta description. */
+  description: string;
+  /** Keywords for the SEO panel; cut to what it takes. */
+  keywords?: string[];
+}
+
+/**
+ * Creates a post from text an AI wrote (chapter 14, "生成草稿"; docs/adr/0076): one language,
+ * a draft, its source `ai` and not reviewed. The content passes the checks of a save, so
+ * nothing gets in that an editor could not have saved; a slug that is taken or reserved gets
+ * the next free number. Runs in the caller's transaction, which also records where the draft
+ * came from. The author linked to the account is credited, as for a post made by hand.
+ */
+export async function createAiDraft(
+  tx: Executor,
+  input: AiDraftInput,
+  actor: Actor,
+  details: Record<string, unknown> = {},
+): Promise<{ id: string; slug: string }> {
+  const { content } = parsePostInput({
+    title: input.title,
+    slug: input.slug,
+    excerpt: input.excerpt,
+    body: input.body,
+    keyTakeaways: input.keyTakeaways,
+    seo: {
+      ...emptySeo(),
+      metaDescription: input.description,
+      keywords: [...new Set((input.keywords ?? []).map((k) => k.trim().slice(0, 100)))]
+        .filter(Boolean)
+        .slice(0, 20),
+    },
+  });
+  await requireLanguage(tx, input.locale);
+  await requireCards(tx, content.body);
+  const slug = await freeSlug(tx, input.locale, content.slug);
+  const [post] = await tx
+    .insert(schema.posts)
+    .values({ createdBy: actor.id })
+    .returning({ id: schema.posts.id });
+  const id = post!.id;
+  await tx.insert(schema.postsTranslations).values({
+    entityId: id,
+    locale: input.locale,
+    slug,
+    title: content.title,
+    excerpt: content.excerpt,
+    body: content.body,
+    bodyText: postBodyText(content.body),
+    keyTakeaways: content.keyTakeaways,
+    seo: content.seo,
+    source: 'ai',
+    createdBy: actor.id,
+    updatedBy: actor.id,
+  });
+  await writeUsages(tx, target(id, input.locale), contentMediaUses(content));
+  const author = await authorOfUser(tx, actor.id);
+  if (author) {
+    await tx.insert(schema.postAuthorLinks).values({ postId: id, authorId: author, sortOrder: 0 });
+  }
+  await audit(tx, {
+    action: 'posts.create',
+    actorId: actor.id,
+    targetType: 'post',
+    targetId: id,
+    details: { locale: input.locale, slug, source: 'ai', ...details },
+    ip: actor.ip,
+  });
+  return { id, slug };
+}
+
+/** `slug`, or `slug-2`, `slug-3` … — the first one no post of the language has and none reserves. */
+async function freeSlug(tx: Executor, locale: string, slug: string): Promise<string> {
+  for (let n = 1; n <= 50; n += 1) {
+    const candidate = n === 1 ? slug : `${slug.slice(0, SLUG_ROOM)}-${n}`;
+    try {
+      await checkSlug(tx, 'post', locale, candidate);
+      return candidate;
+    } catch (error) {
+      if (!(error instanceof PostError)) throw error;
+      if (error.code !== 'slug_taken' && error.code !== 'slug_reserved') throw error;
+    }
+  }
+  throw new PostError('slug_taken', { fields: ['slug'] });
+}
+
+/** Characters of a slug that stay when a number is appended. */
+const SLUG_ROOM = 90;
+
+/**
  * Publishes one language from its working copy (or the version itself when it is not live),
  * with the shared fields' working copy (docs/adr/0020). The editor's publish buttons and
  * scheduled publishing both end here: a scheduled run passes its `schedule` claim, and a stale
@@ -1849,6 +2268,7 @@ export async function discardPostCopy(
     if (!copy && !sharedCopy) throw new PostError('no_changes');
     if (copy) {
       await removeCopies(tx, 'post', postId, [locale]);
+      await restoreAiText(tx, 'post', postId, locale);
       await writeUsages(tx, target(postId, locale), contentMediaUses(rowContent(row)));
     }
     if (sharedCopy) {

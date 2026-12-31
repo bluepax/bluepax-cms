@@ -13,6 +13,10 @@
   import { scheduleTime } from '#lib/schedules.ts';
   import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
   import { keepValues, selectClass } from '#lib/ui.ts';
+  import AiTranslatePanel from '#lib/components/ai-translate-panel.svelte';
+  import { aiResultMessage } from '#lib/ai-content.ts';
+  import AiReviewPanel from '#lib/components/ai-review-panel.svelte';
+  import { ungroundedClaims } from '#lib/ai-grounding.ts';
   import ItemEditor from './item-editor.svelte';
   import type { PageProps } from './$types';
 
@@ -49,6 +53,8 @@
   resultToast(
     () => form,
     () => {
+      const ai = aiResultMessage(form);
+      if (ai) return ai;
       if (result?.error) {
         return { error: true, text: catalogErrorText(result.error, result.details) };
       }
@@ -60,6 +66,19 @@
   arrivalToast(() => {
     if (data.rolledBack) return { error: false, text: m.revisions_rolled_back() };
     return data.copied ? { error: false, text: m.catalog_item_copied() } : null;
+  });
+
+  // Figures and standard numbers of an AI draft that the source it was translated from does
+  // not have (chapter 14, "译文的核实提示"): listed above the editor and marked in its rich
+  // text, until the review is confirmed.
+  let verified = $derived(data.ai.check?.verified ?? []);
+  const flag = $derived.by(() => {
+    const check = data.ai.check;
+    const t = data.translation;
+    if (!check || !t || t.source !== 'ai' || t.aiReview !== null) return undefined;
+    const done = verified;
+    return (text: string) =>
+      ungroundedClaims(text, check.index).filter((claim) => !done.includes(claim.key));
   });
 </script>
 
@@ -101,6 +120,12 @@
       {#if v?.schedule}
         <ScheduleMark schedule={v.schedule} timeZone={data.timeZone} />
       {/if}
+      {#if v?.ai === 'draft'}
+        <span class="status tone-warning">{m.posts_source_ai()}</span>
+      {/if}
+      {#if v?.stale}
+        <span class="status tone-warning">{m.ai_translate_stale_badge()}</span>
+      {/if}
     </a>
   {/each}
 </nav>
@@ -108,6 +133,18 @@
 <CatalogUses uses={data.uses} />
 
 {#if data.translation}
+  <AiReviewPanel
+    type="catalog_item"
+    locale={data.translation.locale}
+    {dir}
+    source={data.translation.source}
+    aiReview={data.translation.aiReview}
+    version={data.translation.updatedAt}
+    content={data.translation}
+    check={data.ai.check}
+    canPublish={data.can.publish}
+    bind:verified
+  />
   {#key `${data.item.id}:${data.translation.locale}:${new Date(data.translation.updatedAt).getTime()}:${new Date(data.item.updatedAt).getTime()}`}
     <ItemEditor
       item={data.item}
@@ -131,8 +168,22 @@
       timeZone={data.timeZone}
       now={data.now}
       {form}
+      {flag}
     />
   {/key}
+  <div class="mt-6 max-w-5xl">
+    <AiTranslatePanel
+      ai={data.ai}
+      type="catalog_item"
+      id={data.item.id}
+      locale={data.locale}
+      exists={true}
+      languages={data.languages}
+      versions={data.item.translations.map((t) => ({ locale: t.locale, title: t.name }))}
+      stale={data.translation.stale}
+      {dir}
+    />
+  </div>
   <div class="mt-6">
     <RevisionHistory
       base="/catalog/{data.item.id}"
@@ -177,4 +228,17 @@
       </Card.Content>
     </Card.Root>
   </form>
+  <div class="mt-6 max-w-2xl">
+    <AiTranslatePanel
+      ai={data.ai}
+      type="catalog_item"
+      id={data.item.id}
+      locale={data.locale}
+      exists={false}
+      languages={data.languages}
+      versions={data.item.translations.map((t) => ({ locale: t.locale, title: t.name }))}
+      stale={null}
+      {dir}
+    />
+  </div>
 {/if}

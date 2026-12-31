@@ -48,6 +48,7 @@
     reserved,
     invalid,
     onchange,
+    aiSource = null,
   }: {
     seo: SeoState;
     slug: string;
@@ -68,6 +69,11 @@
     reserved: string[];
     invalid: (field: string) => boolean;
     onchange: () => void;
+    /**
+     * The texts of another language, for "Translate with AI" of forms whose texts take effect
+     * when saved (ai-fill.svelte): it fills the empty ones of these fields from them.
+     */
+    aiSource?: SeoState | null;
   } = $props();
 
   const RECOMMENDED = { title: 60, description: 160 };
@@ -140,6 +146,8 @@
     <span class="font-medium">{m.seo_meta_title()}</span>
     <Input
       name="seo.metaTitle"
+      data-ai-fill={aiSource ? 'seo.metaTitle' : undefined}
+      data-ai-source={aiSource?.metaTitle}
       {dir}
       lang={locale}
       maxlength={200}
@@ -155,6 +163,8 @@
     <span class="font-medium">{m.seo_meta_description()}</span>
     <textarea
       name="seo.metaDescription"
+      data-ai-fill={aiSource ? 'seo.metaDescription' : undefined}
+      data-ai-source={aiSource?.metaDescription}
       class={textareaClass}
       {dir}
       lang={locale}
@@ -182,6 +192,8 @@
     <span class="font-medium">{m.seo_summary()}</span>
     <textarea
       name="seo.summary"
+      data-ai-fill={aiSource ? 'seo.summary' : undefined}
+      data-ai-source={aiSource?.summary}
       class={textareaClass}
       {dir}
       lang={locale}
@@ -196,6 +208,8 @@
     <span class="font-medium">{m.seo_keywords()}</span>
     <textarea
       name="seo.keywords"
+      data-ai-fill={aiSource ? 'seo.keywords' : undefined}
+      data-ai-source={aiSource?.keywords.join('\n')}
       class="{textareaClass} min-h-16"
       {dir}
       lang={locale}
@@ -248,6 +262,8 @@
         <span class="font-medium">{m.seo_og_title()}</span>
         <Input
           name="seo.ogTitle"
+          data-ai-fill={aiSource ? 'seo.ogTitle' : undefined}
+          data-ai-source={aiSource?.ogTitle}
           {dir}
           lang={locale}
           maxlength={200}
@@ -261,6 +277,8 @@
         <span class="font-medium">{m.seo_og_description()}</span>
         <textarea
           name="seo.ogDescription"
+          data-ai-fill={aiSource ? 'seo.ogDescription' : undefined}
+          data-ai-source={aiSource?.ogDescription}
           class={textareaClass}
           {dir}
           lang={locale}

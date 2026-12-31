@@ -19,7 +19,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { users } from './core.ts';
-import type { ContentStatus, SeoFields } from './pages.ts';
+import { translationOriginColumns, type ContentStatus, type SeoFields } from './pages.ts';
 import { SEO_SEARCH_FIELDS, searchVectorOf, tsvector } from './search.ts';
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
@@ -187,6 +187,14 @@ export const postsTranslations = pgTable(
     keyTakeaways: jsonb('key_takeaways').$type<string[]>().notNull().default([]),
     status: text('status').$type<ContentStatus>().notNull().default('draft'),
     source: text('source').$type<PostSource>().notNull().default('manual'),
+    /**
+     * When someone confirmed having reviewed the AI text of this language (docs/adr/0076): an
+     * `ai` language without it is an AI draft and cannot be published. NULL again whenever AI
+     * writes the language anew.
+     */
+    aiReviewedAt: timestamptz('ai_reviewed_at'),
+    aiReviewedBy: uuid('ai_reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+    ...translationOriginColumns(),
     /** Publication date (JSON-LD datePublished): set on the first publish, editable later. */
     publishedAt: timestamptz('published_at'),
     /** Last time the live content changed (JSON-LD dateModified). */

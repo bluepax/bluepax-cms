@@ -202,6 +202,9 @@ export async function pageBody(db: Database, id: string): Promise<ManagedPage> {
     translations: page.translations.map((t) => ({
       locale: t.locale,
       status: t.status,
+      // As on posts: an `ai` version without the time is an unreviewed AI draft (docs/adr/0081).
+      source: t.source,
+      aiReviewedAt: iso(t.aiReviewedAt),
       publishedAt: iso(t.publishedAt),
       unpublishedAt: iso(t.unpublishedAt),
       updatedAt: iso(t.updatedAt)!,
@@ -262,6 +265,7 @@ export async function postBody(db: Database, id: string): Promise<ManagedPost> {
       locale: t.locale,
       status: t.status,
       source: t.source,
+      aiReviewedAt: iso(t.aiReviewedAt),
       publishedAt: iso(t.publishedAt),
       modifiedAt: iso(t.modifiedAt),
       unpublishedAt: iso(t.unpublishedAt),
@@ -339,6 +343,8 @@ export async function itemBody(db: Database, id: string): Promise<ManagedCatalog
     translations: item.translations.map((t) => ({
       locale: t.locale,
       status: t.status,
+      source: t.source,
+      aiReviewedAt: iso(t.aiReviewedAt),
       publishedAt: iso(t.publishedAt),
       modifiedAt: iso(t.modifiedAt),
       unpublishedAt: iso(t.unpublishedAt),

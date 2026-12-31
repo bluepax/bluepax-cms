@@ -14,6 +14,7 @@
     primary,
     multiline = false,
     maxlength,
+    translate = true,
     invalid = () => false,
   }: {
     id: string;
@@ -28,11 +29,16 @@
     primary?: string;
     multiline?: boolean;
     maxlength?: number;
+    /**
+     * Whether "Translate with AI" of the form fills this field (ai-fill.svelte, chapter 14):
+     * not for what must be copied from a document, such as a legal name.
+     */
+    translate?: boolean;
     invalid?: (field: string) => boolean;
   } = $props();
 </script>
 
-<fieldset class="grid gap-2">
+<fieldset class="grid gap-2" data-ai-group>
   <legend class="mb-2 text-sm font-medium">{label}</legend>
   {#each languages as language (language.code)}
     {const fieldName = $derived(`${name}.${language.code}`)}
@@ -47,6 +53,7 @@
         <textarea
           id="{id}-{language.code}"
           name={fieldName}
+          data-ai-fill={translate ? name : undefined}
           class={textareaClass}
           dir={language.dir}
           lang={language.code}
@@ -59,6 +66,7 @@
         <Input
           id="{id}-{language.code}"
           name={fieldName}
+          data-ai-fill={translate ? name : undefined}
           dir={language.dir}
           lang={language.code}
           {maxlength}

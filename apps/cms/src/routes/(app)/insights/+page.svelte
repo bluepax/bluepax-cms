@@ -44,7 +44,11 @@
       </div>
     {:else if panel.key === 'opportunities'}
       <Panel {panel}>
-        <Opportunities report={data.opportunities} settings={data.sourceSettings} />
+        <Opportunities
+          report={data.opportunities}
+          settings={data.sourceSettings}
+          topics={data.topics}
+        />
       </Panel>
     {:else if panel.key === 'indexing'}
       <Panel {panel}>

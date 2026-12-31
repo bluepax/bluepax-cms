@@ -3,6 +3,7 @@
 // throw-away secrets, so every run begins at the setup wizard (chapter 28, docs/adr/0016).
 //   TEST_DATABASE_URL=postgres://… node e2e/serve.ts
 import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
 import { mkdir, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { freshTestDatabase } from '../packages/db/src/testing.ts';
@@ -44,12 +45,21 @@ Object.assign(process.env, {
   // docs/adr/0058); while it is not running, a sync fails as on a server that cannot reach Google.
   BLUEPAX_GOOGLE_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/google`,
   BLUEPAX_GEO_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/engines`,
+  // The providers of AI writing and translation are a stand-in too (e2e/fake-ai.ts,
+  // docs/adr/0074), started by the 1.3 spec on the same port.
+  BLUEPAX_AI_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/ai`,
   // Nothing of the dashboards starts by the clock during a run: the tests start every scan,
   // sync and monitoring run themselves and count what they asked (docs/adr/0062).
   BLUEPAX_INSIGHTS_SCHEDULES: 'off',
   // R2 goes to the S3 emulator when there is one (deploy/dev/compose.yaml, CI; docs/adr/0027).
   ...(process.env.TEST_S3_ENDPOINT ? { BLUEPAX_R2_ENDPOINT: process.env.TEST_S3_ENDPOINT } : {}),
 });
+
+// Where webhook deliveries go once the webhook's own test is over (E2E.sink).
+createServer((request, response) => {
+  request.resume();
+  request.on('end', () => response.writeHead(200).end('{"ok":true}'));
+}).listen(E2E.sinkPort, '127.0.0.1');
 
 // A variable keeps TypeScript from resolving the build output, which does not exist before
 // `pnpm build`.

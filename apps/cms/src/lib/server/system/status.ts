@@ -2,14 +2,15 @@
 // `GET /api/manage/v1/system/status` answers and the admins' "关于" page shows. Every check is
 // worked out afresh from small, indexed reads; each has a state, the reasons for it (codes the
 // admin UI translates) and its values. The overall state is the worst check. Checks for features
-// that are not there yet (AI usage) are left out until those features ship; data-source sync
-// (docs/adr/0055) is listed while the insights module is on;
+// that are not there are left out: data-source sync (docs/adr/0055) is listed while the
+// insights module is on, the AI providers (docs/adr/0074) while the ai module is;
 // the origin check of the frontend (docs/adr/0031) and the off-site sync (docs/adr/0032) joined in M3,
 // mail (docs/adr/0043) in M4.
 import { stat, statfs } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import {
   worseStatus,
+  type AiProvidersCheck,
   type BackupsCheck,
   type DataSourcesCheck,
   type CheckStatus,
@@ -36,6 +37,7 @@ import { clientAddressCheck } from '../client-address.ts';
 import { activeModules } from '../instance.ts';
 import { mailCounts } from '../mail/log.ts';
 import { mailEnabled } from '../mail/outbox.ts';
+import { aiProvidersCheck } from '../modules/ai/usage.ts';
 import { webhookState } from '../modules/api/webhooks.ts';
 import { failedInquiryDeliveries, pushCounts } from '../modules/inquiries/webhooks/addresses.ts';
 import { dataSourcesCheck } from '../modules/insights/sources.ts';
@@ -514,13 +516,21 @@ async function originCheckCheck(db: Database): Promise<OriginCheckCheck> {
 async function modulesCheck(
   deps: StatusDeps,
   now: Date,
-): Promise<{ modules: ModulesCheck; dataSources?: DataSourcesCheck }> {
+): Promise<{
+  modules: ModulesCheck;
+  dataSources?: DataSourcesCheck;
+  aiProviders?: AiProvidersCheck;
+}> {
   const active = await activeModules(deps.db, deps.registry);
   const modules: ModulesCheck = { status: 'ok', reasons: [], enabled: [...active].sort() };
-  // The data sources belong to the insights dashboards: no check while that module is off
-  // (chapter 19: checks of features that are not there are left out; docs/adr/0055).
-  if (!active.has('insights')) return { modules };
-  return { modules, dataSources: await dataSourcesCheck(deps.db, now) };
+  // The data sources belong to the insights dashboards and the providers to the ai module: no
+  // check while the module is off (chapter 19: checks of features that are not there are
+  // left out; docs/adr/0055, 0074).
+  return {
+    modules,
+    ...(active.has('insights') && { dataSources: await dataSourcesCheck(deps.db, now) }),
+    ...(active.has('ai') && { aiProviders: await aiProvidersCheck(deps.db, now) }),
+  };
 }
 
 /**
@@ -542,7 +552,7 @@ export async function systemStatus(deps: StatusDeps): Promise<SystemStatus> {
     mail,
     storageSync,
     originCheck,
-    { modules, dataSources },
+    { modules, dataSources, aiProviders },
   ] = await Promise.all([
     queuesCheck(deps, processes.alive, now, since),
     backupsCheck(deps, now),
@@ -566,6 +576,7 @@ export async function systemStatus(deps: StatusDeps): Promise<SystemStatus> {
     storageSync,
     originCheck,
     ...(dataSources ? { dataSources } : {}),
+    ...(aiProviders ? { aiProviders } : {}),
     modules,
     clientAddress: clientAddressCheck(deps.visitor ?? null),
   };

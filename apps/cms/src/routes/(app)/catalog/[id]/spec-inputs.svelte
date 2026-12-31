@@ -29,6 +29,7 @@
     locale,
     primary,
     dir,
+    aiFrom = '',
     invalid,
     onchange,
   }: {
@@ -38,6 +39,8 @@
     locale: string;
     primary: string;
     dir: 'ltr' | 'rtl';
+    /** The language "Translate with AI" fills the empty text values from (ai-fill.svelte). */
+    aiFrom?: string;
     invalid: (field: string) => boolean;
     onchange: (values: Record<string, SpecValue>) => void;
   } = $props();
@@ -111,6 +114,8 @@
           {dir}
           lang={locale}
           maxlength={500}
+          data-ai-fill="spec"
+          data-ai-source={aiFrom ? (textsOf(spec.id)[aiFrom] ?? '') : undefined}
           value={textsOf(spec.id)[locale] ?? ''}
           oninput={(event) => setText(spec.id, event.currentTarget.value)}
           aria-invalid={bad}

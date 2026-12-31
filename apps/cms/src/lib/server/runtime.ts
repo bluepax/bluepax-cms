@@ -19,6 +19,7 @@ import { dev } from '$app/env';
 import { createLocalDriver, DEFAULT_LOCAL_ROOT, type StorageDriver } from '@bluepax/storage';
 import {
   APP_SECRET,
+  BLUEPAX_AI_ENDPOINT,
   BLUEPAX_BACKUPS_DIR,
   BLUEPAX_CLOUDFLARE_IPS_ENDPOINT,
   BLUEPAX_CRAWLER_RANGES_ENDPOINT,
@@ -49,6 +50,7 @@ import { initializeInstance, instanceState } from './instance.ts';
 import { log } from './log.ts';
 import { grantArrivedModules, offerArrivedBlocks } from './module-switches.ts';
 import { migrationSetNames, registry } from './modules.ts';
+import { aiEndpointFor } from './modules/ai/adapters.ts';
 import type { MailServices } from './mail/deliver.ts';
 import { mailEnabled } from './mail/outbox.ts';
 import type { PushServices } from './modules/inquiries/webhooks/deliveries.ts';
@@ -117,6 +119,19 @@ export function cmsOrigin(url: URL): string {
 /** BLUEPAX_GOOGLE_ENDPOINT: what stands in for Google in development and tests (docs/adr/0058). */
 export function googleEndpointOverride(): string | undefined {
   return BLUEPAX_GOOGLE_ENDPOINT;
+}
+
+/**
+ * BLUEPAX_AI_ENDPOINT: what stands in for the providers of the ai module (docs/adr/0074).
+ * Only `vite dev` uses it; a built instance ignores it, except in a test run that says so
+ * with BLUEPAX_INSIGHTS_SCHEDULES=off (docs/adr/0081).
+ */
+export function aiEndpointOverride(): string | undefined {
+  return aiEndpointFor(BLUEPAX_AI_ENDPOINT, {
+    // Every built instance counts, whatever NODE_ENV its operator set or left out.
+    production: !dev || process.env.NODE_ENV === 'production',
+    testRun: BLUEPAX_INSIGHTS_SCHEDULES === 'off',
+  });
 }
 
 /** BLUEPAX_GEO_ENDPOINT: what stands in for the monitoring engines (docs/adr/0060). */
@@ -362,6 +377,7 @@ export async function startup(): Promise<void> {
           refreshCrawlerRanges(getDatabase(), { endpoint: crawlerRangesEndpointOverride() }),
         googleEndpoint: googleEndpointOverride(),
         geoEndpoint: geoEndpointOverride(),
+        aiEndpoint: aiEndpointOverride(),
         insightsSchedules: BLUEPAX_INSIGHTS_SCHEDULES !== 'off',
       });
     }

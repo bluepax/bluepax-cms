@@ -3,6 +3,11 @@ name: ci
 on:
   push:
     branches: [dev]
+    # A push that changes documents only starts no run: the pre-push hook has checked it, and
+    # release.yml runs every check again for a tag (chapter 27, docs/adr/0072).
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   pull_request:
     branches: [dev]
   # release.yml runs the full CI before publishing anything.

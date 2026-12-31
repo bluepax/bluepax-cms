@@ -123,6 +123,7 @@
     {dir}
     translation={data.translation}
     {otherSlug}
+    others={data.term.translations.filter((t) => t.locale !== data.locale)}
     canDeleteTranslation={Boolean(data.translation) && data.term.translations.length > 1}
     posts={data.term.posts}
     media={data.media}

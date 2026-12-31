@@ -2,6 +2,93 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.3.0 - 2026-12-31
+
+### Features
+
+- **ai:** Add the module with its providers, the call entry and the monthly cost limit
+- **ai:** Add the brand facts and the prompt templates
+- **posts:** Require a review before an ai draft is published
+- **ai:** Add ai writing
+- **ai:** Mark figures and standard numbers without grounds in ai drafts
+- **ai:** Translate posts, pages and catalog items into drafts
+- **ai:** Turn dashboard keywords and questions into writing topics
+- **ai:** Fill the other languages of a form with ai translations
+
+### Bug fixes
+
+- **ai:** Mark the tab of the page that is open
+- **ai:** Keep an engine's key from a provider that moved
+- **ai:** Word counts as labels in English, add the messages of the review fixes
+- **ai:** Count the calls a provider does not account for
+- **ai:** Refuse inline marks an answer gets wrong, cut text at whole characters
+- **ai:** Read dimensions, separators and chained standards in the check
+- **ai:** Keep reviews, sources and other people's edits safe around AI text
+- **api:** Tell the source of pages and catalog items in the management api
+- **ai:** Leave a model that thinks first room for the outline
+- **ai:** Word the hints as the module behaves, name a failed translation as one
+- **ai:** Read an escaped entity in an item's description only once
+
+### Refactoring
+
+- **insights:** Share the spend ledger and the provider request helpers
+
+### Documentation
+
+- **cms:** Record the release of 1.2.1
+- **deploy:** Explain how to run the frontend in a container
+- **ai:** Describe the AI providers in the spec and record the decisions (ADR 0073, 0074)
+- **ai:** Record the acceptance of the module skeleton and the providers
+- **ai:** Specify the brand facts and the prompt templates
+- **ai:** Record the acceptance of the brand facts and the prompt templates
+- **ai:** Describe ai writing and the review before publishing in the spec
+- **ai:** Record the decisions on ai writing
+- **ai:** Record the acceptance of ai writing
+- **ai:** Name the chapters the spec changed in
+- **ai:** Describe the check of figures and standard numbers in the spec
+- **ai:** Record the decisions on the check of ai drafts
+- **ai:** Record the acceptance of the check of ai drafts
+- **ai:** Describe ai translation in the spec
+- **ai:** Record the decisions on ai translation
+- **ai:** Record the acceptance of ai translation
+- **ai:** Hand dashboard keywords and questions over to ai writing
+- **ai:** Record the acceptance of the dashboard topics
+- **ai:** Translate names by filling in the form
+- **ai:** Record the acceptance of the translation of names
+- **ai:** Add the acceptance items of the ai module to the spec
+- **ai:** Spell out the ai sections in the example configs
+- **ai:** Describe the ai module in the architecture, deployment and sdk docs
+- **ai:** Add the guide to the ai module and its screenshots
+- **ai:** Record the docs wrap-up of 1.3
+- **ai:** Record the fixes of the 1.3 review
+- **ai:** Record the acceptance of 1.3 with real providers
+- **ai:** Record the comparison with the providers' bills
+- **ai:** Bring the spec and the guides in line with the module before 1.3.0
+- **ai:** Record the docs audit before 1.3.0
+- Name 1.3.0 in the install examples
+
+### Other
+
+- **deps:** Bump the minor-and-patch group with 3 updates
+- Skip the checks for pushes that change documents only
+- **api:** Send webhook deliveries to a sink after the webhook test
+- **deps:** Bump nodemailer from 10.6.7 to 11.4.1
+- **deps:** Update minimatch to 11.0.28
+- **cms:** Walk the AI providers end to end against a local stand-in
+- **cms:** Walk the fact library and the prompt templates end to end
+- **ai:** Cover ai writing end to end
+- **ai:** Give the export test of the library time under a full run
+- **ai:** Check the audit log and the management answer of ai drafts
+- **ai:** Cover the check of figures and standard numbers
+- **ai:** Cover ai translation
+- **ai:** Cover the topics handed over by the dashboards
+- **ai:** Cover the translation of names
+- **ai:** Teach the stand-in careless and hostile answers
+- **ai:** Fix the refusals of translation records as tests
+- **ai:** Take the luck out of the 1.3 e2e cases
+- **ai:** Write the field numbers of the stand-in's translation as numbers
+- **ai:** Give the linear time check of the grounding room on a busy machine
+
 ## 1.2.1 - 2026-12-29
 
 ### Bug fixes

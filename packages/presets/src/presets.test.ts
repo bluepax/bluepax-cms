@@ -363,6 +363,11 @@ describe('example configs', () => {
       );
       expect(config.posts.categories.length).toBe(1);
       expect(config.frontend.routes).toEqual(DEFAULT_ROUTE_TEMPLATES);
+      // The sections of the ai module are spelled out with their defaults.
+      const defaults = configFromPreset({ ...answers, type });
+      expect(config.ai).toEqual(defaults.ai);
+      expect(config.aiFacts).toEqual(defaults.aiFacts);
+      expect(config.aiPrompts).toEqual(defaults.aiPrompts);
       // The YAML written by an export reads back to the same configuration.
       expect(parseConfigYaml(stringifyConfig(config))).toEqual(config);
     }
