@@ -24,9 +24,12 @@
 // field back under its number with `[<target language>] ` in front of its text, the numbered
 // marks of rich text kept; a slug field gets the target language and the title. Fields that
 // contain `garble` make the answer come back without any field, `dropfield` leaves the last
-// field out, `hostile` adds a script, a link and a mark nobody asked for, and `unsourced`
+// field out, `hostile` adds a script and a link nobody asked for, `badmark` a numbered tag the source
+// does not have, and `unsourced`
 // adds 75 bar and EN 12345 to the field. SIGUSR2 takes the credit of `openai` away and gives
-// it back.
+// it back. Four more names answer a call the way a careless gateway can (docs/adr/0081):
+// `nousage` leaves the usage out, `zerousage` reports it as zeros, `nochoices` answers without
+// any choice or content, and `cutoff` breaks the connection in the middle of the answer.
 import { createServer, type Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
@@ -75,6 +78,14 @@ const topicOf = (prompt: string) =>
 
 /** The first internal link a draft prompt offers: `- title: /path`. */
 const linkOf = (prompt: string) => /^- (.+): (\/\S*)$/m.exec(prompt);
+
+/**
+ * The addresses a test wants a draft to link to, whatever the brief allows: every line
+ * `linkprobe <href>` of the prompt (a test writes them into the brief's outline). The draft
+ * gets one paragraph for each, `[probe-a](<href>)`, `[probe-b](…)` and so on in their order.
+ */
+const probesOf = (prompt: string) =>
+  [...prompt.matchAll(/^linkprobe (\S+)$/gm)].map((match) => match[1]!);
 
 /** What stands in for a model's outline. */
 export function fakeOutline(prompt: string): string {
@@ -145,6 +156,10 @@ export function fakeDraft(prompt: string): string {
     '| A | Small sites |',
     '| B | Large sites |',
     ...figures,
+    ...probesOf(prompt).flatMap((href, n) => [
+      '',
+      `[probe-${String.fromCharCode(97 + n)}](${href})`,
+    ]),
     ...hostile,
     '</body>',
   ].join('\n');
@@ -173,10 +188,12 @@ export function fakeTranslation(prompt: string): string {
     ...kept.map(([, id, kind, text]) => {
       if (kind === 'slug') return `<field id="${id}">${target.toUpperCase()} ${text}!</field>`;
       const hostile = text!.includes('hostile')
-        ? ' <script>alert(1)</script><a href="https://elsewhere.example/x">offer</a> <m99>odd</m99>'
+        ? ' <script>alert(1)</script><a href="https://elsewhere.example/x">offer</a>'
         : '';
       const unsourced = text!.includes('unsourced') ? ' 75 bar EN 12345' : '';
-      return `<field id="${id}">[${target}] ${text}${unsourced}${hostile}</field>`;
+      // A numbered tag the source does not have: the field is refused (docs/adr/0081, B6).
+      const badmark = text!.includes('badmark') ? ' <m99>odd</m99>' : '';
+      return `<field id="${id}">[${target}] ${text}${unsourced}${hostile}${badmark}</field>`;
     }),
   ].join('\n');
 }
@@ -261,6 +278,14 @@ export function createFakeAi(): FakeAi {
       if (model.startsWith('missing')) {
         return refuse(404, anthropic ? 'not_found_error' : 'model_not_found', `model: ${model}`);
       }
+      if (name === 'cutoff') {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.write('{"id":"fake","choices":[{"index":0,"mess', () => response.destroy());
+        return;
+      }
+      if (name === 'nochoices') {
+        return send(200, anthropic ? { id: 'msg_fake', type: 'message' } : { choices: [] });
+      }
       const messages = Array.isArray(body.messages) ? (body.messages as Json[]) : [];
       const last = String(messages.at(-1)?.content ?? '');
       const declined = last.includes('refuse');
@@ -283,12 +308,31 @@ export function createFakeAi(): FakeAi {
           model,
           content: declined ? [] : [{ type: 'text', text }],
           stop_reason: declined ? 'refusal' : cut ? 'max_tokens' : 'end_turn',
-          usage: {
-            input_tokens: FAKE_AI_USAGE.input,
-            output_tokens: declined ? 0 : FAKE_AI_USAGE.output,
-            cache_creation_input_tokens: 0,
-            cache_read_input_tokens: 0,
-          },
+          ...(name !== 'nousage' && {
+            usage: {
+              input_tokens: name === 'zerousage' ? 0 : FAKE_AI_USAGE.input,
+              output_tokens: declined || name === 'zerousage' ? 0 : FAKE_AI_USAGE.output,
+              cache_creation_input_tokens: 0,
+              cache_read_input_tokens: 0,
+            },
+          }),
+        });
+      }
+      if (name === 'nousage' || name === 'zerousage') {
+        return send(200, {
+          id: 'chatcmpl_fake',
+          object: 'chat.completion',
+          model,
+          choices: [
+            {
+              index: 0,
+              finish_reason: declined ? 'content_filter' : cut ? 'length' : 'stop',
+              message: { role: 'assistant', content: declined ? null : text, refusal: null },
+            },
+          ],
+          ...(name === 'zerousage' && {
+            usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+          }),
         });
       }
       return send(200, {
