@@ -7,6 +7,9 @@
   `pg_dump`）、`packages/presets`（`backups` 一节）、`apps/cms/src/lib/server/{runtime,worker,backups}.ts`、
   “设置 → 备份”、`deploy/`
 
+> **2027-01-01 补记**：本文凡说“站点时区”的地方已被 [0084](0084-time-zones.md) 改掉：备份时间与保留规则里的“周日”都按 UTC，
+> 页面上的时间按账号的时区显示；过去某一周没有周日的备份时，留那一周最后的一份。
+
 ## 背景
 
 ADR 0015 把 `packages/jobs`、pg-boss 与每日备份留给 M2 的第一个后台任务（[0018](0018-m2-order.md) 的第 1 项）。规范

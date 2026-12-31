@@ -5,6 +5,8 @@
   限速表）。沿用 [0025](0025-management-api-and-system-status.md) 的 Token、鉴权、限速、错误体与 OpenAPI，
   [0035](0035-module-switches-and-tracking.md) 的模块开关，[0044](0044-inquiries.md) 的询盘数据
 
+> **2027-01-01 补记**：询盘日期筛选的“按实例时区”已被 [0084](0084-time-zones.md) 改为按 UTC。
+
 M2 只做了 Management API 的基础与系统状态，读内容与搜索按 0025 的“延后”留到 M4、和询盘一起设计。本项把它们补上：内部系统
 （数据看板、备份核对、CRM 同步）用 Management Token 读到后台能看到的内容与询盘。
 

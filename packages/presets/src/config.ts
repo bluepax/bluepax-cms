@@ -246,7 +246,7 @@ const timeOfDay = z
 
 /**
  * The `backups` section (chapter 23, "备份与可观测"; chapter 25 defaults): whether the daily full
- * backup runs at all (docs/adr/0032), when, in the site's time zone, and how many backups the
+ * backup runs at all (docs/adr/0032), when, in UTC (docs/adr/0084), and how many backups the
  * retention rules keep. Older configuration files without it, or without `enabled`, get the
  * defaults.
  */

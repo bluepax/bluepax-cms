@@ -9,6 +9,8 @@
   `apps/cms/src/routes/api/delivery/v1/[...path]`、`apps/cms/src/routes/(app)/integration`、
   `packages/cms-blocks/src/json-schema.ts`
 
+> **2027-01-01 补记**：`GET /site` 的时区字段（`timezone`）已在 1.4 删除（[0084](0084-time-zones.md)）：接口只给 UTC，由前台按访客的时区换算。
+
 ## 背景
 
 第 6 章列出四类接口（Delivery、Event、Preview、Management）与全部 Delivery 端点，规定了 JSON 与 camelCase、按 `locale`
