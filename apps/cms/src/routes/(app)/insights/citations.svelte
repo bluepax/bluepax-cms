@@ -3,6 +3,7 @@
   // answers to the question library mention the brand and cite this site, run by run, with
   // the competitors and the domains the answers name. A trend, not a ranking: what an API
   // answers is not exactly what a person sees in the assistant.
+  import { page } from '$app/state';
   import { plainNumber } from '#lib/charts.ts';
   import LineChart from '#lib/components/charts/line-chart.svelte';
   import { Badge } from '#lib/components/ui/badge/index.js';
@@ -10,6 +11,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { getLocale } from '#lib/paraglide/runtime.js';
   import type { CitationReport, LatestResult } from '#lib/server/modules/insights/geo-report.ts';
+  import { zonedInputValue } from '#lib/time.ts';
   import { formatDate } from '#lib/ui.ts';
   import TopicLink from './topic-link.svelte';
 
@@ -39,9 +41,9 @@
   );
 
   const hasData = $derived(report.trend.length > 0);
-  // One position per run, named by the minute it started (UTC) so two runs of a day differ.
+  // One position per run, named by the minute it started, so two runs of a day differ.
   const labels = $derived(
-    report.trend.map((run) => run.startedAt.toISOString().slice(0, 16).replace('T', ' ')),
+    report.trend.map((run) => zonedInputValue(run.startedAt, page.data.timeZone).replace('T', ' ')),
   );
   const tick = (label: string) => label.slice(5, 10);
   const charts = $derived(

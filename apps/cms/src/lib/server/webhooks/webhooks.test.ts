@@ -432,7 +432,6 @@ describe.skipIf(!baseUrl)('webhooks', { timeout: 60_000 }, () => {
       {
         type: 'blog',
         name: 'Example Notes 2',
-        timezone: 'UTC',
         publisher: { type: 'organization', name: 'Example Ltd', sameAs: [] },
         brandTerms: [],
       },

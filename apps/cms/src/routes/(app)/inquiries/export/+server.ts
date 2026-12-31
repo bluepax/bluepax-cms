@@ -23,7 +23,7 @@ export const GET: RequestHandler = async (event) => {
   const db = getDatabase();
   const config = await instanceSettings(db);
   const filter = inquiryFilter(event.url.searchParams);
-  const timeZone = config.site.timezone;
+  const timeZone = event.locals.timeZone;
   await audit(db, {
     action: 'inquiries.export',
     actorId: user.id,

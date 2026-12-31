@@ -19,7 +19,7 @@
   <PageView page={view.page} site={data.site} />
 {:else if view.kind === 'post'}
   <Seo seo={view.post.seo} />
-  <PostView post={view.post} site={data.site} />
+  <PostView post={view.post} />
 {:else if view.kind === 'postList'}
   <Seo seo={view.list.seo} />
   <PostListView list={view.list} posts={view.posts} site={data.site} />

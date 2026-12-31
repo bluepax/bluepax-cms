@@ -18,7 +18,7 @@
 {:else}
   <div class="grid">
     {#each posts.items as post (post.id)}
-      <PostCard {post} {site} />
+      <PostCard {post} />
     {/each}
   </div>
 {/if}

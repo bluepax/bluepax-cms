@@ -6,7 +6,7 @@ import {
   aiContentData,
   aiReviewActions,
 } from '#lib/server/ai-content-actions.ts';
-import { field, requirePermission } from '#lib/server/guard.ts';
+import { field, requirePermission, scheduledInstant } from '#lib/server/guard.ts';
 import { instanceSettings } from '#lib/server/instance.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
 import { pickItems } from '#lib/server/modules/catalog/items.ts';
@@ -40,7 +40,6 @@ import {
   pageAction,
 } from '#lib/server/pages-actions.ts';
 import { getDatabase, getJobs } from '#lib/server/runtime.ts';
-import { parseZonedInput } from '#lib/time.ts';
 import { networkOptions } from '#lib/server/modules/regions/references.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
@@ -150,7 +149,6 @@ export const load: PageServerLoad = async ({ locals, params, url, depends }) => 
     /** Set after a rollback, which redirects back here. */
     rolledBack: url.searchParams.has('rolledBack'),
     /** Scheduled publications are entered and shown in the site's time zone (docs/adr/0021). */
-    timeZone: setup.timeZone,
     now: new Date().toISOString(),
     can: { publish: can(user, PAGES_PUBLISH), delete: can(user, PAGES_DELETE) },
   };
@@ -205,7 +203,7 @@ export const actions: Actions = {
   schedule: (event) =>
     pageAction(event, [PAGES_PUBLISH], 'schedule', async (form, actor) => {
       const setup = await currentSetup();
-      const at = parseZonedInput(field(form, 'scheduleAt'), setup.timeZone);
+      const at = scheduledInstant(form);
       if (!at) throw new PageError('invalid', { fields: ['scheduleAt'] });
       return saveTranslation(
         mediaContext(),

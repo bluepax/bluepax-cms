@@ -15,6 +15,8 @@ export interface Context {
   db: Executor;
   locale: AdminLocale;
   origin: string | undefined;
+  /** Zone of the time in it; UTC when it goes to addresses and services, not to an account. */
+  timeZone?: string;
 }
 
 function countryName(code: string, locale: AdminLocale): string {
@@ -46,14 +48,14 @@ export interface InquiryFacts {
  */
 export async function inquiryFacts(
   inquiryId: string,
-  { db, locale, origin }: Context,
+  { db, locale, origin, timeZone = 'UTC' }: Context,
 ): Promise<InquiryFacts | null> {
   const [inquiry] = await db
     .select()
     .from(schema.inquiries)
     .where(eq(schema.inquiries.id, inquiryId));
   if (!inquiry) return null;
-  const { inquiries: config, languages, site } = await instanceSettings(db);
+  const { inquiries: config, languages } = await instanceSettings(db);
   const { primary } = languages;
   const say = { locale };
   const type = config.businessTypes.find((entry) => entry.key === inquiry.businessType);
@@ -61,7 +63,7 @@ export async function inquiryFacts(
   const time = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en', {
     dateStyle: 'long',
     timeStyle: 'short',
-    timeZone: site.timezone,
+    timeZone,
   }).format(inquiry.createdAt);
 
   const rows = [
@@ -94,7 +96,7 @@ export async function inquiryFacts(
         [inquiry.utmSource, inquiry.utmCampaign].filter(Boolean).join(' / ') ||
         inquiry.referrerDomain,
     },
-    { label: m.inquiries_mail_time({}, say), value: `${time} (${site.timezone})` },
+    { label: m.inquiries_mail_time({}, say), value: `${time} (${timeZone})` },
   ].filter((row) => row.value.trim() !== '');
 
   return {

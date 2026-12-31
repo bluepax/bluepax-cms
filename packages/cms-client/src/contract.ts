@@ -722,7 +722,6 @@ export const siteSchema = z
     type: z.enum(['corporate', 'blog']),
     name: z.string(),
     locale: z.string().describe('The language of the texts in this response'),
-    timezone: z.string(),
     languages: z.object({
       content: z.array(z.object({ code: z.string(), dir: z.enum(['ltr', 'rtl']) })),
       primary: z.string(),

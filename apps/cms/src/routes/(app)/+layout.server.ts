@@ -19,9 +19,10 @@ export const load: LayoutServerLoad = async ({ locals }) => {
   return {
     user: { displayName: user.displayName, email: user.email, roleName: user.role.name },
     menu,
-    // Every time in the admin is shown in the site's time zone (formatDate in lib/ui.ts), so
-    // lists, editors and the home page agree whatever the browser's or the server's zone is.
-    timeZone: settings.site.timezone,
+    // Every time in the admin is shown in the account's time zone (formatDate in lib/ui.ts), so
+    // lists, editors and the home page agree, and server and browser render the same text.
+    timeZone: locals.timeZone,
+    timeZoneAuto: user.timeZone === null,
     // Forms of names show "Translate with AI" (chapter 14); the module off counts as no permission.
     aiFill: can(user, AI_USE),
     contentPrimary: settings.languages.primary,

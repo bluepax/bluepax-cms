@@ -9,11 +9,10 @@ import type { LayoutServerLoad } from './$types';
 // own permission, which also answers 404 while the module is off.
 export const load: LayoutServerLoad = async ({ locals }) => {
   const user = requireUser(locals);
-  const { languages, inquiries, site } = await instanceSettings(getDatabase());
+  const { languages, inquiries } = await instanceSettings(getDatabase());
   return {
     languages: languages.content,
     primaryLanguage: languages.primary,
-    timeZone: site.timezone,
     businessTypes: inquiries.businessTypes,
     inquiriesNav: { view: can(user, INQUIRIES_VIEW), manage: can(user, INQUIRIES_MANAGE) },
   };

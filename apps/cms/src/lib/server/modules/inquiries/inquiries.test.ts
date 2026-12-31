@@ -1053,7 +1053,7 @@ describe.skipIf(!baseUrl)('inquiries module', { timeout: 60_000 }, () => {
       expect(await find('q=müller_')).toEqual([next]);
       expect(await find('to=2027-01-05')).toEqual([late]);
       expect(await find('from=2027-01-06')).toEqual([next]);
-      // Days are those of the site's time zone.
+      // Days are those of the time zone of who looks.
       expect(await find('from=2027-01-06', 'Asia/Singapore')).toEqual([next, late]);
       expect(await find('assignee=none')).toEqual([next, late]);
       expect(await find(`assignee=${actor.id}`)).toEqual([]);
@@ -1117,7 +1117,7 @@ describe.skipIf(!baseUrl)('inquiries module', { timeout: 60_000 }, () => {
         return text;
       };
       const csv = await read(true);
-      expect(csv.startsWith('﻿id,created,status,')).toBe(true);
+      expect(csv.startsWith('﻿id,created (Asia/Singapore),status,')).toBe(true);
       const [header, line] = csv.trimEnd().split('\r\n');
       expect(header!.endsWith('client_ip,user_agent,PO (po),lost')).toBe(true);
       expect(line).toContain(",'=cmd(),");

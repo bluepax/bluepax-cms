@@ -13,6 +13,7 @@ import {
   type PendingMigrations,
 } from '@bluepax/db';
 import {
+  BACKUP_TIME_ZONE,
   backupFileName,
   DAILY_BACKUP,
   dailyCron,
@@ -119,40 +120,30 @@ export async function finishPendingUpgrade(dir: string): Promise<void> {
 // ---------------------------------------------------------------------------------------------
 // Daily backups
 
-export interface BackupSettings extends BackupsConfig {
-  /** The site's time zone (`site.timezone`), which the time and the days are counted in. */
-  timeZone: string;
-}
-
 /**
- * The `backups` section and the site's time zone, or null before the instance is initialised
- * (there is nothing to back up yet).
+ * The `backups` section, or null before the instance is initialised (there is nothing to back
+ * up yet). Its time and the days of the retention are UTC (docs/adr/0084).
  */
-export async function readBackupSettings(db: Executor): Promise<BackupSettings | null> {
+export async function readBackupSettings(db: Executor): Promise<BackupsConfig | null> {
   const rows = await db
     .select({ key: schema.settings.key, value: schema.settings.value })
     .from(schema.settings)
-    .where(inArray(schema.settings.key, ['instance', 'site', 'backups']));
+    .where(inArray(schema.settings.key, ['instance', 'backups']));
   const byKey = new Map(rows.map((r) => [r.key, r.value]));
   if (!byKey.has('instance')) return null;
-  const site = byKey.get('site') as { timezone?: unknown } | undefined;
-  return {
-    ...backupsConfigSchema.parse(byKey.get('backups') ?? {}),
-    timeZone: typeof site?.timezone === 'string' ? site.timezone : 'UTC',
-  };
+  return backupsConfigSchema.parse(byKey.get('backups') ?? {});
 }
 
-export function retentionPolicy(settings: BackupSettings): RetentionPolicy {
+export function retentionPolicy(settings: BackupsConfig): RetentionPolicy {
   return {
     keepDaily: settings.keepDaily,
     keepWeekly: settings.keepWeekly,
-    timeZone: settings.timeZone,
   };
 }
 
 /**
  * Brings the daily backup's schedule in line with the settings. The worker calls it when it
- * starts and every minute, so a changed time zone or a fresh instance is picked up; saving
+ * starts and every minute, so a fresh instance is picked up; saving
  * the backup settings calls it right away. Switched off (docs/adr/0032), the schedule goes, so
  * switching it on again does not catch up on the days in between.
  */
@@ -165,7 +156,7 @@ export async function syncBackupSchedule(db: Executor, jobs: Jobs): Promise<void
     }
     return;
   }
-  await scheduleDailyBackup(jobs, { time: settings.time, timeZone: settings.timeZone });
+  await scheduleDailyBackup(jobs, settings.time);
 }
 
 /**
@@ -249,7 +240,7 @@ export interface WorkerView {
 export interface BackupOverview {
   /** False when this process has no backups folder (`vite dev` without BLUEPAX_BACKUPS_DIR). */
   enabled: boolean;
-  settings: BackupSettings;
+  settings: BackupsConfig;
   /** When the daily backup runs next. */
   next: string | null;
   /**
@@ -285,10 +276,7 @@ export async function backupOverview(
   dir: string | undefined,
   now = new Date(),
 ): Promise<BackupOverview> {
-  const settings = (await readBackupSettings(db)) ?? {
-    ...backupsConfigSchema.parse({}),
-    timeZone: 'UTC',
-  };
+  const settings = (await readBackupSettings(db)) ?? backupsConfigSchema.parse({});
   const runs = await db
     .select()
     .from(schema.backupRuns)
@@ -296,14 +284,14 @@ export async function backupOverview(
     .limit(20);
   const schedule = await jobs.getSchedule('backup', DAILY_BACKUP);
   const instances = await jobs.instances();
-  const next = settings.enabled ? nextDailyBackup(jobs, settings, now) : null;
+  const next = settings.enabled ? nextDailyBackup(jobs, settings.time, now) : null;
   return {
     enabled: dir !== undefined,
     settings,
     next: next?.toISOString() ?? null,
     scheduled: settings.enabled
       ? schedule !== null &&
-        schedule.tz === settings.timeZone &&
+        schedule.tz === BACKUP_TIME_ZONE &&
         schedule.cron === dailyCron(settings.time)
       : schedule === null,
     files: dir

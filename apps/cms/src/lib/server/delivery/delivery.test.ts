@@ -559,7 +559,6 @@ describe.skipIf(!baseUrl)('delivery api', { timeout: 60_000 }, () => {
       const general = {
         type: 'blog',
         name: 'Example Blog',
-        timezone: 'UTC',
         brandTerms: [],
         publisher: { type: 'person', name: '', sameAs: [] },
       };

@@ -39,6 +39,10 @@ takes, in a framework-neutral way; this page says where the step is done here.
 - **`<head>` from the `seo` object**: title, description, canonical, robots, Open Graph, hreflang and
   JSON-LD (`jsonLdScript` escapes `<`, `>` and `&`, so the data cannot close the `<script>` element).
   The layout adds the search engines' site verification tags from `/site` (`verification`).
+- **Times** come in UTC and are rendered in UTC (`src/lib/components/LocalTime.svelte`, a `<time>`
+  element), so the HTML is the same for everybody; `static/local-time.js`, a few lines without
+  dependencies, writes them again in the time zone of the visitor's browser. Without JavaScript
+  they stay in UTC.
 - **Blocks**: the standard blocks (`src/lib/components/blocks/`); rich text is the API's safe HTML.
   `{@html}` is only used for the API's `html` fields and for JSON-LD. Unknown block types are skipped
   and logged. Block 10 (service network) shows the

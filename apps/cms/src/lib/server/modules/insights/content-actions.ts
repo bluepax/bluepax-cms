@@ -26,7 +26,7 @@ export async function panelReport(
   panel: ContentPanel,
   days: InsightsRange,
   /** What the page read already, so it is not read twice. */
-  known?: { settings: Pick<InstanceConfig, 'site' | 'languages'>; active: ReadonlySet<ModuleId> },
+  known?: { settings: Pick<InstanceConfig, 'languages'>; active: ReadonlySet<ModuleId> },
 ): Promise<ContentReport> {
   const user = requirePermission(event.locals, INSIGHTS_VIEW);
   const db = getDatabase();
@@ -37,7 +37,7 @@ export async function panelReport(
     panel,
     active,
     editable: visibleKinds(user, active),
-    timeZone: settings.site.timezone,
+    timeZone: event.locals.timeZone,
     languages: settings.languages.content,
     days,
   });

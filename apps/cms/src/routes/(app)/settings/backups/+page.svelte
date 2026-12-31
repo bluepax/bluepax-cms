@@ -18,7 +18,8 @@
   import { formatBytes } from '#lib/media.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { resultToast } from '#lib/toasts.svelte.ts';
-  import { failedFields, formatDateIn, keepValues } from '#lib/ui.ts';
+  import { utcTimeIn } from '#lib/time.ts';
+  import { failedFields, formatDate, keepValues } from '#lib/ui.ts';
   import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import Offsite from './offsite.svelte';
   import type { PageProps } from './$types';
@@ -69,8 +70,12 @@
   const offsiteNames = $derived(new Set(data.offsite.remote.map((c) => c.name)));
   const offsiteShown = $derived(!!data.offsite.settings?.enabled || data.offsite.remote.length > 0);
 
-  // Every time on this page is in the site's time zone, the zone the schedule runs in.
-  const at = (value: string | null) => formatDateIn(value, o.settings.timeZone);
+  const at = (value: string | null) => formatDate(value);
+
+  // The schedule runs in UTC (docs/adr/0084); next to it the same time on the account's clocks.
+  let time = $derived(o.settings.time);
+  const inZone = (value: string) =>
+    data.timeZone === 'UTC' ? '' : utcTimeIn(value, data.timeZone, new Date());
 
   const lastDaily = $derived(o.runs.find((r) => r.kind === 'daily' && r.status !== 'running'));
   const running = $derived(o.runs.some((r) => r.status === 'running'));
@@ -130,8 +135,13 @@
         </Card.Title>
         <Card.Description>
           {m.backups_status_hint({
-            time: o.settings.time,
-            timeZone: o.settings.timeZone,
+            time: inZone(o.settings.time)
+              ? m.backups_time_both({
+                  time: o.settings.time,
+                  local: inZone(o.settings.time),
+                  timeZone: data.timeZone,
+                })
+              : `${o.settings.time} UTC`,
             keepDaily: String(o.settings.keepDaily),
             keepWeekly: String(o.settings.keepWeekly),
           })}
@@ -218,7 +228,7 @@
       <Card.Header>
         <Card.Title>{m.backups_settings_title()}</Card.Title>
         <Card.Description>
-          {m.backups_settings_hint({ timeZone: o.settings.timeZone })}
+          {m.backups_settings_hint()}
         </Card.Description>
       </Card.Header>
       <Card.Content class="grid items-start gap-4 sm:grid-cols-3">
@@ -228,10 +238,15 @@
             id="time"
             name="time"
             type="time"
-            value={o.settings.time}
+            bind:value={time}
             required
             aria-invalid={bad('time')}
           />
+          {#if inZone(time)}
+            <p class="text-muted-foreground text-xs" data-testid="backup-time-local">
+              {m.backups_time_local({ time: inZone(time), timeZone: data.timeZone })}
+            </p>
+          {/if}
         </div>
         <div class="grid gap-2">
           <Label for="keepDaily">{m.backups_keep_daily()}</Label>
@@ -270,7 +285,7 @@
     offsite={data.offsite}
     backupsEnabled={switchedOn}
     endpoint={data.r2Endpoint}
-    timeZone={o.settings.timeZone}
+    timeZone={data.timeZone}
     {form}
   />
 
@@ -286,7 +301,7 @@
         <Table.Root>
           <Table.Header>
             <Table.Row>
-              <Table.Head>{m.backups_col_time({ timeZone: o.settings.timeZone })}</Table.Head>
+              <Table.Head>{m.backups_col_time({ timeZone: data.timeZone })}</Table.Head>
               <Table.Head>{m.backups_col_kind()}</Table.Head>
               <Table.Head>{m.backups_col_size()}</Table.Head>
               <Table.Head>{m.backups_col_file()}</Table.Head>
@@ -367,7 +382,7 @@
         <Table.Root>
           <Table.Header>
             <Table.Row>
-              <Table.Head>{m.backups_col_time({ timeZone: o.settings.timeZone })}</Table.Head>
+              <Table.Head>{m.backups_col_time({ timeZone: data.timeZone })}</Table.Head>
               <Table.Head>{m.backups_col_kind()}</Table.Head>
               <Table.Head>{m.backups_col_status()}</Table.Head>
               <Table.Head>{m.backups_col_duration()}</Table.Head>

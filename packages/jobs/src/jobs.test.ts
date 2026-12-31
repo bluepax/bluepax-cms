@@ -244,29 +244,28 @@ describe.skipIf(!baseUrl)('Jobs (pg-boss)', { timeout: 30_000 }, () => {
     expect(await jobStates(url)).toEqual([{ state: 'retry', retryCount: 0 }]);
   });
 
-  it('sends the daily backup at 03:00 in the site time zone', async () => {
-    // 2026-11-28 18:59:00 UTC is 02:59 on 11-29 in Shanghai.
+  it('sends the daily backup at its time, in UTC', async () => {
     const clock = new TestClock(new Date('2026-11-28T18:59:00Z'));
     const worker = jobs({ clock, name: 'clock' });
     await worker.start();
-    await scheduleDailyBackup(worker, { time: '03:00', timeZone: 'Asia/Shanghai' });
-    expect(
-      nextDailyBackup(worker, { time: '03:00', timeZone: 'Asia/Shanghai' }, new Date(clock.now())),
-    ).toEqual(new Date('2026-11-28T19:00:00Z'));
+    await scheduleDailyBackup(worker, '19:00');
+    expect(nextDailyBackup(worker, '19:00', new Date(clock.now()))).toEqual(
+      new Date('2026-11-28T19:00:00Z'),
+    );
     const kinds: string[] = [];
     await worker.work('backup', async (job) => {
       kinds.push(job.data.kind);
     });
-    // Two minutes of simulated time: the cron pass after 03:00 sends the job, the worker takes it.
+    // Two minutes of simulated time: the cron pass after 19:00 sends the job, the worker takes it.
     for (let i = 0; i < 24 && kinds.length === 0; i++) await clock.tick(10_000);
     await worker.drain('backup');
     expect(kinds).toEqual(['daily']);
     // Writing the same schedule again leaves it alone; a new time replaces it.
-    await scheduleDailyBackup(worker, { time: '03:00', timeZone: 'Asia/Shanghai' });
-    await scheduleDailyBackup(worker, { time: '04:30', timeZone: 'Asia/Shanghai' });
+    await scheduleDailyBackup(worker, '19:00');
+    await scheduleDailyBackup(worker, '04:30');
     expect(await worker.getSchedule('backup', 'daily')).toEqual({
       cron: '30 4 * * *',
-      tz: 'Asia/Shanghai',
+      tz: 'UTC',
     });
   });
 });

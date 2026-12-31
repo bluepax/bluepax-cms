@@ -92,7 +92,7 @@
     items: Record<string, PickedItem>;
     can: { publish: boolean; delete: boolean };
     canDeleteTranslation: boolean;
-    /** The site's time zone, for scheduled publications. */
+    /** The account's time zone, for scheduled publications. */
     timeZone: string;
     /** When the page was loaded (ISO 8601). */
     now: string;

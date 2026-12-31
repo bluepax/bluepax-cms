@@ -27,6 +27,7 @@
   import { formatDate, textareaClass } from '#lib/ui.ts';
   import { guardUnsaved } from '#lib/confirm.svelte.ts';
   import { getToasts } from '#lib/toasts.svelte.ts';
+  import { ZonedField } from '#lib/zoned-field.svelte.ts';
 
   // The editor of one post language: title, excerpt, body, key takeaways, the fields shared by
   // all languages (cover, categories, tags, authors) and the SEO panel, in one form. The status
@@ -115,7 +116,7 @@
     canDeleteTranslation: boolean;
     /** Other languages that are live: changes of the shared fields reach them too. */
     otherPublished: string[];
-    /** The site's time zone, for scheduled publications. */
+    /** The account's time zone, for scheduled publications. */
     timeZone: string;
     /** When the page was loaded (ISO 8601). */
     now: string;
@@ -153,10 +154,11 @@
   let catalogItemIds = $state([...post.catalogItemIds]);
   // svelte-ignore state_referenced_locally
   let items = $state({ ...initialItems });
-  /** The publication date in the browser's time zone, for the datetime-local input. */
+  /** The publication date, entered in the account's time zone like every other time. */
   // svelte-ignore state_referenced_locally
-  let publishedLocal = $state(
-    localInput(translation.pendingPublishedAt ?? translation.publishedAt),
+  const published = new ZonedField(
+    translation.pendingPublishedAt ?? translation.publishedAt,
+    () => timeZone,
   );
   let dirty = $state(false);
   let sharedDirty = $state(false);
@@ -280,13 +282,7 @@
     list.map((o) => ({ id: o.id, label: labelIn(o.names, locale, primary) }));
   const resolve = (id: string) => media[id]?.thumbUrl ?? null;
 
-  function localInput(value: Date | string | null): string {
-    if (!value) return '';
-    const date = new Date(value);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  }
-  const publishedIso = $derived(publishedLocal ? new Date(publishedLocal).toISOString() : '');
+  const publishedIso = $derived(published.instant?.toISOString() ?? '');
 
   // Same rule as the route templates (`/{locale}/blog/{slug}`).
   const path = $derived(contentPath('post', locale, slug, routes));
@@ -765,10 +761,10 @@
 
     {#if can.publish}
       <label class="grid max-w-xs gap-1 text-sm">
-        <span class="font-medium">{m.posts_published_date()}</span>
+        <span class="font-medium">{m.posts_published_date({ timeZone: published.zone })}</span>
         <Input
           type="datetime-local"
-          bind:value={publishedLocal}
+          bind:value={published.local}
           oninput={() => (dateDirty = true)}
           aria-invalid={invalid('publishedAt')}
         />

@@ -1,7 +1,6 @@
 // Retention of the daily backups (chapter 23, "备份与可观测"; chapter 25 defaults): keep the
 // latest 7 daily backups and, besides them, the Sunday backups of the 4 weeks before, at most
-// 11 in all. Days and weekdays are those of the site's time zone, the zone the 03:00 schedule
-// runs in. Only daily backups are removed; manual and pre-migration backups stay until an admin
+// 11 in all. Days and weekdays are UTC, like the time of the schedule. Only daily backups are removed; manual and pre-migration backups stay until an admin
 // deletes them (docs/adr/0019).
 import type { BackupKind } from './files.ts';
 
@@ -10,8 +9,6 @@ export interface RetentionPolicy {
   keepDaily: number;
   /** Sunday backups to keep besides the daily ones, one per week. */
   keepWeekly: number;
-  /** IANA time zone the days are counted in, e.g. `Asia/Shanghai`. */
-  timeZone: string;
 }
 
 export interface RetainedFile {
@@ -20,27 +17,21 @@ export interface RetainedFile {
   takenAt: Date;
 }
 
-/** `2026-11-29` and whether that day is a Sunday, in `timeZone`. */
-export function localDay(at: Date, timeZone: string): { date: string; sunday: boolean } {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    weekday: 'short',
-  }).formatToParts(at);
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((p) => p.type === type)?.value ?? '';
-  return {
-    date: `${part('year')}-${part('month')}-${part('day')}`,
-    sunday: part('weekday') === 'Sun',
-  };
+/** `2026-11-29`, in UTC. */
+const utcDay = (at: Date): string => at.toISOString().slice(0, 10);
+
+/** The Sunday that ends the week (Monday to Sunday, UTC) of a time. */
+function weekEnd(at: Date): string {
+  const daysLeft = (7 - at.getUTCDay()) % 7;
+  return utcDay(new Date(at.getTime() + daysLeft * 24 * 60 * 60 * 1000));
 }
 
 /**
  * Names of the daily backups the rules no longer keep. Of several daily backups on one day
- * only the newest counts; the latest `keepDaily` days are kept, then the latest `keepWeekly`
- * Sundays before them.
+ * only the newest counts; the latest `keepDaily` days are kept, then those of the latest
+ * `keepWeekly` Sundays before them. A past week without a backup of its Sunday keeps its last
+ * one instead: the backup failed that day, or it is from before 1.4, when a Sunday was one in
+ * the site's time zone (docs/adr/0084).
  */
 export function dailyBackupsToRemove(
   files: readonly RetainedFile[],
@@ -51,17 +42,24 @@ export function dailyBackupsToRemove(
     .sort((a, b) => b.takenAt.getTime() - a.takenAt.getTime());
   const keep = new Set<string>();
   const seenDays = new Set<string>();
+  const allDays = new Set(daily.map((f) => utcDay(f.takenAt)));
+  const newest = daily[0] && utcDay(daily[0].takenAt);
+  const seenWeeks = new Set<string>();
   let days = 0;
-  let sundays = 0;
   for (const file of daily) {
-    const { date, sunday } = localDay(file.takenAt, policy.timeZone);
+    const date = utcDay(file.takenAt);
     if (seenDays.has(date)) continue;
     seenDays.add(date);
     if (days < policy.keepDaily) {
       days += 1;
       keep.add(file.name);
-    } else if (sunday && sundays < policy.keepWeekly) {
-      sundays += 1;
+      continue;
+    }
+    // Newest first, so the first one seen of a week is its last.
+    const sunday = weekEnd(file.takenAt);
+    const stands = date === sunday || (!allDays.has(sunday) && sunday <= newest!);
+    if (stands && !seenWeeks.has(sunday) && seenWeeks.size < policy.keepWeekly) {
+      seenWeeks.add(sunday);
       keep.add(file.name);
     }
   }

@@ -1,5 +1,5 @@
-// Client-side helpers for scheduled publications (docs/adr/0021): times in the site's time
-// zone, badges and the reason a publication did not run.
+// Client-side helpers for scheduled publications (docs/adr/0021): times in the account's
+// time zone, badges and the reason a publication did not run.
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 
@@ -17,7 +17,7 @@ export interface ScheduleDetails extends ScheduleView {
   errorDetails: Record<string, unknown> | null;
 }
 
-/** A scheduled time in the site's time zone, to the minute. */
+/** A scheduled time in a time zone (the account's), to the minute. */
 export function scheduleTime(value: Date | string, timeZone: string): string {
   return new Date(value).toLocaleString(getLocale() === 'zh' ? 'zh-CN' : 'en', {
     timeZone,

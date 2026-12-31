@@ -24,7 +24,7 @@ import { scanContent } from './content-scan.ts';
 /** A scan that made no progress for this long is treated as interrupted. */
 export const SCAN_STALE_MS = 10 * 60_000;
 
-/** The daily scan: 03:00 in the site's time zone. */
+/** The daily scan: 03:00 UTC. */
 export const SCAN_SCHEDULE = { key: 'daily', cron: '0 3 * * *' } as const;
 
 const SCAN_LOCK = 'insights.content_scan';
@@ -182,19 +182,19 @@ export async function runContentScan(
 }
 
 /**
- * Keeps the daily schedule at 03:00 of the site's time zone: written when it is missing or the
- * time zone changed. An instance that is not set up yet has no schedule.
+ * Keeps the daily schedule at 03:00 UTC (docs/adr/0084): written when it is missing or an older
+ * version left it in another time zone. An instance that is not set up yet has no schedule.
  */
 export async function syncScanSchedule(
   db: Database,
   jobs: Pick<Jobs, 'schedule' | 'getSchedule'>,
 ): Promise<void> {
   const [row] = await db
-    .select({ value: schema.settings.value })
+    .select({ key: schema.settings.key })
     .from(schema.settings)
     .where(eq(schema.settings.key, 'site'));
-  const tz = (row?.value as { timezone?: unknown } | undefined)?.timezone;
-  if (typeof tz !== 'string' || tz === '') return;
+  if (!row) return;
+  const tz = 'UTC';
   const current = await jobs.getSchedule('content-scan', SCAN_SCHEDULE.key);
   if (current?.cron === SCAN_SCHEDULE.cron && current.tz === tz) return;
   await jobs.schedule(

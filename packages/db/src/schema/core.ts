@@ -86,6 +86,11 @@ export const users = pgTable(
       .references(() => roles.id),
     /** Admin UI language: `zh` or `en`. */
     locale: text('locale').notNull().default('en'),
+    /**
+     * IANA time zone the admin shows times in; null means automatic: the zone the account's
+     * browser reports (docs/adr/0084). Stored times are UTC whatever this says.
+     */
+    timeZone: text('time_zone'),
     disabledAt: timestamptz('disabled_at'),
     /** Failed logins in the current window, see `failedLoginAt`. */
     failedLoginCount: integer('failed_login_count').notNull().default(0),

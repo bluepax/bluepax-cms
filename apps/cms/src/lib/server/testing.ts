@@ -9,6 +9,7 @@ export function testUser(key: string, permissions: Iterable<string>): AuthUser {
     email: `${key}@example.com`,
     displayName: key,
     locale: 'en',
+    timeZone: null,
     role: { id: '00000000-0000-4000-8000-000000000002', key, name: key },
     permissions: new Set(permissions),
     totpEnabled: false,

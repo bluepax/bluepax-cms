@@ -492,7 +492,8 @@ Some cloud servers cannot reach their own public address. In that case use
   container is replaced, with a few seconds of downtime. If the build fails, the old container keeps
   running.
 - **After an upgrade of the CMS**: set the version of `@bluepax/cms-client` in `package.json` to that of
-  the CMS and run `docker compose up -d --build`. Upgrade the CMS first, then the frontend.
+  the CMS and run `docker compose up -d --build`. Upgrade the CMS first, then the frontend; to 1.4 it is
+  the other way round (see [Upgrading from 1.3 to 1.4](#upgrading-from-13-to-14)).
 - Every rebuild leaves the old image on the server; `docker image prune` removes those no longer
   used.
 
@@ -617,6 +618,29 @@ before migrating runs as usual. After the upgrade:
 - **Nothing to do on the frontend.** AI does not change the Delivery API, and `@bluepax/cms-client` can be upgraded
   later.
 
+### Upgrading from 1.3 to 1.4
+
+**Upgrade the frontend first, then the CMS.** 1.4 removes the setting "Time zone for display" of the site and the
+`timezone` field of `GET /site`. A frontend with `@bluepax/cms-client` 1.3 or earlier refuses the answer of a 1.4 CMS and
+shows errors on every page; the SDK of 1.4 works with a CMS of 1.3 too, so this order has no gap:
+
+1. Set `@bluepax/cms-client` to `1.4.0` in the frontend, take out what reads `site.timezone`, convert times in the
+   browser (see the [frontend integration guide](../docs/frontend-integration.md)) and put it online.
+2. Set `BLUEPAX_IMAGE` to `ghcr.io/bluepax/bluepax-cms:1.4.0` and run `docker compose up -d`. There is one small database
+   migration, with the usual backup before it.
+
+After the upgrade:
+
+- **Everyone sees the admin in their own time.** Accounts start on "Automatic", the time zone of the browser; a fixed one
+  is chosen under "My account".
+- **The daily backup keeps its hour.** Its time is in UTC now and was converted from the site's old time zone: 03:00 in
+  Shanghai reads 19:00 UTC. The old zone and both times are in the audit log. Where the clocks change, the backup moves
+  by an hour with them. The content audit runs at 03:00 UTC.
+- **Mails and pushes about new inquiries, and the date filters of the Management API, are in UTC.** Mails to an account
+  use the zone it chose; an exported file uses the zone of whoever exports it and names it.
+- **Instance configuration files of 1.3 are still accepted.** Their `site.timezone` is ignored, and `backups.time` is read
+  as UTC: convert it if the hour matters.
+
 ### PostgreSQL extensions
 
 The migrations of the catalog module run `CREATE EXTENSION IF NOT EXISTS pg_trgm`: the model
@@ -657,8 +681,8 @@ Renaming a type, a category or a published item, or moving an item to another ca
 ## Backups
 
 - **Daily.** The worker takes a full backup `/data/backups/daily-<UTC time>.dump` every day at
-  03:00 in the site's time zone (Settings → Site). It keeps the latest 7 daily backups and,
-  besides them, the Sunday backups of the 4 weeks before (at most 11) and deletes the rest after
+  03:00 UTC (the time is set, in UTC, under Settings → Backups). It keeps the latest 7 daily backups and,
+  besides them, the Sunday (UTC) backups of the 4 weeks before (at most 11; a week without one keeps its last backup) and deletes the rest after
   each successful backup. A failed backup is retried twice (5–10 and 10–20 minutes later) and
   never deletes anything. If no worker was running at 03:00, the backup is taken once when one runs again.
 - **Switch.** "Switch off daily backups" on Settings → Backups stops the daily backup and its
@@ -951,7 +975,7 @@ home: a search summary, a conversion summary and the popular posts. The module i
 - Of the settings, the default country, the AI referral sources, the competitor terms, the monitoring frequency and
   the monthly limit belong to the instance configuration and are exported with it; no key is.
 
-The content audit scans all online content every day at 03:00 in the site's time zone, and "Scan again now" on the
+The content audit scans all online content every day at 03:00 UTC, and "Scan again now" on the
 panel does it at once; it reads the database only and never requests the frontend.
 
 The numbers of **AI crawler visits** come from the frontend: it recognizes crawler requests with the SDK and reports

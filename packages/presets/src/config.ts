@@ -34,7 +34,7 @@ export const DEFAULT_UPLOAD_LIMITS_MB = { image: 20, document: 50, video: 200 } 
 /** Upper bound for the configurable upload limits; uploads are held in memory while processed. */
 export const UPLOAD_LIMIT_MAX_MB = 1024;
 /**
- * Defaults of chapter 25: switched on, one full backup a day at 03:00 in the site's time zone,
+ * Defaults of chapter 25: switched on, one full backup a day at 03:00 UTC,
  * keeping the 7 latest daily backups and, besides them, the Sunday backups of the 4 weeks before
  * (at most 11).
  */
@@ -91,15 +91,6 @@ const locale = z.string().transform((value, ctx) => {
   }
   return canonical;
 });
-
-const timezone = z.string().refine((value) => {
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}, 'must be an IANA time zone, e.g. Asia/Shanghai');
 
 export const httpUrl = z.url({ protocol: /^https?$/, message: 'must be an http(s) URL' });
 
@@ -330,8 +321,6 @@ export const instanceConfigSchema = z
     site: z.strictObject({
       type: z.enum(SITE_TYPES),
       name: z.string().trim().min(1),
-      /** Time zone used by the frontend to display dates. */
-      timezone: timezone.default('UTC'),
       publisher: z.strictObject({
         type: z.enum(PUBLISHER_TYPES),
         /** Empty means the site name. The logo or avatar is site data (docs/adr/0008). */
@@ -617,7 +606,20 @@ export function parseConfigYaml(text: string): InstanceConfig {
   } catch (error) {
     throw new ConfigError([`YAML: ${error instanceof Error ? error.message : String(error)}`]);
   }
-  return validateConfig(data);
+  return validateConfig(withoutSiteTimeZone(data));
+}
+
+/**
+ * Files written before 1.4 name the site's time zone, a setting that is gone (docs/adr/0084).
+ * They still initialise an instance: the entry is left out. The backup time in them is UTC now.
+ */
+function withoutSiteTimeZone(data: unknown): unknown {
+  if (typeof data !== 'object' || data === null) return data;
+  const { site } = data as { site?: unknown };
+  if (typeof site !== 'object' || site === null || !Object.hasOwn(site, 'timezone')) return data;
+  const kept: Record<string, unknown> = { ...site };
+  delete kept.timezone;
+  return { ...data, site: kept };
 }
 
 /** Same format as the config file; never contains secrets. */

@@ -708,7 +708,6 @@ describe.skipIf(!baseUrl)('media module', { timeout: IMAGE_TEST_TIMEOUT }, () =>
       {
         type: 'corporate',
         name: 'Example Site',
-        timezone: 'UTC',
         publisher: { type: 'organization', name: '', sameAs: [] },
         brandTerms: [],
       },
@@ -728,7 +727,6 @@ describe.skipIf(!baseUrl)('media module', { timeout: IMAGE_TEST_TIMEOUT }, () =>
       {
         type: 'corporate',
         name: 'Example Site',
-        timezone: 'UTC',
         publisher: { type: 'organization', name: '', sameAs: [] },
         brandTerms: [],
       },

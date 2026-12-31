@@ -16,15 +16,27 @@ import {
 import { encryptionKey, getDatabase } from '#lib/server/runtime.ts';
 import { totpUri } from '#lib/server/security/totp.ts';
 import { setLocaleCookie } from '#lib/server/session-cookie.ts';
+import { isTimeZone, TIME_ZONE_COOKIE } from '#lib/time.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals }) => {
+const TIME_ZONES = ['UTC', ...Intl.supportedValuesOf('timeZone').filter((z) => z !== 'UTC')];
+
+export const load: PageServerLoad = async ({ locals, cookies }) => {
   const user = requireUser(locals);
+  const reported = cookies.get(TIME_ZONE_COOKIE) ?? '';
   const pending = user.totpEnabled
     ? null
     : await pendingTotpSecret(getDatabase(), user.id, encryptionKey());
   return {
-    profile: { displayName: user.displayName, email: user.email, locale: user.locale },
+    profile: {
+      displayName: user.displayName,
+      email: user.email,
+      locale: user.locale,
+      timeZone: user.timeZone,
+    },
+    /** What "automatic" means for this browser; null until it has said so. */
+    reportedZone: isTimeZone(reported) ? reported : null,
+    timeZones: TIME_ZONES,
     totpEnabled: user.totpEnabled,
     totpSetup: pending
       ? { secret: pending, qr: renderSVG(totpUri(pending, user.email), { border: 1 }) }
@@ -37,9 +49,15 @@ export const actions: Actions = {
     const user = requireUser(event.locals);
     const form = await event.request.formData();
     const locale = parseLocale(field(form, 'locale'));
+    // Empty: automatic, the zone the browser reports.
+    const timeZone = field(form, 'timeZone');
+    if (timeZone !== '' && !isTimeZone(timeZone)) {
+      return fail(400, { error: 'invalid_time_zone', section: 'profile' });
+    }
     await setOwnProfile(getDatabase(), user.id, {
       displayName: field(form, 'displayName'),
       locale,
+      timeZone: timeZone || null,
     });
     setLocaleCookie(event.cookies, locale);
     return { saved: 'profile' };

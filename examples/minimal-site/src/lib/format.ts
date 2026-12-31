@@ -1,29 +1,20 @@
-/** A date in the site's time zone (UTC if that is unknown), e.g. `November 26, 2026`. */
-export function formatDate(iso: string, locale: string, timeZone: string): string {
-  const date = new Date(iso);
-  try {
-    return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone }).format(date);
-  } catch {
-    return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(date);
-  }
+/**
+ * A date in UTC, e.g. `November 25, 2026`. The server says UTC to everybody; the browser writes
+ * the visitor's own time over it (static/local-time.js).
+ */
+export function formatDate(iso: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
+    new Date(iso),
+  );
 }
 
-/** Date and time with the time zone's name, e.g. `2026年11月27日 GMT+8 02:40:37`. */
-export function formatDateTime(iso: string, locale: string, timeZone: string): string {
-  const date = new Date(iso);
-  try {
-    return new Intl.DateTimeFormat(locale, {
-      dateStyle: 'medium',
-      timeStyle: 'long',
-      timeZone,
-    }).format(date);
-  } catch {
-    return new Intl.DateTimeFormat(locale, {
-      dateStyle: 'medium',
-      timeStyle: 'long',
-      timeZone: 'UTC',
-    }).format(date);
-  }
+/** Date and time in UTC with the zone's name, e.g. `Nov 25, 2026, 11:30:00 PM UTC`. */
+export function formatDateTime(iso: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: 'medium',
+    timeStyle: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(iso));
 }
 
 /** A BCP 47 tag that is safe to write into the `lang` attribute, else the fallback. */

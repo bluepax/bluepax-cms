@@ -357,7 +357,7 @@ const CONTENT_OPERATIONS: readonly ManageOperation[] = [
       { name: 'assignee', description: 'An account ID, or `none` for inquiries nobody follows up' },
       {
         name: 'from',
-        description: 'First day, YYYY-MM-DD in the site time zone',
+        description: 'First day, YYYY-MM-DD in UTC',
         schema: { type: 'string', format: 'date' },
       },
       { name: 'to', description: 'Last day, included', schema: { type: 'string', format: 'date' } },
