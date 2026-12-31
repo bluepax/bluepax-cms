@@ -196,7 +196,12 @@ describe.skipIf(!baseUrl)('post working copies', { timeout: 30_000 }, () => {
       actor,
       { sharedVersion: (await getPost(db, id)).updatedAt.toISOString() },
     );
-    expect(result).toEqual({ status: 'published', workingCopy: true, slugChanged: false });
+    expect(result).toEqual({
+      status: 'published',
+      workingCopy: true,
+      slugChanged: false,
+      version: (await getPostTranslation(db, id, 'en')).updatedAt.toISOString(),
+    });
     // Live: unchanged, dates included.
     const after = await live(id);
     expect(after).toMatchObject({

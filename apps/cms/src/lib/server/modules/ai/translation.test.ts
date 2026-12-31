@@ -25,15 +25,19 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AI_TRANSLATION_LIMITS } from '#lib/ai.ts';
 import { listAudit } from '../../audit.ts';
+import type { PublishQueue } from '../../content/schedules.ts';
 import { initializeInstance } from '../../instance.ts';
 import { switchModule } from '../../module-switches.ts';
 import { migrationSetNames, registry } from '../../modules.ts';
+import { runScheduledPublication } from '../../scheduled-publishing.ts';
 import { parseEncryptionKey } from '../../security/crypto.ts';
 import { createCategory } from '../catalog/categories.ts';
 import { CatalogError } from '../catalog/errors.ts';
 import {
+  copyItem,
   createItem,
   createItemTranslation,
+  discardItemCopy,
   getItem,
   getItemTranslation,
   keepItemTranslation,
@@ -48,6 +52,7 @@ import { PageError } from '../pages/errors.ts';
 import {
   createPage,
   createTranslation,
+  discardWorkingCopy,
   getPage,
   getTranslation,
   keepPageTranslation,
@@ -61,6 +66,7 @@ import {
   createPost,
   createPostTranslation,
   deletePostTranslation,
+  discardPostCopy,
   getPost,
   getPostTranslation,
   keepPostTranslation,
@@ -585,6 +591,17 @@ describe.skipIf(!baseUrl)('ai translation', { timeout: 180_000 }, () => {
       expect(marked).toEqual([
         expect.objectContaining({ text: 'a link', marks: [expect.objectContaining(link)] }),
       ]);
+    });
+
+    // B6 (docs/adr/0081): formatting the answer gets wrong fails the run; nothing is written.
+    it('fails when the answer carries a numbered tag the source does not have', async () => {
+      const id = await post('Pump sizing', {
+        body: doc(paragraph(text('A badmark line with '), text('a link', [link]), text('.'))),
+      });
+      const { outcome, record: failed } = await translate('post', id);
+      expect(outcome).toBe('failed');
+      expect(failed).toMatchObject({ error: 'bad_format' });
+      expect((await getPost(db, id)).translations.map((t) => t.locale)).toEqual(['en']);
     });
 
     it('does not translate for who may not, or with the module off', async () => {
@@ -1214,8 +1231,11 @@ describe.skipIf(!baseUrl)('ai translation', { timeout: 180_000 }, () => {
     it('close a run whose worker stopped, and keep to their limit', async () => {
       const id = await post();
       const [job] = await ask('post', id);
-      const later = new Date(Date.now() + (AI_TRANSLATION_LIMITS.staleMinutes + 1) * 60_000);
+      // A record that only waits its turn is left alone for hours (docs/adr/0081, B2).
+      const soon = new Date(Date.now() + (AI_TRANSLATION_LIMITS.staleMinutes + 1) * 60_000);
+      const later = new Date(Date.now() + (AI_TRANSLATION_LIMITS.queuedStaleMinutes + 1) * 60_000);
       expect(await failStaleTranslations(db, new Date())).toBe(0);
+      expect(await failStaleTranslations(db, soon)).toBe(0);
       expect(await failStaleTranslations(db, later)).toBeGreaterThan(0);
       expect(await record(job!.translationId)).toMatchObject({
         status: 'failed',
@@ -1247,6 +1267,536 @@ describe.skipIf(!baseUrl)('ai translation', { timeout: 180_000 }, () => {
       expect(titles).not.toContain('old 0');
       expect(titles).not.toContain('old 1');
       expect(titles).toContain('old 2');
+    });
+  });
+
+  // The fixes of the independent review of 1.3 (docs/adr/0081). Each test fails on the code
+  // as it was reviewed.
+  describe('review fixes', () => {
+    const versionOf = async (type: AiTranslationType, id: string, locale = 'de') =>
+      (type === 'post'
+        ? await getPostTranslation(db, id, locale)
+        : type === 'page'
+          ? await getTranslation(db, id, locale)
+          : await getItemTranslation(db, id, locale)
+      ).updatedAt.toISOString();
+    const make = { post, page, catalog_item: item };
+    const read = {
+      post: (id: string, locale = 'de') => getPostTranslation(db, id, locale),
+      page: (id: string, locale = 'de') => getTranslation(db, id, locale),
+      catalog_item: (id: string, locale = 'de') => getItemTranslation(db, id, locale),
+    };
+    const review = { post: reviewPost, page: reviewPage, catalog_item: reviewItem };
+    const publish = { post: publishPost, page: publishPage, catalog_item: publishItem };
+    const KINDS = ['post', 'page', 'catalog_item'] as const;
+    /** Saves the language by hand with another title, as its editor would. */
+    async function editByHand(type: AiTranslationType, id: string, locale: string, title: string) {
+      if (type === 'post') {
+        const now = await getPostTranslation(db, id, locale);
+        await savePost(media, id, locale, { ...postInput(title), slug: now.slug }, admin);
+      } else if (type === 'page') {
+        const now = await getTranslation(db, id, locale);
+        await saveTranslation(
+          media,
+          id,
+          locale,
+          { title, slug: now.slug, seo: now.seo, blocks: now.blocks },
+          admin,
+          { offer },
+        );
+      } else {
+        const now = await getItemTranslation(db, id, locale);
+        await saveItem(media, id, locale, itemInput(title, now.slug), admin);
+      }
+    }
+    /** A context whose provider runs `during` right before it answers the first call. */
+    const interrupted = (during: () => Promise<void>) => {
+      let ran = false;
+      return context({
+        services: {
+          ...services,
+          transport: async (request) => {
+            if (!ran && request.url.endsWith('/chat/completions')) {
+              ran = true;
+              await during();
+            }
+            return services.transport(request);
+          },
+        },
+      });
+    };
+    /** A category of its own with a German version, so an item in it can go live in German. */
+    async function germanCategory() {
+      n += 1;
+      const [type] = await db
+        .select({ id: schema.catalogTypes.id })
+        .from(schema.catalogTypes)
+        .where(eq(schema.catalogTypes.key, 'products'));
+      const id = await createCategory(
+        db,
+        { typeId: type!.id, locale: 'en', name: `Valves ${n}`, slug: `valves-${n}` },
+        admin,
+      );
+      await db.insert(schema.categoriesTranslations).values({
+        entityId: id,
+        locale: 'de',
+        name: `Ventile ${n}`,
+        slug: `ventile-${n}`,
+        seo: (await db.select().from(schema.categoriesTranslations))[0]!.seo,
+      });
+      return id;
+    }
+
+    // A1
+    it('keeps an unreviewed AI language an AI draft in a copy of the catalog item', async () => {
+      const id = await item();
+      await translate('catalog_item', id);
+      const copyId = await copyItem(media, id, { categoryId }, admin);
+      expect(await getItemTranslation(db, copyId, 'de')).toMatchObject({
+        source: 'ai',
+        aiReview: null,
+      });
+      expect(await getItemTranslation(db, copyId, 'en')).toMatchObject({ source: 'manual' });
+      expect(await codeOf(publishItem(db, copyId, 'de', admin))).toBe('ai_unreviewed');
+      // Reviewed text is the reviewer's: its copy is ordinary text.
+      await reviewItem(db, id, 'de', admin);
+      const second = await copyItem(media, id, { categoryId }, admin);
+      expect(await getItemTranslation(db, second, 'de')).toMatchObject({ source: 'manual' });
+      // AI text in the working copy of a live language is copied as an AI draft as well.
+      const live = await item('Pump B2', {}, true);
+      const own = await germanCategory();
+      const liveDe = await item('Pump C3', {}, true);
+      void liveDe;
+      await db
+        .update(schema.catalogItems)
+        .set({ categoryId: own })
+        .where(eq(schema.catalogItems.id, live));
+      await createItemTranslation(
+        media,
+        live,
+        { locale: 'de', name: 'Pumpe B2', slug: `pumpe-b2-${n}` },
+        admin,
+      );
+      await publishItem(db, live, 'de', admin);
+      await translate('catalog_item', live, { overwrite: true });
+      const third = await copyItem(media, live, { categoryId: own }, admin);
+      expect(await getItemTranslation(db, third, 'de')).toMatchObject({
+        source: 'ai',
+        aiReview: null,
+        name: '[de] Pump B2',
+      });
+      expect(await codeOf(publishItem(db, third, 'de', admin))).toBe('ai_unreviewed');
+    });
+
+    it('lets a reviewed catalog item go live', async () => {
+      n += 1;
+      const own = await germanCategory();
+      const slug = `item-${n}`;
+      const id = await createItem(
+        media,
+        { locale: 'en', name: 'Valve', slug, categoryId: own },
+        admin,
+      );
+      await saveItem(media, id, 'en', itemInput('Valve', slug), admin);
+      await translate('catalog_item', id);
+      expect(await codeOf(publishItem(db, id, 'de', admin))).toBe('ai_unreviewed');
+      await reviewItem(db, id, 'de', admin);
+      await publishItem(db, id, 'de', admin);
+      expect(await getItemTranslation(db, id, 'de')).toMatchObject({
+        status: 'published',
+        source: 'ai',
+      });
+    });
+
+    // The gate of a page on every way to go live (posts: posts/ai-review.test.ts).
+    it('holds a page back from a schedule, at the time of one, and with the module off', async () => {
+      const sentJobs: { id: string; scheduleId: string }[] = [];
+      const queue: PublishQueue = {
+        async send(_name, data, options) {
+          sentJobs.push({ id: options.id, scheduleId: data.scheduleId });
+          return options.id;
+        },
+        async cancel() {},
+      };
+      const at = new Date(Date.now() + 30 * 60_000);
+      at.setUTCSeconds(0, 0);
+      const id = await page();
+      await translate('page', id);
+      const german = await getTranslation(db, id, 'de');
+      const input = {
+        title: german.title,
+        slug: german.slug,
+        seo: german.seo,
+        blocks: german.blocks,
+      };
+      expect(
+        await codeOf(
+          saveTranslation(media, id, 'de', input, admin, { offer, schedule: { at, queue } }),
+        ),
+      ).toBe('ai_unreviewed');
+      expect((await getTranslation(db, id, 'de')).schedule).toBeNull();
+
+      // Scheduled while it was text by hand; AI rewrites it before the time comes.
+      const byHand = await page('Scheduled');
+      await createTranslation(
+        media,
+        byHand,
+        { locale: 'de', title: 'Geplant', slug: `geplant-${n}` },
+        admin,
+      );
+      const before = await getTranslation(db, byHand, 'de');
+      await saveTranslation(
+        media,
+        byHand,
+        'de',
+        { title: before.title, slug: before.slug, seo: before.seo, blocks: before.blocks },
+        admin,
+        { offer, schedule: { at, queue } },
+      );
+      await translate('page', byHand, { overwrite: true });
+      const job = sentJobs.at(-1)!;
+      expect(
+        await runScheduledPublication(db, {
+          id: job.id,
+          data: { scheduleId: job.scheduleId },
+          retryCount: 0,
+        }),
+      ).toBe('failed');
+      expect(await getTranslation(db, byHand, 'de')).toMatchObject({
+        status: 'draft',
+        schedule: { status: 'failed', error: 'ai_unreviewed' },
+      });
+
+      await switchModule(db, registry, { id: 'ai', enabled: false }, admin);
+      try {
+        expect(await codeOf(publishPage(db, id, 'de', admin))).toBe('ai_unreviewed');
+        expect(
+          await codeOf(
+            saveTranslation(media, id, 'de', input, admin, { offer, status: 'publish' }),
+          ),
+        ).toBe('ai_unreviewed');
+        await reviewPage(db, id, 'de', admin);
+        await publishPage(db, id, 'de', admin);
+        expect((await getTranslation(db, id, 'de')).status).toBe('published');
+      } finally {
+        await switchModule(db, registry, { id: 'ai', enabled: true }, admin);
+      }
+    });
+
+    // B1
+    it.each(KINDS)(
+      'confirms the review of the version the reviewer saw, not of a later one: %s',
+      async (type) => {
+        const id = await make[type]();
+        await translate(type, id);
+        const seen = await versionOf(type, id);
+        // Someone has the language translated again while the reviewer reads.
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await translate(type, id, { overwrite: true });
+        expect(await versionOf(type, id)).not.toBe(seen);
+        expect(await codeOf(review[type](db, id, 'de', admin, undefined, seen))).toBe(
+          'edit_conflict',
+        );
+        expect((await read[type](id)).aiReview).toBeNull();
+        await review[type](db, id, 'de', admin, undefined, await versionOf(type, id));
+        expect((await read[type](id)).aiReview).not.toBeNull();
+      },
+    );
+
+    // B2
+    it('lets a queued run wait for its turn, and still closes one whose worker stopped', async () => {
+      await db.delete(schema.aiTranslations);
+      const id = await post();
+      const [waiting] = await ask('post', id, ['de']);
+      const [running] = await ask('post', id, ['fr']);
+      const minutes = (count: number) => new Date(Date.now() + count * 60_000);
+      await db
+        .update(schema.aiTranslations)
+        .set({ status: 'running', startedAt: new Date(), progressAt: new Date() })
+        .where(eq(schema.aiTranslations.id, running!.translationId));
+      // One job at a time: after the minutes a running job may be silent, a queued one is
+      // still only queued.
+      expect(await failStaleTranslations(db, minutes(AI_TRANSLATION_LIMITS.staleMinutes + 1))).toBe(
+        1,
+      );
+      expect(await record(running!.translationId)).toMatchObject({ error: 'interrupted' });
+      expect(await record(waiting!.translationId)).toMatchObject({ status: 'queued' });
+      expect(
+        await failStaleTranslations(db, minutes(AI_TRANSLATION_LIMITS.queuedStaleMinutes - 1)),
+      ).toBe(0);
+      expect(
+        await failStaleTranslations(db, minutes(AI_TRANSLATION_LIMITS.queuedStaleMinutes + 1)),
+      ).toBe(1);
+      expect(await record(waiting!.translationId)).toMatchObject({
+        status: 'failed',
+        error: 'interrupted',
+      });
+    });
+
+    // B3
+    it.each(KINDS)(
+      'marks the translation as possibly out of date when its source changed while it ran: %s',
+      async (type) => {
+        const id = await make[type]('Source', {}, true);
+        const [job] = await ask(type, id);
+        const outcome = await runTranslationJob(
+          interrupted(async () => {
+            await editByHand(type, id, 'en', 'Source, second edition');
+            await publish[type](db, id, 'en', admin);
+          }),
+          job!,
+        );
+        expect(outcome).toBe('done');
+        const german = await read[type](id);
+        // Translated from the first edition; the second is what is live.
+        expect(JSON.stringify(german)).toContain('[de] Source');
+        expect(JSON.stringify(german)).not.toContain('second edition');
+        expect(german.stale).toMatchObject({ from: 'en' });
+      },
+    );
+
+    // B4
+    it.each(KINDS)(
+      'leaves a target alone that someone edited after the translation was asked for: %s',
+      async (type) => {
+        const id = await make[type]();
+        await translate(type, id);
+        // Edited while the run waits in the queue: no call is made at all.
+        const [queued] = await ask(type, id, ['de'], { overwrite: true });
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await editByHand(type, id, 'de', 'Von Hand');
+        fake.state.requests.length = 0;
+        expect(await runTranslationJob(context(), queued!)).toBe('failed');
+        expect(await record(queued!.translationId)).toMatchObject({ error: 'target_changed' });
+        expect(completions()).toHaveLength(0);
+        expect(JSON.stringify(await read[type](id))).toContain('Von Hand');
+
+        // Edited while the model writes: the answer is thrown away.
+        const [again] = await ask(type, id, ['de'], { overwrite: true });
+        const outcome = await runTranslationJob(
+          interrupted(() => editByHand(type, id, 'de', 'Noch einmal von Hand')),
+          again!,
+        );
+        expect(outcome).toBe('failed');
+        expect(await record(again!.translationId)).toMatchObject({ error: 'target_changed' });
+        expect(JSON.stringify(await read[type](id))).toContain('Noch einmal von Hand');
+        // Asked again, with the target as it is now, it goes through.
+        expect((await translate(type, id, { overwrite: true })).outcome).toBe('done');
+      },
+    );
+
+    // B5
+    it.each(KINDS)(
+      'puts a live language back as it was when the AI text in its working copy is discarded: %s',
+      async (type) => {
+        const category = type === 'catalog_item' ? await germanCategory() : categoryId;
+        n += 1;
+        const id =
+          type === 'catalog_item'
+            ? await (async () => {
+                const slug = `item-${n}`;
+                const made = await createItem(
+                  media,
+                  { locale: 'en', name: 'Pump A1', slug, categoryId: category },
+                  admin,
+                );
+                await saveItem(media, made, 'en', itemInput('Pump A1', slug), admin);
+                return made;
+              })()
+            : await make[type]();
+        // A German version by AI, reviewed and live.
+        await translate(type, id);
+        await review[type](db, id, 'de', admin);
+        await publish[type](db, id, 'de', admin);
+        const live = await read[type](id);
+        expect(live).toMatchObject({ status: 'published', source: 'ai' });
+        const first = live.aiReview;
+        expect(first).not.toBeNull();
+
+        // Translated again after its source changed: into the working copy; the language
+        // waits for its review.
+        await editByHand(type, id, 'en', 'Another title');
+        const second = await translate(type, id, { overwrite: true });
+        expect(second.outcome).toBe('done');
+        expect(await read[type](id)).toMatchObject({ source: 'ai', aiReview: null });
+        expect(await aiCheckOf(db, type, id, 'de')).not.toBeNull();
+
+        const discard = {
+          post: discardPostCopy,
+          page: discardWorkingCopy,
+          catalog_item: discardItemCopy,
+        };
+        await discard[type](db, id, 'de', admin);
+        const back = await read[type](id);
+        expect(back).toMatchObject({ status: 'published', source: 'ai', workingCopy: null });
+        expect(back.aiReview).toEqual(first);
+        // Nothing of the discarded run is left on the language: no check against its source.
+        const [row] = await db
+          .select({ id: schema.aiTranslations.id })
+          .from(schema.aiTranslations)
+          .where(eq(schema.aiTranslations.id, second.job.translationId));
+        expect(row).toBeDefined();
+        // The live text can be worked on and published like before.
+        await editByHand(type, id, 'de', 'Von Hand');
+        await publish[type](db, id, 'de', admin);
+        expect(await read[type](id)).toMatchObject({ status: 'published', workingCopy: null });
+      },
+    );
+
+    it('puts text by hand back as text by hand, and forgets the old state once the AI text is live', async () => {
+      const id = await post('By hand', {}, true);
+      await createPostTranslation(
+        media,
+        id,
+        { locale: 'de', title: 'Von Hand', slug: `von-hand-${n}` },
+        admin,
+      );
+      await publishPost(db, id, 'de', admin);
+      await translate('post', id, { overwrite: true });
+      expect(await codeOf(publishPost(db, id, 'de', admin))).toBe('ai_unreviewed');
+      await discardPostCopy(db, id, 'de', admin);
+      expect(await getPostTranslation(db, id, 'de')).toMatchObject({
+        source: 'manual',
+        aiReview: null,
+        stale: null,
+        title: 'Von Hand',
+      });
+      // Not an AI draft: there is nothing to publish, and nothing to review.
+      expect(await codeOf(publishPost(db, id, 'de', admin))).toBe('no_changes');
+      expect(await codeOf(reviewPost(db, id, 'de', admin))).toBe('ai_not_draft');
+
+      // Published, the AI text is the language's: a later working copy by hand that is
+      // discarded changes nothing about that.
+      await translate('post', id, { overwrite: true });
+      await reviewPost(db, id, 'de', admin);
+      await publishPost(db, id, 'de', admin);
+      await editByHand('post', id, 'de', 'Zwischenstand');
+      await discardPostCopy(db, id, 'de', admin);
+      expect(await getPostTranslation(db, id, 'de')).toMatchObject({
+        source: 'ai',
+        title: '[de] By hand',
+      });
+      expect((await getPostTranslation(db, id, 'de')).aiReview).not.toBeNull();
+    });
+
+    // B14
+    it('writes a page translation while the same language is being saved, without a deadlock', async () => {
+      const id = await page();
+      await translate('page', id);
+      const [job] = await ask('page', id, ['de'], { overwrite: true });
+      // A save of the German version as `saveTranslation` takes its locks: the language row
+      // first, the page row last.
+      const saver = await pool.connect();
+      let outcome: string | undefined;
+      try {
+        await saver.query('begin');
+        await saver.query(
+          `select id from pages_translations where entity_id = $1 and locale = 'de' for update`,
+          [id],
+        );
+        const run = runTranslationJob(context(), job!).then((result) => (outcome = result));
+        // The run has its answer and waits for the language.
+        await expect
+          .poll(
+            async () =>
+              (
+                await pool.query(
+                  `select count(*)::int as n from pg_stat_activity
+                   where wait_event_type = 'Lock' and datname = current_database()`,
+                )
+              ).rows[0].n,
+            { timeout: 20_000 },
+          )
+          .toBeGreaterThan(0);
+        await saver.query(
+          `update pages_translations set updated_at = now() + interval '1 second'
+           where entity_id = $1 and locale = 'de'`,
+          [id],
+        );
+        await saver.query('update pages set updated_at = now() where id = $1', [id]);
+        await saver.query('commit');
+        await run;
+      } finally {
+        await saver.query('rollback').catch(() => {});
+        saver.release();
+      }
+      // The save came first, so the run finds another target than it was asked to replace —
+      // which it says, instead of dying in a deadlock.
+      expect(outcome).toBe('failed');
+      expect(await record(job!.translationId)).toMatchObject({ error: 'target_changed' });
+    });
+
+    // B15
+    it.each(KINDS)(
+      'hints at nothing once the record that wrote the language is deleted: %s',
+      async (type) => {
+        const id = await make[type]();
+        await translate(type, id);
+        const second = await translate(type, id, { overwrite: true });
+        expect(await aiCheckOf(db, type, id, 'de')).not.toBeNull();
+        await deleteTranslationRecord(db, second.job.translationId, admin);
+        // The first record is still there; it did not write what the language says now.
+        expect(await aiCheckOf(db, type, id, 'de')).toBeNull();
+        expect(await altSuggestionsFor(db, type, id, 'de')).toEqual([]);
+      },
+    );
+
+    // C11
+    it('records a failure when something unexpected breaks after the run was taken', async () => {
+      const id = await post();
+      const [job] = await ask('post', id);
+      const broken = new Proxy(registry, {
+        get(target, key, receiver) {
+          if (key === 'all') {
+            return () => {
+              throw new Error('the database went away');
+            };
+          }
+          return Reflect.get(target, key, receiver);
+        },
+      });
+      expect(await runTranslationJob(context({ registry: broken }), job!)).toBe('failed');
+      expect(await record(job!.translationId)).toMatchObject({
+        status: 'failed',
+        error: 'internal',
+        jobId: null,
+      });
+      // Free again at once: nobody waits twenty minutes to ask again.
+      expect((await translate('post', id)).outcome).toBe('done');
+    });
+
+    // D4
+    it('makes room by dropping the records nobody needs before those of unreviewed drafts', async () => {
+      await db.delete(schema.aiTranslations);
+      const id = await post();
+      await translate('post', id);
+      const [needed] = await db.select().from(schema.aiTranslations);
+      const old = new Date(Date.now() - 86_400_000);
+      await db
+        .update(schema.aiTranslations)
+        .set({ updatedAt: new Date(old.getTime() - 60_000) })
+        .where(eq(schema.aiTranslations.id, needed!.id));
+      const other = await post();
+      await db.insert(schema.aiTranslations).values(
+        Array.from({ length: AI_TRANSLATION_LIMITS.records - 1 }, (_, i) => ({
+          entityType: 'post' as const,
+          entityId: other,
+          sourceLocale: 'en',
+          targetLocale: 'fr',
+          status: i % 2 === 0 ? ('failed' as const) : ('done' as const),
+          title: `old ${i}`,
+          updatedAt: new Date(old.getTime() + i * 1000),
+        })),
+      );
+      // The oldest record of all is the one an unreviewed draft is checked against: it stays.
+      await ask('post', other, ['de']);
+      const left = await db
+        .select({ id: schema.aiTranslations.id, title: schema.aiTranslations.title })
+        .from(schema.aiTranslations);
+      expect(left).toHaveLength(AI_TRANSLATION_LIMITS.records);
+      expect(left.map((row) => row.id)).toContain(needed!.id);
+      expect(left.map((row) => row.title)).not.toContain('old 0');
+      expect(await aiCheckOf(db, 'post', id, 'de')).not.toBeNull();
     });
   });
 });

@@ -843,6 +843,96 @@ describe.skipIf(!baseUrl)('ai writing', { timeout: 120_000 }, () => {
       expect(body.match(/"type":"link"/g)).toHaveLength(1);
     });
 
+    // The allow-list of links (review of 1.3): a link of the body stays only when its address
+    // is one the brief listed, compared as written — nothing that merely looks like it, starts
+    // like it or would resolve to it. The stand-in links to every `linkprobe` line of the
+    // outline; the site is https://www.example.com and the one link allowed is /en/blog/pumps.
+    describe('the links a draft keeps', () => {
+      const kept = [
+        '/en/blog/pumps',
+        '/en/blog/pumps/',
+        '/en/blog/pumps?utm_source=ai#top',
+        'https://www.example.com/en/blog/pumps',
+        'https://www.example.com/en/blog/pumps/#top',
+      ];
+      const dropped = [
+        // Another host that begins or is signed like the site's.
+        'https://www.example.com.evil.com/en/blog/pumps',
+        'https://www.example.comevil.com/en/blog/pumps',
+        'https://www.example.com:8443/en/blog/pumps',
+        'https://user@evil.com/en/blog/pumps',
+        'https://www.example.com@evil.com/en/blog/pumps',
+        'https://evil.com/en/blog/pumps',
+        '//evil.com/en/blog/pumps',
+        '//www.example.com/en/blog/pumps',
+        // Paths a browser would resolve to somewhere else, or to the allowed one.
+        '/en/blog/../blog/pumps/../../admin',
+        '/en/blog/pumps/..',
+        '/en/blog/pumps/../pumps',
+        '/en/blog/./pumps',
+        'https://www.example.com/en/blog/pumps/../../admin',
+        // Percent-encoded spellings.
+        '/en/blog/%70umps',
+        '/en/blog/pumps%2F..',
+        '/en/blog/pumps%2f..%2f..%2fadmin',
+        '/en%2Fblog%2Fpumps',
+        // Another language, another page, another scheme.
+        '/de/blog/pumps',
+        '/en/blog/pumps-2',
+        '/en/blog',
+        'en/blog/pumps',
+        'javascript:alert',
+        'javascript://www.example.com/en/blog/pumps',
+        'data:text/html,/en/blog/pumps',
+      ];
+      const probes = [...kept, ...dropped];
+      /** The link of each probe as the stored body has it: its address, or null without one. */
+      const links = new Map<string, string | null>();
+
+      beforeAll(async () => {
+        const id = await ready({
+          topic: 'Links that look allowed',
+          outline: ['What it is', ...probes.map((href) => `linkprobe ${href}`)].join('\n'),
+          linkLines: 'Pumps | /en/blog/pumps',
+        });
+        expect(await runDraftJob(context(), await queued(id))).toBe('done');
+        // The model was shown every probe, and the one link it may use.
+        const prompt = lastPrompt();
+        for (const href of probes) expect(prompt).toContain(`linkprobe ${href}`);
+        expect(prompt).toContain('- Pumps: /en/blog/pumps');
+        const stored = await postRow((await getBrief(db, id)).postId!);
+        const label = (n: number) => `probe-${String.fromCharCode(97 + n)}`;
+        const walk = (node: unknown): void => {
+          if (Array.isArray(node)) return node.forEach(walk);
+          if (!node || typeof node !== 'object') return;
+          const { text, marks, content } = node as {
+            text?: string;
+            marks?: { type: string; attrs?: { href?: string } }[];
+            content?: unknown;
+          };
+          const n = probes.findIndex((_, index) => text === label(index));
+          if (n >= 0) {
+            links.set(probes[n]!, marks?.find((mark) => mark.type === 'link')?.attrs?.href ?? null);
+          }
+          walk(content);
+        };
+        walk(stored.body);
+      });
+
+      it('finds the words of every probe in the body', () => {
+        expect([...links.keys()].sort()).toEqual([...probes].sort());
+      });
+
+      it.each(kept)('keeps the allowed link, as the brief wrote it: %s', (href) => {
+        expect(links.get(href)).toBe('/en/blog/pumps');
+      });
+
+      it.each(dropped)('keeps the words and not the link: %s', (href) => {
+        expect(links.has(href)).toBe(true);
+        expect(links.get(href)).toBeNull();
+      });
+    });
+
     it('throws an answer away that arrives after the generation was cancelled', async () => {
       const posts = await postCount();
       const id = await ready();
@@ -949,6 +1039,8 @@ describe.skipIf(!baseUrl)('ai writing', { timeout: 120_000 }, () => {
       await queued(waiting);
       const now = Date.now();
       expect(await failStaleDrafts(db, new Date(now + 19 * 60_000))).toBe(0);
+      // One that only waits its turn is left alone for hours (docs/adr/0081, B2).
+      expect(await failStaleDrafts(db, new Date(now + 21 * 60_000))).toBe(0);
       // Taken by a worker that then went away.
       await db
         .update(schema.aiBriefs)
@@ -960,12 +1052,37 @@ describe.skipIf(!baseUrl)('ai writing', { timeout: 120_000 }, () => {
         error: 'interrupted',
       });
       expect((await listBriefs(db, later)).find((entry) => entry.id === waiting)).toMatchObject({
-        status: 'failed',
-        error: 'interrupted',
+        status: 'queued',
       });
+      const muchLater = new Date(now + (AI_BRIEF_LIMITS.queuedStaleMinutes + 1) * 60_000);
+      expect((await listBriefs(db, muchLater)).find((entry) => entry.id === waiting)).toMatchObject(
+        {
+          status: 'failed',
+          error: 'interrupted',
+        },
+      );
       // The job, should it still arrive, writes nothing; a person asks again.
       expect(await runDraftJob(context(), job)).toBe('stale');
       expect(completions()).toHaveLength(0);
+      expect(await runDraftJob(context(), await queued(id))).toBe('done');
+    });
+
+    // C11 (docs/adr/0081)
+    it('records a failure nobody foresaw instead of leaving the generation running', async () => {
+      const id = await ready();
+      const job = await queued(id);
+      const broken = new Proxy(context().registry, {
+        get(target, key, receiver) {
+          if (key === 'all') {
+            return () => {
+              throw new Error('boom');
+            };
+          }
+          return Reflect.get(target, key, receiver);
+        },
+      });
+      expect(await runDraftJob(context({ registry: broken }), job)).toBe('failed');
+      expect(await getBrief(db, id)).toMatchObject({ status: 'failed', error: 'internal' });
       expect(await runDraftJob(context(), await queued(id))).toBe('done');
     });
 

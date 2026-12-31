@@ -36,11 +36,16 @@ import {
   aiStateOf,
   clearStaleMark,
   confirmReview,
+  forgetAiBefore,
   markAiText,
   noteSourcePublished,
+  restoreAiText,
   reviewerName,
   staleOf,
+  targetStillExpected,
+  textFingerprint,
   type AiState,
+  type AiTargetExpectation,
   type StaleMark,
 } from '../../content/ai-text.ts';
 import {
@@ -791,6 +796,9 @@ export interface PickedItem {
 export interface ItemLanguageVersions {
   locale: string;
   status: ContentStatus;
+  source: TextSource;
+  /** When the AI text was confirmed as reviewed; null before that and for manual text. */
+  aiReviewedAt: Date | null;
   publishedAt: Date | null;
   modifiedAt: Date | null;
   unpublishedAt: Date | null;
@@ -837,6 +845,8 @@ export async function itemVersions(
     translations.push({
       locale: row.locale,
       status: row.status,
+      source: row.source,
+      aiReviewedAt: row.aiReviewedAt,
       publishedAt: row.publishedAt,
       modifiedAt: row.modifiedAt,
       unpublishedAt: row.unpublishedAt,
@@ -1611,7 +1621,11 @@ async function storeItem(
   const contentFields = changedFields({ ...before }, { ...content });
   if (intoCopy) {
     if (!sameJson(content, own)) await writeCopy(tx, TYPE, itemId, locale, content, actor);
-    else if (copy) await removeCopies(tx, TYPE, itemId, [locale]);
+    else if (copy) {
+      await removeCopies(tx, TYPE, itemId, [locale]);
+      // Back to what the language itself says: AI text of the working copy went with it.
+      await restoreAiText(tx, TYPE, itemId, locale);
+    }
     await writeUsages(tx, target(itemId, locale), unionUses(contentMediaUses(own), uses));
   } else {
     await writeContent(tx, row.id, content, actor);
@@ -1805,6 +1819,7 @@ async function publishLocked(
   await writeContent(tx, row.id, content, actor, 'publish');
   await writeUsages(tx, target(itemId, locale), contentMediaUses(content));
   if (copy) await removeCopies(tx, TYPE, itemId, [locale]);
+  await forgetAiBefore(tx, TYPE, itemId, locale);
   // AI translations made from this language out of other text may be out of date now.
   await noteSourcePublished(tx, TYPE, itemId, locale, content);
   if (sharedChanged && others.length > 0) {
@@ -2104,11 +2119,19 @@ export async function reviewItem(
   actor: Actor,
   /** Figures and standard numbers still marked for checking at that moment. */
   openClaims?: number,
+  /**
+   * The version of the language the reviewer looked at. AI text written since is another
+   * text: confirming it is refused with `edit_conflict` (docs/adr/0081, B1).
+   */
+  version?: string,
 ): Promise<{ reviewedAt: Date }> {
   return db.transaction(async (tx) => {
     await lockItem(tx, itemId);
-    const { row } = await lockLanguage(tx, itemId, locale);
+    const { row, copy } = await lockLanguage(tx, itemId, locale);
     if (aiStateOf(row) !== 'draft') throw new CatalogError('ai_not_draft');
+    if (version && versionOf(copy, row.updatedAt) !== version) {
+      throw new CatalogError('edit_conflict');
+    }
     const reviewedAt = await confirmReview(tx, TYPE, row.id, actor.id);
     await audit(tx, {
       action: 'catalog.item_ai_review',
@@ -2158,7 +2181,7 @@ export async function itemSource(
   db: Executor,
   itemId: string,
   locale: string,
-): Promise<{ title: string; content: ItemContent; mediaIds: string[] } | null> {
+): Promise<{ title: string; content: ItemContent; mediaIds: string[]; version: string } | null> {
   const row = await findTranslation(db, itemId, locale);
   if (!row) return null;
   const item = await findItem(db, itemId);
@@ -2170,6 +2193,7 @@ export async function itemSource(
   return {
     title: content.name,
     content,
+    version: versionOf(copy, row.updatedAt),
     mediaIds: [
       ...new Set([
         ...shared.gallery,
@@ -2185,7 +2209,9 @@ export async function itemSource(
  * docs/adr/0078), in the caller's transaction: a language that does not exist yet is created
  * as a draft; one that exists gets its texts replaced — in its working copy when it is live,
  * so the live content stays. The shared fields are not touched. The language is an AI draft
- * afterwards.
+ * afterwards. The item row is locked first, as by a save: nothing of the item is saved or
+ * published meanwhile, so the source language read here is the one the translation is
+ * compared with (docs/adr/0081, B3).
  */
 export async function writeAiItemTranslation(
   tx: Executor,
@@ -2196,6 +2222,10 @@ export async function writeAiItemTranslation(
     locale: string;
     /** Its slug is what a new language version gets; one that exists keeps its own. */
     content: ItemContent;
+    /** The translation record that writes (docs/adr/0081, B15). */
+    translationId?: string;
+    /** What the run was asked to write into; anything else is refused with `edit_conflict` (B4). */
+    expect?: AiTargetExpectation;
   },
   actor: Actor,
   details: Record<string, unknown> = {},
@@ -2203,8 +2233,18 @@ export async function writeAiItemTranslation(
   const { locale, from } = input;
   await requireLanguage(tx, locale);
   const item = await lockItem(tx, itemId);
+  const source = await itemSource(tx, itemId, from);
+  const changed = source !== null && textFingerprint(TYPE, source.content) !== input.hash;
   const row = await findTranslation(tx, itemId, locale, true);
+  const copy = row ? await findCopy(tx, TYPE, itemId, locale, true) : undefined;
+  if (
+    input.expect &&
+    !targetStillExpected(input.expect, row ? versionOf(copy, row.updatedAt) : null)
+  ) {
+    throw new CatalogError('edit_conflict');
+  }
   const origin = { source: 'ai', translatedFrom: from, ...details };
+  let workingCopy = false;
   if (!row) {
     const { content } = parseItemInput({
       ...input.content,
@@ -2236,14 +2276,13 @@ export async function writeAiItemTranslation(
       ip: actor.ip,
     });
   } else {
-    const copy = await findCopy(tx, TYPE, itemId, locale, true);
     const before = copy ? readContent(copy.content) : rowContent(row);
     const parsed = parseItemInput({
       ...input.content,
       slug: before.slug,
       seo: { ...input.content.seo, canonical: before.seo.canonical },
     });
-    await storeItem(
+    const stored = await storeItem(
       tx,
       itemId,
       locale,
@@ -2254,8 +2293,18 @@ export async function writeAiItemTranslation(
       {},
       { action: 'catalog.item_update', details: origin },
     );
+    workingCopy = stored.workingCopy;
+    // The translation says exactly what the live language says: no working copy is left, and
+    // the language stays what it was.
+    if (workingCopy && !(await findCopy(tx, TYPE, itemId, locale))) return { created: false };
   }
-  await markAiText(tx, TYPE, itemId, locale, { from, hash: input.hash });
+  await markAiText(tx, TYPE, itemId, locale, {
+    from,
+    hash: input.hash,
+    changed,
+    workingCopy,
+    ...(input.translationId && { translationId: input.translationId }),
+  });
   return { created: !row };
 }
 
@@ -2282,6 +2331,7 @@ export async function discardItemCopy(
     if (!copy && !sharedCopy) throw new CatalogError('no_changes');
     if (copy) {
       await removeCopies(tx, TYPE, itemId, [locale]);
+      await restoreAiText(tx, TYPE, itemId, locale);
       await writeUsages(tx, target(itemId, locale), contentMediaUses(rowContent(row)));
     }
     if (sharedCopy) {
@@ -2442,9 +2492,16 @@ export async function copyItem(
 ): Promise<string> {
   if (!isUuid(input.categoryId)) throw new CatalogError('invalid', { fields: ['categoryId'] });
   const source = await getItem(ctx.db, itemId);
-  const contents: { locale: string; content: ItemContent }[] = [];
+  const contents: { locale: string; content: ItemContent; unreviewed: boolean }[] = [];
   for (const { locale } of source.translations) {
-    contents.push({ locale, content: contentOf(await getItemTranslation(ctx.db, itemId, locale)) });
+    const shown = await getItemTranslation(ctx.db, itemId, locale);
+    contents.push({
+      locale,
+      content: contentOf(shown),
+      // A copy of an AI draft nobody reviewed is one itself: copying is no way around the
+      // review (chapter 14, "审核"; docs/adr/0081, A1).
+      unreviewed: shown.source === 'ai' && shown.aiReview === null,
+    });
   }
   const wanted: ItemShared = {
     ...sharedFieldsOf(source),
@@ -2477,7 +2534,7 @@ export async function copyItem(
       const id = item!.id;
       await writeShared(tx, id, resolved);
       const slugs: Record<string, string> = {};
-      for (const { locale, content } of contents) {
+      for (const { locale, content, unreviewed } of contents) {
         const slug = await freeSlug(tx, locale, content.slug);
         slugs[locale] = slug;
         await tx.insert(schema.catalogItemsTranslations).values({
@@ -2491,6 +2548,7 @@ export async function copyItem(
           // The canonical URL is an address: the source's would declare the copy a duplicate
           // of the item it was made from. The copy starts without one.
           seo: { ...content.seo, canonical: '' },
+          ...(unreviewed && { source: 'ai' as const }),
           createdBy: actor.id,
           updatedBy: actor.id,
         });

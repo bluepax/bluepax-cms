@@ -99,11 +99,16 @@ import {
   aiStateOf,
   clearStaleMark,
   confirmReview,
+  forgetAiBefore,
   markAiText,
   noteSourcePublished,
+  restoreAiText,
   reviewerName,
   staleOf,
+  targetStillExpected,
+  textFingerprint,
   type AiState,
+  type AiTargetExpectation,
   type StaleMark,
 } from '../../content/ai-text.ts';
 import { PageError } from './errors.ts';
@@ -616,6 +621,9 @@ export async function getTranslation(
 export interface PageLanguageVersions {
   locale: string;
   status: ContentStatus;
+  source: TextSource;
+  /** When the AI text was confirmed as reviewed; null before that and for manual text. */
+  aiReviewedAt: Date | null;
   publishedAt: Date | null;
   unpublishedAt: Date | null;
   updatedAt: Date;
@@ -653,6 +661,8 @@ export async function pageVersions(
     translations.push({
       locale: row.locale,
       status: row.status,
+      source: row.source,
+      aiReviewedAt: row.aiReviewedAt,
       publishedAt: row.publishedAt,
       unpublishedAt: row.unpublishedAt,
       updatedAt: row.updatedAt,
@@ -1123,6 +1133,8 @@ async function storeContent(
       await writeCopy(tx, 'page', pageId, locale, content, actor);
     } else if (copy) {
       await removeCopies(tx, 'page', pageId, [locale]);
+      // Back to what the language itself says: AI text of the working copy went with it.
+      await restoreAiText(tx, 'page', pageId, locale);
     }
     await writeUsages(tx, pageId, locale, unionUses(await usesOf(tx, own), uses));
   } else {
@@ -1225,6 +1237,7 @@ async function publishLocked(
   await writeContent(tx, row.id, content, actor, 'publish');
   await writeUsages(tx, pageId, locale, await usesOf(tx, content));
   if (copy) await removeCopies(tx, 'page', pageId, [locale]);
+  await forgetAiBefore(tx, 'page', pageId, locale);
   // AI translations made from this language out of other text may be out of date now.
   await noteSourcePublished(tx, 'page', pageId, locale, content);
   const revisionId = await addRevision(
@@ -1529,10 +1542,17 @@ export async function reviewPage(
   actor: Actor,
   /** Figures and standard numbers still marked for checking at that moment. */
   openClaims?: number,
+  /**
+   * The version of the language the reviewer looked at. AI text written since is another
+   * text: confirming it is refused with `edit_conflict` (docs/adr/0081, B1).
+   */
+  version?: string,
 ): Promise<{ reviewedAt: Date }> {
   return db.transaction(async (tx) => {
-    const { row } = await lockLanguage(tx, pageId, locale);
+    const state = await lockLanguage(tx, pageId, locale);
+    const { row } = state;
     if (aiStateOf(row) !== 'draft') throw new PageError('ai_not_draft');
+    checkVersion(state, version);
     const reviewedAt = await confirmReview(tx, 'page', row.id, actor.id);
     await audit(tx, {
       action: 'pages.ai_review',
@@ -1578,7 +1598,7 @@ export async function pageSource(
   db: Executor,
   pageId: string,
   locale: string,
-): Promise<{ title: string; content: PageContent; mediaIds: string[] } | null> {
+): Promise<{ title: string; content: PageContent; mediaIds: string[]; version: string } | null> {
   const row = await findTranslation(db, pageId, locale);
   if (!row) return null;
   const copy = await findCopy(db, 'page', pageId, locale);
@@ -1586,6 +1606,7 @@ export async function pageSource(
   return {
     title: content.title,
     content,
+    version: (copy?.updatedAt ?? row.updatedAt).toISOString(),
     mediaIds: [...new Set(contentMediaUses(content).map((use) => use.ref.mediaId))],
   };
 }
@@ -1612,6 +1633,13 @@ async function freeSlug(tx: Executor, locale: string, slug: string): Promise<str
  * is live, so the live content stays. The blocks are those of the source language with new
  * IDs: their structure was saved by an editor, only their words are new, and each is checked
  * against its schema again. The language is an AI draft afterwards.
+ *
+ * Locks are taken in the order of a save — the catalog type keys, the language row, its
+ * working copy; the page row is written last (`touchPage`) — so a save of the same language
+ * at the same moment waits instead of deadlocking (docs/adr/0081, B14). Before the target, the
+ * source language's row is locked for sharing: it cannot be published while its text is
+ * compared with what was translated (B3). A target that is not what the run was asked to
+ * write — there or not, and the version agreed to — is refused with `edit_conflict` (B4).
  */
 export async function writeAiPageTranslation(
   tx: Executor,
@@ -1622,25 +1650,49 @@ export async function writeAiPageTranslation(
     locale: string;
     /** Its slug is what a new language version gets; one that exists keeps its own. */
     content: PageContent;
+    translationId?: string;
+    expect?: AiTargetExpectation;
   },
   actor: Actor,
   details: Record<string, unknown> = {},
 ): Promise<{ created: boolean }> {
   const { locale, from } = input;
   await requireLanguage(tx, locale);
-  const [page] = await tx
-    .select({ id: schema.pages.id })
-    .from(schema.pages)
-    .where(eq(schema.pages.id, pageId))
-    .for('update');
-  if (!page) throw new PageError('not_found');
   const title = parseTitle(input.content.title);
   const blocks = rebuiltBlocks(input.content.blocks, randomUUID);
   if (!blocks) throw new PageError('invalid', { fields: ['blocks'] });
   const origin = { source: 'ai', translatedFrom: from, ...details };
   await lockTypeKeys(tx, 'use');
+  await tx
+    .select({ id: schema.pagesTranslations.id })
+    .from(schema.pagesTranslations)
+    .where(
+      and(eq(schema.pagesTranslations.entityId, pageId), eq(schema.pagesTranslations.locale, from)),
+    )
+    .for('share');
+  const source = await pageSource(tx, pageId, from);
+  const changed = source !== null && textFingerprint('page', source.content) !== input.hash;
   const row = await findTranslation(tx, pageId, locale, true);
+  const copy = row ? await findCopy(tx, 'page', pageId, locale, true) : undefined;
+  if (
+    input.expect &&
+    !targetStillExpected(
+      input.expect,
+      row ? (copy?.updatedAt ?? row.updatedAt).toISOString() : null,
+    )
+  ) {
+    throw new PageError('edit_conflict');
+  }
+  let workingCopy = false;
   if (!row) {
+    // No language row to hold: the page row keeps two creations apart, as in `createTranslation`.
+    const [page] = await tx
+      .select({ id: schema.pages.id })
+      .from(schema.pages)
+      .where(eq(schema.pages.id, pageId))
+      .for('update');
+    if (!page) throw new PageError('not_found');
+    if (await findTranslation(tx, pageId, locale)) throw new PageError('edit_conflict');
     const seo = parseSeo({ ...input.content.seo, canonical: '' });
     if (!isSlug(input.content.slug)) throw new PageError('invalid', { fields: ['slug'] });
     const slug = await freeSlug(tx, locale, input.content.slug);
@@ -1672,7 +1724,6 @@ export async function writeAiPageTranslation(
       ip: actor.ip,
     });
   } else {
-    const copy = await findCopy(tx, 'page', pageId, locale, true);
     const before = copy ? readContent(copy.content) : await rowContent(tx, row);
     const content: PageContent = {
       title,
@@ -1680,7 +1731,7 @@ export async function writeAiPageTranslation(
       seo: parseSeo({ ...input.content.seo, canonical: before.seo.canonical }),
       blocks,
     };
-    await storeContent(
+    const stored = await storeContent(
       tx,
       pageId,
       locale,
@@ -1693,8 +1744,18 @@ export async function writeAiPageTranslation(
         details: origin,
       },
     );
+    workingCopy = stored.workingCopy;
+    // The translation says exactly what the live language says: no working copy is left, and
+    // the language stays what it was.
+    if (workingCopy && !(await findCopy(tx, 'page', pageId, locale))) return { created: false };
   }
-  await markAiText(tx, 'page', pageId, locale, { from, hash: input.hash });
+  await markAiText(tx, 'page', pageId, locale, {
+    from,
+    hash: input.hash,
+    changed,
+    workingCopy,
+    ...(input.translationId && { translationId: input.translationId }),
+  });
   return { created: !row };
 }
 
@@ -1711,6 +1772,7 @@ export async function discardWorkingCopy(
     checkVersion(state, options.version);
     if (!state.copy) throw new PageError('no_changes');
     await removeCopies(tx, 'page', pageId, [locale]);
+    await restoreAiText(tx, 'page', pageId, locale);
     await writeUsages(tx, pageId, locale, await usesOf(tx, await rowContent(tx, state.row)));
     await touchPage(tx, pageId);
     await audit(tx, {

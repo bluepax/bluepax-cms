@@ -244,6 +244,12 @@ export const aiTranslations = pgTable(
     callsDone: integer('calls_done').notNull().default(0),
     /** Whether the run created the language version (else it replaced the text of one). */
     created: boolean('created').notNull().default(false),
+    /**
+     * The version of the target language the person agreed to replace (what a save of it
+     * would be checked against); null for a new language. A run writes only while the target
+     * still is that version (docs/adr/0081, B4).
+     */
+    targetVersion: text('target_version'),
     /** The source text as it was translated, one field per line; null before the run is done. */
     grounding: text('grounding'),
     /** Figures and standard numbers of the translation someone checked by hand, by their keys. */

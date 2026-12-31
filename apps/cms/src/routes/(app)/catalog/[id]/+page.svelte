@@ -139,6 +139,7 @@
     {dir}
     source={data.translation.source}
     aiReview={data.translation.aiReview}
+    version={data.translation.updatedAt}
     content={data.translation}
     check={data.ai.check}
     canPublish={data.can.publish}

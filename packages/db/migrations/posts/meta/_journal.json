@@ -29,6 +29,13 @@
       "when": 1798642464327,
       "tag": "0003_ai_translation",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798697310493,
+      "tag": "0004_review_fixes",
+      "breakpoints": true
     }
   ]
 }
