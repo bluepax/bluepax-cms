@@ -886,8 +886,11 @@ describe.skipIf(!baseUrl)('ai library (PostgreSQL)', () => {
       await savePromptOptions(db, { language: 'zh', style: '不用感叹号。' }, actor);
       const mine = `${PROMPT_DEFAULTS.translation.zh}\n\n译文用简体中文。`;
       await savePromptTemplate(db, 'translation', mine, actor);
+      const { saveAiLimit } = await import('./settings.ts');
+      await saveAiLimit(db, '12.5', actor);
 
       const exported = await exportInstanceConfig(db);
+      expect(exported.ai).toEqual({ monthlyLimit: 12.5 });
       expect(exported.aiFacts).toEqual({
         sources: { site: true, legal: false, regions: true, brands: false },
         entries: [
@@ -913,6 +916,9 @@ describe.skipIf(!baseUrl)('ai library (PostgreSQL)', () => {
       const fresh = createDatabase(pool);
       await initializeInstance(fresh, parseConfigYaml(yaml), { registry, source: 'config-file' });
       const again = await exportInstanceConfig(fresh);
+      // The cost limit comes along too; providers and keys are no part of the file.
+      expect(again.ai).toEqual({ monthlyLimit: 12.5 });
+      expect(Object.keys(parseConfigYaml(yaml).ai)).toEqual(['monthlyLimit']);
       expect(again.aiFacts).toEqual(exported.aiFacts);
       expect(again.aiPrompts).toEqual(exported.aiPrompts);
       expect(stringifyConfig(again)).toBe(yaml);
