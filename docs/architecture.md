@@ -132,11 +132,14 @@ Every background task is a pg-boss job, and the queues live in PostgreSQL
 | `gsc-sync`        | Daily sync of Google Search Console for the search panels of the dashboards             |
 | `ga4-sync`        | Daily sync of Google Analytics 4 for the traffic and AI referral panels                 |
 | `geo-monitor`     | Citation monitoring: puts the question library to each monitoring engine when it is due |
+| `ai-draft`        | AI writing: writes one post draft from a brief                                          |
+| `ai-translate`    | AI translation: translates one piece of content into one target language, as a draft    |
 | `backup`          | Daily and manual database backups                                                       |
 | `offsite`         | Encrypts the daily backups and syncs them to the off-site R2 bucket                     |
 | `cleanup`         | Daily clean-up of logs past their retention                                             |
 
-Failed jobs are retried with exponential backoff; each queue has its own limits. The worker also
+Failed jobs are retried with exponential backoff; each queue has its own limits (`ai-draft` and
+`ai-translate` are never retried automatically, see "AI"). The worker also
 reads Cloudflare's address ranges from Cloudflare's official endpoint once a day (see "The
 visitor's address") and, while `insights` is on, the address ranges crawler operators publish
 (see "Insights").
@@ -153,20 +156,19 @@ Features are grouped into modules. Each module registers a manifest with its tab
 migrations, permissions, menu entries, API endpoints, blocks, jobs and webhook events; the core
 depends on manifests only (`packages/core`).
 
-| Kind     | Modules                                                                                                                          |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Core     | `dashboard`, `site`, `pages`, `posts`, `media`, `seo`, `api`, `users`                                                            |
-| Optional | `catalog`, `inquiries`, `regions` (regions and offices), `tracking` (tracking code), `insights` (SEO / GEO dashboards, from 1.1) |
-| Planned  | `ai` (AI writing and translation): in the module table, arrives with 1.3                                                         |
+| Kind     | Modules                                                                                                                                                                       |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Core     | `dashboard`, `site`, `pages`, `posts`, `media`, `seo`, `api`, `users`                                                                                                         |
+| Optional | `catalog`, `inquiries`, `regions` (regions and offices), `tracking` (tracking code), `insights` (SEO / GEO dashboards, from 1.1), `ai` (AI writing and translation, from 1.3) |
 
 Admins switch optional modules under "Settings → Modules". Switching one off changes a single
 table and drops nothing: its menu is hidden, its permissions stop counting, its endpoints answer
 404, its jobs and blocks stop, and all its data stays for when it comes back (ADR
 [0035](adr/0035-module-switches-and-tracking.md)). Each module has its own set of migrations,
 which run whether the module is on or off. A module that only arrives with a new version (the
-`insights` module of 1.1) starts switched off on an instance that was upgraded, for an admin to
-switch on; a newly set up instance has it on as its preset says (ADR
-[0055](adr/0055-insights-base.md)).
+`insights` module of 1.1, the `ai` module of 1.3) starts switched off on an instance that was upgraded, for an admin to
+switch on; a newly set up instance has it on as its preset says (ADRs
+[0055](adr/0055-insights-base.md), [0074](adr/0074-ai-providers.md)).
 
 The corporate and blog **presets** are two sets of defaults for the same code (which modules are
 on, the default route templates, the dashboard layout), not two branches.
@@ -279,7 +281,7 @@ touches paths or an object storage SDK.
 - **System status.** `GET /api/manage/v1/system/status` and the admin's "About" page show the same
   checks: database, worker heartbeat, queues, backups and their off-site sync, disk, webhook and
   mail failures, storage sync, the latest origin check, modules, the visitor's address and, while
-  `insights` is on, the sync of its data sources (ADR
+  `insights` is on, the sync of its data sources, and the AI providers while `ai` is on (ADR
   [0025](adr/0025-management-api-and-system-status.md)). The CMS sends no alerts itself; an
   external monitor reads the status.
 - **Logs.** Structured JSON with a request ID. The audit log records logins, permissions,
@@ -334,6 +336,44 @@ warns under "data source sync" (ADR [0055](adr/0055-insights-base.md)).
 
 The [deployment guide](../deploy/README.md) says how to connect each data source.
 
+## AI
+
+The optional module `ai` (from 1.3) lets the admin call a model provider an admin connected, to draft posts and
+translate content. One rule holds throughout: **nothing AI writes goes live by itself**. A language version of a
+post, page or catalog item written by AI is an "AI draft" until someone who may publish marks it as reviewed. The
+check sits on the one publishing path of each kind of content (publishing by hand, saving and publishing, and a
+schedule coming due all pass it), belongs to the content itself and stays in force while the module is off (ADRs
+[0076](adr/0076-ai-writing.md), [0078](adr/0078-ai-translation.md)).
+
+| Part            | How                                                                                                                                                       | Where it is stored (tables and settings of `ai`)                               |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Providers, cost | Two API types (OpenAI-compatible, Anthropic); every call goes through one entry, is recorded and adds to an estimated monthly cost with an optional limit | `ai_providers`, `ai_calls`, `ai_spend`                                         |
+| Facts, prompts  | Facts written by hand plus site data brought along; three templates (outline, draft, translation)                                                         | Two settings rows (`ai.facts`, `ai.prompts`), part of the configuration export |
+| Writing         | Topic, brief and outline, then a worker writes one post draft (queue `ai-draft`)                                                                          | `ai_briefs`                                                                    |
+| Translation     | Posts, pages and catalog items, field by field, into a draft (queue `ai-translate`); names are only filled into forms and not saved                       | `ai_translations`                                                              |
+| Fact check      | Marks figures and standard numbers of a draft or translation that are not in its sources; fixed rules, no model call                                      | The sources are kept on the writing and translation records                    |
+
+- **A model's answer is always untrusted content.** Writing converts headings, paragraphs, lists, tables, quotes
+  and links only; HTML, images and code are dropped. Translation takes texts back by their number and puts them
+  where they came from; structure, link addresses and media come from the source language version. The result then
+  passes the same checks as content saved by a person.
+- **Credentials.** A provider's API key is stored encrypted with `ENCRYPTION_KEY`; the admin shows its last four
+  characters, and it is in no configuration export, audit entry or log. A citation monitoring engine that passed
+  its test can be imported as a provider: the key is copied, and the two sides are independent from then on (ADR
+  [0074](adr/0074-ai-providers.md)).
+- **Outbound requests** go to the provider addresses an admin registered only: public HTTPS addresses, no
+  redirects, connections to checked addresses only. What is sent is the prompt, the facts, the brief and the text
+  to translate; call records keep neither prompts nor answers.
+- **Neither queue retries by itself**: a failure states its reason and a person tries again; a job without a
+  result after 20 minutes counts as interrupted.
+- **Switching the module off** stops its menu, permissions, pages and jobs; the data stays, and the "AI draft" and
+  "May be out of date" marks are still shown.
+- AI does not change the Delivery API. The Management API stays read-only and gains the `aiProviders` check of the
+  system status and `aiReviewedAt` on the language versions of posts; no API can start a generation, a translation
+  or a publication.
+
+How to use it: [Using AI writing and translation](ai.md).
+
 ## The visitor's address
 
 Rate limits, the audit log and inquiries need the visitor's real IP address. There is one rule and
@@ -365,7 +405,8 @@ shipped with the version. A frontend reads the same ranges from `GET /network`, 
 - **Outbound requests.** Webhooks, inquiry pushes and origin checks go to addresses an admin
   entered: http and https only, no redirects followed, the host itself and private networks
   refused by default, and the connection only uses the addresses that were checked. The data
-  sources of the dashboards are reached at their providers' fixed addresses only (see "Insights").
+  sources of the dashboards are reached at their providers' fixed addresses only (see "Insights");
+  the address of an AI provider must be a public HTTPS address (see "AI").
 - **The CMS's domain is `noindex` as a whole**, media files included; public pages exist on the
   frontend only.
 
@@ -394,4 +435,6 @@ Report vulnerabilities as [SECURITY.md](../SECURITY.md) describes.
   [`examples/minimal-site`](../examples/minimal-site/README.md).
 - The [deployment guide](../deploy/README.md): gateway, upgrades, backups and restoring, R2, mail,
   inquiries, the data sources of the dashboards.
+- [Using AI writing and translation](ai.md): providers, facts and prompts, writing, translation and
+  their limits.
 - The [contributing guide](../CONTRIBUTING.md): development environment, branches and commits.

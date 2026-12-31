@@ -32,6 +32,11 @@ typed SDK.
   Console, traffic and conversions from GA4, AI crawler visits, AI referral traffic, and citation
   monitoring in AI search. The data is synced to the instance once a day; the dashboards read
   local data only.
+- Optional AI writing and translation (from 1.3): connect a model provider of your own (an
+  OpenAI-compatible API or the Anthropic API), draft posts from your brand facts, and translate
+  posts, pages and catalog items into other languages; figures and standard numbers without a
+  source are marked for checking. Whatever AI writes is a draft that must be reviewed before it
+  can be published; nothing is published automatically.
 - Local storage by default, with optional Cloudflare R2 mirroring and delivery.
 - Daily database backups, optionally encrypted and copied to a private R2 bucket.
 - SvelteKit + Node.js + PostgreSQL, shipped as one container image with docker compose. No Redis.
@@ -162,6 +167,8 @@ Other stacks generate a client from the OpenAPI document (`GET /api/delivery/v1/
 - [Frontend integration guide](docs/frontend-integration.md): connecting a site, step by step.
 - [Deployment guide](deploy/README.md): gateway, upgrades, backups, R2, mail, inquiries, the data
   sources of the dashboards.
+- [Using AI writing and translation](docs/ai.md): providers, facts and prompts, writing,
+  translation and their limits.
 - SDK: [`@bluepax/cms-client`](packages/cms-client/README.md) and
   [`@bluepax/cms-blocks`](packages/cms-blocks/README.md).
 - [Specification](docs/spec/README.md) (Chinese): the single source of truth for the implementation.

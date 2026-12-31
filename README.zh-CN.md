@@ -24,6 +24,9 @@
 - 可选的数据看板（1.1 起）：SEO、GEO 两个页签（管理员另有“设置”页签）——内容体检、技术健康、Search Console 的
   搜索表现与收录状态、GA4 的流量与转化、AI 爬虫访问、AI 引荐流量、AI 搜索里的引用监测；数据每天同步到本地，
   看板只读本地数据。
+- 可选的 AI 写作与翻译（1.3 起）：接入自己的模型供应商（OpenAI 兼容接口或 Anthropic 接口），按品牌事实库起草文章，
+  把文章、页面与目录项译成其他语言；草稿里没有依据的数值与标准编号会标出来提醒核对。AI 写入的内容一律是草稿，
+  审核后才能发布，没有自动发布。
 - 默认本地存储，可选接入 Cloudflare R2 作镜像与分发。
 - 每日数据库备份，可选加密后复制到私有的 R2 桶。
 - SvelteKit + Node.js + PostgreSQL，一个容器镜像，用 docker compose 部署，不使用 Redis。
@@ -144,6 +147,7 @@ docker compose up -d
 - [架构说明](docs/architecture.zh-CN.md)：系统由哪些部分组成、怎么配合。
 - [前台接入指南](docs/frontend-integration.zh-CN.md)：一步步把站点接上来。
 - [部署说明](deploy/README.zh-CN.md)：网关、升级、备份、R2、邮件、询盘、看板的数据源。
+- [AI 写作与翻译使用说明](docs/ai.zh-CN.md)：接入供应商、事实库与提示词、写作、翻译与各项限制。
 - SDK：[`@bluepax/cms-client`](packages/cms-client/README.zh-CN.md) 与
   [`@bluepax/cms-blocks`](packages/cms-blocks/README.zh-CN.md)。
 - [设计规范](docs/spec/README.md)：唯一实现依据。
