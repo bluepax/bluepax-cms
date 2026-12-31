@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import MediaPicker from '#lib/components/media-picker.svelte';
   import { Input } from '#lib/components/ui/input/index.js';
@@ -228,3 +229,4 @@
     <p class="text-muted-foreground pt-7 text-xs">{m.regions_office_link_contact_hint()}</p>
   {/if}
 </div>
+<AiFill kind="regions" />

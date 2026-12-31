@@ -513,7 +513,7 @@ export const TRANSLATION_FORMAT: Record<AiPromptLanguage, string> = {
 };
 
 /** The language's name as the prompt names it, e.g. `German (de)`. */
-function languageLabel(locale: string, prompt: AiPromptLanguage): string {
+export function languageLabel(locale: string, prompt: AiPromptLanguage): string {
   try {
     const name = new Intl.DisplayNames([prompt === 'zh' ? 'zh-CN' : 'en'], {
       type: 'language',

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { contentPath, type RouteTemplates } from '@bluepax/presets/routes';
   import { enhance } from '$app/forms';
   import type { SubmitFunction } from '$app/forms';
@@ -19,6 +20,7 @@
     dir,
     translation,
     otherSlug,
+    others,
     canDeleteTranslation,
     posts,
     media: initialMedia,
@@ -34,6 +36,8 @@
     translation: { name: string; slug: string; description: string; seo: SeoState } | null;
     /** Slug a new language starts from. */
     otherSlug: string;
+    /** The other languages' versions: what "Translate with AI" translates from. */
+    others: { locale: string; name: string; description: string; seo: SeoState }[];
     canDeleteTranslation: boolean;
     posts: number;
     media: Record<string, PickedMedia>;
@@ -64,6 +68,10 @@
   let media = $state({ ...initialMedia });
 
   const invalid = $derived(failedIn(form));
+
+  // "Translate with AI" fills the empty inputs from the saved texts of the language chosen.
+  let aiFrom = $state('');
+  const aiSource = $derived(others.find((t) => t.locale === aiFrom) ?? null);
   const act = (action: string) => `?/${action}&locale=${encodeURIComponent(locale)}`;
   const schema = (shown: SchemaBase) => ({ '@type': 'CollectionPage', ...shown });
   const submit: SubmitFunction = () => {
@@ -87,6 +95,8 @@
       <span class="font-medium">{m.posts_name()}</span>
       <Input
         name="name"
+        data-ai-fill="name"
+        data-ai-source={aiSource?.name}
         {dir}
         lang={locale}
         required
@@ -99,6 +109,8 @@
       <span class="font-medium">{m.posts_description()}</span>
       <textarea
         name="description"
+        data-ai-fill="description"
+        data-ai-source={aiSource?.description}
         class={textareaClass}
         {dir}
         lang={locale}
@@ -119,6 +131,7 @@
         <span class="text-muted-foreground text-xs">{m.posts_sort_order_hint()}</span>
       </label>
     {/if}
+    <AiFill kind="post_term" sources={others.map((t) => t.locale)} bind:from={aiFrom} />
     <div class="flex flex-wrap gap-2 border-t pt-4">
       <Button type="submit">
         {translation ? m.save() : m.posts_term_add_language_button({ locale })}
@@ -152,6 +165,7 @@
       <h2 class="mb-4 text-base font-semibold">{m.seo_panel()}</h2>
       <SeoPanel
         bind:seo
+        aiSource={aiSource?.seo ?? null}
         bind:slug
         title={name}
         {locale}

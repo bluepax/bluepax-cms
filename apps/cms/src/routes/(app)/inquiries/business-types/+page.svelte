@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { enhance } from '$app/forms';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -55,6 +56,7 @@
         />
       {/key}
       <p class="text-muted-foreground text-xs">{m.inquiries_key_hint()}</p>
+      <AiFill kind="inquiries" />
       <div><Button type="submit">{m.save()}</Button></div>
     </Card.Content>
   </Card.Root>

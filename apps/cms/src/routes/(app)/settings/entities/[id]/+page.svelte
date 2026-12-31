@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { enhance } from '$app/forms';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -51,6 +52,7 @@
     maxlength={200}
     {invalid}
   />
+  <AiFill kind="site" compact />
   <fieldset class="grid gap-2">
     <legend class="mb-2 text-sm font-medium">{m.settings_location_address()}</legend>
     {#each data.languages as language (language.code)}

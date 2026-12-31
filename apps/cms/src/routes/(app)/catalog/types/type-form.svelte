@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import BusinessTypeSelect from '#lib/components/business-type-select.svelte';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
@@ -76,3 +77,4 @@
   </label>
   <p class="text-muted-foreground text-xs">{m.catalog_types_enabled_hint()}</p>
 </div>
+<AiFill kind="catalog_dictionary" />

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
@@ -161,3 +162,4 @@
   {/each}
   <p class="text-muted-foreground text-xs">{m.catalog_specs_scope_hint()}</p>
 </fieldset>
+<AiFill kind="catalog_dictionary" />

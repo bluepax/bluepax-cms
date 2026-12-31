@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { FIELD_TYPE_TEXT } from '#lib/inquiries.ts';
@@ -188,3 +189,4 @@
     <p class="text-muted-foreground text-xs">{m.inquiries_field_types_hint()}</p>
   </fieldset>
 {/if}
+<AiFill kind="inquiries" />

@@ -1281,6 +1281,203 @@ test('AI translation: drafts in another language, their review, the check and th
   }
 });
 
+// 1.3, item 5, second part (docs/adr/0080; docs/acceptance/1.3.md, AN): names and short texts
+// that take effect when saved. "Translate with AI" fills the empty inputs of a form and saves
+// nothing — a form that shows every language (the footer text) and one with a tab per language
+// (a post category); only empty inputs, a mark until a person saves, and nothing filled in when
+// the answer is no good.
+test('AI translation of names: the inputs of a form are filled in and nothing is saved', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const ai = createFakeAi();
+  await new Promise<void>((resolve) =>
+    ai.server.listen(E2E.turnstilePort, '127.0.0.1', () => resolve()),
+  );
+  const dialogs: string[] = [];
+  await acceptConfirms(page, dialogs);
+  const completions = () => ai.state.requests.filter((request) => request.call === 'complete');
+  const promptOf = (n: number) =>
+    (completions().at(n)!.body!.messages as { content: string }[]).at(-1)!.content;
+
+  const gateway = page.getByTestId('ai-providers').locator('[data-provider="Gateway"]');
+  const add = page.getByTestId('ai-provider-new');
+  const defaults = page.getByTestId('ai-defaults');
+  const footer = page.locator('form[action="?/footer"]');
+  const footerEn = footer.locator('#footer-text-en');
+  const footerZh = footer.locator('#footer-text-zh-CN');
+  const translate = { name: 'Translate with AI', exact: true };
+  const tab = (locale: string) => page.locator(`a[href="?locale=${locale}"]`).first();
+  const name = page.locator('input[name=name]');
+  const description = page.locator('textarea[name=description]');
+  const slug = page.locator('input[name=slug]');
+  const fill = page.getByTestId('ai-fill');
+
+  try {
+    await logIn(page, E2E.admin);
+    await page.goto('/ai');
+    await add.locator('input[name=name]').fill('Gateway');
+    await add.locator('input[name=baseUrl]').fill(`${AI}/custom/v1`);
+    await add.locator('input[name=apiKey]').fill('sk-e2e-names-0006');
+    await add.locator('textarea[name=models]').fill('gpt-6.2-sol');
+    await add.getByRole('button', { name: 'Add provider' }).click();
+    await expectToast(page, 'Provider added. Test its connection next.');
+    await gateway.getByRole('button', { name: 'Test connection of Gateway' }).click();
+    await expectToastWith(page, 'The connection test passed');
+
+    // A form that shows every language. No model chosen yet: the button says why not.
+    await page.goto('/settings/navigation');
+    await footerEn.fill('Open 24/7 for service');
+    await expect(footer.getByTestId('ai-fill')).toContainText('from en');
+    await footer.getByRole('button', translate).click();
+    await expectToastWith(page, 'zh-CN was not filled in', 'No default model');
+    await expect(footerZh).toHaveValue('');
+    expect(completions()).toHaveLength(0);
+
+    await page.goto('/ai');
+    await defaults
+      .locator('select[name=translation]')
+      .selectOption({ label: 'Gateway · gpt-6.2-sol' });
+    await defaults.getByRole('button', { name: 'Save default models' }).click();
+    await expectToast(page, 'Default models saved.');
+
+    // The other language is filled in from the primary one, marked, and not saved.
+    await page.goto('/settings/navigation');
+    await footerEn.fill('Open 24/7 for service');
+    await footer.getByRole('button', translate).click();
+    await expectToast(page, 'Fields filled in: 1. Nothing is saved yet: check them, then save.');
+    await expect(footerZh).toHaveValue('[zh-CN] Open 24/7 for service');
+    await expect(footerZh).toHaveAttribute('data-ai-filled', '');
+    await expect(footerZh).toHaveAttribute('title', 'Filled in by AI, not saved yet');
+    await expect(footer.getByTestId('ai-fill-pending')).toContainText('not saved yet: 1');
+    expect(completions()).toHaveLength(1);
+    expect(promptOf(0)).toContain('<field id="1">Open 24/7 for service</field>');
+    expect(promptOf(0)).toContain('English (en)');
+    expect(promptOf(0)).toContain('(zh-CN)');
+    // Left without saving: nothing of it is anywhere.
+    await page.reload();
+    await expect(footerEn).toHaveValue('');
+    await expect(footerZh).toHaveValue('');
+
+    // Filled in again; a person changing the input takes its mark away, saving keeps the text.
+    await footerEn.fill('Open 24/7 for service');
+    await footer.getByRole('button', translate).click();
+    await expectToastWith(page, 'Fields filled in: 1');
+    await expect(footerZh).toHaveAttribute('data-ai-filled', '');
+    await footerZh.pressSequentially('!');
+    await expect(footerZh).not.toHaveAttribute('data-ai-filled');
+    await expect(footer.getByTestId('ai-fill-pending')).toHaveCount(0);
+    await footer.getByRole('button', { name: 'Save', exact: true }).click();
+    await expectToast(page, 'Saved.');
+    await page.reload();
+    await expect(footerZh).toHaveValue('[zh-CN] Open 24/7 for service!');
+    // Only empty inputs are filled: with both languages written there is nothing to do, and
+    // no model is called.
+    const before = completions().length;
+    await footerEn.fill('Open on weekdays');
+    await footer.getByRole('button', translate).click();
+    await expectToastWith(page, 'Nothing to fill in');
+    await expect(footerZh).toHaveValue('[zh-CN] Open 24/7 for service!');
+    expect(completions()).toHaveLength(before);
+    // What has no words is copied, without a call.
+    await footerEn.fill('24/7');
+    await footerZh.fill('');
+    await footer.getByRole('button', translate).click();
+    await expectToastWith(page, 'Fields filled in: 1');
+    await expect(footerZh).toHaveValue('24/7');
+    expect(completions()).toHaveLength(before);
+    await footerEn.fill('');
+    await footerZh.fill('');
+    await footer.getByRole('button', { name: 'Save', exact: true }).click();
+    await expectToast(page, 'Saved.');
+
+    // A form with a tab per language: a post category, written in English.
+    await page.goto('/posts/categories');
+    await name.fill('Field notes');
+    await slug.fill('field-notes');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(page).toHaveURL(/\/posts\/categories\/[0-9a-f-]{36}\?locale=en$/);
+    const categoryUrl = page.url().split('?')[0]!;
+    // With one language there is nothing to translate from.
+    await expect(fill).toHaveCount(0);
+    await description.fill('Notes from the field.\nWritten by our engineers.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expectToast(page, 'Saved.');
+
+    // The other tab: empty, with the source to choose; name and description are filled in,
+    // the lines kept, the slug left as the form proposed it, and the empty SEO fields stay.
+    await tab('zh-CN').click();
+    await expect(page).toHaveURL(`${categoryUrl}?locale=zh-CN`);
+    await expect(name).toHaveValue('');
+    await expect(fill.locator('select')).toHaveValue('en');
+    await fill.getByRole('button', translate).click();
+    await expectToastWith(page, 'Fields filled in: 2');
+    await expect(name).toHaveValue('[zh-CN] Field notes');
+    await expect(description).toHaveValue(
+      '[zh-CN] Notes from the field.\nWritten by our engineers.',
+    );
+    await expect(name).toHaveAttribute('data-ai-filled', '');
+    await expect(slug).toHaveValue('field-notes');
+    await expect(slug).not.toHaveAttribute('data-ai-filled');
+    await expect(page.locator('input[name="seo.metaTitle"]')).toHaveValue('');
+    expect(promptOf(-1)).toContain('blog category or tag');
+    // Not saved: the language still does not exist.
+    await page.reload();
+    await expect(name).toHaveValue('');
+    await expect(tab('zh-CN')).toContainText('Missing');
+    // Filled in and saved by a person: an ordinary language version, no AI mark on it.
+    await fill.getByRole('button', translate).click();
+    await expectToastWith(page, 'Fields filled in: 2');
+    await page.getByRole('button', { name: 'Add zh-CN version' }).click();
+    await expectToast(page, 'The language version was added.');
+    await expect(name).toHaveValue('[zh-CN] Field notes');
+    await expect(name).not.toHaveAttribute('data-ai-filled');
+    await expect(tab('zh-CN')).not.toContainText('Missing');
+    await page.goto('/ai/translations');
+    await expect(page.getByTestId('ai-translations-empty')).toBeVisible();
+
+    // An answer that is no good fills in nothing, and says why.
+    await page.goto('/posts/categories');
+    await name.fill('A garble of words');
+    await slug.fill('garble');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(page).toHaveURL(/\/posts\/categories\/[0-9a-f-]{36}\?locale=en$/);
+    const badUrl = page.url().split('?')[0]!;
+    await tab('zh-CN').click();
+    await expect(page).toHaveURL(`${badUrl}?locale=zh-CN`);
+    await fill.getByRole('button', translate).click();
+    await expectToastWith(page, 'zh-CN was not filled in', 'not in the form asked for');
+    await expect(name).toHaveValue('');
+    await expect(fill.getByTestId('ai-fill-pending')).toHaveCount(0);
+
+    // The calls are in the call records, as translations.
+    await page.goto('/ai/usage');
+    await expect(page.getByTestId('ai-calls').locator('tbody tr').first()).toContainText(
+      'Translation',
+    );
+
+    // Whoever may not use AI has no button, and the endpoint turns them away.
+    const refused = await page.request.post('/ai/fill', {
+      headers: { 'content-type': 'text/plain' },
+      data: JSON.stringify({ kind: 'site', from: 'en', to: 'zh-CN', fields: [{ text: 'Hi' }] }),
+    });
+    expect(refused.status()).toBe(403);
+
+    for (const url of [badUrl, categoryUrl]) {
+      await page.goto(`${url}?locale=en`);
+      await page.getByRole('button', { name: 'Delete category' }).click();
+      await expectToast(page, 'Deleted.');
+    }
+    await page.goto('/ai');
+    await gateway.getByRole('button', { name: 'Delete Gateway' }).click();
+    await expectToast(page, 'Provider deleted.');
+    await expect(page.getByTestId('ai-providers-empty')).toBeVisible();
+  } finally {
+    ai.server.closeAllConnections();
+    await new Promise((resolve) => ai.server.close(resolve));
+  }
+});
+
 // 1.3, item 6 (docs/adr/0079): the dashboards hand an opportunity keyword or a monitored
 // question that is not mentioned over to AI writing. The keywords and the questions are the
 // ones the 1.1 tests left behind; nothing here calls a model.
