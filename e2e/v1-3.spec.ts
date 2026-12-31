@@ -948,7 +948,7 @@ test('AI writing: a topic, its brief, the draft in the background, and the revie
       await brief.getByRole('button', { name: 'Generate draft' }).click();
       await expectToast(page, 'Draft queued.');
       await expect(page.getByTestId('ai-brief-failed')).toContainText(
-        'The answer is not in the form asked for, or has no title or body.',
+        'The answer is not in the form asked for, or a required part is missing.',
         { timeout: 60_000 },
       );
       await expect(status).toHaveText('Failed');
