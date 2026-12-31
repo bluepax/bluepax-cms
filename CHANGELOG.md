@@ -2,6 +2,29 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.4.0 - 2026-12-31
+
+### Breaking changes
+
+- **site:** [**breaking**] Store times in UTC only and show them in the viewer's time zone
+
+### Features
+
+- **minimal-site:** Show times in the time zone of the visitor's browser
+
+### Documentation
+
+- Record the release of 1.3.0
+- Explain times in UTC, the visitor's time zone and the upgrade to 1.4
+- Correct the upgrade to 1.4, a frontend made for 1.3 keeps working
+- Point older records and comments at the time zones of 1.4
+- Name 1.4.0 in the examples of installing and upgrading
+- Call the removed setting by the name the admin gave it
+
+### Other
+
+- **cms:** Cover the time zones of accounts, browsers and visitors end to end
+
 ## 1.3.0 - 2026-12-31
 
 ### Features
