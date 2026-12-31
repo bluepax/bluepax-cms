@@ -12,6 +12,7 @@ import {
   cutText,
   decodeInline,
   encodeInline,
+  fingerprintTexts,
   hasWords,
   parseFields,
   renderFields,
@@ -80,29 +81,100 @@ describe('inline text of a paragraph', () => {
     const encoded = encodeInline(content);
     expect(encoded.text).toBe('The <m1>A1</m1> pump, see <m2>our range</m2><br>a &lt; b &amp; c');
     expect(encoded.plain).toBe('The A1 pump, see our range\ufffca < b & c');
-    expect(decodeInline(encoded.text, encoded.marks)).toEqual(content);
+    expect(decodeInline(encoded.text, encoded)).toEqual(content);
   });
 
   it('gives a model no way to change a link, add a tag or a mark', () => {
-    const { marks } = encodeInline(content);
+    const encoded = encodeInline(content);
     const answer =
       'Die <m1>A1</m1>-Pumpe, siehe <m2 href="https://elsewhere.example">unser Sortiment</m2>' +
-      '<script>alert(1)</script> <a href="https://elsewhere.example/x">Angebot</a> <m9>fremd</m9><br>';
-    const nodes = decodeInline(answer, marks);
+      '<script>alert(1)</script> <a href="https://elsewhere.example/x">Angebot</a> <b>fett</b><br>';
+    const nodes = decodeInline(answer, encoded);
     expect(nodes).toEqual([
       text('Die '),
       text('A1', [bold]),
       text('-Pumpe, siehe '),
       text('unser Sortiment', [link]),
-      text(' alert(1) Angebot fremd'),
+      text(' alert(1) Angebot fett'),
     ]);
     expect(JSON.stringify(nodes)).not.toContain('elsewhere');
     expect(JSON.stringify(nodes)).not.toContain('script');
   });
 
   it('is empty for an answer without text', () => {
-    expect(decodeInline('  <br> ', [])).toEqual([]);
-    expect(decodeInline('<m1></m1>', [[bold]])).toEqual([]);
+    expect(decodeInline('  <br> ', encodeInline([]))).toEqual([]);
+    expect(decodeInline('<m1></m1>', encodeInline([text('A1', [bold])]))).toEqual([]);
+  });
+
+  // docs/adr/0081: an answer that does not carry the numbered tags of its source is refused
+  // as a whole — nothing of it is written, and the run fails with `bad_format`.
+  describe('the numbered tags of an answer', () => {
+    const partner = { type: 'link', attrs: { href: 'https://partner.example/', target: null } };
+    const source = [
+      text('See '),
+      text('our products', [link]),
+      text(' or '),
+      text('click here', [partner]),
+      text('.'),
+    ];
+    const encoded = encodeInline(source);
+    const decode = (answer: string) => decodeInline(answer, encoded);
+
+    it('may come in another order, each around its own words', () => {
+      expect(encoded.text).toBe('See <m1>our products</m1> or <m2>click here</m2>.');
+      expect(decode('<m2>Hier klicken</m2> oder <m1>unsere Produkte</m1> ansehen.')).toEqual([
+        text('Hier klicken', [partner]),
+        text(' oder '),
+        text('unsere Produkte', [link]),
+        text(' ansehen.'),
+      ]);
+    });
+
+    it.each([
+      ['no tag at all', 'Siehe unsere Produkte oder hier klicken.'],
+      ['a tag missing', 'Siehe <m1>unsere Produkte</m1> oder hier klicken.'],
+      ['a tag twice', 'Siehe <m1>unsere</m1> <m1>Produkte</m1> oder <m2>hier klicken</m2>.'],
+      ['a number the source has not', 'Siehe <m1>unsere Produkte</m1>, <m2>hier</m2> <m3>x</m3>.'],
+      ['a number the source has not, alone', 'Siehe <m7>unsere Produkte</m7> oder <m9>hier</m9>.'],
+      ['a tag that is not closed', 'Siehe <m1>unsere Produkte oder <m2>hier klicken</m2>.'],
+      ['a tag open at the end', 'Siehe <m1>unsere Produkte</m1> oder <m2>hier klicken.'],
+      ['a tag inside another', 'Siehe <m1>unsere <m2>hier</m2> Produkte</m1>.'],
+      ['tags that cross', 'Siehe <m1>unsere <m2>Produkte</m1> hier</m2>.'],
+      ['a closing tag of another number', 'Siehe <m1>unsere Produkte</m2> oder <m2>hier</m1>.'],
+      ['a closing tag without its opening', 'Siehe unsere</m1> <m1>Produkte</m1> <m2>hier</m2>.'],
+      ['a tag around nothing', 'Siehe <m1></m1>unsere Produkte oder <m2>hier klicken</m2>.'],
+      ['a tag around a space', 'Siehe <m1> </m1>unsere Produkte oder <m2>hier klicken</m2>.'],
+      ['a tag that closes itself', 'Siehe <m1/>unsere Produkte oder <m2>hier klicken</m2>.'],
+    ])('refuses %s', (_, answer) => {
+      expect(decode(answer)).toEqual([]);
+    });
+
+    it('counts a tag as often as the source has it', () => {
+      const twice = encodeInline([text('A1', [bold]), text(' and '), text('B2', [bold])]);
+      expect(twice.text).toBe('<m1>A1</m1> and <m1>B2</m1>');
+      expect(decodeInline('<m1>A1</m1> und <m1>B2</m1>', twice)).toEqual([
+        text('A1', [bold]),
+        text(' und '),
+        text('B2', [bold]),
+      ]);
+      expect(decodeInline('<m1>A1 und B2</m1>', twice)).toEqual([]);
+      expect(decodeInline('<m1>A1</m1> <m1>und</m1> <m1>B2</m1>', twice)).toEqual([]);
+    });
+
+    it('refuses a tag in the answer to a text that had none', () => {
+      const none = encodeInline([text('Plain words.')]);
+      expect(decodeInline('Einfache Worte.', none)).toEqual([text('Einfache Worte.')]);
+      expect(decodeInline('Einfache <m1>Worte</m1>.', none)).toEqual([]);
+    });
+
+    it('makes the slot say no, so the source paragraph stays', () => {
+      const doc = { type: 'doc', content: [{ type: 'paragraph', content: source }] };
+      const { content, slots } = collectSlots('post', { title: 'T', body: doc });
+      const slot = slots.find((s) => s.key === 'body.0')!;
+      expect(slot.apply('Siehe unsere Produkte oder <m1>hier klicken</m1>.')).toBe(false);
+      expect(content.body).toEqual(doc);
+      expect(slot.apply('Siehe <m1>unsere Produkte</m1> oder <m2>hier klicken</m2>.')).toBe(true);
+    });
   });
 });
 
@@ -264,6 +336,176 @@ describe('the texts of a content item', () => {
     expect(collectSlots('post', {}).slots).toEqual([]);
     expect(collectSlots('page', { blocks: 'x', seo: null }).slots).toEqual([]);
     expect(collectSlots('catalog_item', { name: 7, description: 'text' }).slots).toEqual([]);
+  });
+});
+
+// docs/adr/0081: what "possibly out of date" compares — the words and figures of a language,
+// in order, and nothing of how they are marked or spaced.
+describe('the fingerprint texts of a content item', () => {
+  const para = (...content: unknown[]) => ({ type: 'paragraph', content });
+  const doc = (...content: unknown[]) => ({ type: 'doc', content });
+  const cell = (value: string) => ({ type: 'tableCell', content: [para(text(value))] });
+  const table = (...values: string[]) => ({
+    type: 'table',
+    content: [{ type: 'tableRow', content: values.map(cell) }],
+  });
+  const body = (...paragraphs: unknown[]) =>
+    doc({ type: 'heading', attrs: { level: 2 }, content: [text('Why it matters')] }, ...paragraphs);
+  const base = [
+    para(text('See '), text('the range', [link]), text(' today.')),
+    table('Flow', '500'),
+    para(text('Second paragraph.')),
+  ];
+  const post = (rich: unknown, more: Record<string, unknown> = {}) => ({
+    title: 'Pump sizing',
+    slug: 'pump-sizing',
+    excerpt: 'How to size a pump.',
+    keyTakeaways: ['Know your flow', '24/7'],
+    body: rich,
+    seo: { metaTitle: 'Pumps', keywords: ['pump', '2024'] },
+    ...more,
+  });
+  const item = (rich: unknown, more: Record<string, unknown> = {}) => ({
+    name: 'Pump A1',
+    slug: 'pump-a1',
+    description: rich,
+    applications: ['Water treatment', '24/7'],
+    seo: { metaTitle: 'Pump A1' },
+    ...more,
+  });
+  const stats = (value: string) => ({
+    id: 'b2',
+    type: 'stats',
+    data: { items: [{ value, unit: 'pumps', label: 'installed' }] },
+  });
+  const richBlock = (rich: unknown) => ({
+    id: 'b3',
+    type: 'rich-text',
+    data: { title: 'Details', body: rich },
+  });
+  const page = (...blocks: unknown[]) => ({ title: 'Services', slug: 'services', blocks });
+  const hero = { id: 'b1', type: 'hero', data: { title: 'We keep plants running' } };
+
+  const variants = {
+    figure: [
+      para(text('See '), text('the range', [link]), text(' today.')),
+      table('Flow', '800'),
+      para(text('Second paragraph.')),
+    ],
+    bold: [
+      para(text('See the '), text('range', [bold]), text(' today.')),
+      table('Flow', '500'),
+      para(text('Second '), text('paragraph', [bold]), text('.')),
+    ],
+    link: [
+      para(
+        text('See '),
+        text('the range', [{ type: 'link', attrs: { href: '/en/other', target: '_blank' } }]),
+        text(' today.'),
+      ),
+      table('Flow', '500'),
+      para(text('Second paragraph.')),
+    ],
+    unlinked: [para(text('See the range today.')), table('Flow', '500'), base[2]],
+    space: [
+      para(text('  See  '), text('the range', [link]), text(' today. ')),
+      table(' Flow', '500  '),
+      para(),
+      para(text('Second\u00a0 paragraph.')),
+      para(text('   ')),
+    ],
+    order: [base[2], base[1], base[0]],
+    words: [base[0], base[1], para(text('Another paragraph.'))],
+  };
+  type Variant = keyof typeof variants;
+  const same: Variant[] = ['bold', 'link', 'unlinked', 'space'];
+  const different: Variant[] = ['figure', 'order', 'words'];
+
+  const kinds = [
+    ['post', (paragraphs: unknown[]) => post(body(...paragraphs))],
+    ['catalog_item', (paragraphs: unknown[]) => item(body(...paragraphs))],
+    ['page', (paragraphs: unknown[]) => page(hero, stats('1200'), richBlock(body(...paragraphs)))],
+  ] as const;
+
+  for (const [type, make] of kinds) {
+    const original = fingerprintTexts(type, make(base));
+    it.each(same)(`of a ${type} are the same after a change of %s only`, (variant) => {
+      expect(fingerprintTexts(type, make(variants[variant]))).toEqual(original);
+    });
+    it.each(different)(`of a ${type} differ after a change of %s`, (variant) => {
+      expect(fingerprintTexts(type, make(variants[variant]))).not.toEqual(original);
+    });
+  }
+
+  it('are the plain texts in the order of the document, figures included', () => {
+    expect(fingerprintTexts('post', post(body(...base)))).toEqual([
+      'Pump sizing',
+      'How to size a pump.',
+      'Know your flow',
+      '24/7',
+      'Why it matters',
+      'See the range today.',
+      'Flow',
+      '500',
+      'Second paragraph.',
+      'Pumps',
+      'pump',
+      '2024',
+    ]);
+    expect(fingerprintTexts('page', page(hero, stats('1200')))).toEqual([
+      'Services',
+      'We keep plants running',
+      '1200',
+      'pumps',
+      'installed',
+    ]);
+  });
+
+  it('see a figure that changed where no letter stands', () => {
+    const of = (content: unknown, type: 'post' | 'page' | 'catalog_item') =>
+      fingerprintTexts(type, content);
+    // The value of a stats block.
+    expect(of(page(hero, stats('1500')), 'page')).not.toEqual(
+      of(page(hero, stats('1200')), 'page'),
+    );
+    // A takeaway, an application and a keyword made of figures.
+    expect(of(post(body(), { keyTakeaways: ['Know your flow', '24/5'] }), 'post')).not.toEqual(
+      of(post(body()), 'post'),
+    );
+    expect(
+      of(item(body(), { applications: ['Water treatment', '24/5'] }), 'catalog_item'),
+    ).not.toEqual(of(item(body()), 'catalog_item'));
+    expect(of(post(body(), { title: '2025' }), 'post')).not.toEqual(
+      of(post(body(), { title: '2024' }), 'post'),
+    );
+  });
+
+  it('see blocks that changed places, and not what is no text', () => {
+    const a = page(hero, stats('1200'), richBlock(body(...base)));
+    const b = page(stats('1200'), hero, richBlock(body(...base)));
+    expect(fingerprintTexts('page', b)).not.toEqual(fingerprintTexts('page', a));
+    const settings = page(
+      { ...hero, data: { ...hero.data, background: 'media-9', selector: null } },
+      stats('1200'),
+      richBlock(body(...base, { type: 'image', attrs: { mediaId: 'media-1' } })),
+    );
+    expect(fingerprintTexts('page', settings)).toEqual(fingerprintTexts('page', a));
+    expect(fingerprintTexts('post', { ...post(body(...base)), slug: 'another' })).toEqual(
+      fingerprintTexts('post', post(body(...base))),
+    );
+  });
+
+  it('leave the slots sent to a model as they were: figures are not among them', () => {
+    const { slots } = collectSlots('page', page(hero, stats('1200')));
+    expect(slots.map((slot) => slot.text)).toEqual([
+      'Services',
+      'We keep plants running',
+      'pumps',
+      'installed',
+    ]);
+    expect(fingerprintTexts('post', {})).toEqual([]);
+    expect(fingerprintTexts('page', { blocks: 'x', seo: null })).toEqual([]);
+    expect(fingerprintTexts('catalog_item', { name: 7, description: 'text' })).toEqual([]);
   });
 });
 

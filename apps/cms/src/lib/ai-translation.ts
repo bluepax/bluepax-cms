@@ -123,11 +123,14 @@ interface Encoded {
   plain: string;
   /** The mark sets the numbered tags stand for; index 0 is tag `m1`. */
   marks: Mark[][];
+  /** How often each numbered tag stands in the text: equal marks apart share a number. */
+  uses: number[];
 }
 
 /** The inline content of a paragraph or heading as text with numbered tags. */
 export function encodeInline(content: readonly RichNode[]): Encoded {
   const marks: Mark[][] = [];
+  const uses: number[] = [];
   let text = '';
   let plain = '';
   for (const node of content) {
@@ -148,22 +151,37 @@ export function encodeInline(content: readonly RichNode[]): Encoded {
     }
     let index = marks.findIndex((known) => sameMarks(known, own));
     if (index < 0) index = marks.push(own) - 1;
+    uses[index] = (uses[index] ?? 0) + 1;
     text += `<m${index + 1}>${escapeText(node.text)}</m${index + 1}>`;
   }
-  return { text, plain, marks };
+  return { text, plain, marks, uses };
 }
 
 /**
  * Inline content out of a translated text: the numbered tags get the marks they stood for in
- * the source — a link keeps its address, whatever the answer says — any other tag is removed,
- * and a tag with a number the source did not have marks nothing.
+ * the source — a link keeps its address, whatever the answer says — and any other tag is
+ * removed.
+ *
+ * The numbered tags have to come back as they went (docs/adr/0081): every number as often as
+ * the source has it, none it has not, each tag closed by its own closing tag before the next
+ * opens, and around some text. Where they stand is the translator's: words change places
+ * between languages. An answer that does not keep to this gives nothing — empty, like an
+ * answer without text — so a link is never dropped, doubled or stretched over other words
+ * without anyone noticing.
  */
-export function decodeInline(answer: string, marks: readonly Mark[][]): RichNode[] {
+export function decodeInline(answer: string, source: Pick<Encoded, 'marks' | 'uses'>): RichNode[] {
+  const { marks } = source;
   const nodes: RichNode[] = [];
   let current: Mark[] | null = null;
+  /** The number of the tag that is open, 0 for none; whether it has text yet. */
+  let open = 0;
+  let filled = false;
+  let broken = false;
+  const seen = marks.map(() => 0);
   const push = (raw: string) => {
     const text = decodeEntities(stripTags(raw)).replace(/\s+/g, ' ');
     if (text === '') return;
+    if (open > 0 && text.trim() !== '') filled = true;
     const last = nodes.at(-1);
     const own = current ?? [];
     if (last?.type === 'text' && sameMarks(last.marks ?? [], own)) {
@@ -179,13 +197,26 @@ export function decodeInline(answer: string, marks: readonly Mark[][]): RichNode
     at = tag.index + tag[0].length;
     if (tag[2]!.toLowerCase() === 'br') {
       if (nodes.length > 0) nodes.push({ type: 'hardBreak' });
-    } else if (tag[1] === '/') {
+      continue;
+    }
+    const number = Number(tag[3]);
+    if (tag[1] === '/') {
+      if (open !== number || !filled) broken = true;
+      open = 0;
       current = null;
     } else {
-      current = marks[Number(tag[3]) - 1] ?? null;
+      const known = marks[number - 1];
+      if (open !== 0 || !known || tag[0].endsWith('/>')) broken = true;
+      else seen[number - 1]! += 1;
+      open = number;
+      filled = false;
+      current = known ?? null;
     }
   }
   push(answer.slice(at));
+  if (broken || open !== 0 || seen.some((count, index) => count !== (source.uses[index] ?? 0))) {
+    return [];
+  }
   // No space and no break at either end of the block.
   for (;;) {
     const first = nodes[0];
@@ -207,6 +238,10 @@ export function decodeInline(answer: string, marks: readonly Mark[][]): RichNode
 
 interface Collector {
   slots: Slot[];
+  /** Every text of the content as a person reads it, with or without letters, in order. */
+  texts: string[];
+  /** A text that is never translated but is part of what the content says: a figure. */
+  figure: (value: unknown) => void;
   plain: (
     key: string,
     field: SlotField,
@@ -220,11 +255,21 @@ interface Collector {
 
 function collector(): Collector {
   const slots: Slot[] = [];
+  const texts: string[] = [];
+  // Without marks, with single spaces, and nothing for a text that is empty (docs/adr/0081).
+  const note = (value: unknown) => {
+    if (typeof value !== 'string') return;
+    const text = value.replaceAll('\ufffc', ' ').replace(/\s+/g, ' ').trim();
+    if (text !== '') texts.push(text);
+  };
   return {
     slots,
+    texts,
+    figure: note,
     plain(key, field, holder, name, max, lines = false) {
       const bag = holder as Record<string | number, unknown>;
       const value = bag[name];
+      note(value);
       if (typeof value !== 'string' || !hasWords(value)) return;
       slots.push({
         key,
@@ -247,6 +292,7 @@ function collector(): Collector {
           const index = n++;
           const content = node.content ?? [];
           const encoded = encodeInline(content);
+          note(encoded.plain);
           if (!hasWords(encoded.plain)) return;
           slots.push({
             key: `${key}.${index}`,
@@ -256,7 +302,7 @@ function collector(): Collector {
             plain: encoded.plain,
             max: 0,
             apply: (answer) => {
-              const translated = decodeInline(answer, encoded.marks);
+              const translated = decodeInline(answer, encoded);
               if (translated.length > 0) node.content = translated;
               return translated.length > 0;
             },
@@ -332,6 +378,7 @@ function blockSlots(c: Collector, key: string, type: string, data: Bag): void {
     case 'stats':
       // The value is a figure and stays; its unit and label are words.
       list(data.items).forEach((item, i) => {
+        c.figure(item.value);
         plain('unit', 20, item, `items.${i}.unit`);
         plain('label', 200, item, `items.${i}.label`);
       });
@@ -369,6 +416,23 @@ export interface Collected<T> {
  * older form does no harm.
  */
 export function collectSlots<T>(type: AiTranslationType, content: T): Collected<T> {
+  const { content: copy, slots } = collect(type, content);
+  return { content: copy, slots };
+}
+
+/**
+ * What "possibly out of date" compares (chapter 14, "可能已过时"; docs/adr/0081): the texts of a
+ * content as a person reads them, in the order of the document. Texts without a letter are
+ * among them — a figure in a table cell, the value of a stats block — though no model ever
+ * gets them. Bold, italic and links are not, nor is white space: around a text, repeated
+ * inside it, or a paragraph that is empty. So a figure that changed or paragraphs that changed
+ * places make another list, and a word set in bold does not.
+ */
+export function fingerprintTexts(type: AiTranslationType, content: unknown): string[] {
+  return collect(type, content).texts;
+}
+
+function collect<T>(type: AiTranslationType, content: T): Collected<T> & { texts: string[] } {
   const copy = clone(content) as T & Bag;
   const c = collector();
   if (type === 'post') {
@@ -397,7 +461,7 @@ export function collectSlots<T>(type: AiTranslationType, content: T): Collected<
     }
   }
   seoSlots(c, copy.seo);
-  return { content: copy, slots: c.slots };
+  return { content: copy, slots: c.slots, texts: c.texts };
 }
 
 /** The texts of a content with their fields, for the check of figures and standard numbers. */

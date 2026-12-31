@@ -65,10 +65,15 @@ function pushText(out: InlineNode[], text: string, marks: readonly Mark[]): void
   }
   // Where something was dropped (an image, a tag) its two spaces would meet.
   if (last?.type === 'text' && /\s$/.test(last.text)) text = text.replace(/^\s+/, '');
-  for (let at = 0; at < text.length; at += TEXT_ROOM) {
-    const node: TextNode = { type: 'text', text: text.slice(at, at + TEXT_ROOM) };
+  for (let at = 0; at < text.length;) {
+    let end = Math.min(at + TEXT_ROOM, text.length);
+    // Not between the two halves of one character (docs/adr/0081).
+    const before = text.charCodeAt(end - 1);
+    if (end < text.length && before >= 0xd800 && before <= 0xdbff) end -= 1;
+    const node: TextNode = { type: 'text', text: text.slice(at, end) };
     if (marks.length > 0) node.marks = [...marks];
     out.push(node);
+    at = end;
   }
 }
 
@@ -168,6 +173,8 @@ function parseBlocks(lines: string[], state: State, nesting: number): BlockNode[
     state.blocks += 1;
     if (state.blocks <= MAX_BLOCKS) out.push(node);
   };
+  /** Raw HTML tags known to have no closing tag from here to the end of `lines`. */
+  const unclosed = new Set<string>();
 
   let at = 0;
   while (at < lines.length && state.blocks <= MAX_BLOCKS) {
@@ -190,13 +197,17 @@ function parseBlocks(lines: string[], state: State, nesting: number): BlockNode[
       continue;
     }
 
-    // Raw HTML blocks whose content is not text: gone up to their closing tag.
+    // Raw HTML blocks whose content is not text: gone up to their closing tag. One that is
+    // never closed takes only its own line with it, not the rest of the body (docs/adr/0081).
     const raw = RAW_BLOCK.exec(line);
     if (raw) {
       flush();
-      const close = new RegExp(`</${raw[1]}\\s*>`, 'i');
-      while (at < lines.length && !close.test(lines[at]!)) at += 1;
-      at += 1;
+      const tag = raw[1]!.toLowerCase();
+      const close = new RegExp(`</${tag}\\s*>`, 'i');
+      let end = unclosed.has(tag) ? lines.length : at;
+      while (end < lines.length && !close.test(lines[end]!)) end += 1;
+      if (end >= lines.length) unclosed.add(tag);
+      at = end < lines.length ? end + 1 : at + 1;
       continue;
     }
 
@@ -373,6 +384,7 @@ function flatText(blocks: BlockNode[]): InlineNode[] {
  */
 export function markdownToRichText(source: string, options: MarkdownOptions = {}): RichTextDoc {
   const lines = source
+    .toWellFormed()
     .replace(/\r\n?/g, '\n')
     .replaceAll('\u0000', '')
     .replace(/\t/g, '    ')
