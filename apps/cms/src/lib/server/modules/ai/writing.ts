@@ -662,15 +662,16 @@ const LABELS = {
 /** Most characters of an item's description that go into a prompt. */
 const DESCRIPTION_ROOM = 1_500;
 
-const textOf = (html: string) =>
+/** The plain text of a description. `&amp;` goes last, so `&amp;lt;` stays the text `&lt;`. */
+export const textOf = (html: string) =>
   html
     .replace(/<[^>]*>/g, ' ')
     .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')
     .trim();
 

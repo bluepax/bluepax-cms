@@ -67,6 +67,7 @@ import {
   requestDraft,
   runDraftJob,
   saveBrief,
+  textOf,
   topicHandover,
   type BriefInput,
   type DraftJobContext,
@@ -91,6 +92,18 @@ async function refusal(run: Promise<unknown>) {
   }
   throw new Error('expected an AiBriefError');
 }
+
+describe('the plain text of a description', () => {
+  it('drops the tags and reads each entity once', () => {
+    expect(textOf('<p>Pumps&nbsp;&amp; valves, &lt;5&nbsp;bar&gt; &quot;A&#39;s&quot;</p>')).toBe(
+      'Pumps & valves, <5 bar> "A\'s"',
+    );
+    // An escaped entity is text about an entity, not a second one to read.
+    expect(textOf('<p>Write &amp;lt; for a smaller-than sign.</p>')).toBe(
+      'Write &lt; for a smaller-than sign.',
+    );
+  });
+});
 
 describe('written internal links', () => {
   it('takes one `title | path` per line and refuses anything else', () => {
