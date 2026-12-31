@@ -614,5 +614,6 @@ describe('long input', () => {
       ungroundedClaims(text, groundingIndex([]));
       expect(performance.now() - from, text.slice(0, 12)).toBeLessThan(1500);
     }
-  });
+    // Fourteen texts of up to 1.5 s each: the usual 5 s is too short on a busy machine.
+  }, 30_000);
 });
