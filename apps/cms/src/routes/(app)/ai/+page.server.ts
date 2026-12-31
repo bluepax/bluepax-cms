@@ -1,4 +1,4 @@
-import { fail } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import { AI_LIMITS, AI_MODEL_PRICES, ANTHROPIC_BASE_URL } from '#lib/ai.ts';
 import { field, requirePermission, secretField } from '#lib/server/guard.ts';
 import { clientIp } from '#lib/server/http.ts';
@@ -19,6 +19,9 @@ import {
   type AiServices,
 } from '#lib/server/modules/ai/providers.ts';
 import { AI_MANAGE } from '#lib/server/modules/ai/settings.ts';
+import { INSIGHTS_MANAGE } from '#lib/server/modules/insights/settings.ts';
+import { can } from '#lib/server/modules/users/auth.ts';
+import { m } from '#lib/paraglide/messages.js';
 import type { Actor } from '#lib/server/modules/site/settings.ts';
 import { aiEndpointOverride, encryptionKey, getDatabase } from '#lib/server/runtime.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
@@ -31,8 +34,11 @@ export const load: PageServerLoad = async ({ locals }) => {
   return {
     providers: await listAiProviders(db),
     defaults: await readAiDefaults(db),
-    // Only while citation monitoring's module is on can its engines be brought over.
-    importable: await aiImportable(db, !user.inactiveModules?.has('insights')),
+    // Only while citation monitoring's module is on can its engines be brought over, and only
+    // by who may manage its settings too: the keys are theirs (docs/adr/0081, D3).
+    importable: can(user, INSIGHTS_MANAGE)
+      ? await aiImportable(db, !user.inactiveModules?.has('insights'))
+      : [],
     limits: { providers: AI_LIMITS.providers, models: AI_LIMITS.models },
     knownModels: Object.keys(AI_MODEL_PRICES),
     anthropicBaseUrl: ANTHROPIC_BASE_URL,
@@ -78,6 +84,12 @@ async function act<T>(
       error: `ai_${error.code}`,
     });
   }
+}
+
+/** Bringing an engine's key over takes the permission to manage the dashboards as well. */
+function requireEngines(event: RequestEvent): void {
+  const user = requirePermission(event.locals, AI_MANAGE);
+  if (!can(user, INSIGHTS_MANAGE)) error(403, m.forbidden());
 }
 
 /** One model per line: its name, then optionally the input and the output price. */
@@ -148,7 +160,7 @@ export const actions: Actions = {
   },
   // "从引用监测带入": the key is copied, then tested right away.
   import: async (event) => {
-    requirePermission(event.locals, AI_MANAGE);
+    requireEngines(event);
     const form = await event.request.formData();
     return act(event, 'ai-imported', async (actor, insightsActive) => {
       const { id } = await importAiProvider(
@@ -162,7 +174,7 @@ export const actions: Actions = {
     });
   },
   reimport: async (event) => {
-    requirePermission(event.locals, AI_MANAGE);
+    requireEngines(event);
     const form = await event.request.formData();
     return act(event, 'ai-reimported', async (actor, insightsActive) => {
       const id = field(form, 'id');

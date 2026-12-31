@@ -1294,6 +1294,54 @@ describe.skipIf(!baseUrl)('ai', { timeout: 120_000 }, () => {
         ),
       ).toBe('not_found');
     });
+
+    // Review A2 (docs/adr/0081): an imported provider that was pointed somewhere else is a
+    // provider typed by hand from then on; the engine's key is never copied onto it again.
+    it('never copies the engine’s key onto a provider that was moved to another address', async () => {
+      ({ db, actor } = await instance('ai_import_moved'));
+      await engine('openai', 'sk-monitor-openai-AAAA');
+      await engine('anthropic', 'sk-monitor-claude-BBBB');
+      const { id } = await bring('openai');
+      await saveAiProvider(
+        db,
+        provider({
+          id,
+          name: 'OpenAI',
+          baseUrl: `${prefix}/elsewhere/v1`,
+          apiKey: 'sk-typed-for-elsewhere-ZZZZ',
+        }),
+        actor,
+        services,
+      );
+      expect((await listAiProviders(db))[0]).toMatchObject({ importedFrom: null, keyTail: 'ZZZZ' });
+      expect(await refusal(reimportAiProvider(db, id, true, actor, services))).toBe('not_imported');
+      // The engine is free to be imported again, as a provider of its own.
+      expect((await aiImportable(db, true)).map((e) => [e.engine, e.providerId])).toEqual([
+        ['openai', null],
+        ['anthropic', null],
+      ]);
+
+      // A row that still carries the mark although its address is not the engine's (written
+      // before this check existed): refused all the same.
+      await db
+        .update(schema.aiProviders)
+        .set({ source: { engine: 'openai', importedAt: new Date().toISOString() } })
+        .where(eq(schema.aiProviders.id, id));
+      expect(await refusal(reimportAiProvider(db, id, true, actor, services))).toBe('not_imported');
+      await testAiProvider(db, id, services, ping(db, actor.id));
+      expect(fake.state.requests.map((r) => r.key)).not.toContain('sk-monitor-openai-AAAA');
+      expect((await listAiProviders(db))[0]).toMatchObject({ keyTail: 'ZZZZ' });
+
+      // Another interface at the same address counts as moved too.
+      const claude = await bring('anthropic');
+      await db
+        .update(schema.aiProviders)
+        .set({ kind: 'openai' })
+        .where(eq(schema.aiProviders.id, claude.id));
+      expect(await refusal(reimportAiProvider(db, claude.id, true, actor, services))).toBe(
+        'not_imported',
+      );
+    });
   });
 
   describe('calls, cost and the monthly limit', () => {
