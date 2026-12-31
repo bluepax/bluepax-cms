@@ -60,6 +60,7 @@ export type AiProblem =
   | 'invalid_model'
   | 'duplicate_model'
   | 'invalid_prices'
+  | 'price_pair'
   | 'key_unreadable'
   | 'changed_meanwhile'
   | 'invalid_default'
@@ -133,7 +134,12 @@ function models(input: readonly AiModelInput[]): AiModel[] {
     }
     if (seen.has(id)) throw new AiSettingsError('duplicate_model');
     seen.add(id);
-    return { id, input: price(row.input), output: price(row.output) };
+    const input = price(row.input);
+    const output = price(row.output);
+    // One price alone would leave the model unpriced without anyone meaning it, and so
+    // outside the monthly limit (docs/adr/0081): both, or neither.
+    if ((input === null) !== (output === null)) throw new AiSettingsError('price_pair');
+    return { id, input, output };
   });
 }
 

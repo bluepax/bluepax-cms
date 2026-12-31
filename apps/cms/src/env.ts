@@ -100,7 +100,8 @@ export const variables = defineEnvVars({
       'Development and tests only: the one address below which the base address of an AI ' +
       'provider may be http or private, and what stands in for the official addresses when a ' +
       'monitoring engine is imported as a provider, e.g. a local stand-in ' +
-      'http://127.0.0.1:4177/ai (docs/adr/0074)',
+      'http://127.0.0.1:7175/ai (docs/adr/0074). A built (production) instance ignores it, ' +
+      'unless BLUEPAX_INSIGHTS_SCHEDULES=off marks a test run (docs/adr/0081)',
     schema: z
       .string()
       .regex(/^https?:\/\/[^\s]+$/, 'must be an http(s) URL')

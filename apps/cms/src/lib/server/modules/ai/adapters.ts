@@ -52,8 +52,15 @@ export type AiReply =
       usage: AiUsage;
       /** Cut off at the token limit. */ truncated: boolean;
     }
-  /** `usage` is set when the provider answered (and so billed) although nothing can be used. */
-  | { ok: false; error: AiAdapterError; usage?: AiUsage };
+  /**
+   * `usage` is set when the provider answered (and so billed) although nothing can be used.
+   * `billable`: the request was sent and what came back is no refusal a provider leaves
+   * unbilled — the answer broke off, is not JSON, is longer than is read, or holds no choice.
+   * The provider may have done the work, so the call counts in full (docs/adr/0081). It is
+   * not set where nothing can have been processed (no connection, an address that is not
+   * allowed) or where the provider refused by status.
+   */
+  | { ok: false; error: AiAdapterError; usage?: AiUsage; billable?: boolean };
 
 export type AiModelsReply =
   /** `complete` false: the list has more pages, so a model missing from it proves nothing. */
@@ -129,6 +136,21 @@ export function checkedTransport(localPrefix?: string): AiTransport {
   };
 }
 
+/**
+ * What BLUEPAX_AI_ENDPOINT counts for (docs/adr/0081). It lets http and private addresses
+ * through and takes the place of the official addresses of imported engines, so a production
+ * instance ignores it: a key must not go where a stray variable points. `testRun` is the one
+ * exception — the end-to-end tests run the built CMS in production mode against a stand-in
+ * and say so with BLUEPAX_INSIGHTS_SCHEDULES=off, a variable for tests only.
+ */
+export function aiEndpointFor(
+  endpoint: string | undefined,
+  mode: { production: boolean; testRun: boolean },
+): string | undefined {
+  if (!endpoint) return undefined;
+  return mode.production && !mode.testRun ? undefined : endpoint;
+}
+
 /** Whether `url` is the address `prefix` or one below it. */
 export function isUnder(url: string, prefix: string | undefined): boolean {
   if (!prefix) return false;
@@ -153,6 +175,16 @@ export interface AiAdapter {
 
 function failure(reply: Exclude<AiHttpReply, { kind: 'ok' }>): AiAdapterError {
   return reply.kind === 'failed' ? reply.error : providerErrorOf(reply.status, reply.body);
+}
+
+/**
+ * A call that got no usable answer. Status 0 is what the transport makes of a 2xx answer it
+ * could not read as a JSON object — broken off, not JSON, over the size limit: the request
+ * was sent and may have been worked on (docs/adr/0081).
+ */
+function failed(reply: Exclude<AiHttpReply, { kind: 'ok' }>): AiReply {
+  const billable = reply.kind === 'http' && reply.status === 0;
+  return { ok: false, error: failure(reply), ...(billable && { billable }) };
 }
 
 /** Statuses that mean "no list of models here", not "this key is wrong". */
@@ -226,9 +258,9 @@ const openai: AiAdapter = {
     ) {
       reply = await ask(first === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens');
     }
-    if (reply.kind !== 'ok') return { ok: false, error: failure(reply) };
+    if (reply.kind !== 'ok') return failed(reply);
     const [choice] = list(reply.body.choices);
-    if (!choice) return { ok: false, error: 'invalid_response' };
+    if (!choice) return { ok: false, error: 'invalid_response', billable: true };
     const used = object(reply.body.usage);
     const usage = {
       inputTokens: count(used.prompt_tokens),
@@ -267,8 +299,10 @@ const anthropic: AiAdapter = {
         messages: request.messages,
       },
     });
-    if (reply.kind !== 'ok') return { ok: false, error: failure(reply) };
-    if (!Array.isArray(reply.body.content)) return { ok: false, error: 'invalid_response' };
+    if (reply.kind !== 'ok') return failed(reply);
+    if (!Array.isArray(reply.body.content)) {
+      return { ok: false, error: 'invalid_response', billable: true };
+    }
     const used = object(reply.body.usage);
     const usage = {
       // What was read from or written to the prompt cache is input as well.
