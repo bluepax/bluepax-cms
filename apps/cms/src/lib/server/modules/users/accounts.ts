@@ -382,12 +382,17 @@ export async function unlockUser(db: Executor, id: string): Promise<void> {
 export async function setOwnProfile(
   db: Database,
   id: string,
-  input: { displayName: string; locale: AdminLocale },
+  input: { displayName: string; locale: AdminLocale; timeZone: string | null },
 ): Promise<void> {
   const displayName = input.displayName.trim();
   await db
     .update(schema.users)
-    .set({ ...(displayName ? { displayName } : {}), locale: input.locale, updatedAt: new Date() })
+    .set({
+      ...(displayName ? { displayName } : {}),
+      locale: input.locale,
+      timeZone: input.timeZone,
+      updatedAt: new Date(),
+    })
     .where(eq(schema.users.id, id));
 }
 

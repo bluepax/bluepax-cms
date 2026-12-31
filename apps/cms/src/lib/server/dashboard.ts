@@ -33,7 +33,7 @@ import { can, type AuthUser } from './modules/users/auth.ts';
 
 /** Entries listed on a card. */
 export const DASHBOARD_LIST_SIZE = 5;
-/** Days of inquiries on the inquiries card, today included (site time zone). */
+/** Days of inquiries on the inquiries card, today included (the viewer's time zone). */
 export const INQUIRY_DAYS = 7;
 /** Revisions read in one step while looking for recent publications. */
 export const RECENT_BATCH = 50;
@@ -152,7 +152,7 @@ export interface InquiryCard {
   total: number;
   /** Days counted, today included. */
   days: number;
-  /** Days in the site's time zone, `YYYY-MM-DD`, both included. */
+  /** Days in the viewer's time zone, `YYYY-MM-DD`, both included. */
   from: string;
   to: string;
   href: string;
@@ -187,6 +187,7 @@ export interface DashboardInput {
   user: Pick<AuthUser, 'role' | 'permissions' | 'inactiveModules'>;
   active: ReadonlySet<ModuleId>;
   siteType: SiteType;
+  /** The viewer's; the last days of the inquiries are counted in it. */
   timeZone: string;
   languages: readonly { code: string; dir?: 'ltr' | 'rtl' }[];
   primary: string;

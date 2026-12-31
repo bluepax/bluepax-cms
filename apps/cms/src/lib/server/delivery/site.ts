@@ -200,7 +200,6 @@ export async function getSite(ctx: DeliveryContext, params: URLSearchParams) {
     type: config.site.type,
     name: config.site.name,
     locale,
-    timezone: config.site.timezone,
     languages: { content: config.languages.content, primary: config.languages.primary },
     publisher: await resolvePublisher(ctx, locale),
     legalEntities: await legalEntities(ctx, locale),

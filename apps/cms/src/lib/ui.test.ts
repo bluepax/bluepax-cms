@@ -5,7 +5,7 @@ const pageData = vi.hoisted(() => ({ timeZone: undefined as string | undefined }
 vi.mock('$app/state', () => ({ page: { data: pageData } }));
 
 describe('formatDate', () => {
-  it("shows a time in the site's time zone from the admin layout's page data", () => {
+  it("shows a time in the account's time zone from the admin layout's page data", () => {
     const midnight = '2026-01-01T00:00:00Z';
     pageData.timeZone = 'Asia/Tokyo';
     expect(formatDate(midnight)).toMatch(/1\/1\/2026, 9:00:00/);

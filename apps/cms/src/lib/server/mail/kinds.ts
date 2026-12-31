@@ -5,7 +5,7 @@
 import { schema, type Executor } from '@bluepax/db';
 import { eq } from 'drizzle-orm';
 import { m } from '#lib/paraglide/messages.js';
-import { siteTimeZone } from '../instance.ts';
+import { viewerTimeZone } from '#lib/time.ts';
 import { inquiryMail } from '../modules/inquiries/mail.ts';
 import type { AdminLocale } from '../modules/users/auth.ts';
 import {
@@ -33,6 +33,18 @@ type Writer<K extends MailKindName> = (
   params: MailParams[K],
   context: MailContext,
 ) => Promise<MailContent | null>;
+
+/**
+ * The zone of the times in a mail to an account: the one it chose, else UTC. On automatic only
+ * its browser knows the zone, and a mail is written without one (docs/adr/0084).
+ */
+async function mailTimeZone(db: Executor, recipient: string): Promise<string> {
+  const [user] = await db
+    .select({ timeZone: schema.users.timeZone })
+    .from(schema.users)
+    .where(eq(schema.users.email, recipient));
+  return viewerTimeZone(user?.timeZone, null);
+}
 
 const host = (origin: string | undefined) => (origin ? new URL(origin).host : 'BluePax CMS');
 
@@ -74,7 +86,7 @@ const KINDS: { [K in MailKindName]: Writer<K> } = {
   },
 
   async password_changed({ by, at }, { db, locale, origin, recipient }) {
-    const timeZone = await siteTimeZone(db);
+    const timeZone = await mailTimeZone(db, recipient);
     const time = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en', {
       dateStyle: 'long',
       timeStyle: 'short',
@@ -103,7 +115,8 @@ const KINDS: { [K in MailKindName]: Writer<K> } = {
       .select({ name: schema.users.displayName })
       .from(schema.users)
       .where(eq(schema.users.id, by));
-    return inquiryMail(inquiryId, context, user?.name ?? null);
+    const timeZone = await mailTimeZone(context.db, context.recipient);
+    return inquiryMail(inquiryId, { ...context, timeZone }, user?.name ?? null);
   },
 };
 

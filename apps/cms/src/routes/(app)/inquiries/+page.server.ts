@@ -1,5 +1,4 @@
 import { requirePermission } from '#lib/server/guard.ts';
-import { instanceSettings } from '#lib/server/instance.ts';
 import {
   assignees,
   inquiryFilter,
@@ -20,11 +19,15 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals, url }) => {
   const user = requirePermission(locals, INQUIRIES_VIEW);
   const db = getDatabase();
-  const { site } = await instanceSettings(db);
   const filter = inquiryFilter(url.searchParams);
   return {
     filter,
-    list: await listInquiries(db, filter, site.timezone, Number(url.searchParams.get('page')) || 1),
+    list: await listInquiries(
+      db,
+      filter,
+      locals.timeZone,
+      Number(url.searchParams.get('page')) || 1,
+    ),
     assignees: await assignees(db),
     // Most inquiries are handled by mail: say so as long as nobody would get one.
     nobodyTold: await defaultRuleEmpty(db),

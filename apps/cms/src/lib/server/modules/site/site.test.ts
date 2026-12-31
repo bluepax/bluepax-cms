@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   createDatabase,
@@ -196,6 +198,63 @@ const answers = {
   frontendBaseUrl: 'https://www.example.com',
 };
 
+// Chapter 25 and docs/adr/0084: the site's time zone goes with 1.4. The time of the daily backup
+// was in it and is UTC now: the upgrade converts it once, so the backup keeps its hour.
+describe.skipIf(!baseUrl)('upgrade from 1.3', { timeout: 60_000 }, () => {
+  /** Upgrades an instance that 1.3 left with these settings; what it has afterwards. */
+  async function upgraded(name: string, timezone: string, backups?: object) {
+    const pool = createPool(await freshTestDatabase(baseUrl!, name), 2);
+    try {
+      await runMigrations(pool, migrationSets(migrations, migrationSetNames()));
+      const db = createDatabase(pool);
+      const config = configFromPreset({ ...answers, type: 'corporate' });
+      await initializeInstance(db, config, { registry, source: 'wizard' });
+      const store = (key: string, value: object) =>
+        db.update(schema.settings).set({ value }).where(eq(schema.settings.key, key));
+      await store('site', { ...config.site, timezone });
+      if (backups) await store('backups', backups);
+      else await db.delete(schema.settings).where(eq(schema.settings.key, 'backups'));
+      const file = join(migrations, 'core', '0014_account_time_zones.sql');
+      // The column is there already; the second statement moves the settings.
+      const [, settings] = (await readFile(file, 'utf8')).split('--> statement-breakpoint');
+      await pool.query(settings!);
+      await pool.query(settings!);
+      const after = await exportInstanceConfig(db);
+      expect(after.site).toEqual(config.site);
+      const audits = (await listAudit(db, { limit: 10 })).filter((e) => e.action === 'site.update');
+      return { backups: after.backups, audits };
+    } finally {
+      await pool.end();
+    }
+  }
+
+  it('keeps the hour of the daily backup and says what it changed, once', async () => {
+    const { backups, audits } = await upgraded('tz_shanghai', 'Asia/Shanghai', {
+      enabled: false,
+      time: '04:30',
+      keepDaily: 3,
+      keepWeekly: 1,
+    });
+    expect(backups).toEqual({ enabled: false, time: '20:30', keepDaily: 3, keepWeekly: 1 });
+    expect(audits).toHaveLength(1);
+    expect(audits[0]!.details).toMatchObject({
+      removedTimeZone: 'Asia/Shanghai',
+      backupTime: { before: '04:30', after: '20:30' },
+    });
+  });
+
+  it('converts the default time of an instance that never saved one', async () => {
+    const { backups } = await upgraded('tz_default', 'Asia/Kolkata');
+    expect(backups).toMatchObject({ enabled: true, time: '21:30', keepDaily: 7 });
+  });
+
+  it('leaves the time of a site in UTC, or in a zone the database does not know', async () => {
+    const saved = { enabled: true, time: '03:00', keepDaily: 7, keepWeekly: 4 };
+    expect((await upgraded('tz_utc', 'UTC', saved)).backups).toEqual(saved);
+    expect((await upgraded('tz_unknown', 'Mars/Base', saved)).backups).toEqual(saved);
+  });
+});
+
 describe.skipIf(!baseUrl)('site module', { timeout: 30_000 }, () => {
   const pools: ReturnType<typeof createPool>[] = [];
   let db: Database;
@@ -240,7 +299,6 @@ describe.skipIf(!baseUrl)('site module', { timeout: 30_000 }, () => {
   const general: GeneralInput = {
     type: 'blog',
     name: 'Example Notes',
-    timezone: 'Asia/Shanghai',
     publisher: {
       type: 'organization',
       name: 'Example Ltd',
@@ -264,7 +322,7 @@ describe.skipIf(!baseUrl)('site module', { timeout: 30_000 }, () => {
       ip: '203.0.113.7',
     });
     expect(entry.details).toEqual({
-      site: ['brandTerms', 'name', 'publisher', 'timezone', 'type'],
+      site: ['brandTerms', 'name', 'publisher', 'type'],
     });
   });
 
@@ -276,8 +334,8 @@ describe.skipIf(!baseUrl)('site module', { timeout: 30_000 }, () => {
 
   it('rejects invalid settings with the fields to fix', async () => {
     expect(
-      await invalidFields(saveGeneral(db, { ...general, timezone: 'Mars/Base', name: ' ' }, actor)),
-    ).toEqual(expect.arrayContaining(['timezone', 'name']));
+      await invalidFields(saveGeneral(db, { ...general, type: 'shop', name: ' ' }, actor)),
+    ).toEqual(expect.arrayContaining(['type', 'name']));
     expect(
       await invalidFields(
         saveGeneral(
@@ -287,7 +345,7 @@ describe.skipIf(!baseUrl)('site module', { timeout: 30_000 }, () => {
         ),
       ),
     ).toEqual(['publisher.sameAs.0']);
-    expect((await exportInstanceConfig(db)).site.timezone).toBe('Asia/Shanghai');
+    expect((await exportInstanceConfig(db)).site).toMatchObject(general);
   });
 
   it('drops instant messaging texts together with their language', async () => {

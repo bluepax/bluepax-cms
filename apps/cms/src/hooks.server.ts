@@ -20,6 +20,7 @@ import {
   SESSION_COOKIE,
   setSessionCookie,
 } from '#lib/server/session-cookie.ts';
+import { TIME_ZONE_COOKIE, viewerTimeZone } from '#lib/time.ts';
 
 export const init: ServerInit = async () => {
   await startup();
@@ -100,6 +101,7 @@ const setup: Handle = async ({ event, resolve }) => {
 const session: Handle = async ({ event, resolve }) => {
   event.locals.user = null;
   event.locals.sessionId = null;
+  event.locals.timeZone = 'UTC';
   // Media responses are public and cached for a long time, API requests carry tokens: never
   // look at or refresh the session there, so they never carry a Set-Cookie header.
   if (isMediaPath(event.url.pathname) || isTokenPath(event.url.pathname)) return resolve(event);
@@ -116,6 +118,10 @@ const session: Handle = async ({ event, resolve }) => {
       clearSessionCookie(event.cookies);
     }
   }
+  event.locals.timeZone = viewerTimeZone(
+    event.locals.user?.timeZone,
+    event.cookies.get(TIME_ZONE_COOKIE),
+  );
   return resolve(event);
 };
 

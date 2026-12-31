@@ -1,6 +1,14 @@
-// Wall-clock times in a given time zone (the site's, chapter 3 "前台显示时区"), for inputs such
-// as the time of a scheduled publication (docs/adr/0021). Used on the server and in the browser;
-// only Intl, no time zone data of our own.
+// Times are stored in UTC; the admin shows, enters and counts them in the time zone of the
+// account (chapter 5; docs/adr/0084): the one it chose, or the one its browser reports. Here are
+// that choice and wall-clock times in a zone, for inputs such as the time of a scheduled
+// publication (docs/adr/0021). Used on the server and in the browser; only Intl, no time zone
+// data of our own.
+
+/**
+ * What the browser says its time zone is, written by the browser itself
+ * (report-time-zone.ts) so that the server can render the page in it.
+ */
+export const TIME_ZONE_COOKIE = 'bluepax_timezone';
 
 /** `YYYY-MM-DDTHH:MM`, the value of an `<input type="datetime-local">` without seconds. */
 const LOCAL_INPUT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
@@ -48,14 +56,37 @@ function offsetAt(ms: number, timeZone: string): number {
   return wallClock(ms, timeZone) - Math.floor(ms / 1000) * 1000;
 }
 
-/** Whether the string names a time zone this runtime knows, e.g. `Asia/Shanghai`. */
+/**
+ * Whether the string names a time zone this runtime knows, e.g. `Asia/Shanghai`. An offset such
+ * as `+08:00` is none: Intl takes it, but PostgreSQL reads its sign the other way round.
+ */
 export function isTimeZone(value: string): boolean {
+  if (!/^[A-Za-z]/.test(value)) return false;
   try {
     formatter(value);
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * The time zone for an account: the one it chose, else (automatic) the one its browser
+ * reported, else UTC. Anything that is no time zone counts as missing.
+ */
+export function viewerTimeZone(
+  chosen: string | null | undefined,
+  reported: string | null | undefined,
+): string {
+  if (chosen && isTimeZone(chosen)) return chosen;
+  if (reported && isTimeZone(reported)) return reported;
+  return 'UTC';
+}
+
+/** `03:00` UTC on the clocks of a zone on the day of `at`, e.g. `11:00`; empty for no time. */
+export function utcTimeIn(time: string, timeZone: string, at: Date): string {
+  const instant = new Date(`${at.toISOString().slice(0, 10)}T${time}:00Z`);
+  return Number.isNaN(instant.getTime()) ? '' : zonedInputValue(instant, timeZone).slice(11);
 }
 
 /**

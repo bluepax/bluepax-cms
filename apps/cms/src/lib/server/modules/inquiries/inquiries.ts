@@ -55,7 +55,7 @@ export interface InquiryFilter {
   businessType: string;
   /** An account's ID, `none` for inquiries nobody has, or empty. */
   assignee: string;
-  /** Days in the site's time zone, `YYYY-MM-DD`; both included. */
+  /** Days in the time zone of who asks (UTC in the Management API), `YYYY-MM-DD`; both included. */
   from: string;
   to: string;
   query: string;

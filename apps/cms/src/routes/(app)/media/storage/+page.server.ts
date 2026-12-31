@@ -1,5 +1,5 @@
 import { requirePermission } from '#lib/server/guard.ts';
-import { instanceSettings, siteTimeZone } from '#lib/server/instance.ts';
+import { instanceSettings } from '#lib/server/instance.ts';
 import { STORAGE_PERMISSION, mediaAction, mediaContext } from '#lib/server/media-actions.ts';
 import {
   disableMirror,
@@ -42,11 +42,10 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
   // verification runs (docs/adr/0030) or an origin check (docs/adr/0031).
   depends('app:storage');
   const { db } = mediaContext();
-  const [config, mirror, r2, timeZone, failures, verification] = await Promise.all([
+  const [config, mirror, r2, failures, verification] = await Promise.all([
     readStorageConfig(db),
     mirrorState(db),
     readR2Settings(db, encryptionKey()),
-    siteTimeZone(db),
     mirrorFailures(db, FAILURES_SHOWN),
     verifications(db),
   ]);
@@ -73,7 +72,6 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
     },
     failuresShown: FAILURES_SHOWN,
     r2,
-    timeZone,
     /** BLUEPAX_R2_ENDPOINT is set: R2 requests go to a local S3 emulator. */
     r2Endpoint: r2EndpointOverride() ?? null,
   };

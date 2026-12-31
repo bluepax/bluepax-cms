@@ -35,8 +35,6 @@ export interface Language {
 export interface CatalogSetup {
   languages: Language[];
   primary: string;
-  /** The site's time zone, which scheduled publications are entered and shown in. */
-  timeZone: string;
   /** Whether items have a brand (chapter 8: "品牌字典可关闭"). */
   brandsEnabled: boolean;
   frontendBaseUrl: string;
@@ -67,7 +65,6 @@ export async function catalogSetup(db: Executor): Promise<CatalogSetup> {
   return {
     languages: config.languages.content.map((l) => ({ code: l.code, dir: l.dir })),
     primary: config.languages.primary,
-    timeZone: config.site.timezone,
     brandsEnabled: await brandsEnabled(db),
     frontendBaseUrl: config.frontend.baseUrl,
     routes: config.frontend.routes,

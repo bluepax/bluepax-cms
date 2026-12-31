@@ -5,7 +5,6 @@ version: 1
 site:
   type: blog
   name: Example Notes
-  timezone: UTC
   publisher:
     type: person
     name: Alex Example
@@ -72,8 +71,8 @@ posts:
     - name: { en: General }
       slug: general
 backups:
-  # Daily full database backup at this time (HH:MM) in the site's time zone. Keeps the latest
-  # keepDaily daily backups and, besides them, the Sunday backups of the keepWeekly weeks before.
+  # Daily full database backup at this time (HH:MM), in UTC. Keeps the latest
+  # keepDaily daily backups and, besides them, the Sunday (UTC) backups of the keepWeekly weeks before.
   # enabled: false stops the daily backup (and its off-site copy); backups before upgrades still run.
   enabled: true
   time: '03:00'

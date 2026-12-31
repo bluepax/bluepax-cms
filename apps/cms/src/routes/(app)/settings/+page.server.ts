@@ -10,8 +10,6 @@ import { getDatabase } from '#lib/server/runtime.ts';
 import { SITE_PERMISSION, siteAction } from '#lib/server/site-actions.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-const timeZones = ['UTC', ...Intl.supportedValuesOf('timeZone').filter((z) => z !== 'UTC')];
-
 export const load: PageServerLoad = async ({ locals }) => {
   requirePermission(locals, SITE_PERMISSION);
   const { db, storage } = mediaContext();
@@ -29,7 +27,6 @@ export const load: PageServerLoad = async ({ locals }) => {
     publisherImage: image ?? null,
     publisherAuthor: publisher.authorId,
     authors,
-    timeZones,
   };
 };
 

@@ -9,9 +9,9 @@ import {
   removeStalePartials,
   type BackupKind,
 } from './files.ts';
-import { dailyBackupsToRemove, localDay, type RetentionPolicy } from './retention.ts';
+import { dailyBackupsToRemove, type RetentionPolicy } from './retention.ts';
 
-const DEFAULT: RetentionPolicy = { keepDaily: 7, keepWeekly: 4, timeZone: 'UTC' };
+const DEFAULT: RetentionPolicy = { keepDaily: 7, keepWeekly: 4 };
 
 describe('backup file names', () => {
   it('round trips kind and time', () => {
@@ -135,28 +135,49 @@ describe('dailyBackupsToRemove', () => {
     ]);
   });
 
-  it('counts days and Sundays in the site time zone', () => {
-    // 03:00 in Shanghai is 19:00 UTC the day before: the backup of Sunday 2026-11-22 in
-    // Shanghai is taken on Saturday in UTC.
+  it('counts days and Sundays in UTC', () => {
     const end = new Date('2026-11-28T19:00:00Z').getTime();
-    const files = Array.from({ length: 30 }, (_, i) =>
+    const files = Array.from({ length: 40 }, (_, i) =>
       daily(new Date(end - i * 86_400_000).toISOString()),
     );
-    const shanghai = { ...DEFAULT, timeZone: 'Asia/Shanghai' };
-    expect(localDay(new Date('2026-11-21T19:00:00Z'), 'Asia/Shanghai')).toEqual({
-      date: '2026-11-22',
-      sunday: true,
-    });
-    const removed = new Set(dailyBackupsToRemove(files, shanghai));
+    const removed = new Set(dailyBackupsToRemove(files, DEFAULT));
     const kept = files.filter((f) => !removed.has(f.name)).map((f) => f.name);
     expect(kept.slice(7)).toEqual([
-      'daily-20261121-190000Z.dump', // Sunday 11-22 in Shanghai
-      'daily-20261114-190000Z.dump',
-      'daily-20261107-190000Z.dump',
-      'daily-20261031-190000Z.dump',
+      'daily-20261115-190000Z.dump',
+      'daily-20261108-190000Z.dump',
+      'daily-20261101-190000Z.dump',
+      'daily-20261025-190000Z.dump',
     ]);
-    // In UTC those are Saturdays: the UTC rule keeps other files.
-    expect(dailyBackupsToRemove(files, DEFAULT)).not.toEqual([...removed]);
+  });
+
+  it('keeps the weekly backups an older version kept in the site time zone', () => {
+    // Before 1.4 a site in Shanghai kept its Sundays 03:00, which are Saturdays 19:00 in UTC.
+    const end = new Date('2026-11-28T19:00:00Z').getTime();
+    const files = [
+      ...Array.from({ length: 7 }, (_, i) => daily(new Date(end - i * 86_400_000).toISOString())),
+      daily('2026-11-21T19:00:00Z'),
+      daily('2026-11-14T19:00:00Z'),
+      daily('2026-11-07T19:00:00Z'),
+      daily('2026-10-31T19:00:00Z'),
+    ];
+    // 2026-11-22 is a Sunday in UTC and among the latest seven: its week needs no other.
+    expect(dailyBackupsToRemove(files, DEFAULT)).toEqual(['daily-20261121-190000Z.dump']);
+    // The next days take away nothing more than the oldest of the daily ones.
+    const next = [daily('2026-11-29T19:00:00Z'), ...files.filter((f) => !f.name.includes('1121'))];
+    expect(dailyBackupsToRemove(next, DEFAULT)).toEqual([]);
+  });
+
+  it('keeps the last backup of a past week that has none of its Sunday', () => {
+    const files = dailies('2026-11-28', 24).filter((f) => !f.name.includes('20261115'));
+    const removed = dailyBackupsToRemove(files, DEFAULT);
+    expect(removed).not.toContain(files.find((f) => f.name.includes('20261114'))!.name);
+    expect(removed).toContain(files.find((f) => f.name.includes('20261113'))!.name);
+    // The running week has its Sunday still to come: nothing stands in for it.
+    const few = dailyBackupsToRemove(files, { keepDaily: 1, keepWeekly: 1 });
+    expect(files.filter((f) => !few.includes(f.name)).map((f) => f.name.slice(6, 14))).toEqual([
+      '20261128',
+      '20261122',
+    ]);
   });
 
   it('keeps one backup per day, the newest', () => {

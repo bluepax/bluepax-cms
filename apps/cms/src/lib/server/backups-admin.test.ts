@@ -61,7 +61,7 @@ describe.skipIf(!baseUrl)('backups in the admin', { timeout: 30_000 }, () => {
     expect(await jobs.getSchedule('backup', 'daily')).toBeNull();
   });
 
-  it('uses the chapter 25 defaults and the site time zone once initialised', async () => {
+  it('uses the chapter 25 defaults, in UTC, once initialised', async () => {
     const config = configFromPreset({
       type: 'blog',
       name: 'Example Blog',
@@ -70,32 +70,27 @@ describe.skipIf(!baseUrl)('backups in the admin', { timeout: 30_000 }, () => {
       adminLocale: 'en',
       frontendBaseUrl: 'https://www.example.com',
     });
-    const { adminId } = await initializeInstance(
-      db,
-      { ...config, site: { ...config.site, timezone: 'Asia/Shanghai' } },
-      {
-        registry,
-        source: 'wizard',
-        admin: {
-          email: 'admin@example.com',
-          displayName: 'Admin',
-          password: 'a long enough password',
-          locale: 'en',
-        },
+    const { adminId } = await initializeInstance(db, config, {
+      registry,
+      source: 'wizard',
+      admin: {
+        email: 'admin@example.com',
+        displayName: 'Admin',
+        password: 'a long enough password',
+        locale: 'en',
       },
-    );
+    });
     actor.id = adminId!;
     expect(await readBackupSettings(db)).toEqual({
       enabled: true,
       time: '03:00',
       keepDaily: 7,
       keepWeekly: 4,
-      timeZone: 'Asia/Shanghai',
     });
     await syncBackupSchedule(db, jobs);
     expect(await jobs.getSchedule('backup', 'daily')).toEqual({
       cron: '0 3 * * *',
-      tz: 'Asia/Shanghai',
+      tz: 'UTC',
     });
     // The section is part of the exported configuration.
     expect((await exportInstanceConfig(db)).backups).toEqual({
@@ -111,7 +106,7 @@ describe.skipIf(!baseUrl)('backups in the admin', { timeout: 30_000 }, () => {
     await syncBackupSchedule(db, jobs);
     expect(await jobs.getSchedule('backup', 'daily')).toEqual({
       cron: '30 4 * * *',
-      tz: 'Asia/Shanghai',
+      tz: 'UTC',
     });
     const error = await saveBackupSettings(
       db,
@@ -165,9 +160,8 @@ describe.skipIf(!baseUrl)('backups in the admin', { timeout: 30_000 }, () => {
     const overview = await backupOverview(db, jobs, dir, new Date('2026-11-28T12:00:00Z'));
     expect(overview).toMatchObject({
       enabled: true,
-      settings: { time: '04:30', keepDaily: 3, keepWeekly: 1, timeZone: 'Asia/Shanghai' },
-      // 04:30 in Shanghai is 20:30 UTC the day before.
-      next: '2026-11-28T20:30:00.000Z',
+      settings: { time: '04:30', keepDaily: 3, keepWeekly: 1 },
+      next: '2026-11-29T04:30:00.000Z',
       scheduled: true,
       files: [{ name: 'daily-20261128-203000Z.dump', kind: 'daily', bytes: 4 }],
       runs: [{ kind: 'daily', status: 'failed', error: 'pg_dump exited with code 1' }],
@@ -205,10 +199,10 @@ describe.skipIf(!baseUrl)('backups in the admin', { timeout: 30_000 }, () => {
     await syncBackupSchedule(db, jobs);
     expect(await jobs.getSchedule('backup', 'daily')).toEqual({
       cron: '30 4 * * *',
-      tz: 'Asia/Shanghai',
+      tz: 'UTC',
     });
     expect((await backupOverview(db, jobs, dir, new Date('2026-11-28T12:00:00Z'))).next).toBe(
-      '2026-11-28T20:30:00.000Z',
+      '2026-11-29T04:30:00.000Z',
     );
   });
 });

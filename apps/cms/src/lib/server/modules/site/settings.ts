@@ -109,13 +109,12 @@ async function saveConfig(
 export interface GeneralInput {
   type: string;
   name: string;
-  timezone: string;
   publisher: { type: string; name: string; sameAs: string[] };
   brandTerms: string[];
 }
 
 /**
- * Site type, name, time zone, publisher and brand terms. Changing the type switches nothing.
+ * Site type, name, publisher and brand terms. Changing the type switches nothing.
  * With `publisher`, the site data of the publisher is saved in the same transaction: the logo
  * or avatar (a media ID or null, docs/adr/0008) and the main author, who is the Person
  * publisher (an author ID or null, docs/adr/0010).

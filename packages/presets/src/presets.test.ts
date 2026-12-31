@@ -70,7 +70,6 @@ describe('presets', () => {
     ]);
     expect(config.languages.primary).toBe('zh-Hans');
     expect(config.frontend.baseUrl).toBe('https://www.example.com');
-    expect(config.site.timezone).toBe('UTC');
     expect(textDirection('he')).toBe('rtl');
   });
 });
@@ -84,11 +83,18 @@ describe('instance config', () => {
     expect(parseConfigYaml(yaml)).toEqual(valid);
   });
 
+  it('takes a file of an older version that names the time zone of the site', () => {
+    // The setting is gone since 1.4 (docs/adr/0084); the export of 1.3 still initialises.
+    const yaml = stringifyConfig(valid).replace(/^site:\n/m, 'site:\n  timezone: Asia/Shanghai\n');
+    expect(yaml).toContain('timezone: Asia/Shanghai');
+    expect(parseConfigYaml(yaml)).toEqual(valid);
+  });
+
   it('reports every problem with its path', () => {
     try {
       validateConfig({
         ...valid,
-        site: { ...valid.site, timezone: 'Mars/Base' },
+        site: { ...valid.site, type: 'shop' },
         languages: { ...valid.languages, primary: 'fr' },
         modules: { enabled: ['shop'] },
         frontend: { baseUrl: 'ftp://example.com' },
@@ -97,7 +103,7 @@ describe('instance config', () => {
     } catch (error) {
       expect(error).toBeInstanceOf(ConfigError);
       const issues = (error as ConfigError).issues.join('\n');
-      expect(issues).toContain('site.timezone');
+      expect(issues).toContain('site.type');
       expect(issues).toContain('modules.enabled.0');
       expect(issues).toContain('frontend.baseUrl');
     }
@@ -117,7 +123,6 @@ describe('instance config', () => {
     expect(config.site).toEqual({
       type: 'blog',
       name: 'Old File',
-      timezone: 'UTC',
       publisher: { type: 'person', name: '', sameAs: [] },
       brandTerms: [],
       im: null,

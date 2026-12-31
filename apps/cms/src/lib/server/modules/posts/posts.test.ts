@@ -406,7 +406,6 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
       {
         type: 'blog',
         name: 'Example Notes',
-        timezone: 'UTC',
         publisher: { type: 'person', name: '', sameAs: [] },
         brandTerms: [],
       },
@@ -422,7 +421,6 @@ describe.skipIf(!baseUrl)('posts module', { timeout: 30_000 }, () => {
         {
           type: 'blog',
           name: 'Example Notes',
-          timezone: 'UTC',
           publisher: { type: 'person', name: '', sameAs: [] },
           brandTerms: [],
         },

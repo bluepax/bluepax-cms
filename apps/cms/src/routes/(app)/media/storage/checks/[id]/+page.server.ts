@@ -1,7 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 import { requirePermission } from '#lib/server/guard.ts';
-import { siteTimeZone } from '#lib/server/instance.ts';
 import { STORAGE_PERMISSION, mediaContext } from '#lib/server/media-actions.ts';
 import { storageCheck } from '#lib/server/modules/media/origin-check.ts';
 import type { PageServerLoad } from './$types';
@@ -14,7 +13,7 @@ export const load: PageServerLoad = async ({ locals, params, depends }) => {
   // Reloaded while the check is still queued or running.
   depends('app:storage-check');
   const { db } = mediaContext();
-  const [check, timeZone] = await Promise.all([storageCheck(db, params.id), siteTimeZone(db)]);
+  const check = await storageCheck(db, params.id);
   if (!check) error(404, m.error_not_found());
-  return { check, timeZone };
+  return { check };
 };

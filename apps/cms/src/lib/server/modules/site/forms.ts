@@ -56,7 +56,6 @@ export function generalInput(form: FormData): GeneralInput {
   return {
     type: text(form, 'type'),
     name: text(form, 'name'),
-    timezone: text(form, 'timezone'),
     publisher: {
       type: text(form, 'publisher.type'),
       name: text(form, 'publisher.name'),
