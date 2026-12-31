@@ -359,18 +359,24 @@ schedule coming due all pass it), belongs to the content itself and stays in for
   passes the same checks as content saved by a person.
 - **Credentials.** A provider's API key is stored encrypted with `ENCRYPTION_KEY`; the admin shows its last four
   characters, and it is in no configuration export, audit entry or log. A citation monitoring engine that passed
-  its test can be imported as a provider: the key is copied, and the two sides are independent from then on (ADR
+  its test can be imported as a provider (this also takes `insights.manage`): the key is copied, and the two sides
+  are independent from then on; a provider whose address or API type was changed cannot import the key again (ADR
   [0074](adr/0074-ai-providers.md)).
 - **Outbound requests** go to the provider addresses an admin registered only: public HTTPS addresses, no
   redirects, connections to checked addresses only. What is sent is the prompt, the facts, the brief and the text
   to translate; call records keep neither prompts nor answers.
-- **Neither queue retries by itself**: a failure states its reason and a person tries again; a job without a
-  result after 20 minutes counts as interrupted.
+- **Neither queue retries by itself**: a failure states its reason and a person tries again; a running job without
+  a result after 20 minutes counts as interrupted, one that only waits in the queue after 4 hours.
+- **Writing never replaces someone else's changes**: a translation whose target language version is no longer what
+  it was when the translation was started fails and writes nothing; "Mark as reviewed" confirms the version the
+  reviewer saw and is refused after a later save or rewrite until the page is reloaded. Transactions that write AI
+  text take their locks in the same order as saving and publishing by hand (ADR
+  [0081](adr/0081-v1-3-review-fixes.md)).
 - **Switching the module off** stops its menu, permissions, pages and jobs; the data stays, and the "AI draft" and
   "May be out of date" marks are still shown.
 - AI does not change the Delivery API. The Management API stays read-only and gains the `aiProviders` check of the
-  system status and `aiReviewedAt` on the language versions of posts; no API can start a generation, a translation
-  or a publication.
+  system status and `source` and `aiReviewedAt` on the language versions of posts, pages and catalog items; no API
+  can start a generation, a translation or a publication.
 
 How to use it: [Using AI writing and translation](ai.md).
 

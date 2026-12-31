@@ -60,6 +60,7 @@ export type AiProblem =
   | 'invalid_model'
   | 'duplicate_model'
   | 'invalid_prices'
+  | 'price_pair'
   | 'key_unreadable'
   | 'changed_meanwhile'
   | 'invalid_default'
@@ -133,7 +134,12 @@ function models(input: readonly AiModelInput[]): AiModel[] {
     }
     if (seen.has(id)) throw new AiSettingsError('duplicate_model');
     seen.add(id);
-    return { id, input: price(row.input), output: price(row.output) };
+    const input = price(row.input);
+    const output = price(row.output);
+    // One price alone would leave the model unpriced without anyone meaning it, and so
+    // outside the monthly limit (docs/adr/0081): both, or neither.
+    if ((input === null) !== (output === null)) throw new AiSettingsError('price_pair');
+    return { id, input, output };
   });
 }
 
@@ -207,7 +213,9 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
  * Saves a provider. A new key, another address or another interface has to pass the
  * connection test again before the provider can be a default or be called; other models,
  * prices or another name leave the test as it is. Another address needs the key typed
- * again: a stored key is never sent anywhere it was not entered for. Audited without the key.
+ * again: a stored key is never sent anywhere it was not entered for. An imported provider
+ * that moves stops being one — from then on it was typed by hand, and "重新带入" no longer
+ * applies to it (docs/adr/0081, A2). Audited without the key.
  */
 export async function saveAiProvider(
   db: Database,
@@ -251,6 +259,7 @@ export async function saveAiProvider(
         keyTail: apiKey.slice(-4),
       }),
       ...(retest && { testedAt: null, testError: null, testUnlisted: [] }),
+      ...(before && moved && { source: null }),
       updatedAt: sql`now()`,
     };
     let id: string;
@@ -607,14 +616,16 @@ export async function importAiProvider(
 /**
  * "重新带入": copies the engine's current key over the provider's — for when the key was
  * changed in citation monitoring. Nothing else of the provider changes; it has to pass its
- * test again, which the caller runs right away.
+ * test again, which the caller runs right away. Only a provider that still is where the import
+ * put it: the engine's key goes to the engine's own address and nowhere else
+ * (docs/adr/0081, A2).
  */
 export async function reimportAiProvider(
   db: Database,
   id: string,
   insightsActive: boolean,
   actor: Actor,
-  services: Pick<AiServices, 'encryptionKey'>,
+  services: Pick<AiServices, 'encryptionKey' | 'localPrefix'>,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     await lock(tx);
@@ -622,6 +633,12 @@ export async function reimportAiProvider(
     if (!row) throw new AiSettingsError('not_found');
     if (!row.source) throw new AiSettingsError('not_imported');
     const from = await engineKey(tx, row.source.engine, insightsActive, services.encryptionKey);
+    if (
+      row.baseUrl !== importAddress(from.engine, services.localPrefix) ||
+      row.kind !== AI_IMPORTS[from.engine]!.kind
+    ) {
+      throw new AiSettingsError('not_imported');
+    }
     await tx
       .update(t)
       .set({

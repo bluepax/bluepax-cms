@@ -354,8 +354,8 @@ const inquiry = await manage.getInquiry(inquiries.items[0]!.id);
 `listPages`、`listPosts`、`listCatalogItems`（另有 `type`，目录类型 key）接受 `locale`（缺省为主语言）、`status`
 （一种状态，或 `scheduled`、`missing`）、`q`（标题或 slug）、`page` 与 `pageSize`（1–100，缺省 20）；超过最后一页
 是空列表。`getPage`、`getPost`、`getCatalogItem` 按存储的样子给出每种语言（区块与富文本是带 ID 的 JSON，不像 Delivery
-API 那样展开）、工作副本与定时计划。文章的每个语言版本另有 `source`（`manual` 或 `ai`）与 `aiReviewedAt`：来源为 `ai` 而
-`aiReviewedAt` 为 `null` 的是还没审核的 AI 草稿，在后台不能发布（CMS 1.3 起；页面与目录项暂时没有这两个字段）。`searchContent` 查每个语言版本（已发布与否）的标题与 slug（目录项还有型号）。
+API 那样展开）、工作副本与定时计划。页面、文章与目录项的每个语言版本另有 `source`（`manual` 或 `ai`）与 `aiReviewedAt`：来源为 `ai` 而
+`aiReviewedAt` 为 `null` 的是还没审核的 AI 草稿，在后台不能发布（CMS 1.3 起）。`searchContent` 查每个语言版本（已发布与否）的标题与 slug（目录项还有型号）。
 `listInquiries` 的筛选与后台列表相同（不带 `status` 时不含垃圾）。不认识或重复的参数是 400（`invalid_query`，
 `details.parameter` 指出参数）；目录、询盘模块关闭时它们的端点是 404。响应带 `ETag`。不给后台账号的邮箱：指派人与
 备注作者只有显示名称。询盘的 `visitor`（访客 IP 与浏览器）可能是 `null`：现在凡是 `content:read` 的 Token 都会得到它，

@@ -50,7 +50,14 @@ interface Kind {
   publish: string;
   keep: (db: Db, id: string, locale: string, actor: Actor) => Promise<void>;
   /** Pages and catalog items; a post is reviewed by its own action, which saves the form too. */
-  review?: (db: Db, id: string, locale: string, actor: Actor, open?: number) => Promise<unknown>;
+  review?: (
+    db: Db,
+    id: string,
+    locale: string,
+    actor: Actor,
+    open?: number,
+    version?: string,
+  ) => Promise<unknown>;
   /** The saved content of a language as its editor shows it, for the count of open claims. */
   content?: (db: Db, id: string, locale: string) => Promise<unknown>;
 }
@@ -252,7 +259,8 @@ export function aiContentActions(type: AiTranslationType) {
 /**
  * "已审核" and "已核对" for pages and catalog items (a post has its own two actions, which
  * were there before translation). The review confirms what is saved: the form of the editor is
- * not sent with it.
+ * not sent with it, only the version of the language the page showed — text saved or written
+ * by AI since is not what the reviewer read, and is refused (docs/adr/0081, B1).
  */
 export function aiReviewActions(type: 'page' | 'catalog_item') {
   const kind = KINDS[type];
@@ -274,13 +282,20 @@ export function aiReviewActions(type: 'page' | 'catalog_item') {
             open = openContentClaims(type, await kind.content!(db, entityId, locale), check);
           }
         }
-        await kind.review!(db, entityId, locale, { id: user.id, ip: clientIp(event) }, open);
+        await kind.review!(
+          db,
+          entityId,
+          locale,
+          { id: user.id, ip: clientIp(event) },
+          open,
+          field(form, 'version') || undefined,
+        );
         return { ai: 'reviewed' };
       } catch (err) {
         const code = contentError(err);
         if (code === 'not_found') error(404, m.error_not_found());
-        if (code !== 'ai_not_draft') throw err;
-        return fail(409, { aiError: 'ai_not_draft', aiLocales: [] as string[] });
+        if (code !== 'ai_not_draft' && code !== 'edit_conflict') throw err;
+        return fail(409, { aiError: code, aiLocales: [] as string[] });
       }
     },
     verify: (event: RequestEvent) => verifyClaim(event, type, kind.edit),

@@ -53,6 +53,7 @@ import { InvalidInputError } from '../site/values.ts';
 import { listRoles } from '../users/accounts.ts';
 import {
   AI_ADAPTERS,
+  aiEndpointFor,
   checkedTransport,
   isUnder,
   type AiHttpReply,
@@ -311,7 +312,18 @@ describe('ai: the OpenAI-compatible interface', () => {
       ),
     ).toEqual({ ok: false, error: 'refused', usage });
     expect(await complete(chat('  '))).toEqual({ ok: false, error: 'no_answer', usage });
-    expect(await complete(ok({ choices: [] }))).toEqual({ ok: false, error: 'invalid_response' });
+    // Answered, but with nothing in it: the call may have been billed (docs/adr/0081).
+    expect(await complete(ok({ choices: [] }))).toEqual({
+      ok: false,
+      error: 'invalid_response',
+      billable: true,
+    });
+    // So may a 2xx answer that broke off or is not JSON, which the transport gives status 0.
+    expect(await complete(http(0, null))).toEqual({
+      ok: false,
+      error: 'invalid_response',
+      billable: true,
+    });
     expect(await complete(http(401, { error: { message: 'bad key' } }))).toEqual({
       ok: false,
       error: 'auth_failed',
@@ -451,6 +463,7 @@ describe('ai: the Anthropic interface', () => {
     expect(await complete(ok({ type: 'message' }))).toEqual({
       ok: false,
       error: 'invalid_response',
+      billable: true,
     });
     expect(
       await complete(http(529, { type: 'error', error: { type: 'overloaded_error' } })),
@@ -558,6 +571,20 @@ describe('ai: what every real call goes through', () => {
     expect(
       await AI_ADAPTERS.openai.models({ ...openai, baseUrl: 'http://127.0.0.1:1/ai/x/v1' }),
     ).toMatchObject({ ok: false, error: 'address_not_allowed' });
+  });
+});
+
+describe('ai: the development address in production', () => {
+  // docs/adr/0081: a built instance ignores BLUEPAX_AI_ENDPOINT; only a test run keeps it.
+  const endpoint = 'http://127.0.0.1:4177/ai';
+
+  it('is used in development, and in production only by a test run', () => {
+    expect(aiEndpointFor(endpoint, { production: false, testRun: false })).toBe(endpoint);
+    expect(aiEndpointFor(endpoint, { production: false, testRun: true })).toBe(endpoint);
+    expect(aiEndpointFor(endpoint, { production: true, testRun: false })).toBeUndefined();
+    expect(aiEndpointFor(endpoint, { production: true, testRun: true })).toBe(endpoint);
+    expect(aiEndpointFor(undefined, { production: false, testRun: false })).toBeUndefined();
+    expect(aiEndpointFor(undefined, { production: true, testRun: true })).toBeUndefined();
   });
 });
 
@@ -834,13 +861,13 @@ describe.skipIf(!baseUrl)('ai', { timeout: 120_000 }, () => {
       const edit = (more: Partial<AiProviderInput>) =>
         save({ id, name: 'My Gateway', apiKey: '', ...more });
       expect(
-        await edit({ name: 'Gateway', models: [{ id: 'gpt-6.2-sol', input: '3', output: '' }] }),
+        await edit({ name: 'Gateway', models: [{ id: 'gpt-6.2-sol', input: '3', output: '12' }] }),
       ).toMatchObject({ id, created: false });
       let [view] = await listAiProviders(db);
       expect(view).toMatchObject({ name: 'Gateway', keyTail: 'ABCD' });
       expect(view!.testedAt).not.toBeNull();
       expect(view!.models).toEqual([
-        { id: 'gpt-6.2-sol', input: 3, output: null, prices: { input: 3, output: 10 } },
+        { id: 'gpt-6.2-sol', input: 3, output: 12, prices: { input: 3, output: 12 } },
       ]);
       expect((await listAudit(db, { limit: 1 }))[0]).toMatchObject({
         action: 'ai.provider_update',
@@ -1293,6 +1320,54 @@ describe.skipIf(!baseUrl)('ai', { timeout: 120_000 }, () => {
           reimportAiProvider(db, '00000000-0000-4000-8000-00000000abcd', true, actor, services),
         ),
       ).toBe('not_found');
+    });
+
+    // Review A2 (docs/adr/0081): an imported provider that was pointed somewhere else is a
+    // provider typed by hand from then on; the engine's key is never copied onto it again.
+    it('never copies the engine’s key onto a provider that was moved to another address', async () => {
+      ({ db, actor } = await instance('ai_import_moved'));
+      await engine('openai', 'sk-monitor-openai-AAAA');
+      await engine('anthropic', 'sk-monitor-claude-BBBB');
+      const { id } = await bring('openai');
+      await saveAiProvider(
+        db,
+        provider({
+          id,
+          name: 'OpenAI',
+          baseUrl: `${prefix}/elsewhere/v1`,
+          apiKey: 'sk-typed-for-elsewhere-ZZZZ',
+        }),
+        actor,
+        services,
+      );
+      expect((await listAiProviders(db))[0]).toMatchObject({ importedFrom: null, keyTail: 'ZZZZ' });
+      expect(await refusal(reimportAiProvider(db, id, true, actor, services))).toBe('not_imported');
+      // The engine is free to be imported again, as a provider of its own.
+      expect((await aiImportable(db, true)).map((e) => [e.engine, e.providerId])).toEqual([
+        ['openai', null],
+        ['anthropic', null],
+      ]);
+
+      // A row that still carries the mark although its address is not the engine's (written
+      // before this check existed): refused all the same.
+      await db
+        .update(schema.aiProviders)
+        .set({ source: { engine: 'openai', importedAt: new Date().toISOString() } })
+        .where(eq(schema.aiProviders.id, id));
+      expect(await refusal(reimportAiProvider(db, id, true, actor, services))).toBe('not_imported');
+      await testAiProvider(db, id, services, ping(db, actor.id));
+      expect(fake.state.requests.map((r) => r.key)).not.toContain('sk-monitor-openai-AAAA');
+      expect((await listAiProviders(db))[0]).toMatchObject({ keyTail: 'ZZZZ' });
+
+      // Another interface at the same address counts as moved too.
+      const claude = await bring('anthropic');
+      await db
+        .update(schema.aiProviders)
+        .set({ kind: 'openai' })
+        .where(eq(schema.aiProviders.id, claude.id));
+      expect(await refusal(reimportAiProvider(db, claude.id, true, actor, services))).toBe(
+        'not_imported',
+      );
     });
   });
 
@@ -1855,6 +1930,276 @@ describe.skipIf(!baseUrl)('ai', { timeout: 120_000 }, () => {
         providerName: 'Other',
         error: 'billing',
       });
+    });
+  });
+
+  // What the review of 1.3 found about money and call records (docs/adr/0081).
+  describe('calls whose cost the provider does not tell', () => {
+    let db: Database;
+    let actor: { id: string; ip: string };
+    const ids: Record<string, string> = {};
+    const prices = { input: 2, output: 10 };
+    const prompt = ['You write for a company blog.', 'Draft an outline about pumps.'];
+    const month = () => monthOf(new Date());
+    const fast = { retryDelayMs: 0 };
+    const reservedFor = (maxOutputTokens: number) =>
+      aiCostMicros(prices, { inputTokens: aiTokenCeiling(prompt), outputTokens: maxOutputTokens });
+    const ask = (name: string, more: Partial<AiCallInput> = {}, with_ = services) =>
+      aiComplete(
+        db,
+        with_,
+        write({
+          maxOutputTokens: 500,
+          target: { providerId: ids[name]!, model: 'gpt-6.2-sol' },
+          ...more,
+        }),
+        fast,
+      );
+
+    beforeAll(async () => {
+      ({ db, actor } = await instance('ai_review_calls'));
+      for (const name of ['custom', 'nousage', 'zerousage', 'nochoices', 'cutoff']) {
+        ids[name] = await tested(db, actor, {
+          name: `Gateway ${name}`,
+          baseUrl: `${prefix}/${name}/v1`,
+          models: [
+            { id: 'gpt-6.2-sol', input: '', output: '' },
+            { id: 'fake-model', input: '', output: '' },
+          ],
+        });
+      }
+    });
+
+    it.each(['nousage', 'zerousage'])(
+      'estimates the cost from the texts when an answer comes without usage (%s)',
+      async (name) => {
+        const before = await aiLedger.monthSpend(db, month());
+        const result = await ask(name);
+        const text = 'Echo: Draft an outline about pumps.';
+        const usage = {
+          inputTokens: aiTokenCeiling(prompt),
+          outputTokens: Buffer.byteLength(text),
+        };
+        const cost = aiCostMicros(prices, usage);
+        expect(cost).toBeGreaterThan(0);
+        expect(cost).toBeLessThanOrEqual(reservedFor(500));
+        expect(result).toMatchObject({ ok: true, text, usage, costMicros: cost, priced: true });
+        expect((await callRows(db))[0]).toMatchObject({
+          status: 'ok',
+          ...usage,
+          costMicros: cost,
+          reservedMicros: reservedFor(500),
+        });
+        expect(await aiLedger.monthSpend(db, month())).toMatchObject({
+          spentMicros: before.spentMicros + cost,
+          reservedMicros: 0,
+        });
+      },
+    );
+
+    it('never estimates above what was set aside, and leaves an unpriced model at nothing', async () => {
+      // One token is allowed, the answer is longer: the estimate stops at the allowance.
+      const result = await ask('nousage', { maxOutputTokens: 1 });
+      expect(result).toMatchObject({ ok: true, costMicros: reservedFor(1) });
+      expect((await callRows(db))[0]).toMatchObject({
+        outputTokens: 1,
+        costMicros: reservedFor(1),
+        reservedMicros: reservedFor(1),
+      });
+      const before = await aiLedger.monthSpend(db, month());
+      expect(
+        await ask('nousage', { target: { providerId: ids.nousage!, model: 'fake-model' } }),
+      ).toMatchObject({ ok: true, costMicros: 0, priced: false });
+      expect((await callRows(db))[0]).toMatchObject({ status: 'ok', costMicros: 0, priced: false });
+      expect(await aiLedger.monthSpend(db, month())).toEqual(before);
+    });
+
+    it('holds a provider that never tells its usage to the monthly limit', async () => {
+      const before = await aiLedger.monthSpend(db, month());
+      // Room for exactly one call of this size.
+      await db
+        .update(schema.aiSpend)
+        .set({ spentMicros: 1_000_000 - reservedFor(500) - 10 })
+        .where(eq(schema.aiSpend.month, month()));
+      await saveAiLimit(db, '1', actor);
+      expect(await ask('nousage')).toMatchObject({ ok: true });
+      expect(await ask('nousage')).toMatchObject({ ok: false, error: 'cost_limit' });
+      await saveAiLimit(db, '', actor);
+      await db
+        .update(schema.aiSpend)
+        .set({ spentMicros: before.spentMicros })
+        .where(eq(schema.aiSpend.month, month()));
+    });
+
+    // The cap at what was set aside is for estimates only (docs/adr/0081, B8).
+    it('counts the usage a provider reports in full, also beyond what was set aside', async () => {
+      const result = await ask('custom', { maxOutputTokens: 1 });
+      expect(result).toMatchObject({ ok: true });
+      const [row] = await callRows(db);
+      const reported = aiCostMicros(prices, {
+        inputTokens: row!.inputTokens,
+        outputTokens: row!.outputTokens,
+      });
+      expect(reported).toBeGreaterThan(row!.reservedMicros);
+      expect(row).toMatchObject({ status: 'ok', costMicros: reported });
+    });
+
+    it.each([
+      ['cutoff', 'the answer broke off or is not JSON'],
+      ['nochoices', 'the answer holds no choice'],
+    ])('counts all that was set aside when %s failed after it was sent: %s', async (name) => {
+      for (const kind of ['openai', 'anthropic'] as const) {
+        const before = await aiLedger.monthSpend(db, month());
+        const provider = await aiProviderWithKey(db, ids[name]!, encryptionKey);
+        if (typeof provider === 'string') throw new Error(provider);
+        const result = await aiComplete(
+          db,
+          services,
+          write({
+            maxOutputTokens: 500,
+            target: { providerId: provider.id, model: 'gpt-6.2-sol' },
+          }),
+          { ...fast, provider: { ...provider, kind } },
+        );
+        expect(result, kind).toMatchObject({ ok: false, error: 'invalid_response' });
+        expect((await callRows(db))[0], kind).toMatchObject({
+          status: 'failed',
+          error: 'invalid_response',
+          costMicros: reservedFor(500),
+          reservedMicros: reservedFor(500),
+        });
+        expect(await aiLedger.monthSpend(db, month()), kind).toMatchObject({
+          spentMicros: before.spentMicros + reservedFor(500),
+          reservedMicros: 0,
+        });
+      }
+    });
+
+    it('counts an answer over the size limit the same way, and nothing where nothing was sent', async () => {
+      const before = await aiLedger.monthSpend(db, month());
+      // What the checked transport makes of a 2xx body it could not read as a JSON object.
+      const unread: AiServices = {
+        ...services,
+        transport: async () => ({ kind: 'http', status: 0, body: null }),
+      };
+      expect(await ask('custom', {}, unread)).toMatchObject({
+        ok: false,
+        error: 'invalid_response',
+      });
+      expect((await callRows(db))[0]).toMatchObject({ costMicros: reservedFor(500) });
+      for (const error of ['unreachable', 'address_not_allowed'] as const) {
+        const unsent: AiServices = {
+          ...services,
+          transport: async () => ({ kind: 'failed', error }),
+        };
+        expect(await ask('custom', {}, unsent)).toMatchObject({ ok: false, error });
+        expect((await callRows(db))[0]).toMatchObject({ status: 'failed', error, costMicros: 0 });
+      }
+      // A proper refusal by status is not billed either.
+      for (const status of [401, 403, 404, 429, 503]) {
+        const refusing: AiServices = {
+          ...services,
+          transport: async () => ({ kind: 'http', status, body: {} }),
+        };
+        expect(await ask('custom', {}, refusing)).toMatchObject({ ok: false });
+        expect((await callRows(db))[0], String(status)).toMatchObject({ costMicros: 0 });
+      }
+      expect(await aiLedger.monthSpend(db, month())).toMatchObject({
+        spentMicros: before.spentMicros + reservedFor(500),
+        reservedMicros: 0,
+      });
+    });
+
+    it('sets nothing aside when the call record cannot be written, and does not throw', async () => {
+      const before = await aiLedger.monthSpend(db, month());
+      const rows = (await callRows(db)).length;
+      fake.state.requests.length = 0;
+      // Nobody has this id: the record's reference to the account fails.
+      const nobody = '00000000-0000-4000-8000-00000000abcd';
+      for (const model of ['gpt-6.2-sol', 'fake-model']) {
+        const result = await ask('custom', {
+          actorId: nobody,
+          target: { providerId: ids.custom!, model },
+        });
+        expect(result, model).toEqual({ ok: false, error: 'unavailable' });
+      }
+      expect(fake.state.requests).toEqual([]);
+      expect(await callRows(db)).toHaveLength(rows);
+      expect(await aiLedger.monthSpend(db, month())).toEqual(before);
+      // The same when the limit turns the call down: the refusal cannot be recorded either.
+      await saveAiLimit(db, '0.01', actor);
+      await db
+        .update(schema.aiSpend)
+        .set({ spentMicros: 10_000 })
+        .where(eq(schema.aiSpend.month, month()));
+      expect(await ask('custom', { actorId: nobody })).toEqual({ ok: false, error: 'unavailable' });
+      await saveAiLimit(db, '', actor);
+      await db
+        .update(schema.aiSpend)
+        .set({ spentMicros: before.spentMicros })
+        .where(eq(schema.aiSpend.month, month()));
+      expect(await aiLedger.monthSpend(db, month())).toMatchObject({ reservedMicros: 0 });
+    });
+
+    it('closes the unfinished calls of unpriced models in the daily clean-up', async () => {
+      const now = new Date();
+      const [stale] = await db
+        .insert(schema.aiCalls)
+        .values({
+          month: month(),
+          startedAt: new Date(now.getTime() - (AI_LIMITS.staleMinutes + 1) * 60_000),
+          purpose: 'translation',
+          providerId: ids.custom!,
+          providerName: 'Gateway custom',
+          providerKind: 'openai',
+          model: 'fake-model',
+          priced: false,
+        })
+        .returning();
+      // A call of an unpriced model does not look for unfinished ones.
+      expect(
+        await ask('custom', { target: { providerId: ids.custom!, model: 'fake-model' } }),
+      ).toMatchObject({ ok: true, priced: false });
+      const one = async () =>
+        (await db.select().from(schema.aiCalls).where(eq(schema.aiCalls.id, stale!.id)))[0];
+      expect(await one()).toMatchObject({ status: 'running' });
+      const before = await aiLedger.monthSpend(db, month());
+      expect(await cleanupAiCalls(db, now)).toBe(0);
+      expect(await one()).toMatchObject({ status: 'failed', error: 'timeout', costMicros: 0 });
+      expect(await aiLedger.monthSpend(db, month())).toEqual(before);
+    });
+
+    it('refuses a model with one price only', async () => {
+      const save = (input: string, output: string, id = 'my-model') =>
+        saveAiProvider(
+          db,
+          provider({ name: 'Half priced', models: [{ id, input, output }] }),
+          actor,
+          services,
+        );
+      expect(await refusal(save('1.5', ''))).toBe('price_pair');
+      expect(await refusal(save('', ' $6 '))).toBe('price_pair');
+      // Also for a model of the built-in list: half an entry is a mistake, not a choice.
+      expect(await refusal(save('3', '', 'gpt-6.2-sol'))).toBe('price_pair');
+      // A wrong number is said first.
+      expect(await refusal(save('ten', ''))).toBe('invalid_prices');
+      expect((await listAiProviders(db)).map((p) => p.name)).not.toContain('Half priced');
+      const { id } = await save('', '');
+      await saveAiProvider(
+        db,
+        provider({
+          id,
+          name: 'Half priced',
+          apiKey: '',
+          models: [{ id: 'my-model', input: '0', output: '6' }],
+        }),
+        actor,
+        services,
+      );
+      expect((await listAiProviders(db)).find((p) => p.id === id)!.models).toMatchObject([
+        { id: 'my-model', input: 0, output: 6 },
+      ]);
+      await removeAiProvider(db, id, actor);
     });
   });
 

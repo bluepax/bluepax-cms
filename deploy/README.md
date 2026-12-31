@@ -1278,7 +1278,8 @@ limits — is in [Using AI writing and translation](../docs/ai.md). For a deploy
   and test them. The monthly limit, the facts and the prompts are instance configuration and are exported.
 - **Citation monitoring.** A monitoring engine of the dashboards that passed its test can be imported as a provider on
   "AI → Providers": the key is copied, the two sides are independent from then on, and their cost and limits are
-  counted apart.
+  counted apart. Importing takes the permissions to manage both AI and the dashboards (`ai.manage`,
+  `insights.manage`).
 - **System status** gains a check "AI providers" (while the module is on): it warns when the provider of a default
   model has not passed its test, when its latest call was refused, and when the limit of the month is reached.
 - **Nothing is published automatically.** Whatever AI writes is a draft until someone who may publish marks it as

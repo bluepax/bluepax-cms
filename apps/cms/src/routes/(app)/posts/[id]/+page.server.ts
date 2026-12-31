@@ -189,7 +189,8 @@ const save =
             open = openClaims(check, { ...saved, description: saved.seo.metaDescription });
           }
         }
-        await reviewPost(db, event.params.id, locale, actor, open);
+        // AI text written between the save and here is another text: refused (ADR 0081, B1).
+        await reviewPost(db, event.params.id, locale, actor, open, result.version);
       }
       return result;
     });

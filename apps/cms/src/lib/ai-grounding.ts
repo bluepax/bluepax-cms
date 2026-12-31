@@ -13,6 +13,14 @@
 // folded (thousands separators, full-width forms, trailing zeros, 万 / 亿 and thousand /
 // million / billion, the names and symbols of units in Chinese and English), units are
 // never converted, and when either side names no unit the value alone decides.
+//
+// Where the first reading of these rules was wrong is in docs/adr/0081: the numbers of a
+// dimension string (`10×20×30 mm`), decimal commas and the thousands separators of other
+// languages (a number that can be read two ways has grounds when either reading has), bodies
+// in a row before a standard number (`DIN EN 1234`), and small numbers without a unit, which
+// are no claims but are grounds. A translation is checked against its source by the same
+// rules with two differences (`CheckMode`): its years are claims, and every number of the
+// source is grounds.
 
 export type ClaimKind = 'number' | 'standard';
 
@@ -27,7 +35,16 @@ export interface Claim {
 }
 
 /** The figures and standard numbers of a grounding, in the form claims are looked up in. */
+/**
+ * What is checked: a draft against what the model was given, or a translation against its
+ * source. A translation should have every number of its source and no other, so its years
+ * are checked too, and whatever number the source has is grounds (docs/adr/0081).
+ */
+export type CheckMode = 'draft' | 'translation';
+
 export interface GroundingIndex {
+  /** Set when the grounding is the source of a translation; a draft's has none. */
+  mode?: 'translation';
   /** Value → the units it stands with; `''` for none. */
   numbers: Record<string, string[]>;
   /** Standard → the years it is cited with. */
@@ -54,12 +71,14 @@ const FOLD: Record<string, string> = {
   '￥': '¥',
   '　': ' ',
   '\u00a0': ' ',
+  '\u2007': ' ',
   '\u2009': ' ',
   '\u202f': ' ',
   '\t': ' ',
   µ: 'μ',
   '㎡': '²',
   '×': 'x',
+  '’': "'",
 };
 
 function fold(text: string): string {
@@ -273,19 +292,36 @@ const STANDARD_BODIES = [
   'YY',
 ];
 
-const STANDARD = new RegExp(
-  `(?<![A-Za-z0-9])(${STANDARD_BODIES.map((body) => body.replace('/', '\\/')).join('|')})` +
-    // The number: digits, with a letter before or after and parts joined by `.`, `-` or `/`.
-    `[ -]?((?:[A-Z]{1,2} ?)?\\d+[A-Z]?(?:[.\\-/][A-Z]?\\d+[A-Z]?)*)` +
-    // The year of the edition.
-    `(?::((?:19|20)\\d{2}))?(?![A-Za-z0-9])`,
-  'g',
-);
+const BODY = `(?:${STANDARD_BODIES.map((body) => body.replace('/', '\\/')).join('|')})`;
+/** Bodies whose numbers are written in two groups of three: `ETSI EN 300 328`, `ETSI TS 102 165`. */
+const TWO_GROUP_BODIES = ['EN', 'ETSI'];
+
+const standardPattern = (bodies: readonly string[], digits: string) =>
+  new RegExp(
+    `(?<![A-Za-z0-9])(${bodies.map((body) => body.replace('/', '\\/')).join('|')})` +
+      // Of several bodies in a row the last one names the standard: `DIN EN 1234` is
+      // `EN 1234`, as `DIN EN ISO 12100` is `ISO 12100` (docs/adr/0081). Without this the
+      // second body would be read as the letters of the number.
+      `[ -]?(?!${BODY}[ -])` +
+      // The number: digits, with a letter before or after and parts joined by `.`, `-` or `/`.
+      `((?:[A-Z]{1,2} ?)?${digits}[A-Z]?(?:[.\\-/][A-Z]?\\d+[A-Z]?)*)` +
+      // The year of the edition.
+      `(?::((?:19|20)\\d{2}))?(?![A-Za-z0-9])`,
+    'g',
+  );
+const STANDARDS = [
+  standardPattern(
+    STANDARD_BODIES.filter((body) => !TWO_GROUP_BODIES.includes(body)),
+    '\\d+',
+  ),
+  standardPattern(TWO_GROUP_BODIES, '(?:\\d{3} \\d{3}(?!\\d)|\\d+)'),
+];
 /** Ingress protection: `IP67`, `IP 69K`, `IPX7`. */
 const IP_RATING = /(?<![A-Za-z0-9])IP ?([0-9X]{2}K?)(?![A-Za-z0-9])/g;
 
 interface Found extends Claim {
-  value?: string;
+  /** What a number may say, the likeliest reading first: its key is made of that one. */
+  values?: string[];
   unit?: string;
   base?: string;
   year?: string;
@@ -293,7 +329,7 @@ interface Found extends Claim {
 
 function standardsOf(text: string, folded: string): Found[] {
   const found: Found[] = [];
-  for (const match of folded.matchAll(STANDARD)) {
+  for (const match of STANDARDS.flatMap((pattern) => [...folded.matchAll(pattern)])) {
     const body = match[1] === 'GBT' ? 'GB/T' : match[1]!;
     let code = match[2]!.replaceAll(' ', '');
     let year = match[3] ?? '';
@@ -327,7 +363,14 @@ function standardsOf(text: string, folded: string): Found[] {
       year: '',
     });
   }
-  return found;
+  // One place is one standard: the patterns are tried one after the other.
+  found.sort((a, b) => a.start - b.start);
+  let end = 0;
+  return found.filter((standard) => {
+    if (standard.start < end) return false;
+    end = standard.end;
+    return true;
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -336,17 +379,25 @@ function standardsOf(text: string, folded: string): Found[] {
 const MONTH =
   '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?';
 const YEAR = '(?:19|20)\\d{2}';
-const DATES = [
-  new RegExp(`${YEAR}[-/.](?:0?[1-9]|1[0-2])(?:[-/.](?:0?[1-9]|[12]\\d|3[01]))?(?!\\d)`, 'g'),
-  new RegExp(`(?<!\\d)\\d{1,2}[/.]\\d{1,2}[/.]${YEAR}(?!\\d)`, 'g'),
-  new RegExp(`(?<!\\d)${YEAR} ?年(?: ?\\d{1,2} ?月)?(?: ?\\d{1,2} ?[日号])?`, 'g'),
-  /(?<!\d)\d{1,2} ?月(?: ?\d{1,2} ?[日号])?/g,
-  /(?<!\d)\d{2,4} ?(?:世纪|年代)/g,
-  new RegExp(`\\b${MONTH} \\d{1,2}(?:st|nd|rd|th)?(?:,? ${YEAR})?(?!\\d)`, 'g'),
-  new RegExp(
-    `(?<!\\d)\\d{1,2}(?:st|nd|rd|th)? (?:of )?${MONTH}(?:,? ${YEAR})?(?![A-Za-z0-9])`,
-    'g',
-  ),
+const YEAR_ALONE = new RegExp(`^${YEAR}$`);
+/** Ways of writing a date or a period, and at which end of each its year stands, if it has one. */
+const DATES: [RegExp, ('start' | 'end')?][] = [
+  [
+    new RegExp(`${YEAR}[-/.](?:0?[1-9]|1[0-2])(?:[-/.](?:0?[1-9]|[12]\\d|3[01]))?(?!\\d)`, 'g'),
+    'start',
+  ],
+  [new RegExp(`(?<!\\d)\\d{1,2}[/.]\\d{1,2}[/.]${YEAR}(?!\\d)`, 'g'), 'end'],
+  [new RegExp(`(?<!\\d)${YEAR} ?年(?: ?\\d{1,2} ?月)?(?: ?\\d{1,2} ?[日号])?`, 'g'), 'start'],
+  [/(?<!\d)\d{1,2} ?月(?: ?\d{1,2} ?[日号])?/g],
+  [/(?<!\d)\d{2,4} ?(?:世纪|年代)/g],
+  [new RegExp(`\\b${MONTH} \\d{1,2}(?:st|nd|rd|th)?(?:,? ${YEAR})?(?!\\d)`, 'g'), 'end'],
+  [
+    new RegExp(
+      `(?<!\\d)\\d{1,2}(?:st|nd|rd|th)? (?:of )?${MONTH}(?:,? ${YEAR})?(?![A-Za-z0-9])`,
+      'g',
+    ),
+    'end',
+  ],
 ];
 
 /** Words a number right after them only counts or names: `Step 2`, `图 3`. */
@@ -356,7 +407,73 @@ const NUMBERING =
 // ---------------------------------------------------------------------------------------------
 // Numbers
 
-const NUMBER = /\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g;
+/**
+ * Digits with what may stand inside one number: a point or a comma, and a space or an
+ * apostrophe before a group of three (`1 200`, `1'200`).
+ */
+const NUMBER = /\d+(?:[.,]\d+|[ ']\d{3}(?!\d))*/g;
+
+interface NumberToken {
+  start: number;
+  end: number;
+  /**
+   * What the digits may say, the likeliest first (docs/adr/0081): a comma or a point before
+   * three digits is a thousands separator in one language and the decimal mark in another,
+   * and which language a text is written in is not known here.
+   */
+  values: number[];
+  /** Written without any separator. */
+  plain: boolean;
+  /** The groups of a number written with spaces, which may be a list of numbers instead. */
+  parts?: number[];
+}
+
+/** The numbers a run of digits and separators is: one, or several when it is a list. */
+function numberTokens(raw: string, offset: number): NumberToken[] {
+  const digits = [...raw.matchAll(/\d+/g)];
+  const parts = digits.map((match) => match[0]);
+  const seps = digits.slice(0, -1).map((match) => raw[match.index + match[0].length]!);
+  const count = parts.length;
+  const token = (values: number[], more: Partial<NumberToken> = {}): NumberToken[] =>
+    values.every(Number.isFinite)
+      ? [{ start: offset, end: offset + raw.length, values, plain: false, ...more }]
+      : [];
+  if (count === 1) return token([Number(raw)], { plain: true });
+
+  const lead = parts[0]!;
+  const last = seps[count - 2]!;
+  /** The first parts are groups of three behind one and the same separator. */
+  const grouped = (to: number) =>
+    lead.length <= 3 &&
+    lead[0] !== '0' &&
+    parts.slice(1, to).every((part) => part.length === 3) &&
+    seps.slice(0, to - 1).every((sep) => sep === seps[0]);
+  const decimal = (to: number) => Number(`${parts.slice(0, to).join('')}.${parts[to]}`);
+
+  if (grouped(count)) {
+    const whole = Number(parts.join(''));
+    // `1,200` and `1.200`: twelve hundred or one and a fifth.
+    if (count === 2 && last === ',') return token([whole, decimal(1)]);
+    if (count === 2 && last === '.') return token([decimal(1), whole]);
+    return token([whole], last === ' ' ? { parts: parts.map(Number) } : {});
+  }
+  // `12,5`, `0.125`, and a fraction behind groups: `1,200.5`, `1.200,5`, `1 200,5`.
+  if ((last === ',' || last === '.') && (count === 2 || (last !== seps[0] && grouped(count - 1)))) {
+    return token([decimal(count - 1)]);
+  }
+  // Anything else is no single number. A list is read number by number (`12345 678`,
+  // `10,20,30`); points alone are a version or an address (`1.2.3`), which is no claim.
+  const list = /[ ']/.test(raw) ? /[ ']/g : raw.includes(',') ? /,/g : null;
+  if (!list) return [];
+  const tokens: NumberToken[] = [];
+  let at = 0;
+  for (const match of raw.matchAll(list)) {
+    tokens.push(...numberTokens(raw.slice(at, match.index), offset + at));
+    at = match.index + 1;
+  }
+  tokens.push(...numberTokens(raw.slice(at), offset + at));
+  return tokens;
+}
 
 const ZH_DIGITS: Record<string, number> = {
   零: 0,
@@ -425,8 +542,35 @@ const valueText = (value: number) => String(Number(value.toPrecision(12)));
 const isLetter = (ch: string | undefined) => ch !== undefined && /[A-Za-z]/.test(ch);
 const isDigit = (ch: string | undefined) => ch !== undefined && ch >= '0' && ch <= '9';
 
-function numbersOf(text: string, folded: string, taken: boolean[]): Found[] {
-  const found: (Found & { whole: boolean })[] = [];
+/** `10×20×30 mm`: the sign between two numbers of a dimension string (`×` is folded to `x`). */
+const DIMENSION_JOINT = /^ ?[xX*] ?(?=\d)/;
+/** `10–20 mm`, `10 to 20%`. */
+const RANGE_JOINT = /^ ?(?:[-–—~～]|至|到|to) ?$/;
+
+/** What a text is read as. */
+interface Reading {
+  mode: CheckMode;
+  /** The text is a grounding: what it says is looked up, not checked. */
+  evidence: boolean;
+}
+
+type FoundNumber = Found & {
+  whole: boolean;
+  /** Where the digits begin. */
+  at: number;
+  /** Where the next number of its dimension string begins. */
+  chain?: number;
+};
+
+function numbersOf(
+  text: string,
+  folded: string,
+  claimed: boolean[],
+  dated: boolean[],
+  { mode, evidence }: Reading,
+): { found: Found[]; tokens: NumberToken[] } {
+  const found: FoundNumber[] = [];
+  const tokens: NumberToken[] = [];
 
   // `百分之三十`, `百分之 30`.
   for (const match of folded.matchAll(/百分之 ?/g)) {
@@ -437,129 +581,216 @@ function numbersOf(text: string, folded: string, taken: boolean[]): Found[] {
     const value = zh ? chineseNumber(zh) : digits ? Number(digits) : null;
     if (value === null) continue;
     const end = from + (zh ?? digits!).length;
-    for (let i = match.index; i < end; i++) taken[i] = true;
+    for (let i = match.index; i < end; i++) claimed[i] = true;
     found.push({
       kind: 'number',
       key: '',
       text: text.slice(match.index, end),
       start: match.index,
       end,
-      value: valueText(value),
+      values: [valueText(value)],
       unit: '%',
       whole: false,
+      at: match.index,
     });
   }
 
-  for (const match of folded.matchAll(NUMBER)) {
-    let start = match.index;
-    const numberEnd = start + match[0].length;
-    if (taken[start] || taken[numberEnd - 1]) continue;
-    const before = folded[start - 1];
-    const after = folded[numberEnd];
-    // A currency written before the amount: `$50`, `USD 50`.
-    const currency = CURRENCY_BEFORE.exec(folded.slice(Math.max(0, start - 4), start))?.[0];
-    // Part of a designation: `XR200`, `XR-200`, `COVID-19`.
-    if (isLetter(before) && !currency) continue;
-    if (/[A-Za-z][A-Za-z0-9]*[-_]$/.test(folded.slice(Math.max(0, start - 16), start))) continue;
-    // Versions, addresses and times: `1.2.3`, `10:30`, `3:1`.
-    if (after === '.' && isDigit(folded[numberEnd + 1])) continue;
-    if (before === '.' && isDigit(folded[start - 2])) continue;
-    if (after === ':' && isDigit(folded[numberEnd + 1])) continue;
-    if (before === ':' && isDigit(folded[start - 2])) continue;
-    // Ordinals and numbering.
-    if (/^(?:st|nd|rd|th)(?![A-Za-z])/.test(folded.slice(numberEnd, numberEnd + 3))) continue;
-    if (NUMBERING.test(folded.slice(Math.max(0, start - 10), start))) continue;
-    if (before === '(' && after === ')') continue;
-    const lineStart = /(?:^|\n) *$/.test(folded.slice(Math.max(0, start - 8), start));
-    if (lineStart && /^(?:[.)] |、)/.test(folded.slice(numberEnd, numberEnd + 2))) continue;
+  // What is a standard or a percentage already is no number again; what stands behind it is
+  // read on its own (`ISO 228 100 mm`).
+  let masked = '';
+  for (let i = 0; i < folded.length; i++) masked += claimed[i] ? '\u0000' : folded[i];
 
-    const grouped = match[0].includes(',');
-    let value = Number(match[0].replaceAll(',', ''));
-    let end = numberEnd;
-    // `500+`, `500 多家`, `20 余年`.
-    if (folded[end] === '+') end++;
-    let at = folded[end] === ' ' ? end + 1 : end;
-    if (/[多余来]/.test(folded[at] ?? '') && !/^多少/.test(folded.slice(at, at + 2))) at++;
+  /** Where the next number of the dimension string being read begins. */
+  let chain = -1;
+  for (const run of masked.matchAll(NUMBER)) {
+    for (const token of numberTokens(run[0], run.index)) {
+      tokens.push(token);
+      let start = token.start;
+      const numberEnd = token.end;
+      if (dated[start] || dated[numberEnd - 1]) continue;
+      const chained = start === chain;
+      const before = folded[start - 1];
+      const after = folded[numberEnd];
+      // A currency written before the amount: `$50`, `USD 50`.
+      const currency = CURRENCY_BEFORE.exec(folded.slice(Math.max(0, start - 4), start))?.[0];
+      // Part of a designation: `XR200`, `XR-200`, `COVID-19`.
+      if (isLetter(before) && !currency && !chained) continue;
+      if (/[A-Za-z][A-Za-z0-9]*[-_]$/.test(folded.slice(Math.max(0, start - 16), start))) continue;
+      // Versions, addresses and times: `1.2.3`, `10:30`, `3:1`.
+      if (after === '.' && isDigit(folded[numberEnd + 1])) continue;
+      if (before === '.' && isDigit(folded[start - 2])) continue;
+      if (after === ':' && isDigit(folded[numberEnd + 1])) continue;
+      if (before === ':' && isDigit(folded[start - 2])) continue;
+      // Ordinals and numbering.
+      if (/^(?:st|nd|rd|th)(?![A-Za-z])/.test(folded.slice(numberEnd, numberEnd + 3))) continue;
+      if (NUMBERING.test(folded.slice(Math.max(0, start - 10), start))) continue;
+      if (before === '(' && after === ')') continue;
+      const lineStart = /(?:^|\n) *$/.test(folded.slice(Math.max(0, start - 8), start));
+      if (lineStart && /^(?:[.)] |、)/.test(folded.slice(numberEnd, numberEnd + 2))) continue;
 
-    let unit = '';
-    let hit = unitAt(folded, at);
-    if (!hit || hit.unit === '') {
-      // `3 万吨`, `5 million tons`: a multiplier, and perhaps a unit after it.
-      const zh = MULTIPLIERS.find(([word]) => folded.startsWith(word, at));
-      const word = zh ? null : WORD_MULTIPLIER.exec(folded.slice(end, end + 12));
-      if (zh) {
-        value *= zh[1];
-        end = at + zh[0].length;
-      } else if (word) {
-        value *= WORD_SCALE[word[1]!.toLowerCase()]!;
-        end += word[0].length;
+      // A grounding written with spaces may be a list (`100 200 300 mm`): each of its numbers
+      // is grounds too.
+      let values = evidence && token.parts ? [...token.values, ...token.parts] : token.values;
+
+      // `10×20×30 mm`: a number of a dimension string, which has the unit behind the last one
+      // (docs/adr/0081). The sign says "times" only when no number follows it.
+      const joint = DIMENSION_JOINT.exec(folded.slice(numberEnd, numberEnd + 4));
+      if (joint) {
+        chain = numberEnd + joint[0].length;
+        found.push({
+          kind: 'number',
+          key: '',
+          text: text.slice(start, numberEnd),
+          start,
+          end: numberEnd,
+          values: values.map(valueText),
+          unit: '',
+          whole: Number.isInteger(values[0]),
+          at: start,
+          chain,
+        });
+        continue;
       }
-      if (zh || word) {
-        at = folded[end] === ' ' ? end + 1 : end;
-        if (/[多余]/.test(folded[at] ?? '')) at++;
-        hit = unitAt(folded, at);
+
+      let end = numberEnd;
+      // `500+`, `500 多家`, `20 余年`.
+      if (folded[end] === '+') end++;
+      let at = folded[end] === ' ' ? end + 1 : end;
+      if (/[多余来]/.test(folded[at] ?? '') && !/^多少/.test(folded.slice(at, at + 2))) at++;
+
+      let unit = '';
+      let hit = unitAt(folded, at);
+      if (!hit || hit.unit === '') {
+        // `3 万吨`, `5 million tons`: a multiplier, and perhaps a unit after it.
+        const zh = MULTIPLIERS.find(([word]) => folded.startsWith(word, at));
+        const word = zh ? null : WORD_MULTIPLIER.exec(folded.slice(end, end + 12));
+        const scale = zh ? zh[1] : word ? WORD_SCALE[word[1]!.toLowerCase()]! : 1;
+        if (zh) end = at + zh[0].length;
+        else if (word) end += word[0].length;
+        if (zh || word) {
+          values = values.map((value) => value * scale);
+          at = folded[end] === ' ' ? end + 1 : end;
+          if (/[多余]/.test(folded[at] ?? '')) at++;
+          hit = unitAt(folded, at);
+        }
       }
+      if (hit && hit.unit !== '') {
+        unit = hit.unit;
+        end = at + hit.length;
+      } else if (hit?.word && at === numberEnd) {
+        // A letter right behind the digits that is no unit: `5G`, `3D`, `4K`.
+        continue;
+      }
+      if (currency && unit === '') {
+        unit = UNIT_OF.get(currency.trim()) ?? '';
+        start -= currency.length;
+      }
+      const value = values[0]!;
+      const whole = Number.isInteger(value);
+      const yearLike = token.plain && whole && value >= 1900 && value <= 2099 && !chained;
+      // A year on its own or with 年 behind it. A translation is checked for these: its
+      // source has every year it may have (docs/adr/0081).
+      if (yearLike && mode === 'draft' && (unit === '' || (folded[at] === '年' && unit === 'year')))
+        continue;
+      // A decade (`1990s`).
+      if (yearLike && at === numberEnd && /^s(?![A-Za-z])/.test(folded.slice(at, at + 2))) continue;
+      found.push({
+        kind: 'number',
+        key: '',
+        text: text.slice(start, end),
+        start,
+        end,
+        values: values.map(valueText),
+        unit,
+        whole,
+        at: token.start,
+      });
     }
-    if (hit && hit.unit !== '') {
-      unit = hit.unit;
-      end = at + hit.length;
-    } else if (hit?.word && at === numberEnd) {
-      // A letter right behind the digits that is no unit: `5G`, `3D`, `4K`.
-      continue;
-    }
-    if (currency && unit === '') {
-      unit = UNIT_OF.get(currency.trim()) ?? '';
-      start -= currency.length;
-    }
-    const whole = Number.isInteger(value);
-    // A year on its own, with 年 behind it, or a decade (`1990s`).
-    const yearLike = whole && !grouped && value >= 1900 && value <= 2099;
-    if (yearLike && (unit === '' || (folded[at] === '年' && unit === 'year'))) continue;
-    if (yearLike && at === numberEnd && /^s(?![A-Za-z])/.test(folded.slice(at, at + 2))) continue;
-    found.push({
-      kind: 'number',
-      key: '',
-      text: text.slice(start, end),
-      start,
-      end,
-      value: valueText(value),
-      unit,
-      whole,
-    });
   }
 
   found.sort((a, b) => a.start - b.start);
-  // `10–20 mm`, `10 to 20%`: the first number has the unit of the second.
-  for (let i = 0; i + 1 < found.length; i++) {
+  // `10–20 mm`, `10 to 20%`, `10×20×30 mm`: a number has the unit of the one after it, from
+  // the last one backwards.
+  for (let i = found.length - 2; i >= 0; i--) {
     const [one, next] = [found[i]!, found[i + 1]!];
     if (one.unit !== '' || next.unit === '') continue;
-    if (/^ ?(?:[-–—~～]|至|到|to) ?$/.test(folded.slice(one.end, next.start))) one.unit = next.unit;
+    if (one.chain === next.at || RANGE_JOINT.test(folded.slice(one.end, next.start))) {
+      one.unit = next.unit;
+    }
   }
-  return found
-    .filter((claim) => !(claim.unit === '' && claim.whole && Number(claim.value) <= 10))
-    .map(({ kind, text, start, end, value, unit }) => ({
-      kind,
-      key: `n:${value}:${unit}`,
-      text,
-      start,
-      end,
-      value,
-      unit,
-    }));
+  return {
+    tokens,
+    found: found
+      // Small numbers without a unit are no claims ("3 steps"), but they are grounds: the
+      // other side may name the unit (docs/adr/0081).
+      .filter(
+        (claim) =>
+          evidence || !(claim.unit === '' && claim.whole && Number(claim.values![0]) <= 10),
+      )
+      .map(({ kind, text, start, end, values, unit }) => ({
+        kind,
+        key: `n:${values![0]}:${unit}`,
+        text,
+        start,
+        end,
+        values,
+        unit,
+      })),
+  };
 }
 
 /** Every figure and standard number of a text, in the order written. */
-function read(text: string): Found[] {
+function read(text: string, reading: Reading): Found[] {
   const folded = fold(text);
-  const taken: boolean[] = [];
-  const standards = standardsOf(text, folded);
-  for (const { start, end } of standards) for (let i = start; i < end; i++) taken[i] = true;
-  for (const pattern of DATES) {
+  const claimed: boolean[] = [];
+  const dated: boolean[] = [];
+  const found = standardsOf(text, folded);
+  for (const { start, end } of found) for (let i = start; i < end; i++) claimed[i] = true;
+  for (const [pattern, year] of DATES) {
     for (const match of folded.matchAll(pattern)) {
-      for (let i = match.index; i < match.index + match[0].length; i++) taken[i] = true;
+      const start = match.index;
+      const end = start + match[0].length;
+      // The year of a date in a translation is checked like any year (docs/adr/0081).
+      const at = year === 'start' ? start : end - 4;
+      if (reading.mode === 'translation' && year && !dated[at] && !claimed[at]) {
+        const written = folded.slice(at, at + 4);
+        if (YEAR_ALONE.test(written)) {
+          found.push({
+            kind: 'number',
+            key: `n:${written}:`,
+            text: text.slice(at, at + 4),
+            start: at,
+            end: at + 4,
+            values: [written],
+            unit: '',
+          });
+        }
+      }
+      for (let i = start; i < end; i++) dated[i] = true;
     }
   }
-  return [...standards, ...numbersOf(text, folded, taken)].sort((a, b) => a.start - b.start);
+  const numbers = numbersOf(text, folded, claimed, dated, reading);
+  found.push(...numbers.found);
+  // A translation has grounds for every number its source has, whatever the number is there —
+  // a year, a date, a step, a model: the rules for what is no claim know two languages only,
+  // and `Schritt 12` is checked where `Step 12` is not (docs/adr/0081).
+  if (reading.evidence && reading.mode === 'translation') {
+    const covered: boolean[] = [];
+    for (const { start, end } of found) for (let i = start; i < end; i++) covered[i] = true;
+    for (const token of numbers.tokens) {
+      if (covered[token.start]) continue;
+      found.push({
+        kind: 'number',
+        key: '',
+        text: '',
+        start: token.start,
+        end: token.end,
+        values: [...token.values, ...(token.parts ?? [])].map(valueText),
+        unit: '',
+      });
+    }
+  }
+  return found.sort((a, b) => a.start - b.start);
 }
 
 const claimOf = ({ kind, key, text, start, end }: Found): Claim => ({
@@ -570,29 +801,42 @@ const claimOf = ({ kind, key, text, start, end }: Found): Claim => ({
   end,
 });
 
-/** The figures and standard numbers a text states. */
-export function claimsOf(text: string): Claim[] {
-  return read(text).map(claimOf);
+/**
+ * The figures and standard numbers a text states. Read as a translation, its years are among
+ * them.
+ */
+export function claimsOf(text: string, mode: CheckMode = 'draft'): Claim[] {
+  return read(text, { mode, evidence: false }).map(claimOf);
 }
 
-/** What the texts of a grounding give grounds for. */
-export function groundingIndex(texts: readonly string[]): GroundingIndex {
+/**
+ * What the texts of a grounding give grounds for. The grounding of a translation is its
+ * source, and every number of the source is grounds (`mode`); the index remembers which it
+ * is, so that the text is read to match wherever it is checked.
+ */
+export function groundingIndex(
+  texts: readonly string[],
+  mode: CheckMode = 'draft',
+): GroundingIndex {
   const numbers: Record<string, string[]> = {};
   const standards: Record<string, string[]> = {};
   const add = (map: Record<string, string[]>, key: string, entry: string) => {
-    const list = (map[key] ??= []);
+    const list = Object.hasOwn(map, key) ? map[key]! : (map[key] = []);
     if (!list.includes(entry)) list.push(entry);
   };
   for (const text of texts) {
-    for (const found of read(text)) {
-      if (found.kind === 'number') add(numbers, found.value!, found.unit!);
+    for (const found of read(text, { mode, evidence: true })) {
+      if (found.kind === 'number')
+        for (const value of found.values!) add(numbers, value, found.unit!);
       else {
-        const years = (standards[found.base!] ??= []);
+        const years = Object.hasOwn(standards, found.base!)
+          ? standards[found.base!]!
+          : (standards[found.base!] = []);
         if (found.year && !years.includes(found.year)) years.push(found.year);
       }
     }
   }
-  return { numbers, standards };
+  return mode === 'translation' ? { mode, numbers, standards } : { numbers, standards };
 }
 
 function grounded(found: Found, index: GroundingIndex): boolean {
@@ -602,14 +846,17 @@ function grounded(found: Found, index: GroundingIndex): boolean {
       : null;
     return years !== null && (found.year === '' || years.includes(found.year!));
   }
-  const units = Object.hasOwn(index.numbers, found.value!) ? index.numbers[found.value!]! : null;
-  if (units === null) return false;
-  return found.unit === '' || units.includes('') || units.includes(found.unit!);
+  // Any reading of the number will do (`1.200 kg` for `1,200 kg`).
+  return found.values!.some((value) => {
+    const units = Object.hasOwn(index.numbers, value) ? index.numbers[value]! : null;
+    if (units === null) return false;
+    return found.unit === '' || units.includes('') || units.includes(found.unit!);
+  });
 }
 
 /** The claims of a text that the grounding gives no grounds for. */
 export function ungroundedClaims(text: string, index: GroundingIndex): Claim[] {
-  return read(text)
+  return read(text, { mode: index.mode ?? 'draft', evidence: false })
     .filter((found) => !grounded(found, index))
     .map(claimOf);
 }

@@ -50,7 +50,30 @@ export const translationOriginColumns = () => ({
   translatedFrom: text('translated_from'),
   translatedHash: text('translated_hash'),
   sourceChangedAt: timestamptz('source_changed_at'),
+  /**
+   * The translation record (`ai_translations.id`) that wrote the language's text: the check of
+   * its figures uses that record and no other, so nothing is hinted once it is deleted
+   * (docs/adr/0081, B15). No foreign key: the record may go while the language stays.
+   */
+  aiTranslationId: uuid('ai_translation_id'),
+  /**
+   * What the columns above and the review columns held before AI wrote into the language's
+   * working copy; NULL otherwise. Discarding that working copy puts them back, publishing it
+   * forgets them (docs/adr/0081, B5).
+   */
+  aiBefore: jsonb('ai_before').$type<AiTextBefore>(),
 });
+
+/** The AI columns of a language version as they were before AI wrote into its working copy. */
+export interface AiTextBefore {
+  source: TextSource;
+  aiReviewedAt: string | null;
+  aiReviewedBy: string | null;
+  translatedFrom: string | null;
+  translatedHash: string | null;
+  sourceChangedAt: string | null;
+  aiTranslationId: string | null;
+}
 
 /** Status of one language of a routable content item (chapter 6, "状态"). */
 export const CONTENT_STATUSES = ['draft', 'in_review', 'published', 'unpublished'] as const;

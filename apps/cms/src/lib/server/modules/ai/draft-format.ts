@@ -5,11 +5,14 @@
 // feature is used, because the OpenAI-compatible providers differ in what they support — so
 // the answer is parsed here, and strictly: it is text from outside, not something to trust.
 // A title and a body are required; every field is cut to what a post takes; the body becomes
-// rich text through `markdownToRichText`, which keeps only what rich text has.
+// rich text through `markdownToRichText`, which keeps only what rich text has. No text that
+// leaves here holds half a character (a lone surrogate), whether the answer carried one or a
+// limit fell inside a character: PostgreSQL does not store such text (docs/adr/0081).
 import type { RichTextDoc } from '@bluepax/cms-blocks';
 import { SLUG_MAX_LENGTH } from '@bluepax/core';
 import type { AiPromptLanguage } from '@bluepax/presets';
 import { AI_BRIEF_LIMITS } from '#lib/ai.ts';
+import { cutText } from '#lib/ai-translation.ts';
 import {
   EXCERPT_MAX_LENGTH,
   MAX_TAKEAWAYS,
@@ -95,6 +98,7 @@ const section = (answer: string, tag: string): string | null => {
 function line(value: string | null, max: number): string {
   if (value === null) return '';
   const text = value
+    .toWellFormed()
     .replace(/<[^<>]*>/g, ' ')
     .replace(/\p{Cc}+/gu, ' ')
     .replace(/\s+/g, ' ')
@@ -103,13 +107,7 @@ function line(value: string | null, max: number): string {
     .replace(/^(\*\*|__)(.*)\1$/, '$2')
     .replace(/^["“”'‘’「『]+|["“”'‘’」』]+$/g, '')
     .trim();
-  return cut(text, max);
-}
-
-/** Cut at the limit, on a code point, without a dangling space. */
-function cut(text: string, max: number): string {
-  if (text.length <= max) return text;
-  return Array.from(text).slice(0, max).join('').slice(0, max).trimEnd();
+  return cutText(text, max);
 }
 
 function lines(value: string | null, max: number, count: number): string[] {
@@ -175,10 +173,11 @@ export function parseDraft(
 /** An outline answer as the brief keeps it: plain text, without a code fence around it. */
 export function parseOutline(answer: string): string {
   const text = answer
+    .toWellFormed()
     .replace(/\r\n?/g, '\n')
     .replaceAll('\u0000', '')
     .trim()
     .replace(/^```[a-z]*\n([\s\S]*?)\n```$/i, '$1')
     .trim();
-  return cut(text, AI_BRIEF_LIMITS.outlineLength);
+  return cutText(text, AI_BRIEF_LIMITS.outlineLength);
 }

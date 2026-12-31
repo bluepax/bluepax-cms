@@ -19,6 +19,7 @@
     dir = 'ltr',
     source,
     aiReview,
+    version,
     content,
     check,
     canPublish,
@@ -29,6 +30,8 @@
     dir?: 'ltr' | 'rtl';
     source: string;
     aiReview: { at: Date; by: string | null } | null;
+    /** The version of the language shown: what "已审核" confirms (docs/adr/0081, B1). */
+    version: Date | string;
     /** The saved content of the language, as the editor shows it. */
     content: unknown;
     check: AiCheck | null;
@@ -105,6 +108,7 @@
       {#if canPublish}
         <form method="POST" action={act('review')} {@attach enhance()}>
           <input type="hidden" name="locale" value={locale} />
+          <input type="hidden" name="version" value={new Date(version).toISOString()} />
           <Button
             type="submit"
             size="sm"

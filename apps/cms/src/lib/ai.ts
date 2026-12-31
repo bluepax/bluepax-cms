@@ -189,6 +189,11 @@ export const AI_BRIEF_LIMITS = {
   altLength: 300,
   /** Minutes after which a generation whose worker stopped counts as failed. */
   staleMinutes: 20,
+  /**
+   * Minutes a generation may wait in the queue before it counts as lost: the queue runs one
+   * job at a time, so waiting is not a sign of a stopped worker (docs/adr/0081, B2).
+   */
+  queuedStaleMinutes: 240,
   /** How long the one call of a draft may take, in milliseconds. */
   draftTimeoutMs: 10 * 60_000,
 } as const;
@@ -246,6 +251,8 @@ export const AI_DRAFT_ERRORS = [
   'language_gone',
   /** The ai module was switched off before the worker got to it. */
   'module_off',
+  /** Something unexpected broke while the worker was at it; the log has the details. */
+  'internal',
 ] as const;
 export type AiDraftError = (typeof AI_DRAFT_ERRORS)[number];
 
@@ -265,6 +272,11 @@ export const AI_TRANSLATION_LIMITS = {
   altLength: 1_000,
   /** Minutes without progress after which a translation whose worker stopped counts as failed. */
   staleMinutes: 20,
+  /**
+   * Minutes a translation may wait in the queue before it counts as lost: the queue runs one
+   * job at a time, so ten languages of a long page wait their turn (docs/adr/0081, B2).
+   */
+  queuedStaleMinutes: 240,
   /** How long one call of a translation may take, in milliseconds. */
   callTimeoutMs: 5 * 60_000,
   /** Characters of source text kept for the check of figures. */
@@ -282,8 +294,8 @@ export const AI_TRANSLATION_ERRORS = [
   /** The content needs more calls than one translation may make. */
   'too_long',
   /**
-   * The target language was added by someone while the translation was on its way, or was
-   * deleted: nobody agreed to what the run would do now.
+   * The target language was added, edited or deleted by someone while the translation was on
+   * its way: nobody agreed to what the run would do now.
    */
   'target_changed',
   /** Someone cancelled the run. */

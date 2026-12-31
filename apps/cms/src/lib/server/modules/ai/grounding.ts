@@ -7,7 +7,9 @@
 // screen, and the keys of the claims someone checked by hand are kept on the record.
 //
 // A translation is checked the same way (docs/adr/0078), for posts, pages and catalog items:
-// against the source text it was made from, kept on its translation record.
+// against the source text it was made from, kept on its translation record. A translation
+// should say every number its source says and no other, so years count there as well
+// (docs/adr/0081).
 import { schema, type AiTranslationType, type Database, type Executor } from '@bluepax/db';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import {
@@ -22,6 +24,7 @@ import {
 } from '#lib/ai-grounding.ts';
 import { checkedTexts, type SlotField } from '#lib/ai-translation.ts';
 import { audit } from '../../audit.ts';
+import { aiTranslationIdOf } from '../../content/ai-text.ts';
 import { isUuid } from '../../content/status.ts';
 import type { Actor } from '../site/settings.ts';
 
@@ -56,29 +59,33 @@ const recordOf = (db: Executor, postId: string, locale: string) =>
     .orderBy(desc(b.finishedAt))
     .limit(1);
 
-/** The latest translation that wrote a language of a content item, with its source text. */
-const translationOf = (db: Executor, type: AiTranslationType, entityId: string, locale: string) =>
+/**
+ * The translation that wrote what a language says now, with its source text: the record the
+ * language names, and no older one in its place (docs/adr/0081, B15).
+ */
+const translationOf = (db: Executor, type: AiTranslationType, entityId: string, id: string) =>
   db
     .select()
     .from(r)
     .where(
       and(
+        eq(r.id, id),
         eq(r.entityType, type),
         eq(r.entityId, entityId),
-        eq(r.targetLocale, locale),
         eq(r.status, 'done'),
         isNotNull(r.grounding),
       ),
     )
-    .orderBy(desc(r.finishedAt))
     .limit(1);
 
 type BriefRow = typeof b.$inferSelect;
 type TranslationRow = typeof r.$inferSelect;
 
 /**
- * The record whose run wrote the AI text of a language last: the writing record a post was
- * drafted from, or the translation that wrote the language — the later of the two.
+ * The record whose run wrote the AI text of a language: the translation the language names,
+ * or — for a post no translation wrote — the writing record it was drafted from. Once that
+ * record is deleted there is none: an older run's source is not what the text was made from
+ * (chapter 14: "记录被删除后不提示"; docs/adr/0081, B15).
  */
 async function latestRecord(
   db: Executor,
@@ -87,18 +94,10 @@ async function latestRecord(
   locale: string,
   lock = false,
 ): Promise<{ brief: BriefRow } | { translation: TranslationRow } | null> {
-  const [brief] = type === 'post' ? await recordOf(db, entityId, locale) : [];
-  const [translation] = await translationOf(db, type, entityId, locale);
-  const pick =
-    brief && translation
-      ? (brief.finishedAt ?? brief.updatedAt) > (translation.finishedAt ?? translation.updatedAt)
-        ? 'brief'
-        : 'translation'
-      : brief
-        ? 'brief'
-        : translation
-          ? 'translation'
-          : null;
+  const wroteIt = await aiTranslationIdOf(db, type, entityId, locale);
+  const [translation] = wroteIt ? await translationOf(db, type, entityId, wroteIt) : [];
+  const [brief] = !wroteIt && type === 'post' ? await recordOf(db, entityId, locale) : [];
+  const pick = translation ? 'translation' : brief ? 'brief' : null;
   if (pick === null) return null;
   if (pick === 'brief') {
     if (!lock) return { brief: brief! };
@@ -151,7 +150,9 @@ export async function aiCheckOf(
   }
   return {
     kind: 'translation',
-    index: groundingIndex((record.translation.grounding ?? '').split('\n')),
+    // Read as the source of a translation: its years are checked, and every number of the
+    // source is grounds (docs/adr/0081). The index carries that to wherever the text is read.
+    index: groundingIndex((record.translation.grounding ?? '').split('\n'), 'translation'),
     verified: record.translation.verifiedClaims,
   };
 }

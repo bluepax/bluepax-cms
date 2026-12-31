@@ -204,6 +204,62 @@ describe('markdown to rich text', () => {
     }
   });
 
+  // docs/adr/0081: raw HTML that is never closed costs its own line, not the rest of the body.
+  it('drops only the line of raw HTML that has no closing tag', () => {
+    const doc = md(
+      [
+        'Before.',
+        '',
+        '<svg onload=x>',
+        '',
+        'The first paragraph after it.',
+        '',
+        '## A heading after it',
+        '',
+        '<script>',
+        'And the last paragraph.',
+      ].join('\n'),
+    );
+    expect(doc.content).toEqual([
+      p(text('Before.')),
+      p(text('The first paragraph after it.')),
+      { type: 'heading', attrs: { level: 2 }, content: [text('A heading after it')] },
+      p(text('And the last paragraph.')),
+    ]);
+    expect(allText(doc)).not.toContain('onload');
+    // One that is closed still goes with everything in it, and what follows the other stays.
+    const mixed = md('<pre>\ncode\n</pre>\n\n<pre>\n\nKept.\n\n<svg>\n<path d="x"/>\n</svg>\nEnd.');
+    expect(mixed.content).toEqual([p(text('Kept.')), p(text('End.'))]);
+    // Many of them do not make the conversion slow.
+    const started = performance.now();
+    const many = md(`${'<svg onload=x>\n'.repeat(20_000)}\nStill here.`);
+    expect(many.content).toEqual([p(text('Still here.'))]);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  // docs/adr/0081: a text node never ends in half a character.
+  it('splits a long text between characters, not inside one', () => {
+    for (const lead of ['', 'a']) {
+      const doc = md(`${lead}${'😀'.repeat(12_000)} **${lead}${'😀'.repeat(6_000)}**`);
+      const texts: string[] = [];
+      const visit = (value: unknown) => {
+        const node = value as { text?: string; content?: unknown[] };
+        if (typeof node.text === 'string') texts.push(node.text);
+        for (const child of node.content ?? []) visit(child);
+      };
+      visit(doc);
+      expect(texts.length).toBeGreaterThan(2);
+      for (const value of texts) {
+        expect(value.isWellFormed()).toBe(true);
+        expect(value.length).toBeLessThanOrEqual(10_000);
+      }
+      expect(texts.join('')).toBe(`${lead}${'😀'.repeat(12_000)} ${lead}${'😀'.repeat(6_000)}`);
+      expect(richTextWithCardsSchema.safeParse(doc).success).toBe(true);
+    }
+    // Half a character in the answer itself does not get through either.
+    expect(md('A lone \ud83d half.').content).toEqual([p(text('A lone \ufffd half.'))]);
+  });
+
   it('produces only what rich text accepts, whatever it is given', () => {
     const nasty = [
       '- a\n  - b\n    - c\n      - d\n        - e\n          - f',
@@ -348,6 +404,62 @@ describe('reading a draft answer', () => {
     expect(draft.imageAlts.every((entry) => entry.length <= AI_BRIEF_LIMITS.altLength)).toBe(true);
     // The body ends at the last closing tag.
     expect(draft.body.content).toHaveLength(2);
+  });
+
+  // docs/adr/0081: a cut never leaves half a character — PostgreSQL refuses such text.
+  it('cuts between characters, so no field ends in half of one', () => {
+    const wellFormed = (draft: unknown) => {
+      const visit = (value: unknown): void => {
+        if (typeof value === 'string') expect(value.isWellFormed(), value.slice(-20)).toBe(true);
+        else if (Array.isArray(value)) value.forEach(visit);
+        else if (value && typeof value === 'object') Object.values(value).forEach(visit);
+      };
+      visit(draft);
+    };
+    // Every limit, with the character that takes two units astride it and just before it.
+    for (const short of [1, 2]) {
+      const at = (max: number) => `${'x'.repeat(max - short)}😀 and more`;
+      const result = parseDraft(
+        answer({
+          title: at(200),
+          meta_description: at(500),
+          summary: at(1_000),
+          key_takeaways: `${at(300)}\n- ${at(300)}`,
+          image_alts: `${at(AI_BRIEF_LIMITS.altLength)}\n${at(AI_BRIEF_LIMITS.altLength)}`,
+          body: `${at(10_000)}\n\n| ${at(10_000)} |\n|---|\n| b |`,
+        }),
+        options,
+      );
+      if (!result.ok) throw new Error('expected a draft');
+      const { draft } = result;
+      wellFormed(draft);
+      expect(draft.title).toBe(short === 1 ? 'x'.repeat(199) : `${'x'.repeat(198)}😀`);
+      expect(draft.description).toHaveLength(short === 1 ? 499 : 500);
+      expect(draft.summary).toHaveLength(short === 1 ? 999 : 1_000);
+      expect(draft.keyTakeaways.map((entry) => entry.length)).toEqual(
+        short === 1 ? [299, 299] : [300, 300],
+      );
+      expect(draft.imageAlts).toHaveLength(2);
+    }
+    // Half a character the answer itself carries is replaced.
+    const lone = parseDraft(
+      answer({
+        title: 'Half \ud83d title',
+        meta_description: 'Half \ude00 description',
+        summary: 'Half \ud83d summary',
+        key_takeaways: 'Half \ud83d point',
+        image_alts: 'Half \ud83d image',
+        body: 'Half \ud83d body.',
+      }),
+      options,
+    );
+    if (!lone.ok) throw new Error('expected a draft');
+    wellFormed(lone.draft);
+    expect(lone.draft.title).toBe('Half \ufffd title');
+
+    const outline = parseOutline(`${'x'.repeat(AI_BRIEF_LIMITS.outlineLength - 1)}😀 more`);
+    expect(outline).toBe('x'.repeat(AI_BRIEF_LIMITS.outlineLength - 1));
+    expect(parseOutline('A \ud83d\n- b').isWellFormed()).toBe(true);
   });
 
   it('makes a legal slug or none', () => {

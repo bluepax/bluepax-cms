@@ -28,7 +28,7 @@ import {
 } from '@bluepax/db';
 import type { Jobs } from '@bluepax/jobs';
 import type { AiPromptLanguage } from '@bluepax/presets';
-import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import { AI_TRANSLATION_LIMITS, type AiError, type AiTranslationError } from '#lib/ai.ts';
 import {
   batchUnits,
@@ -41,8 +41,15 @@ import {
   type Unit,
 } from '#lib/ai-translation.ts';
 import { audit } from '../../audit.ts';
-import { textFingerprint } from '../../content/ai-text.ts';
+import {
+  aiTranslationOf,
+  targetStillExpected,
+  textFingerprint,
+  unreviewedAiTranslations,
+  type AiTargetExpectation,
+} from '../../content/ai-text.ts';
 import { isUuid } from '../../content/status.ts';
+import { log } from '../../log.ts';
 import { instanceSettings } from '../../instance.ts';
 import { inactiveModules } from '../../module-switches.ts';
 import { CatalogError } from '../catalog/errors.ts';
@@ -100,6 +107,8 @@ interface Source {
   title: string;
   content: unknown;
   mediaIds: string[];
+  /** The version of the language as its editor shows it: what a save is checked against. */
+  version: string;
 }
 
 interface Kind {
@@ -113,12 +122,21 @@ interface Kind {
   write: (
     tx: Executor,
     id: string,
-    input: { from: string; hash: string; locale: string; content: never },
+    input: {
+      from: string;
+      hash: string;
+      locale: string;
+      content: never;
+      translationId: string;
+      expect: AiTargetExpectation;
+    },
     actor: Actor,
     details: Record<string, unknown>,
   ) => Promise<{ created: boolean }>;
   /** What the module's checks of saved content throw. */
   refused: (error: unknown) => boolean;
+  /** The write found another target than the run was asked to write into. */
+  changed: (error: unknown) => boolean;
 }
 
 const KINDS: Record<AiTranslationType, Kind> = {
@@ -129,6 +147,7 @@ const KINDS: Record<AiTranslationType, Kind> = {
     source: postSource,
     write: writeAiPostTranslation,
     refused: (error) => error instanceof PostError,
+    changed: (error) => error instanceof PostError && error.code === 'edit_conflict',
   },
   page: {
     edit: PAGES_EDIT,
@@ -137,6 +156,7 @@ const KINDS: Record<AiTranslationType, Kind> = {
     source: pageSource,
     write: writeAiPageTranslation,
     refused: (error) => error instanceof PageError,
+    changed: (error) => error instanceof PageError && error.code === 'edit_conflict',
   },
   catalog_item: {
     edit: CATALOG_EDIT,
@@ -145,6 +165,7 @@ const KINDS: Record<AiTranslationType, Kind> = {
     source: itemSource,
     write: writeAiItemTranslation,
     refused: (error) => error instanceof CatalogError,
+    changed: (error) => error instanceof CatalogError && error.code === 'edit_conflict',
   },
 };
 
@@ -182,19 +203,32 @@ export interface TranslationRecord {
 }
 
 /**
- * Runs whose worker stopped — queued or running without a sign of life for longer than a call
- * can take — are closed as failed. Done wherever records are read, so nobody waits for a job
- * that is gone.
+ * Runs whose worker stopped are closed as failed: a running one without a sign of life for
+ * longer than a call can take, and a queued one that waited far longer than a queue of
+ * translations needs — the queue runs one job at a time, so waiting alone says nothing
+ * (docs/adr/0081, B2). Done wherever records are read, so nobody waits for a job that is gone.
  */
 export async function failStaleTranslations(db: Executor, now = new Date()): Promise<number> {
-  const limit = new Date(now.getTime() - AI_TRANSLATION_LIMITS.staleMinutes * 60_000);
+  const before = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
   const stale = await db
     .update(r)
     .set({ status: 'failed', error: 'interrupted', jobId: null, finishedAt: now, updatedAt: now })
     .where(
-      and(
-        inArray(r.status, ['queued', 'running']),
-        lt(sql`coalesce(${r.progressAt}, ${r.startedAt}, ${r.queuedAt}, ${r.updatedAt})`, limit),
+      or(
+        and(
+          eq(r.status, 'running'),
+          lt(
+            sql`coalesce(${r.progressAt}, ${r.startedAt}, ${r.updatedAt})`,
+            before(AI_TRANSLATION_LIMITS.staleMinutes),
+          ),
+        ),
+        and(
+          eq(r.status, 'queued'),
+          lt(
+            sql`coalesce(${r.queuedAt}, ${r.updatedAt})`,
+            before(AI_TRANSLATION_LIMITS.queuedStaleMinutes),
+          ),
+        ),
       ),
     )
     .returning({ id: r.id });
@@ -266,16 +300,26 @@ const LOCK = 'ai_translations';
 const lockRecords = (tx: Executor) =>
   tx.execute(sql`select pg_advisory_xact_lock(hashtext(${LOCK}))`);
 
-/** Keeps the number of records within the limit: the oldest finished ones go. */
+/**
+ * Keeps the number of records within the limit: the oldest finished ones go — first those
+ * nobody needs any more (failed and cancelled runs, and runs whose text was reviewed or
+ * replaced), and only then those an AI draft still waiting for its review is checked against
+ * (docs/adr/0081, D4).
+ */
 async function makeRoom(tx: Executor, incoming: number): Promise<void> {
   const [{ count } = { count: 0 }] = await tx.select({ count: sql<number>`count(*)::int` }).from(r);
   const over = count + incoming - AI_TRANSLATION_LIMITS.records;
   if (over <= 0) return;
+  const needed = await unreviewedAiTranslations(tx);
   const oldest = await tx
     .select({ id: r.id })
     .from(r)
     .where(inArray(r.status, ['done', 'failed']))
-    .orderBy(asc(r.updatedAt), asc(r.id))
+    .orderBy(
+      needed.length > 0 ? sql`(${inArray(r.id, needed)})::int` : sql`0`,
+      asc(r.updatedAt),
+      asc(r.id),
+    )
     .limit(over);
   if (oldest.length > 0) {
     await tx.delete(r).where(
@@ -341,10 +385,13 @@ export async function requestTranslations(
     if (busy.length > 0) {
       throw new AiTranslationProblem('running', { locales: busy.map((row) => row.to) });
     }
-    const existing: string[] = [];
+    // The version of each target that has content: what the person agrees to replace.
+    const versions = new Map<string, string>();
     for (const locale of targets) {
-      if (await kind.source(tx, entityId, locale)) existing.push(locale);
+      const target = await kind.source(tx, entityId, locale);
+      if (target) versions.set(locale, target.version);
     }
+    const existing = [...versions.keys()];
     if (existing.length > 0 && !input.overwrite) {
       throw new AiTranslationProblem('exists', { locales: existing });
     }
@@ -367,6 +414,7 @@ export async function requestTranslations(
           queuedAt: now,
           // What the person agreed to: a new language version, or new text for one that exists.
           created: !existing.includes(locale),
+          targetVersion: versions.get(locale) ?? null,
           createdAt: now,
           updatedAt: now,
         })),
@@ -594,9 +642,6 @@ export async function runTranslationJob(
     .where(and(mine, eq(r.status, 'queued')))
     .returning();
   if (!record) return 'stale';
-  const kind = KINDS[record.entityType];
-  const { sourceLocale: from, targetLocale: to, entityId } = record;
-
   const fail = async (error: AiTranslationError): Promise<TranslationJobOutcome> => {
     const [failed] = await db
       .update(r)
@@ -604,6 +649,36 @@ export async function runTranslationJob(
       .where(and(mine, eq(r.status, 'running')))
       .returning({ id: r.id });
     return failed ? 'failed' : 'discarded';
+  };
+  try {
+    return await translate(ctx, data, record, fail, now);
+  } catch (error) {
+    // Nothing a translation is known to fail with: the database hiccuped, a row went away in
+    // the middle. The record says so at once instead of looking busy until it counts as
+    // interrupted, so the person can ask again (docs/adr/0081, C11).
+    log('error', 'ai translation failed unexpectedly', {
+      translation: record.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return await fail('internal').catch(() => 'failed' as const);
+  }
+}
+
+/** The run itself, once the record is taken. */
+async function translate(
+  ctx: TranslationJobContext,
+  data: { translationId: string; jobId: string },
+  record: typeof r.$inferSelect,
+  fail: (error: AiTranslationError) => Promise<TranslationJobOutcome>,
+  now: () => Date,
+): Promise<TranslationJobOutcome> {
+  const { db } = ctx;
+  const mine = and(eq(r.id, data.translationId), eq(r.jobId, data.jobId));
+  const kind = KINDS[record.entityType];
+  const { sourceLocale: from, targetLocale: to, entityId } = record;
+  const expect: AiTargetExpectation = {
+    created: record.created,
+    version: record.targetVersion,
   };
 
   // Who asked must still be allowed to, with the module on.
@@ -618,9 +693,10 @@ export async function runTranslationJob(
 
   const source = await kind.source(db, entityId, from);
   if (!source) return fail('source_gone');
-  // The person agreed to a new language version or to new text for one: still the case?
-  const exists = (await kind.source(db, entityId, to)) !== null;
-  if (exists === record.created) return fail('target_changed');
+  // The person agreed to a new language version or to new text for one, as it was then: still
+  // the case? Asked before any call is paid for, and again where the text is written (B4).
+  const target = await kind.source(db, entityId, to);
+  if (!targetStillExpected(expect, target?.version ?? null)) return fail('target_changed');
 
   // The text, taken apart. Fields are numbered from 1 through the whole run.
   const collected = collectSlots(record.entityType, source.content);
@@ -715,6 +791,8 @@ export async function runTranslationJob(
           hash: textFingerprint(record.entityType, source.content),
           locale: to,
           content: content as never,
+          translationId: record.id,
+          expect,
         },
         { id: user.id, ip: null },
         { translationId: record.id, model, calls: callIds.length },
@@ -740,6 +818,8 @@ export async function runTranslationJob(
     });
   } catch (error) {
     if (error instanceof Refused) return fail(error.reason);
+    // Someone edited, added or removed the target while the model wrote.
+    if (kind.changed(error)) return fail('target_changed');
     // What the checks of saved content refuse (too long, a language or a record that went).
     if (kind.refused(error) || error instanceof MediaError) return fail('invalid_content');
     throw error;
@@ -754,19 +834,24 @@ export interface AltSuggestion extends AiAltSuggestion {
   name: string;
 }
 
+/**
+ * The finished record that wrote what the language says now. No older one stands in for it
+ * once it is deleted: its source text is not what the language was made from
+ * (docs/adr/0081, B15).
+ */
 const latestDone = (db: Executor, type: AiTranslationType, entityId: string, locale: string) =>
   db
     .select()
     .from(r)
     .where(
       and(
+        eq(r.id, sql`(${aiTranslationOf(type, entityId, locale)})`),
         eq(r.entityType, type),
         eq(r.entityId, entityId),
         eq(r.targetLocale, locale),
         eq(r.status, 'done'),
       ),
     )
-    .orderBy(desc(r.finishedAt), desc(r.id))
     .limit(1);
 
 /**

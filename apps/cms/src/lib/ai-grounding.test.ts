@@ -335,3 +335,284 @@ describe('keys', () => {
     }
   });
 });
+
+// The findings of the review before 1.3 was merged (docs/adr/0081).
+const openKeys = (text: string, ...grounding: string[]) =>
+  ungroundedClaims(text, groundingIndex(grounding)).map((claim) => claim.key);
+
+describe('dimensions', () => {
+  it('reads each number of a dimension string with the unit behind the last', () => {
+    for (const text of [
+      '10×20×30 mm',
+      '10x20x30 mm',
+      '10X20X30 mm',
+      '10*20*30 mm',
+      '10 × 20 × 30 mm',
+      '10 x 20 x 30 mm',
+      '10 * 20 * 30 mm',
+      '尺寸 10×20×30 毫米',
+    ]) {
+      expect(keys(text), text).toEqual(['n:10:mm', 'n:20:mm', 'n:30:mm']);
+    }
+    expect(keys('1920x1080 px, 2000×1000 mm')).toEqual([
+      'n:1920:px',
+      'n:1080:px',
+      'n:2000:mm',
+      'n:1000:mm',
+    ]);
+    expect(keys('20 mm x 30 mm')).toEqual(['n:20:mm', 'n:30:mm']);
+  });
+
+  it('reads the sign as times only when no number follows it', () => {
+    expect(keys('5x faster, 12× the output, 2.5 X, 3 倍')).toEqual([
+      'n:5:x',
+      'n:12:x',
+      'n:2.5:x',
+      'n:3:x',
+    ]);
+    // A designation stays one: the thread of a bolt.
+    expect(keys('M8x25 bolts, the XR200x')).toEqual([]);
+  });
+
+  it('checks every number of a dimension string', () => {
+    const cases: [string, string, string[]][] = [
+      ['10×25×35 mm', '10×20×30 mm', ['n:25:mm', 'n:35:mm']],
+      ['10×20×30 mm', '10 x 20 x 30 毫米', []],
+      ['尺寸 10×99×99 mm', '提高 10 倍', ['n:10:mm', 'n:99:mm', 'n:99:mm']],
+      ['提高 10 倍', '尺寸 10×20×30 mm', ['n:10:x']],
+      ['1920×1200 px', '1920x1080 px', ['n:1200:px']],
+    ];
+    for (const [text, grounding, expected] of cases) {
+      expect(openKeys(text, grounding), text).toEqual(expected);
+    }
+  });
+});
+
+describe('decimal commas and thousands separators', () => {
+  it('reads a number the way its separators allow', () => {
+    const cases: [string, string[]][] = [
+      ['1,200 kg', ['n:1200:kg']],
+      ['1,200,000 kg', ['n:1200000:kg']],
+      ['1.200.000 kg', ['n:1200000:kg']],
+      ['1 200 000 kg', ['n:1200000:kg']],
+      ['1,200.5 kg', ['n:1200.5:kg']],
+      ['1.200,5 kg', ['n:1200.5:kg']],
+      ['1 200,5 kg', ['n:1200.5:kg']],
+      ["1'200.5 kg", ['n:1200.5:kg']],
+      ['12,5 kg', ['n:12.5:kg']],
+      ['0,125 mm', ['n:0.125:mm']],
+      ['0.125 mm', ['n:0.125:mm']],
+      ['1234,567 kg', ['n:1234.567:kg']],
+      ['1 200 kg', ['n:1200:kg']],
+      ['50 100 kg', ['n:50100:kg']],
+      ['1\u00a0200 kg', ['n:1200:kg']],
+      ['1\u202f200 kg', ['n:1200:kg']],
+      ['1\u2009200 kg', ['n:1200:kg']],
+      ["1'200 kg", ['n:1200:kg']],
+      ['1’200 kg', ['n:1200:kg']],
+      // A list is no number.
+      ['11,22,33 mm', ['n:11:', 'n:22:', 'n:33:mm']],
+      ['12345 678 kg', ['n:12345:', 'n:678:kg']],
+      ['0 200 kg', ['n:200:kg']],
+      ['1.2.300 kg', []],
+    ];
+    for (const [text, expected] of cases) expect(keys(text), text).toEqual(expected);
+  });
+
+  it('shows the number as the author wrote it', () => {
+    for (const text of ['1.200,5 kg', '1 200 kg', '1\u202f200,5 kg', "1'200 kg", '12,5 kg']) {
+      const [claim] = claimsOf(text);
+      expect(claim?.text, text).toBe(text);
+      expect(text.slice(claim!.start, claim!.end)).toBe(text);
+    }
+  });
+
+  it('has grounds when any reading of the number has', () => {
+    const cases: [string, string, string[], string[]][] = [
+      ['en', '1,200 kg at 1.5 m', ['1200 kg', '1.5 m'], []],
+      ['zh', '重 1,200 千克，长 1.5 米', ['1200 kg, 1.5 m'], []],
+      ['de', 'Länge 1,5 m', ['1.5 m'], []],
+      ['de', 'Gewicht 1.200 kg', ['1,200 kg'], []],
+      ['de', 'Gewicht 1.200,5 kg', ['1,200.5 kg'], []],
+      ['de-CH', "Gewicht 1'200 kg", ['1,200 kg'], []],
+      ['fr', 'Poids 1 200 kg', ['1,200 kg'], []],
+      ['fr', 'Poids 1\u202f200 kg, longueur 1,5 m', ['1,200 kg', '1.5 m'], []],
+      ['fr', 'Poids 1\u00a0200,5 kg', ['1,200.5 kg'], []],
+      ['es', 'Peso 1.200 kg, 0,5 mm', ['1,200 kg and 0.5 mm'], []],
+      ['ru', 'Масса 1\u00a0200 кг, длина 1,5 м', ['1,200 kg', '1.5 m'], []],
+      ['ru', 'Масса 1 200 kg', ['1200 kg'], []],
+      // The other way round: the grounding is written the continental way.
+      ['en', '1,200 kg at 1.5 m', ['1.200 kg', '1,5 m'], []],
+      ['en', '1,200 kg', ['1 200 kg'], []],
+      // And what has no grounds in any reading.
+      ['de', '12,5 kg', ['12 kg', '5 kg'], ['n:12.5:kg']],
+      ['de', '1,5 m', ['5 m'], ['n:1.5:m']],
+      ['de', '1.200 kg', ['200 kg', '1 kg'], ['n:1.2:kg']],
+      ['fr', '1 200 kg', ['200 kg', '1 kg'], ['n:1200:kg']],
+      ['fr', '1 300 kg', ['1,200 kg'], ['n:1300:kg']],
+      ['es', '1.300,5 kg', ['1,200.5 kg'], ['n:1300.5:kg']],
+      ['ru', '2,5 м', ['1.5 m'], ['n:2.5:']],
+      ['en', '1,200 kg', ['1.2 t'], ['n:1200:kg']],
+    ];
+    for (const [locale, text, grounding, expected] of cases) {
+      expect(openKeys(text, ...grounding), `${locale}: ${text}`).toEqual(expected);
+    }
+  });
+
+  it('keeps the numbers of a list written with spaces as grounds', () => {
+    expect(openKeys('100 mm, 300 mm, 250 mm', 'Sizes: 100 200 300 mm')).toEqual(['n:250:mm']);
+  });
+});
+
+describe('standards with more than one prefix', () => {
+  it('takes the last body of a list of bodies', () => {
+    expect(
+      keys('DIN EN 1234, BS EN 1234:2010, DIN EN ISO 12100, BS EN ISO 9001:2015, EN 1234'),
+    ).toEqual(['s:EN 1234', 's:EN 1234:2010', 's:ISO 12100', 's:ISO 9001:2015', 's:EN 1234']);
+  });
+
+  it('reads the two groups of an ETSI number as one standard', () => {
+    expect(
+      keys(
+        'ETSI EN 300 328, EN 300 328, EN 300328, EN 301 489-1, ETSI TS 102 165, EN 300 328:2019',
+      ),
+    ).toEqual([
+      's:EN 300328',
+      's:EN 300328',
+      's:EN 300328',
+      's:EN 301489-1',
+      's:ETSI TS102165',
+      's:EN 300328:2019',
+    ]);
+    // Other bodies have one group, and a figure may follow it.
+    expect(keys('ISO 228 100 mm')).toEqual(['s:ISO 228', 'n:100:mm']);
+    for (const key of keys('ETSI EN 300 328, ETSI TS 102 165')) expect(isClaimKey(key)).toBe(true);
+  });
+
+  it('finds them in the grounding however the prefixes are written', () => {
+    const cases: [string, string, string[]][] = [
+      ['DIN EN 1234', 'EN 1234', []],
+      ['EN 1234', 'DIN EN 1234', []],
+      ['BS EN 1234', 'DIN EN 1234', []],
+      ['ETSI EN 300 328', 'EN 300 328', []],
+      ['EN 300 328', 'ETSI EN 300 328', []],
+      ['DIN EN 1235', 'EN 1234', ['s:EN 1235']],
+      ['ETSI EN 300 329', 'ETSI EN 300 328', ['s:EN 300329']],
+    ];
+    for (const [text, grounding, expected] of cases) {
+      expect(openKeys(text, grounding), text).toEqual(expected);
+    }
+  });
+});
+
+describe('small numbers without a unit', () => {
+  it('are grounds, though no claims', () => {
+    const cases: [string, string, string[]][] = [
+      ['8 bar', '压力 8', []],
+      ['12 bar', '压力 12', []],
+      ['9 bar', '压力 8', ['n:9:bar']],
+      ['8 bar', '压力 8 MPa', ['n:8:bar']],
+      ['压力 8', '', []],
+      ['8', '压力 9', []],
+    ];
+    for (const [text, grounding, expected] of cases) {
+      expect(openKeys(text, grounding), text).toEqual(expected);
+    }
+    expect(keys('压力 8')).toEqual([]);
+  });
+});
+
+describe('a translation against its source', () => {
+  const translated = (text: string, ...source: string[]) =>
+    ungroundedClaims(text, groundingIndex(source, 'translation')).map((claim) => claim.text);
+
+  it('checks years', () => {
+    const cases: [string, string, string[]][] = [
+      ['Founded in 1989.', '成立于 1998 年。', ['1989']],
+      ['Founded in 1998.', '成立于 1998 年。', []],
+      ['成立于 1989 年。', 'Founded in 1998.', ['1989']],
+      ['成立于 1998 年 3 月。', 'Founded in March 1998.', []],
+      ['Gegründet 1998, erweitert 2011', '1998 年成立，2010 年扩建', ['2011']],
+      ['Am 15.05.2023', 'On May 15, 2024', ['2023']],
+      ['2023-05-15', '2024 年 5 月 15 日', ['2023']],
+      ['May 15, 2023', '2024-05-15', ['2023']],
+      // A decade is no year.
+      ['in the 1990s', '20 世纪 90 年代', []],
+    ];
+    for (const [text, source, expected] of cases) {
+      expect(translated(text, source), text).toEqual(expected);
+    }
+    expect(claimsOf('Founded in 1989.', 'translation').map((claim) => claim.key)).toEqual([
+      'n:1989:',
+    ]);
+  });
+
+  it('has grounds for every number of the source', () => {
+    const cases: [string, string][] = [
+      ['Schritt 12', 'Step 12'],
+      ['Étape 12', '第 12 步'],
+      ['Paso 12: 8 bar', '步骤 12：压力 8'],
+      ['le 15 mai 2024', 'May 15, 2024'],
+      ['15 de mayo de 2024', '2024 年 5 月 15 日'],
+      ['15. Mai 2024', '2024-05-15'],
+      ['Abbildung 12 und Tabelle 15', 'Figure 12 and Table 15'],
+      ['Geöffnet 9 bis 17 Uhr', 'Open 9:00 to 17:00'],
+      ['Baureihe 200', 'the XR-200 series'],
+      ['Platz 21', 'the 21st'],
+      ['12 Achsen', '12 轴'],
+    ];
+    for (const [text, source] of cases) expect(translated(text, source), text).toEqual([]);
+  });
+
+  it('still needs the same value with the same unit', () => {
+    expect(translated('50 bar, 51 l/min, ISO 9002', '50 l/min，符合 ISO 9001')).toEqual([
+      '50 bar',
+      '51 l/min',
+      'ISO 9002',
+    ]);
+    expect(translated('Schritt 13', 'Step 12')).toEqual(['13']);
+  });
+
+  it('leaves the check of a draft as it was', () => {
+    expect(open('Founded in 1989.', 'Founded in 1998.')).toEqual([]);
+    expect(open('Schritt 12', 'Step 12')).toEqual(['12']);
+    expect(groundingIndex(['Step 12, 50 bar'])).toEqual({
+      numbers: { '50': ['bar'] },
+      standards: {},
+    });
+    expect(groundingIndex(['Step 12, 50 bar'], 'translation')).toEqual({
+      mode: 'translation',
+      numbers: { '50': ['bar'], '12': [''] },
+      standards: {},
+    });
+  });
+});
+
+describe('long input', () => {
+  it('is read in linear time', () => {
+    const size = 100_000;
+    const texts = [
+      '1'.repeat(size),
+      '1,'.repeat(size / 2),
+      '1.'.repeat(size / 2),
+      '1 000'.repeat(size / 5),
+      "1'000,".repeat(size / 6),
+      '1x'.repeat(size / 2),
+      '1 x '.repeat(size / 4),
+      'DIN EN '.repeat(size / 7),
+      'EN 300 '.repeat(size / 7),
+      'ISO 1-'.repeat(size / 6),
+      `${'a'.repeat(size)}-1`,
+      `${' '.repeat(size)}1`,
+      '1 '.repeat(size / 2),
+      '百分之'.repeat(size / 3),
+    ];
+    for (const text of texts) {
+      const from = performance.now();
+      const index = groundingIndex([text], 'translation');
+      ungroundedClaims(text, index);
+      ungroundedClaims(text, groundingIndex([]));
+      expect(performance.now() - from, text.slice(0, 12)).toBeLessThan(1500);
+    }
+  });
+});

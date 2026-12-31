@@ -239,7 +239,7 @@ describe.skipIf(!baseUrl)('fillTranslations', { timeout: 120_000 }, () => {
     ]);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.texts[0]).toBe('[de] hostile offer alert(1) offer odd');
+    expect(result.texts[0]).toBe('[de] hostile offer alert(1) offer');
     expect(result.texts[0]).not.toMatch(/[<>]/);
     expect(result.texts[1]).toBe('[de] A wide');
     expect(result.texts[1]!.length).toBeLessThanOrEqual(12);

@@ -194,6 +194,19 @@ describe('ai access', () => {
     expect(isHttpError(result, 403)).toBe(true);
   });
 
+  // Review D3 (docs/adr/0081): the engines' keys belong to the dashboards' settings, so
+  // bringing one over takes the permission to manage those as well.
+  it.each(managed.filter((h) => /\?\/(re)?import$/.test(h.name)))(
+    'refuses the import to who manages AI but not the dashboards: $name',
+    async ({ run, method }) => {
+      const result = await outcome(() => run(event(testUser('keeper', [AI_MANAGE]), method)));
+      expect(isHttpError(result, 403)).toBe(true);
+      const both = testUser('both', [AI_MANAGE, 'insights.manage']);
+      const allowed = await outcome(() => run(event(both, method)));
+      expect(isHttpError(allowed)).toBe(false);
+    },
+  );
+
   it.each(used)('refuses who may manage AI but not use it: $name', async ({ run, method }) => {
     const result = await outcome(() => run(event(testUser('keeper', [AI_MANAGE]), method)));
     expect(isHttpError(result, 403)).toBe(true);

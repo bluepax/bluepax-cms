@@ -7,6 +7,8 @@
 // take the month past it is refused before anything is sent. A model without a price is
 // called all the same: its cost is unknown, so it is recorded as unpriced and the limit
 // cannot hold it back. The cost is an estimate; the providers' invoices are what counts.
+// Where a priced model's answer names no usage, the tokens are estimated from the texts, and
+// a call that failed after it was sent counts in full, as a timeout does (docs/adr/0081).
 import { schema, type Database } from '@bluepax/db';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import {
@@ -72,6 +74,34 @@ export interface AiCallOptions {
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The texts a call sends, as the reservation counts them. */
+const promptOf = (input: AiCallInput) => [
+  input.system ?? '',
+  ...input.messages.map((m) => m.content),
+];
+
+/**
+ * The tokens of an answer whose usage the provider left out or gave as zero — some
+ * OpenAI-compatible gateways do (docs/adr/0081). They are estimated the way the reservation
+ * estimates: the input from the prompt, the output from the answer's text at one token per
+ * UTF-8 byte, at most what the call was allowed. So the estimate never passes what was set
+ * aside. Each side is only estimated where the provider named nothing.
+ */
+function usageOr(
+  usage: AiUsage,
+  input: AiCallInput,
+  answer: string,
+  maxOutputTokens: number,
+): AiUsage {
+  return {
+    inputTokens: usage.inputTokens > 0 ? usage.inputTokens : aiTokenCeiling(promptOf(input)),
+    outputTokens:
+      usage.outputTokens > 0
+        ? usage.outputTokens
+        : Math.min(new TextEncoder().encode(answer).length, maxOutputTokens),
+  };
+}
+
 /**
  * Calls that never finished — the process stopped in the middle — are closed as failed, and
  * what they had set aside counts as spent: the provider may have answered and billed it.
@@ -99,6 +129,21 @@ export async function aiComplete(
   services: AiServices,
   input: AiCallInput,
   options: AiCallOptions = {},
+): Promise<AiCallResult> {
+  try {
+    return await complete(db, services, input, options);
+  } catch {
+    // The database failed before anything was sent (docs/adr/0081): nothing is set aside,
+    // and the caller is told to try later.
+    return { ok: false, error: 'unavailable' };
+  }
+}
+
+async function complete(
+  db: Database,
+  services: AiServices,
+  input: AiCallInput,
+  options: AiCallOptions,
 ): Promise<AiCallResult> {
   const now = options.now ?? (() => new Date());
   let target = input.target;
@@ -140,26 +185,33 @@ export async function aiComplete(
   };
 
   let reserved = 0;
+  let limit: number | null = null;
   if (prices) {
     await closeStaleAiCalls(db, started);
     reserved = aiCostMicros(prices, {
-      inputTokens: aiTokenCeiling([input.system ?? '', ...input.messages.map((m) => m.content)]),
+      inputTokens: aiTokenCeiling(promptOf(input)),
       outputTokens: maxOutputTokens,
     });
-    const limit = aiLimitMicros(await readAiConfig(db));
-    if (!(await aiLedger.reserve(db, month, reserved, limit))) {
-      const [refused] = await db
+    limit = aiLimitMicros(await readAiConfig(db));
+  }
+  // One transaction (docs/adr/0081): there is no reservation without the record that will
+  // close it, whether the process stops between the two or the record cannot be written.
+  const opened = await db.transaction(async (tx) => {
+    if (prices && !(await aiLedger.reserve(tx, month, reserved, limit))) {
+      const [refused] = await tx
         .insert(calls)
         .values({ ...record, status: 'failed', error: 'cost_limit', durationMs: 0 })
         .returning({ id: calls.id });
-      return { ok: false, error: 'cost_limit', callId: refused!.id };
+      return { refused: true, id: refused!.id };
     }
-  }
-  const [row] = await db
-    .insert(calls)
-    .values({ ...record, reservedMicros: reserved })
-    .returning({ id: calls.id });
-  const callId = row!.id;
+    const [row] = await tx
+      .insert(calls)
+      .values({ ...record, reservedMicros: reserved })
+      .returning({ id: calls.id });
+    return { refused: false, id: row!.id };
+  });
+  if (opened.refused) return { ok: false, error: 'cost_limit', callId: opened.id };
+  const callId = opened.id;
 
   const ask = async (): Promise<AiReply> => {
     try {
@@ -183,25 +235,46 @@ export async function aiComplete(
     reply = await ask();
   }
 
-  const usage = reply.ok ? reply.usage : (reply.usage ?? { inputTokens: 0, outputTokens: 0 });
-  // No answer in time: the provider may have worked on it and billed it, so all of it counts.
+  // An answer came (a failure with `usage` is one as well): what it does not say about its
+  // tokens is estimated for a priced model, so that it is not booked as free (docs/adr/0081).
+  const told = reply.usage;
+  const usage = !told
+    ? { inputTokens: 0, outputTokens: 0 }
+    : prices
+      ? usageOr(told, input, reply.ok ? reply.text : '', maxOutputTokens)
+      : told;
+  // No answer in time, or one that broke off or cannot be read after the request was sent:
+  // the provider may have worked on it and billed it, so all of it counts. An estimate never
+  // counts for more than was set aside; what the provider itself reports counts as it is.
+  const estimated = told !== undefined && (told.inputTokens <= 0 || told.outputTokens <= 0);
+  const priced = prices ? aiCostMicros(prices, usage) : 0;
   const costMicros = !prices
     ? 0
-    : !reply.ok && reply.error === 'timeout'
+    : !reply.ok && (reply.error === 'timeout' || reply.billable === true)
       ? reserved
-      : aiCostMicros(prices, usage);
-  if (prices) await aiLedger.settle(db, month, reserved, costMicros);
-  await db
-    .update(calls)
-    .set({
-      status: reply.ok ? 'ok' : 'failed',
-      error: reply.ok ? null : reply.error,
-      inputTokens: usage.inputTokens,
-      outputTokens: usage.outputTokens,
-      costMicros,
-      durationMs: Math.max(0, now().getTime() - started.getTime()),
-    })
-    .where(eq(calls.id, callId));
+      : estimated
+        ? Math.min(priced, reserved)
+        : priced;
+  try {
+    await db.transaction(async (tx) => {
+      if (prices) await aiLedger.settle(tx, month, reserved, costMicros);
+      await tx
+        .update(calls)
+        .set({
+          status: reply.ok ? 'ok' : 'failed',
+          error: reply.ok ? null : reply.error,
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+          costMicros,
+          durationMs: Math.max(0, now().getTime() - started.getTime()),
+        })
+        .where(eq(calls.id, callId));
+    });
+  } catch {
+    // The answer is there and paid for; that the books could not be closed must not lose it.
+    // The record stays "running" with its reservation until `closeStaleAiCalls` counts it in
+    // full (docs/adr/0081).
+  }
   if (!reply.ok) return { ok: false, error: reply.error, callId };
   return {
     ok: true,
@@ -255,8 +328,14 @@ export async function aiPing(
   return { ok: false, error: result.error };
 }
 
-/** The daily clean-up: call records go after 90 days, also while the module is off. */
+/**
+ * The daily clean-up: call records go after 90 days, also while the module is off. Calls
+ * that never finished are closed here as well — before a call only priced models look for
+ * them, so those of unpriced models would stay "running" until they are removed
+ * (docs/adr/0081).
+ */
 export async function cleanupAiCalls(db: Database, now = new Date()): Promise<number> {
+  await closeStaleAiCalls(db, now);
   const removed = await db
     .delete(calls)
     .where(lt(calls.startedAt, new Date(now.getTime() - AI_LIMITS.callKeepDays * 86_400_000)))

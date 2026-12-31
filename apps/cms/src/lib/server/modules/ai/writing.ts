@@ -18,7 +18,7 @@ import { schema, type AiBriefOrigin, type Database, type Executor } from '@bluep
 import type { Jobs } from '@bluepax/jobs';
 import type { AiPromptLanguage } from '@bluepax/presets';
 import type { StorageDriver } from '@bluepax/storage';
-import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
   AI_BRIEF_LIMITS,
@@ -34,6 +34,7 @@ import { publishedItemsById } from '../../delivery/catalog.ts';
 import { deliveryContext } from '../../delivery/context.ts';
 import { publishedPostSummaries } from '../../delivery/posts.ts';
 import { instanceSettings } from '../../instance.ts';
+import { log } from '../../log.ts';
 import { inactiveModules } from '../../module-switches.ts';
 import { isUuid } from '../../content/status.ts';
 import { PostError } from '../posts/errors.ts';
@@ -128,18 +129,30 @@ export interface BriefListItem {
 export const isEditable = (status: AiBriefStatus) => status === 'draft' || status === 'failed';
 
 /**
- * Generations whose worker stopped — queued or running for longer than a call can take — are
- * closed as failed. Done wherever records are read, so nobody waits for a job that is gone.
+ * Generations whose worker stopped are closed as failed: one that runs for longer than a call
+ * can take, and one that waited far longer than a busy queue explains. A generation that
+ * merely waits its turn is left alone — closing it would let the person ask again while the
+ * job is still on its way (docs/adr/0081, B2). Done wherever records are read, so nobody
+ * waits for a job that is gone.
  */
 export async function failStaleDrafts(db: Executor, now = new Date()): Promise<number> {
-  const limit = new Date(now.getTime() - AI_BRIEF_LIMITS.staleMinutes * 60_000);
+  const before = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
   const stale = await db
     .update(b)
     .set({ status: 'failed', error: 'interrupted', jobId: null, finishedAt: now })
     .where(
-      and(
-        inArray(b.status, ['queued', 'running']),
-        lt(sql`coalesce(${b.startedAt}, ${b.queuedAt}, ${b.updatedAt})`, limit),
+      or(
+        and(
+          eq(b.status, 'running'),
+          lt(sql`coalesce(${b.startedAt}, ${b.updatedAt})`, before(AI_BRIEF_LIMITS.staleMinutes)),
+        ),
+        and(
+          eq(b.status, 'queued'),
+          lt(
+            sql`coalesce(${b.queuedAt}, ${b.updatedAt})`,
+            before(AI_BRIEF_LIMITS.queuedStaleMinutes),
+          ),
+        ),
       ),
     )
     .returning({ id: b.id });
@@ -776,6 +789,28 @@ export async function runDraftJob(
     return failed ? 'failed' : 'discarded';
   };
 
+  try {
+    return await draft(ctx, data, brief, fail, now);
+  } catch (error) {
+    // Nothing a generation is known to fail with: the record says so at once instead of
+    // looking busy until it counts as interrupted (docs/adr/0081, C11).
+    log('error', 'ai draft failed unexpectedly', {
+      brief: brief.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return await fail('internal').catch(() => 'failed' as const);
+  }
+}
+
+/** The generation itself, once the record is taken. */
+async function draft(
+  ctx: DraftJobContext,
+  data: { briefId: string; jobId: string },
+  brief: typeof b.$inferSelect,
+  fail: (error: AiDraftError) => Promise<DraftJobOutcome>,
+  now: () => Date,
+): Promise<DraftJobOutcome> {
+  const { db } = ctx;
   // Who asked must still be allowed to, with the module on.
   const inactive = await inactiveModules(db, ctx.registry);
   if (inactive.has('ai')) return fail('module_off');
