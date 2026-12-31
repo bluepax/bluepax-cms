@@ -87,6 +87,7 @@ All notable changes to this project are documented in this file.
 - **ai:** Fix the refusals of translation records as tests
 - **ai:** Take the luck out of the 1.3 e2e cases
 - **ai:** Write the field numbers of the stand-in's translation as numbers
+- **ai:** Give the linear time check of the grounding room on a busy machine
 
 ## 1.2.1 - 2026-12-29
 
