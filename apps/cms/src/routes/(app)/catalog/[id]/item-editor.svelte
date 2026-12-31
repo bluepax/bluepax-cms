@@ -7,7 +7,7 @@
   import BusinessTypeSelect from '#lib/components/business-type-select.svelte';
   import ItemPicker, { type PickedItem } from '#lib/components/item-picker.svelte';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
-  import RichTextEditor from '#lib/components/rich-text-editor.svelte';
+  import RichTextEditor, { type FlagText } from '#lib/components/rich-text-editor.svelte';
   import ScheduleControl from '#lib/components/schedule-control.svelte';
   import ScheduleNotice from '#lib/components/schedule-notice.svelte';
   import PreviewLink from '#lib/components/preview-link.svelte';
@@ -22,6 +22,7 @@
   import { guardUnsaved } from '#lib/confirm.svelte.ts';
   import { typeName } from '../categories/text.ts';
   import MediaList from './media-list.svelte';
+  import AiFill from '#lib/components/ai-fill.svelte';
   import SpecInputs, { type SpecField, type SpecValue } from './spec-inputs.svelte';
 
   // The editor of one catalog item language: name, description, applications, the fields shared
@@ -101,7 +102,10 @@
     timeZone,
     now,
     form,
+    flag,
   }: {
+    /** Marks figures of an AI draft still to check in the rich text. */
+    flag?: FlagText | undefined;
     item: Shared;
     translation: Translation;
     media: Record<string, PickedMedia>;
@@ -203,6 +207,23 @@
   let hydrated = $state(false);
   onMount(() => (hydrated = true));
   const markDirty = () => (dirty = true);
+  // "Translate with AI" of the text spec values and download titles (chapter 14, "名称的翻译"):
+  // from a language that has some, into the empty ones of the language being edited.
+  let aiFrom = $state('');
+  const aiSources = $derived.by(() => {
+    const texts = Object.values(specValues).flatMap((value) =>
+      'text' in value ? Object.keys(value.text) : [],
+    );
+    const titles = Object.values(downloadTitles).flatMap((byLanguage) =>
+      Object.entries(byLanguage)
+        .filter(([, title]) => title.trim() !== '')
+        .map(([code]) => code),
+    );
+    return [...texts, ...titles]
+      .filter((code, i, all) => code !== locale && all.indexOf(code) === i)
+      .sort((a, b) => Number(b === primary) - Number(a === primary));
+  });
+
   const markShared = () => {
     dirty = true;
     sharedDirty = true;
@@ -466,6 +487,8 @@
       invalid={invalid('description')}
       bind:items={related}
       cards
+      {flag}
+      flagTitle={m.ai_check_translation_mark()}
       onchange={(doc) => {
         description = doc;
         markDirty();
@@ -489,6 +512,7 @@
     <section
       class="bg-card grid gap-5 rounded-lg border p-4"
       aria-labelledby="shared-title"
+      data-ai-scope
       oninput={markShared}
       onchange={markShared}
     >
@@ -584,6 +608,13 @@
         {/if}
       </div>
 
+      <AiFill
+        kind="catalog_item"
+        sources={aiSources}
+        bind:from={aiFrom}
+        hint={m.ai_fill_hint_item()}
+      />
+
       <div class="grid gap-2">
         <h3 class="text-sm font-medium">{m.catalog_item_specs()}</h3>
         {#if applying.length === 0}
@@ -595,6 +626,7 @@
             {locale}
             {primary}
             {dir}
+            {aiFrom}
             {invalid}
             onchange={(values) => {
               specValues = values;
@@ -649,6 +681,8 @@
             maxlength={200}
             placeholder={m.catalog_item_download_title({ locale })}
             aria-label={m.catalog_item_download_title({ locale })}
+            data-ai-fill="download"
+            data-ai-source={aiFrom ? (downloadTitles[mediaId]?.[aiFrom] ?? '') : undefined}
             value={downloadTitles[mediaId]?.[locale] ?? ''}
             oninput={(event) => {
               downloadTitles[mediaId] = {

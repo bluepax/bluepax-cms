@@ -12,6 +12,7 @@ describe('default editor role', () => {
 
   it('holds the content permissions of the content modules and nothing else', () => {
     expect([...editor.permissions]).toEqual([
+      'ai.use',
       'catalog.categories',
       'catalog.delete',
       'catalog.edit',
@@ -49,6 +50,7 @@ describe('default editor role', () => {
       '/inquiries',
       '/seo',
       '/insights',
+      '/ai/writing',
     ]);
   });
 

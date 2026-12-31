@@ -87,12 +87,19 @@ const managed = handlers.filter((h) => ['taxonomy', 'authors'].includes(area(h.f
 const authors = handlers.filter((h) => area(h.file) === 'authors');
 /**
  * Post actions beyond writing: publishing, taking offline, scheduling and cancelling a
- * scheduled publication (docs/adr/0021), deleting.
+ * scheduled publication (docs/adr/0021), confirming the review of an AI draft (docs/adr/0076),
+ * deleting.
  */
 const privileged = posts.filter((h) =>
-  ['publish', 'unpublish', 'schedule', 'unschedule', 'deleteTranslation', 'deletePost'].some((a) =>
-    h.name.endsWith(`?/${a}`),
-  ),
+  [
+    'publish',
+    'unpublish',
+    'schedule',
+    'unschedule',
+    'review',
+    'deleteTranslation',
+    'deletePost',
+  ].some((a) => h.name.endsWith(`?/${a}`)),
 );
 
 describe('posts access', () => {
@@ -112,6 +119,11 @@ describe('posts access', () => {
       './tags/[id]/+page.server.ts',
     ]);
     expect(posts.filter((h) => h.method === 'POST').map((h) => h.name)).toEqual([
+      './[id]/+page.server.ts ?/translate',
+      './[id]/+page.server.ts ?/retryTranslation',
+      './[id]/+page.server.ts ?/cancelTranslation',
+      './[id]/+page.server.ts ?/keepTranslation',
+      './[id]/+page.server.ts ?/adoptAlt',
       './[id]/+page.server.ts ?/save',
       './[id]/+page.server.ts ?/submit',
       './[id]/+page.server.ts ?/withdraw',
@@ -119,6 +131,8 @@ describe('posts access', () => {
       './[id]/+page.server.ts ?/unpublish',
       './[id]/+page.server.ts ?/schedule',
       './[id]/+page.server.ts ?/unschedule',
+      './[id]/+page.server.ts ?/review',
+      './[id]/+page.server.ts ?/verify',
       './[id]/+page.server.ts ?/discard',
       './[id]/+page.server.ts ?/rollback',
       './[id]/+page.server.ts ?/addTranslation',
@@ -126,7 +140,7 @@ describe('posts access', () => {
       './[id]/+page.server.ts ?/deletePost',
       './new/+page.server.ts ?/create',
     ]);
-    expect(privileged).toHaveLength(6);
+    expect(privileged).toHaveLength(7);
     expect(managed.filter((h) => h.method === 'POST')).toHaveLength(12);
   });
 
@@ -163,6 +177,55 @@ describe('posts access', () => {
       expect(isHttpError(result, 403)).toBe(true);
     },
   );
+
+  // docs/adr/0077: what was checked by hand in an AI draft is the ai module's data.
+  it('takes no verification of an AI draft while the ai module is off', async () => {
+    const verify = posts.find((h) => h.name.endsWith('?/verify'))!;
+    const off = { ...writer, inactiveModules: new Set(['ai']) };
+    const result = await outcome(() => verify.run(event(off, 'POST')));
+    expect(isHttpError(result, 404)).toBe(true);
+  });
+
+  // AI translation on the editor (docs/adr/0078): asking for one, repeating and cancelling it
+  // take the use of AI besides the permission to edit; a suggested image description goes
+  // into the media library, so it takes that permission too.
+  describe('ai text', () => {
+    const named = (action: string) => posts.find((h) => h.name.endsWith(`?/${action}`))!;
+    const translator = user('translator', ['posts.edit', 'ai.use', 'media.edit']);
+    const aiOff = (current: AuthUser) => ({ ...current, inactiveModules: new Set(['ai']) });
+    /** Past every check they reach for the database, which this test has none of. */
+    const passes = (result: unknown) =>
+      result instanceof Error && !isHttpError(result) && !isRedirect(result);
+
+    it.each(['translate', 'retryTranslation', 'cancelTranslation'])(
+      'takes the use of AI, while the module is on: ?/%s',
+      async (action) => {
+        const { run } = named(action);
+        expect(isHttpError(await outcome(() => run(event(writer, 'POST'))), 403)).toBe(true);
+        expect(
+          isHttpError(await outcome(() => run(event(user('ai', ['ai.use']), 'POST'))), 403),
+        ).toBe(true);
+        expect(isHttpError(await outcome(() => run(event(aiOff(translator), 'POST'))), 404)).toBe(
+          true,
+        );
+        expect(passes(await outcome(() => run(event(translator, 'POST'))))).toBe(true);
+      },
+    );
+
+    it('takes the media permission to adopt an image description, while the module is on', async () => {
+      const { run } = named('adoptAlt');
+      const noMedia = user('no-media', ['posts.edit', 'ai.use']);
+      expect(isHttpError(await outcome(() => run(event(noMedia, 'POST'))), 403)).toBe(true);
+      expect(isHttpError(await outcome(() => run(event(aiOff(writer), 'POST'))), 404)).toBe(true);
+      expect(passes(await outcome(() => run(event(writer, 'POST'))))).toBe(true);
+    });
+
+    it('clears the mark of an outdated translation for who may edit, also with the module off', async () => {
+      const { run } = named('keepTranslation');
+      expect(passes(await outcome(() => run(event(writer, 'POST'))))).toBe(true);
+      expect(passes(await outcome(() => run(event(aiOff(writer), 'POST'))))).toBe(true);
+    });
+  });
 
   it.each(handlers)(
     'sends anonymous requests to the login page: $name',

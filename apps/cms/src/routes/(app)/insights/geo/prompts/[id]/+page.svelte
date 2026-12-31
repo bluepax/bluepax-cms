@@ -5,12 +5,13 @@
   import * as Card from '#lib/components/ui/card/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
-  import { GEO_ENGINE_INFO } from '#lib/insights.ts';
+  import { GEO_ENGINE_INFO, isUnmentioned } from '#lib/insights.ts';
   import { m } from '#lib/paraglide/messages.js';
   import type { PromptResult } from '#lib/server/modules/insights/geo-report.ts';
   import { formatDate, keepValues } from '#lib/ui.ts';
   import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import Notice from '../../../../settings/notice.svelte';
+  import TopicLink from '../../../topic-link.svelte';
   import { promptErrorText } from '../texts.ts';
   import type { PageProps } from './$types';
 
@@ -32,6 +33,11 @@
         : result.mentioned
           ? { state: 'mentioned', text: m.insights_geo_result_mentioned() }
           : { state: 'absent', text: m.insights_geo_result_absent() };
+
+  // The latest answer of every engine decides whether the question is not mentioned.
+  const unmentioned = $derived(
+    isUnmentioned(data.engines.flatMap((group) => group.results.slice(0, 1))),
+  );
 
   function confirmRemove(event: MouseEvent) {
     confirmSubmit(event, m.insights_geo_prompt_remove_confirm());
@@ -99,6 +105,12 @@
       </Card.Description>
     </Card.Header>
     <Card.Content class="grid grid-cols-1 gap-6">
+      {#if data.topics && unmentioned}
+        <p class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm" data-testid="prompt-topic">
+          <span class="text-muted-foreground">{m.insights_topic_unmentioned()}</span>
+          <TopicLink from="question" text={data.prompt.text} topics={data.topics} />
+        </p>
+      {/if}
       {#if data.engines.length === 0}
         <p class="text-muted-foreground text-sm" data-testid="results-empty">
           {m.insights_geo_prompt_unasked()}

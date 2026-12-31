@@ -120,6 +120,12 @@
                     {scheduleBadge(item.schedule, data.timeZone)}
                   </span>
                 {/if}
+                {#if item.ai === 'draft'}
+                  <span class="status tone-warning">{m.posts_source_ai()}</span>
+                {/if}
+                {#if item.stale}
+                  <span class="status tone-warning">{m.ai_translate_stale_badge()}</span>
+                {/if}
               </div>
             </Table.Cell>
             <Table.Cell>

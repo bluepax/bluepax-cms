@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
@@ -37,6 +38,7 @@
   {primary}
   values={values?.legalName}
   maxlength={300}
+  translate={false}
   {invalid}
 />
 <LocalizedField
@@ -110,3 +112,4 @@
     />
   </div>
 </div>
+<AiFill kind="site" />

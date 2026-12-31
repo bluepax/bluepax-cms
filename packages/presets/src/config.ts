@@ -1,8 +1,7 @@
 // Instance configuration (docs/spec/README.md chapter 3, "实例配置项"): the YAML file in a
 // site's deployment repository and the admin settings are the same data. A config file can
 // initialise an empty instance unattended, and an instance can export its settings back.
-// Sections for modules that are not built yet (ai) are added together with those modules;
-// unknown keys are rejected so typos never pass silently.
+// Unknown keys are rejected so typos never pass silently.
 import { isSlug, OPTIONAL_MODULES, type OptionalModuleId } from '@bluepax/core';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
@@ -22,6 +21,7 @@ import {
   withListTemplates,
 } from './routes.ts';
 import { regionsConfigSchema, type RelationType } from './regions.ts';
+import { aiConfigSchema, aiFactsConfigSchema, aiPromptsConfigSchema } from './ai.ts';
 import { insightsConfigSchema } from './insights.ts';
 import { trackingConfigSchema } from './tracking.ts';
 
@@ -366,6 +366,12 @@ export const instanceConfigSchema = z
     tracking: trackingConfigSchema,
     /** Chapter 3, "运营：看板"; kept while the insights module is off (docs/adr/0055). */
     insights: insightsConfigSchema,
+    /** Chapter 3, "运营：AI"; kept while the ai module is off (docs/adr/0074). */
+    ai: aiConfigSchema,
+    /** Chapter 14, "品牌事实库": the hand-written facts and the words not to translate (docs/adr/0075). */
+    aiFacts: aiFactsConfigSchema,
+    /** Chapter 14, "提示词模板": the prompt language, the style note and changed templates. */
+    aiPrompts: aiPromptsConfigSchema,
     /** Chapter 3, "区域"; kept while the regions module is off (docs/adr/0036). */
     regions: regionsConfigSchema,
     /** Chapter 3, "目录"; kept while the catalog module is off (docs/adr/0037). */

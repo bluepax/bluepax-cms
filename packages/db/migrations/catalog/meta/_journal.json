@@ -22,6 +22,20 @@
       "when": 1797241996009,
       "tag": "0002_post_items",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798642464647,
+      "tag": "0003_ai_translation",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798697310755,
+      "tag": "0004_review_fixes",
+      "breakpoints": true
     }
   ]
 }

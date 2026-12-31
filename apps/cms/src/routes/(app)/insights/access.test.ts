@@ -135,7 +135,7 @@ describe('insights access', () => {
 
   it('puts one entry in the menu, after SEO, for those who may view', () => {
     const hrefs = (user: AuthUser) => adminMenu(user, registry.all()).map((item) => item.href);
-    expect(hrefs(editor).slice(-2)).toEqual(['/seo', '/insights']);
+    expect(hrefs(editor).slice(-3)).toEqual(['/seo', '/insights', '/ai/writing']);
     expect(hrefs(admin).indexOf('/insights')).toBe(hrefs(admin).indexOf('/seo') + 1);
     expect(hrefs(testUser('viewer', [INSIGHTS_VIEW]))).toEqual(['/insights']);
     // The settings permission alone opens nothing: the settings are a tab of the dashboards.

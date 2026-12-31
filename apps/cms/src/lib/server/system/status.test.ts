@@ -168,10 +168,12 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       'storageSync',
       'originCheck',
       'dataSources',
+      'aiProviders',
       'modules',
       'clientAddress',
     ]);
-    const { storageSync, originCheck, offsite, dataSources, ...others } = status.checks;
+    const { storageSync, originCheck, offsite, dataSources, aiProviders, ...others } =
+      status.checks;
     for (const check of Object.values(others)) {
       expect(check).toMatchObject({ status: 'ok', reasons: [] });
     }
@@ -208,6 +210,15 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
     });
     // Neither is a dashboard without data sources (docs/adr/0055).
     expect(dataSources).toEqual({ status: 'ok', reasons: ['not_configured'], sources: [] });
+    // Nor is having no AI provider yet (docs/adr/0074).
+    expect(aiProviders).toEqual({
+      status: 'ok',
+      reasons: ['not_configured'],
+      providers: 0,
+      defaults: { writing: false, translation: false },
+      spentUsd: 0,
+      limitUsd: null,
+    });
     expect(status.checks.modules.enabled).toEqual(
       expect.arrayContaining(['api', 'insights', 'site']),
     );

@@ -109,6 +109,37 @@ insights:
   monitoring:
     frequency: weekly
     monthlyLimit: null
+ai:
+  # The most AI writing and translation may cost in a UTC month, in US dollars (an estimate).
+  # null: no limit, calls are only recorded. Providers, their API keys and models are entered
+  # in the admin, never here; an export does not carry them either.
+  monthlyLimit: null
+aiFacts:
+  # The brand fact library of the ai module: what a draft may state as fact about the company.
+  # `sources` switches the kinds of site data that are brought along without retyping.
+  sources:
+    site: true
+    legal: true
+    regions: true
+    brands: true
+  # Hand-written facts (at most 100), one text each in any content language. The groups are
+  # brand, services, products, standards and other:
+  #   - group: standards
+  #     name: Quality management
+  #     text: Certified to ISO 9001:2015 since 2016.
+  entries: []
+  # Words a translation leaves as they are (at most 100). With `auto`, the site's brand terms
+  # and the names of the catalog's brands count as well.
+  keepTerms:
+    auto: true
+    terms: []
+aiPrompts:
+  # The language of the built-in prompts (zh or en; null: the default language of the admin),
+  # an optional note on tone and style, and only the templates an admin changed (outline,
+  # draft, translation). Templates left out follow the built-in ones of the running version.
+  language: null
+  style: ''
+  templates: {}
 regions:
   # Relation types of the regions module's offices; unused while the module is off.
   relationTypes: []

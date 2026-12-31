@@ -43,6 +43,10 @@ import { cleanupCrawlerData } from './modules/insights/crawler-stats.ts';
 import { GA4_SCHEDULE, GA4_SYNC } from './modules/insights/ga4.ts';
 import { cleanupGa4Data, runGa4Sync } from './modules/insights/ga4-sync.ts';
 import { geoEndpoints } from './modules/insights/geo-engines.ts';
+import { checkedTransport } from './modules/ai/adapters.ts';
+import { cleanupAiCalls } from './modules/ai/calls.ts';
+import { runTranslationJob } from './modules/ai/translation.ts';
+import { runDraftJob } from './modules/ai/writing.ts';
 import { cleanupGeoData, GEO_SCHEDULE, runGeoMonitor } from './modules/insights/geo-run.ts';
 import { GSC_SCHEDULE, GSC_SYNC } from './modules/insights/gsc.ts';
 import { cleanupGscData, runGscSync } from './modules/insights/gsc-sync.ts';
@@ -112,6 +116,8 @@ export interface WorkerOptions {
   googleEndpoint?: string | undefined;
   /** BLUEPAX_GEO_ENDPOINT (development and tests): what is asked instead of the engines. */
   geoEndpoint?: string | undefined;
+  /** BLUEPAX_AI_ENDPOINT (development and tests): what is asked instead of the AI providers. */
+  aiEndpoint?: string | undefined;
   /**
    * BLUEPAX_INSIGHTS_SCHEDULES (tests): false keeps the timed jobs of the dashboards from
    * being started by the clock — the daily content scan, the two Google syncs, the daily
@@ -140,6 +146,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     'gsc-sync',
     'ga4-sync',
     'geo-monitor',
+    'ai-draft',
+    'ai-translate',
     'cleanup',
   ];
 
@@ -191,7 +199,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
           db,
           key: options.encryptionKey,
           userAgent: options.userAgent,
-          origin: options.mail.origin,
+          origin: options.mail.origin ?? '',
         },
         job,
       ),
@@ -264,6 +272,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
     const ga4Data = await cleanupGa4Data(db);
     // Citation monitoring: answers and links 90 days, results 490 (docs/adr/0060).
     const geoData = await cleanupGeoData(db);
+    // AI call records: 90 days, also while the module is off (docs/adr/0074).
+    const aiCalls = await cleanupAiCalls(db);
     log('info', 'cleaned up', {
       webhookDeliveries,
       inquiryPushes,
@@ -277,6 +287,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       ...gscData,
       ...ga4Data,
       ...geoData,
+      aiCalls,
     });
   });
   // The content scan of the insights dashboards (docs/adr/0056): daily at 03:00 of the site's
@@ -315,7 +326,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
         endpoints: googleEndpoints(options.googleEndpoint),
         registry,
         storage: options.storage,
-        origin: options.mail.origin,
+        origin: options.mail.origin ?? '',
       });
     }),
   );
@@ -339,7 +350,7 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
         endpoints: googleEndpoints(options.googleEndpoint),
         registry,
         storage: options.storage,
-        origin: options.mail.origin,
+        origin: options.mail.origin ?? '',
       });
     }),
   );
@@ -383,6 +394,46 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       },
     );
   }
+  // Drafts of AI writing (docs/adr/0076): one call of the model each, never retried. With the
+  // module off the job records that on its writing record and calls nothing.
+  await jobs.work('ai-draft', async (job: { data: { briefId: string; jobId: string } }) => {
+    const outcome = await runDraftJob(
+      {
+        db,
+        services: {
+          encryptionKey: options.encryptionKey,
+          transport: checkedTransport(options.aiEndpoint),
+          ...(options.aiEndpoint && { localPrefix: options.aiEndpoint }),
+        },
+        storage: options.storage,
+        origin: options.mail.origin ?? '',
+        registry,
+      },
+      job.data,
+    );
+    log('info', 'ai draft', { briefId: job.data.briefId, outcome });
+  });
+  // AI translations (docs/adr/0078): one content item into one language each, in as many
+  // calls of the model as its length needs, never retried. A failure is recorded on the
+  // translation record and nothing is written.
+  await jobs.work(
+    'ai-translate',
+    async (job: { data: { translationId: string; jobId: string } }) => {
+      const outcome = await runTranslationJob(
+        {
+          db,
+          services: {
+            encryptionKey: options.encryptionKey,
+            transport: checkedTransport(options.aiEndpoint),
+            ...(options.aiEndpoint && { localPrefix: options.aiEndpoint }),
+          },
+          registry,
+        },
+        job.data,
+      );
+      log('info', 'ai translation', { translationId: job.data.translationId, outcome });
+    },
+  );
   await jobs.schedule(
     'cleanup',
     CLEANUP_SCHEDULE.cron,

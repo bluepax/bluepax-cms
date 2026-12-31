@@ -9,6 +9,7 @@ import {
 } from '#lib/server/modules/insights/content-actions.ts';
 import { instanceSettings } from '#lib/server/instance.ts';
 import { aiReferralReport } from '#lib/server/modules/insights/ga4-report.ts';
+import { topicHandover } from '#lib/server/modules/ai/writing.ts';
 import { citationReport } from '#lib/server/modules/insights/geo-report.ts';
 import { crawlerReport } from '#lib/server/modules/insights/crawler-stats.ts';
 import {
@@ -44,6 +45,8 @@ export const load: PageServerLoad = async ({ locals, url, depends }) => {
     aiReferrals: await aiReferralReport(db, { days, added: insights.aiSources }),
     // What the monitoring engines answered, from the local tables (docs/adr/0060).
     citations: await citationReport(db, { days, manage: can(user, INSIGHTS_MANAGE) }),
+    // "Turn into a topic", for those who may use AI while that module is on (docs/adr/0079).
+    topics: (await topicHandover(db, user))?.question ?? null,
     sourceSettings: can(user, INSIGHTS_MANAGE) ? '/insights/settings' : null,
     content: await panelReport({ locals }, 'readiness', days),
     crawlers,

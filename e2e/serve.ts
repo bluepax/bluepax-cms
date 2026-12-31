@@ -45,6 +45,9 @@ Object.assign(process.env, {
   // docs/adr/0058); while it is not running, a sync fails as on a server that cannot reach Google.
   BLUEPAX_GOOGLE_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/google`,
   BLUEPAX_GEO_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/engines`,
+  // The providers of AI writing and translation are a stand-in too (e2e/fake-ai.ts,
+  // docs/adr/0074), started by the 1.3 spec on the same port.
+  BLUEPAX_AI_ENDPOINT: `http://127.0.0.1:${E2E.turnstilePort}/ai`,
   // Nothing of the dashboards starts by the clock during a run: the tests start every scan,
   // sync and monitoring run themselves and count what they asked (docs/adr/0062).
   BLUEPAX_INSIGHTS_SCHEDULES: 'off',

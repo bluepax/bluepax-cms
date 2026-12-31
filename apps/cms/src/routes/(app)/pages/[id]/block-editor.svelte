@@ -30,7 +30,7 @@
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import MediaPicker from '#lib/components/media-picker.svelte';
   import PostPicker, { type PickedPost } from '#lib/components/post-picker.svelte';
-  import RichTextEditor from '#lib/components/rich-text-editor.svelte';
+  import RichTextEditor, { type FlagText } from '#lib/components/rich-text-editor.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import { ask } from '#lib/confirm.svelte.ts';
@@ -58,8 +58,11 @@
     businessTypes,
     items = $bindable(),
     invalid,
+    flag,
     onchange,
   }: {
+    /** Marks places in the rich text of blocks: figures of an AI draft still to check. */
+    flag?: FlagText | undefined;
     blocks: EditedBlock[];
     /** Media items shown in the blocks, by ID; pickers add to it. */
     media: Record<string, PickedMedia>;
@@ -277,6 +280,8 @@
     value={$state.snapshot(owner.body) as never}
     invalid={invalid(path)}
     cards={catalog !== null}
+    {flag}
+    flagTitle={m.ai_check_translation_mark()}
     bind:items
     onchange={(doc) => {
       owner.body = doc;

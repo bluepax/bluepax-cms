@@ -1,6 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import { GEO_LIMITS } from '#lib/insights.ts';
 import { field, requirePermission } from '#lib/server/guard.ts';
+import { topicHandover } from '#lib/server/modules/ai/writing.ts';
 import { deletePrompt, updatePrompt } from '#lib/server/modules/insights/geo-prompts.ts';
 import { promptDetail } from '#lib/server/modules/insights/geo-report.ts';
 import { INSIGHTS_VIEW } from '#lib/server/modules/insights/settings.ts';
@@ -11,11 +12,14 @@ import { promptAction } from '../actions.ts';
 // One question of the library (chapter 14, "引用监测"; docs/adr/0060): its wording, whether it
 // is asked, and what each engine answered lately — the text and the links for 90 days.
 export const load: PageServerLoad = async ({ locals, params }) => {
-  requirePermission(locals, INSIGHTS_VIEW);
-  const detail = await promptDetail(getDatabase(), params.id);
+  const user = requirePermission(locals, INSIGHTS_VIEW);
+  const db = getDatabase();
+  const detail = await promptDetail(db, params.id);
   if (!detail) error(404, 'Not found');
   return {
     ...detail,
+    // "Turn into a topic", for those who may use AI while that module is on (docs/adr/0079).
+    topics: (await topicHandover(db, user))?.question ?? null,
     length: GEO_LIMITS.promptLength,
     keepDays: GEO_LIMITS.answerKeepDays,
     history: GEO_LIMITS.history,

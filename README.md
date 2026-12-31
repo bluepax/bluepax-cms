@@ -32,6 +32,11 @@ typed SDK.
   Console, traffic and conversions from GA4, AI crawler visits, AI referral traffic, and citation
   monitoring in AI search. The data is synced to the instance once a day; the dashboards read
   local data only.
+- Optional AI writing and translation (from 1.3): connect a model provider of your own (an
+  OpenAI-compatible API or the Anthropic API), draft posts from your brand facts, and translate
+  posts, pages and catalog items into other languages; figures and standard numbers without a
+  source are marked for checking. Whatever AI writes is a draft that must be reviewed before it
+  can be published; nothing is published automatically.
 - Local storage by default, with optional Cloudflare R2 mirroring and delivery.
 - Daily database backups, optionally encrypted and copied to a private R2 bucket.
 - SvelteKit + Node.js + PostgreSQL, shipped as one container image with docker compose. No Redis.
@@ -40,18 +45,21 @@ typed SDK.
 
 The admin interface with the corporate preset, and the example frontend. Everything shown is
 fictional demo content; the numbers of the dashboards come from local stand-ins, not from Google
-or an AI engine.
+or an AI engine, and the AI drafts and translations come from a local stand-in model, not from a
+real provider.
 
-|                                                                                                                                                               |                                                                                                                                  |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| ![The admin home: scheduled and recent publications, and the search, conversion and popular post cards](docs/images/en/dashboard.png)                         | ![The page editor: the blocks of a page on the left, its SEO panel on the right](docs/images/en/page-editor.png)                 |
-| **Dashboard**: what is in review, new inquiries, scheduled and recent publications, and the search, conversion and popular post cards of the insights module. | **Block pages**: a page is a list of blocks, edited per language, with an SEO panel.                                             |
-| ![The catalog: items with model numbers, status, category and languages](docs/images/en/catalog.png)                                                          | ![The list of inquiries with business type, status and assignee](docs/images/en/inquiries.png)                                   |
-| **Catalog** (optional module): items, categories, specs and filters.                                                                                          | **Inquiries** (optional module): form submissions, routing, statistics and CSV export.                                           |
-| ![The SEO tab of the insights dashboards: clicks, impressions, click-through rate and average position](docs/images/en/insights-seo.png)                      | ![The GEO tab of the insights dashboards: visits of AI crawlers, verified and unverified apart](docs/images/en/insights-geo.png) |
-| **Insights · SEO** (optional module): search performance, opportunities, index status, traffic and conversions, content audit, technical health.              | **Insights · GEO**: AI crawler visits, AI referral traffic, citation monitoring, content readiness.                              |
-| ![The media library: upload, folders and the images of the demo site](docs/images/en/media-library.png)                                                       | ![The home page of the example frontend, rendered from the content above](docs/images/en/frontend.png)                           |
-| **Media library**: folders, AVIF and WebP versions made automatically, optional R2.                                                                           | **Your frontend**: here the [minimal example](examples/minimal-site/README.md), rendering that content.                          |
+|                                                                                                                                                                                  |                                                                                                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![The admin home: scheduled and recent publications, and the search, conversion and popular post cards](docs/images/en/dashboard.png)                                            | ![The page editor: the blocks of a page on the left, its SEO panel on the right](docs/images/en/page-editor.png)                                            |
+| **Dashboard**: what is in review, new inquiries, scheduled and recent publications, and the search, conversion and popular post cards of the insights module.                    | **Block pages**: a page is a list of blocks, edited per language, with an SEO panel.                                                                        |
+| ![The catalog: items with model numbers, status, category and languages](docs/images/en/catalog.png)                                                                             | ![The list of inquiries with business type, status and assignee](docs/images/en/inquiries.png)                                                              |
+| **Catalog** (optional module): items, categories, specs and filters.                                                                                                             | **Inquiries** (optional module): form submissions, routing, statistics and CSV export.                                                                      |
+| ![The SEO tab of the insights dashboards: clicks, impressions, click-through rate and average position](docs/images/en/insights-seo.png)                                         | ![The GEO tab of the insights dashboards: visits of AI crawlers, verified and unverified apart](docs/images/en/insights-geo.png)                            |
+| **Insights · SEO** (optional module): search performance, opportunities, index status, traffic and conversions, content audit, technical health.                                 | **Insights · GEO**: AI crawler visits, AI referral traffic, citation monitoring, content readiness.                                                         |
+| ![The post editor: the figures to check marked in the body of an AI draft, and the list of them below](docs/images/en/ai-writing.png)                                            | ![The page editor: the review notice of an AI translation and the figures and standard numbers the source does not have](docs/images/en/ai-translation.png) |
+| **AI writing** (optional module): drafts a post from a brief; figures and standard numbers without a basis are marked, and nothing is published before a person has reviewed it. | **AI translation**: draft translations of posts, pages and catalog items, reviewed by a person before they can be published.                                |
+| ![The media library: upload, folders and the images of the demo site](docs/images/en/media-library.png)                                                                          | ![The home page of the example frontend, rendered from the content above](docs/images/en/frontend.png)                                                      |
+| **Media library**: folders, AVIF and WebP versions made automatically, optional R2.                                                                                              | **Your frontend**: here the [minimal example](examples/minimal-site/README.md), rendering that content.                                                     |
 
 ## How it fits together
 
@@ -162,6 +170,8 @@ Other stacks generate a client from the OpenAPI document (`GET /api/delivery/v1/
 - [Frontend integration guide](docs/frontend-integration.md): connecting a site, step by step.
 - [Deployment guide](deploy/README.md): gateway, upgrades, backups, R2, mail, inquiries, the data
   sources of the dashboards.
+- [Using AI writing and translation](docs/ai.md): providers, facts and prompts, writing,
+  translation and their limits.
 - SDK: [`@bluepax/cms-client`](packages/cms-client/README.md) and
   [`@bluepax/cms-blocks`](packages/cms-blocks/README.md).
 - [Specification](docs/spec/README.md) (Chinese): the single source of truth for the implementation.

@@ -94,6 +94,7 @@
     {dir}
     translation={data.translation}
     {otherSlug}
+    others={data.category.translations.filter((t) => t.locale !== data.locale)}
     media={data.media}
     frontendBaseUrl={data.frontendBaseUrl}
     routes={data.routes}

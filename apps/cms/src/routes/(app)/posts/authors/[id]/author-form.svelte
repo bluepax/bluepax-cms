@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { contentPath, type RouteTemplates } from '@bluepax/presets/routes';
   import { enhance } from '$app/forms';
   import type { SubmitFunction } from '$app/forms';
@@ -27,6 +28,7 @@
     locale,
     dir,
     otherSlug,
+    others,
     media: initialMedia,
     accounts,
     frontendBaseUrl,
@@ -48,6 +50,8 @@
     locale: string;
     dir: 'ltr' | 'rtl';
     otherSlug: string;
+    /** The other languages' versions: what "Translate with AI" translates from. */
+    others: (Translation & { locale: string })[];
     media: Record<string, PickedMedia>;
     accounts: { id: string; displayName: string; email: string; authorId: string | null }[];
     frontendBaseUrl: string;
@@ -81,6 +85,10 @@
   let publicPage = $state(author.publicPage);
 
   const invalid = $derived(failedIn(form));
+
+  // "Translate with AI" fills the empty inputs from the saved texts of the language chosen.
+  let aiFrom = $state('');
+  const aiSource = $derived(others.find((t) => t.locale === aiFrom) ?? null);
   const act = (action: string) => `?/${action}&locale=${encodeURIComponent(locale)}`;
   const schema = (shown: SchemaBase) => ({
     '@type': 'ProfilePage',
@@ -114,6 +122,8 @@
         <span class="font-medium">{m.posts_author_name()}</span>
         <Input
           name="name"
+          data-ai-fill="name"
+          data-ai-source={aiSource?.name}
           {dir}
           lang={locale}
           required
@@ -126,6 +136,8 @@
         <span class="font-medium">{m.posts_author_job_title()}</span>
         <Input
           name="jobTitle"
+          data-ai-fill="jobTitle"
+          data-ai-source={aiSource?.jobTitle}
           {dir}
           lang={locale}
           maxlength={200}
@@ -137,6 +149,8 @@
         <span class="font-medium">{m.posts_author_bio()}</span>
         <textarea
           name="bio"
+          data-ai-fill="bio"
+          data-ai-source={aiSource?.bio}
           class="{textareaClass} min-h-28"
           {dir}
           lang={locale}
@@ -144,6 +158,7 @@
           value={translation?.bio ?? ''}
           aria-invalid={invalid('bio')}></textarea>
       </label>
+      <AiFill kind="author" sources={others.map((t) => t.locale)} bind:from={aiFrom} />
     </section>
 
     <section class="bg-card grid gap-4 rounded-lg border p-4" aria-labelledby="author-shared">
@@ -231,6 +246,7 @@
       <h2 class="mb-4 text-base font-semibold">{m.seo_panel()}</h2>
       <SeoPanel
         bind:seo
+        aiSource={aiSource?.seo ?? null}
         bind:slug
         title={name}
         {locale}

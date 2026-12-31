@@ -472,6 +472,23 @@ describe.skipIf(!baseUrl)('management api: content and inquiries', { timeout: 60
       expect(text).not.toContain('owner@example.com');
     });
 
+    it('tells an AI draft of a page from a reviewed and a hand-written one', async () => {
+      // The same two fields as on posts (docs/adr/0081).
+      const t = schema.pagesTranslations;
+      const read = async () =>
+        (await ok(managedPageSchema, `/pages/${ids.draftPage}`)).translations[0]!;
+      expect(await read()).toMatchObject({ source: 'manual', aiReviewedAt: null });
+      await db.update(t).set({ source: 'ai' }).where(eq(t.entityId, ids.draftPage!));
+      expect(await read()).toMatchObject({ source: 'ai', aiReviewedAt: null });
+      const at = new Date('2026-12-30T08:00:00.000Z');
+      await db.update(t).set({ aiReviewedAt: at }).where(eq(t.entityId, ids.draftPage!));
+      expect(await read()).toMatchObject({ source: 'ai', aiReviewedAt: at.toISOString() });
+      await db
+        .update(t)
+        .set({ source: 'manual', aiReviewedAt: null })
+        .where(eq(t.entityId, ids.draftPage!));
+    });
+
     it('answers 404 for unknown pages and ids that are no UUIDs', async () => {
       expect((await refused('/pages/00000000-0000-4000-8000-000000000000')).status).toBe(404);
       expect((await refused('/pages/not-a-uuid')).status).toBe(404);
@@ -488,6 +505,9 @@ describe.skipIf(!baseUrl)('management api: content and inquiries', { timeout: 60
       expect(post.shared).toMatchObject({ cover: null, categoryIds: [] });
       expect(post.translations[0]).toMatchObject({
         status: 'published',
+        // Written by hand: nothing to review (docs/adr/0076).
+        source: 'manual',
+        aiReviewedAt: null,
         content: { title: 'Hello' },
         workingCopy: { content: { title: 'Hello again' } },
       });
@@ -500,6 +520,23 @@ describe.skipIf(!baseUrl)('management api: content and inquiries', { timeout: 60
       const item = await ok(managedItemSchema, `/catalog/items/${ids.item}`);
       expect(item).toMatchObject({ catalogTypeId: ids.type, shared: { model: 'BX-100' } });
       expect(item.translations[0]).toMatchObject({ status: 'published', workingCopy: null });
+    });
+
+    it('tells an AI draft of a catalog item from a reviewed and a hand-written one', async () => {
+      // The same two fields as on posts (docs/adr/0081).
+      const t = schema.catalogItemsTranslations;
+      const read = async () =>
+        (await ok(managedItemSchema, `/catalog/items/${ids.item}`)).translations[0]!;
+      expect(await read()).toMatchObject({ source: 'manual', aiReviewedAt: null });
+      await db.update(t).set({ source: 'ai' }).where(eq(t.entityId, ids.item!));
+      expect(await read()).toMatchObject({ source: 'ai', aiReviewedAt: null });
+      const at = new Date('2026-12-30T08:00:00.000Z');
+      await db.update(t).set({ aiReviewedAt: at }).where(eq(t.entityId, ids.item!));
+      expect(await read()).toMatchObject({ source: 'ai', aiReviewedAt: at.toISOString() });
+      await db
+        .update(t)
+        .set({ source: 'manual', aiReviewedAt: null })
+        .where(eq(t.entityId, ids.item!));
     });
   });
 

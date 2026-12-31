@@ -1,7 +1,7 @@
 <script lang="ts">
   import { contentPath, type RouteTemplates } from '@bluepax/presets/routes';
   import { onMount } from 'svelte';
-  import { enhance } from '$app/forms';
+  import { deserialize, enhance } from '$app/forms';
   import type { SubmitFunction } from '$app/forms';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import MediaPicker from '#lib/components/media-picker.svelte';
@@ -14,12 +14,19 @@
   import ScheduleNotice from '#lib/components/schedule-notice.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
+  import {
+    postClaims,
+    ungroundedClaims,
+    type AiCheckField,
+    type GroundingIndex,
+  } from '#lib/ai-grounding.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { failedIn, statusClass, statusText, type Status } from '#lib/pages.ts';
   import { labelIn, postErrorText } from '#lib/posts.ts';
   import { scheduleBadge, scheduleClass, type ScheduleDetails } from '#lib/schedules.ts';
   import { formatDate, textareaClass } from '#lib/ui.ts';
   import { guardUnsaved } from '#lib/confirm.svelte.ts';
+  import { getToasts } from '#lib/toasts.svelte.ts';
 
   // The editor of one post language: title, excerpt, body, key takeaways, the fields shared by
   // all languages (cover, categories, tags, authors) and the SEO panel, in one form. The status
@@ -37,6 +44,7 @@
     keyTakeaways: string[];
     status: Status;
     source: string;
+    aiReview: { at: Date; by: string | null } | null;
     publishedAt: Date | null;
     pendingPublishedAt: Date | null;
     modifiedAt: Date | null;
@@ -68,6 +76,8 @@
     primary,
     options,
     items: initialItems,
+    aiAlts,
+    aiCheck,
     catalog,
     reserved,
     frontendBaseUrl,
@@ -88,6 +98,13 @@
     options: { categories: Options; tags: Options; authors: Options };
     /** Catalog items the post relates to or shows as cards, by ID. */
     items: Record<string, PickedItem>;
+    /** Image suggestions of the AI draft this language came from; none otherwise. */
+    aiAlts: string[];
+    /**
+     * What the figures and standard numbers of an AI draft are checked against, and those
+     * already checked by hand; null when there is nothing to check (docs/adr/0077).
+     */
+    aiCheck: { kind?: 'draft' | 'translation'; index: GroundingIndex; verified: string[] } | null;
     /** Whether the catalog module is on: related items and cards can be picked. */
     catalog: boolean;
     reserved: string[];
@@ -149,6 +166,80 @@
 
   const invalid = $derived(failedIn(form));
   const status = $derived(translation.status);
+  // AI text waits for its review: until someone who may publish confirms it, the server
+  // refuses to publish or schedule it (docs/adr/0076).
+  const aiDraft = $derived(translation.source === 'ai' && translation.aiReview === null);
+  // Figures and standard numbers of the draft that its grounding does not hold, read from what
+  // the form holds right now (chapter 14, "核实提示"): corrected or removed, they are gone;
+  // typed in, they appear. Marked in the body and listed under it; nothing of it is saved
+  // with the post.
+  // svelte-ignore state_referenced_locally
+  let verified = $state(aiCheck?.verified ?? []);
+  let checking = $state(false);
+  const claims = $derived(
+    aiCheck && aiDraft
+      ? postClaims(
+          {
+            title,
+            excerpt,
+            keyTakeaways: takeaways.split('\n'),
+            description: seo.metaDescription,
+            body,
+          },
+          aiCheck.index,
+        )
+      : [],
+  );
+  // The text was translated: it is checked against its source, not against a brief.
+  const translated = $derived(aiCheck?.kind === 'translation');
+  const openClaims = $derived(claims.filter((claim) => !verified.includes(claim.key)));
+  const checkedClaims = $derived(claims.filter((claim) => verified.includes(claim.key)));
+  const flag = $derived.by(() => {
+    if (!aiCheck || !aiDraft) return undefined;
+    const { index } = aiCheck;
+    const done = verified;
+    return (text: string) =>
+      ungroundedClaims(text, index).filter((claim) => !done.includes(claim.key));
+  });
+  const fieldLabel: Record<AiCheckField, () => string> = {
+    title: m.pages_title,
+    excerpt: m.posts_excerpt,
+    keyTakeaways: m.posts_takeaways,
+    description: m.posts_ai_check_field_description,
+    body: m.posts_body,
+  };
+  const claimNote = (claim: (typeof claims)[number]) =>
+    [
+      claim.kind === 'standard' ? m.posts_ai_check_kind_standard() : m.posts_ai_check_kind_number(),
+      claim.fields.map((name) => fieldLabel[name]()).join(' / '),
+      ...(claim.count > 1 ? [m.posts_ai_check_times({ count: claim.count })] : []),
+    ].join(' · ');
+
+  const toasts = getToasts();
+  /** Notes a claim as checked by hand, or takes the note back; the form is not sent. */
+  async function verify(key: string, on: boolean) {
+    checking = true;
+    try {
+      const data = new FormData();
+      data.set('locale', locale);
+      data.set('claim', key);
+      data.set('verified', String(on));
+      const response = await fetch(act('verify'), {
+        method: 'POST',
+        body: data,
+        headers: { 'x-sveltekit-action': 'true' },
+      });
+      const result = deserialize(await response.text());
+      const kept = result.type === 'success' ? result.data?.verified : null;
+      if (!Array.isArray(kept)) throw new Error('refused');
+      verified = kept as string[];
+    } catch {
+      toasts.show({ error: true, text: m.posts_ai_check_failed() });
+    } finally {
+      checking = false;
+    }
+  }
+
   // Unpublished changes this editor shows: the language's working copy and the shared one,
   // in review only when both are (status.ts copyState).
   const parts = $derived(
@@ -267,10 +358,10 @@
       <span class={statusClass(status)}>
         {statusText(status)}
       </span>
-      {#if translation.source === 'ai'}
-        <span class="bg-secondary rounded-sm px-1.5 py-0.5 text-xs">
-          {m.posts_source_ai()}
-        </span>
+      {#if aiDraft}
+        <span class="status tone-warning">{m.posts_source_ai()}</span>
+      {:else if translation.source === 'ai'}
+        <span class="status tone-info">{m.posts_ai_reviewed_badge()}</span>
       {/if}
       {#if copy}
         <span class="status tone-warning">
@@ -399,6 +490,37 @@
     {:else if status === 'published'}
       <p class="text-muted-foreground -mt-4 text-xs">{m.posts_live_hint()}</p>
     {/if}
+    {#if aiDraft}
+      <div
+        class="border-warning/40 bg-warning/10 flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm"
+        role="status"
+      >
+        <p class="min-w-0 flex-1">
+          {can.publish ? m.posts_ai_draft_notice() : m.posts_ai_draft_notice_wait()}
+        </p>
+        {#if can.publish}
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            formaction={act('review')}
+            data-confirm={openClaims.length > 0
+              ? m.posts_ai_review_confirm_open({ count: openClaims.length })
+              : m.posts_ai_review_confirm()}
+            disabled={submitting}
+          >
+            {m.posts_ai_review()}
+          </Button>
+        {/if}
+      </div>
+    {:else if translation.aiReview}
+      <p class="text-muted-foreground -mt-4 text-xs">
+        {m.posts_ai_reviewed_by({
+          name: translation.aiReview.by ?? '—',
+          time: formatDate(translation.aiReview.at),
+        })}
+      </p>
+    {/if}
     {#if translation.schedule}
       <ScheduleNotice
         schedule={translation.schedule}
@@ -443,6 +565,8 @@
       value={$state.snapshot(body) as never}
       invalid={invalid('body')}
       cards={catalog}
+      {flag}
+      flagTitle={translated ? m.ai_check_translation_mark() : m.posts_ai_check_mark()}
       bind:items
       onchange={(doc) => {
         body = doc;
@@ -450,6 +574,95 @@
       }}
       onmedia={(item) => (media[item.id] = item)}
     />
+
+    {#if aiCheck && aiDraft}
+      <section
+        class="-mt-3 rounded-md border p-3 text-sm"
+        aria-labelledby="ai-check-title"
+        data-testid="post-ai-check"
+      >
+        <h2 id="ai-check-title" class="font-medium">{m.posts_ai_check_title()}</h2>
+        {#if openClaims.length === 0}
+          <p class="text-muted-foreground mt-1 text-xs" role="status">
+            {checkedClaims.length > 0
+              ? m.posts_ai_check_all_verified()
+              : translated
+                ? m.ai_check_translation_none()
+                : m.posts_ai_check_none()}
+          </p>
+        {:else}
+          <p class="text-muted-foreground mt-1 text-xs">
+            {translated
+              ? m.ai_check_translation_hint({ count: openClaims.length })
+              : m.posts_ai_check_hint({ count: openClaims.length })}
+          </p>
+          <ul class="mt-2 divide-y" data-testid="post-ai-check-open">
+            {#each openClaims as claim (claim.key)}
+              <li class="flex items-start justify-between gap-3 py-2">
+                <div class="grid min-w-0 gap-0.5">
+                  <p class="flex flex-wrap items-baseline gap-x-2">
+                    <mark class="flagged px-0.5 font-medium" {dir} lang={locale}>{claim.text}</mark>
+                    <span class="text-muted-foreground text-xs">{claimNote(claim)}</span>
+                  </p>
+                  <p class="text-muted-foreground text-xs break-words" {dir} lang={locale}>
+                    {claim.context}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  class="shrink-0"
+                  disabled={checking}
+                  onclick={() => verify(claim.key, true)}
+                >
+                  {m.posts_ai_check_verify()}
+                </Button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if checkedClaims.length > 0}
+          <details class="mt-2 border-t pt-2" data-testid="post-ai-check-done">
+            <summary class="text-muted-foreground cursor-pointer text-xs">
+              {m.posts_ai_check_verified_title({ count: checkedClaims.length })}
+            </summary>
+            <ul class="mt-1 divide-y">
+              {#each checkedClaims as claim (claim.key)}
+                <li class="flex items-center justify-between gap-3 py-1.5">
+                  <p class="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                    <span class="font-medium" {dir} lang={locale}>{claim.text}</span>
+                    <span class="text-muted-foreground text-xs">{claimNote(claim)}</span>
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    class="shrink-0"
+                    disabled={checking}
+                    onclick={() => verify(claim.key, false)}
+                  >
+                    {m.posts_ai_check_undo()}
+                  </Button>
+                </li>
+              {/each}
+            </ul>
+          </details>
+        {/if}
+      </section>
+    {/if}
+
+    {#if aiAlts.length > 0}
+      <details class="-mt-3 rounded-md border p-3 text-sm" data-testid="post-ai-alts">
+        <summary class="cursor-pointer font-medium">{m.posts_ai_alts_title()}</summary>
+        <p class="text-muted-foreground mt-2 text-xs">{m.posts_ai_alts_hint()}</p>
+        <ul class="mt-2 list-disc ps-5" {dir} lang={locale}>
+          {#each aiAlts as suggestion (suggestion)}
+            <li>{suggestion}</li>
+          {/each}
+        </ul>
+      </details>
+    {/if}
 
     <label class="grid gap-1 text-sm">
       <span class="font-medium">{m.posts_takeaways()}</span>

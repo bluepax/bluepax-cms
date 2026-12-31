@@ -453,7 +453,7 @@ if (status.status !== 'ok') {
 
 `getSystemStatus()` (`GET /system/status`, scope `system:read`) returns every check (`database`,
 `worker`, `queues`, `backups`, `offsite`, `disk`, `webhooks`, `mail`, `storageSync`, `originCheck`,
-`modules`, `clientAddress`, and `dataSources` while the insights module is on) with
+`modules`, `clientAddress`, `dataSources` while the insights module is on and `aiProviders` while the AI module is on) with
 its `status` (`ok`, `warn`, `fail`), the `reasons` codes and its values; `status` at the top is the
 worst of them. A failing check is still a 200; only an unreachable database makes the call fail
 (`CmsError` with `kind: 'server'`, status 503). It is never cached. The entry also exports the Zod schemas
@@ -506,7 +506,10 @@ const inquiry = await manage.getInquiry(inquiries.items[0]!.id);
 (the primary language when left out), `status` (a status, `scheduled` or `missing`), `q` (title or
 slug), `page` and `pageSize` (1–100, default 20); a page beyond the last is an empty list.
 `getPage`, `getPost` and `getCatalogItem` give each language as stored (blocks and rich text as
-JSON with IDs, not rendered like the Delivery API), its working copy and schedule.
+JSON with IDs, not rendered like the Delivery API), its working copy and schedule. Each language
+version of a page, a post and a catalog item also has `source` (`manual` or `ai`) and `aiReviewedAt`: a
+version with the source `ai` and `aiReviewedAt` of `null` is an AI draft nobody has reviewed yet, which the
+admin refuses to publish (from CMS 1.3).
 `searchContent` looks at titles and slugs (and models) of every language version, published or
 not. `listInquiries` takes the filters of the admin list (without `status`, everything but spam).
 Unknown or repeated parameters are a 400 (`invalid_query`, the parameter in `details.parameter`);

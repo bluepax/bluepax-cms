@@ -430,6 +430,13 @@
     padding-inline-start: 1rem;
     color: var(--muted-foreground);
   }
+  /* A place the editor points out (rich-text-editor.svelte, `flag`): shown, never saved. */
+  .flagged {
+    border-radius: 2px;
+    background: color-mix(in oklch, var(--warning), transparent 72%);
+    box-shadow: 0 2px 0 var(--warning);
+    color: inherit;
+  }
   .rich-text a {
     text-decoration: underline;
   }
@@ -453,4 +460,15 @@
   .rich-text img.ProseMirror-selectednode {
     outline: 2px solid var(--ring);
   }
+}
+
+/*
+ * An input AI filled in that nobody has saved yet (ai-fill.svelte; chapter 14, "名称的翻译"):
+ * shown until a person changes it or the form is saved. Outside the layers, so it wins over
+ * the utilities of the input; the focus ring is a shadow and stays.
+ */
+input[data-ai-filled],
+textarea[data-ai-filled] {
+  border-color: var(--warning);
+  background-color: color-mix(in oklch, var(--warning), transparent 84%);
 }

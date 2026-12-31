@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { enhance } from '$app/forms';
   import PlusIcon from '@lucide/svelte/icons/plus';
   import TrashIcon from '@lucide/svelte/icons/trash-2';
@@ -128,6 +129,7 @@
           maxlength={500}
           invalid={(f) => badIm(`im.${f}`)}
         />
+        <AiFill kind="site" />
         <div class="flex gap-2">
           <Button type="submit">{m.save()}</Button>
           {#if data.im}

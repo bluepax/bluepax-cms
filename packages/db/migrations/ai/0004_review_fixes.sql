@@ -1,0 +1,1 @@
+ALTER TABLE "ai_translations" ADD COLUMN "target_version" text;

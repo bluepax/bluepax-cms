@@ -170,14 +170,8 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
       'insights',
       'ai',
     ]);
-    // This version has no code of `ai` yet; it keeps what the preset stored.
-    expect(list.filter((m) => m.available).map((m) => m.id)).toEqual([
-      'catalog',
-      'inquiries',
-      'regions',
-      'tracking',
-      'insights',
-    ]);
+    // Since 1.3 every optional module has code (docs/adr/0074).
+    expect(list.every((m) => m.available)).toBe(true);
     expect(list.find((m) => m.id === 'tracking')).toMatchObject({ enabled: true, active: true });
     expect(list.find((m) => m.id === 'catalog')).toMatchObject({ enabled: true, active: true });
     expect(list.find((m) => m.id === 'inquiries')).toMatchObject({ enabled: true, active: true });
@@ -187,15 +181,25 @@ describe.skipIf(!baseUrl)('module switches', { timeout: 30_000 }, () => {
       enabled: true,
       active: true,
     });
+    // So has `ai`, since 1.3.
     expect(list.find((m) => m.id === 'ai')).toMatchObject({
+      available: true,
+      enabled: true,
+      active: true,
+    });
+
+    // A version without the code of a module keeps what the preset stored and cannot switch it.
+    const older = new ModuleRegistry();
+    for (const module of appRegistry.all()) if (module.id !== 'ai') older.register(module);
+    expect((await moduleSwitches(db, older)).find((m) => m.id === 'ai')).toMatchObject({
       available: false,
       enabled: true,
       active: false,
     });
-
-    expect(
-      await refusal(switchModule(db, appRegistry, { id: 'ai', enabled: false }, actor)),
-    ).toEqual({ code: 'module_unavailable', details: {} });
+    expect(await refusal(switchModule(db, older, { id: 'ai', enabled: false }, actor))).toEqual({
+      code: 'module_unavailable',
+      details: {},
+    });
     expect(
       await refusal(switchModule(db, appRegistry, { id: 'pages', enabled: false }, actor)),
     ).toEqual({ code: 'unknown_module', details: {} });

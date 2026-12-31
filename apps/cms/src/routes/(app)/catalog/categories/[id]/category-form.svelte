@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiFill from '#lib/components/ai-fill.svelte';
   import { enhance } from '$app/forms';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import MediaPicker from '#lib/components/media-picker.svelte';
@@ -21,6 +22,7 @@
     dir,
     translation,
     otherSlug,
+    others,
     media: initialMedia,
     frontendBaseUrl,
     routes,
@@ -39,6 +41,8 @@
     translation: { name: string; slug: string; description: string; seo: SeoState } | null;
     /** Slug a new language starts from. */
     otherSlug: string;
+    /** The other languages' versions: what "Translate with AI" translates from. */
+    others: { locale: string; name: string; description: string; seo: SeoState }[];
     media: Record<string, PickedMedia>;
     frontendBaseUrl: string;
     routes: RouteTemplates;
@@ -70,6 +74,10 @@
 
   const result = $derived(form as CategoryFormResult | null);
   const invalid = $derived(failedIn(form));
+
+  // "Translate with AI" fills the empty inputs from the saved texts of the language chosen.
+  let aiFrom = $state('');
+  const aiSource = $derived(others.find((t) => t.locale === aiFrom) ?? null);
   const act = (action: string) => `?/${action}&locale=${encodeURIComponent(locale)}`;
   const schema = (shown: SchemaBase) => ({ '@type': 'CollectionPage', ...shown });
   /** {@attach enhance()} ignores a cancelled `onsubmit`, so the button itself asks. */
@@ -94,6 +102,8 @@
       <span class="font-medium">{m.posts_name()}</span>
       <Input
         name="name"
+        data-ai-fill="name"
+        data-ai-source={aiSource?.name}
         {dir}
         lang={locale}
         required
@@ -106,6 +116,8 @@
       <span class="font-medium">{m.posts_description()}</span>
       <textarea
         name="description"
+        data-ai-fill="description"
+        data-ai-source={aiSource?.description}
         class={textareaClass}
         {dir}
         lang={locale}
@@ -113,6 +125,7 @@
         value={translation?.description ?? ''}
         aria-invalid={invalid('description')}></textarea>
     </label>
+    <AiFill kind="catalog_category" sources={others.map((t) => t.locale)} bind:from={aiFrom} />
 
     <section class="bg-card grid gap-4 rounded-lg border p-4" aria-labelledby="category-shared">
       <div>
@@ -182,6 +195,7 @@
       <h2 class="mb-4 text-base font-semibold">{m.seo_panel()}</h2>
       <SeoPanel
         bind:seo
+        aiSource={aiSource?.seo ?? null}
         bind:slug
         title={name}
         {locale}

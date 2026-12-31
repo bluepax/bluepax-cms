@@ -43,6 +43,7 @@
     storageSync: m.status_check_storage_sync,
     originCheck: m.status_check_origin_check,
     dataSources: m.status_check_data_sources,
+    aiProviders: m.status_check_ai_providers,
     modules: m.status_check_modules,
     clientAddress: m.status_check_client_address,
   };
@@ -93,6 +94,13 @@
       not_configured: m.status_reason_sources_not_configured,
       sync_failed: m.status_reason_source_failed,
       sync_late: m.status_reason_source_late,
+    },
+    // docs/adr/0074: the providers of AI writing and translation.
+    aiProviders: {
+      not_configured: m.status_reason_ai_not_configured,
+      default_untested: m.status_reason_ai_default_untested,
+      default_refused: m.status_reason_ai_default_refused,
+      cost_limit: m.status_reason_ai_cost_limit,
     },
   };
   const reasonText = (name: SystemCheckName, code: string) =>
@@ -301,6 +309,16 @@
             ? [last, m.status_data_source_grant_revoked({ source: name })]
             : [last];
         });
+      case 'aiProviders': {
+        const ai = checks.aiProviders;
+        if (!ai || ai.providers === 0) return [];
+        const values = { providers: String(ai.providers), spent: ai.spentUsd.toFixed(2) };
+        return [
+          ai.limitUsd === null
+            ? m.status_ai_detail(values)
+            : m.status_ai_detail_limit({ ...values, limit: ai.limitUsd.toFixed(2) }),
+        ];
+      }
       case 'modules':
         return [checks.modules.enabled.join(', ')];
       case 'clientAddress': {

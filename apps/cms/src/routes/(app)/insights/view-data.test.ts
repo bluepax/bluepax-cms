@@ -21,6 +21,8 @@ import { initializeInstance, updateInstanceConfig } from '#lib/server/instance.t
 import { migrationSetNames, registry } from '#lib/server/modules.ts';
 import { recordCrawlerVisits } from '#lib/server/modules/insights/crawler-stats.ts';
 import { saveGa4Property } from '#lib/server/modules/insights/ga4.ts';
+import { AI_USE } from '#lib/server/modules/ai/settings.ts';
+import { createBrief } from '#lib/server/modules/ai/writing.ts';
 import { geoEndpoints, type GeoEngine } from '#lib/server/modules/insights/geo-engines.ts';
 import { addPrompt, listPrompts } from '#lib/server/modules/insights/geo-prompts.ts';
 import { runGeoMonitor } from '#lib/server/modules/insights/geo-run.ts';
@@ -33,11 +35,13 @@ import {
   testOAuth,
 } from '#lib/server/modules/insights/google-testing.ts';
 import { googleEndpoints } from '#lib/server/modules/insights/google.ts';
+import { INSIGHTS_VIEW } from '#lib/server/modules/insights/settings.ts';
 import type { CrawlerVerifier } from '#lib/server/modules/seo/crawler-verify.ts';
 import type { AuthUser } from '#lib/server/modules/users/auth.ts';
 import { parseEncryptionKey } from '#lib/server/security/crypto.ts';
 import { defaultEditor, testUser } from '#lib/server/testing.ts';
 import { load as homeLoad } from '../+page.server.ts';
+import { load as writingLoad } from '../ai/writing/+page.server.ts';
 import { load as layoutLoad } from './+layout.server.ts';
 import { load as seoLoad } from './+page.server.ts';
 import { load as geoLoad } from './geo/+page.server.ts';
@@ -271,6 +275,72 @@ describe.skipIf(!baseUrl)('insights: what a viewer is handed', { timeout: 120_00
     expect(settings).toContain(FAKE_OAUTH_CLIENT.id);
     expect(settings).not.toContain(FAKE_OAUTH_CLIENT.secret);
     for (const refreshToken of oauth.grants.keys()) expect(settings).not.toContain(refreshToken);
+  });
+
+  it('offers "turn into a topic" only to who may use AI while that module is on', async () => {
+    type Topics = { topics: Record<string, string> | null };
+    const loads: { load: Load; path: string; params?: Record<string, string> }[] = [
+      { load: seoLoad as Load, path: '/insights?days=90' },
+      { load: geoLoad as Load, path: '/insights/geo?days=90' },
+      {
+        load: promptLoad as Load,
+        path: `/insights/geo/prompts/${promptId}`,
+        params: { id: promptId },
+      },
+    ];
+    const topicsOf = async (user: AuthUser) => {
+      const found: Topics['topics'][] = [];
+      for (const { load, path, params } of loads) {
+        found.push(((await load(event(user, path, params))) as Topics).topics);
+      }
+      return found;
+    };
+    const viewer = testUser('viewer', [INSIGHTS_VIEW]);
+    const writer = testUser('writer', [INSIGHTS_VIEW, AI_USE]);
+    const off = new Set(['ai']);
+    // Without the permission, or with the module off, the dashboards are as they were.
+    expect(await topicsOf(viewer)).toEqual([null, null, null]);
+    expect(await topicsOf({ ...writer, inactiveModules: off })).toEqual([null, null, null]);
+    expect(await topicsOf({ ...admin, inactiveModules: off })).toEqual([null, null, null]);
+    expect(await topicsOf(writer)).toEqual([{}, {}, {}]);
+
+    const actor = { id: (await db.select().from(schema.users))[0]!.id, ip: '198.51.100.9' };
+    const keyword = await createBrief(
+      db,
+      { topic: 'Sizing a pump', origin: { kind: 'opportunity', text: 'pump sizing' } },
+      actor,
+    );
+    const question = await createBrief(
+      db,
+      { topic: 'Good pumps', origin: { kind: 'question', text: 'Who makes good pumps?' } },
+      actor,
+    );
+    // Keywords on the SEO tab, questions on the GEO tab and the question's own page.
+    expect(await topicsOf(writer)).toEqual([
+      { 'pump sizing': keyword },
+      { 'who makes good pumps?': question },
+      { 'who makes good pumps?': question },
+    ]);
+    expect(await topicsOf(admin)).toEqual(await topicsOf(writer));
+    expect(await topicsOf(viewer)).toEqual([null, null, null]);
+  });
+
+  it("takes a handed-over topic from the address as anybody's text", async () => {
+    type Start = { start: { topic: string; from: string } };
+    const writer = testUser('writer', [AI_USE]);
+    const start = async (query: string) =>
+      ((await writingLoad(event(writer, `/ai/writing${query}`))) as Start).start;
+    expect(await start('?from=question&topic=Who%20makes%20good%20pumps%3F')).toEqual({
+      topic: 'Who makes good pumps?',
+      from: 'question',
+    });
+    // An unknown source counts as typed in; control characters go, the length is a topic's.
+    expect(await start(`?from=elsewhere&topic=a%00b%0D%0Ac${'x'.repeat(400)}`)).toEqual({
+      topic: `a b c${'x'.repeat(295)}`,
+      from: 'manual',
+    });
+    expect(await start('?from=opportunity')).toEqual({ topic: '', from: 'opportunity' });
+    expect(await start('')).toEqual({ topic: '', from: 'manual' });
   });
 
   it('sends an admin who signs in with Google to Google, and nowhere else', async () => {
