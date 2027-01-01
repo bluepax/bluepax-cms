@@ -14,7 +14,7 @@ import {
 } from '@bluepax/db';
 import { freshTestDatabase } from '@bluepax/db/testing';
 import { configFromPreset } from '@bluepax/presets';
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { listAudit } from '../../audit.ts';
 import { initializeInstance } from '../../instance.ts';
@@ -22,6 +22,7 @@ import { migrationSetNames, registry } from '../../modules.ts';
 import { InvalidInputError } from '../site/values.ts';
 import { BUILT_IN_CRAWLERS } from './crawler-list.ts';
 import { builtInRanges } from './crawler-ranges.ts';
+import { CrawlerVerifier } from './crawler-verify.ts';
 import {
   blockedCrawlers,
   countedCrawlers,
@@ -244,6 +245,89 @@ describe.skipIf(!baseUrl)('seo: the list of crawlers', { timeout: 60_000 }, () =
     const { tracked } = await ticks();
     await saveCrawlerTicks(db, { tracked: [...tracked, gptbot.id], blocked: [] }, admin);
     await db.update(c).set({ blocked: false }).where(eq(c.token, 'Googlebot'));
+  });
+
+  it('takes over crawlers of the admins that the version now knows, decisions included', async () => {
+    // As an instance of an older version has them: the admin's own rows, no built-in ones.
+    const names = ['KimiBot', 'Baiduspider', 'PetalBot', 'YandexBot'];
+    await db.delete(c).where(inArray(c.token, names));
+    const own = { builtin: false, purpose: 'other' as const, position: 1000 };
+    await db.insert(c).values([
+      { ...own, token: 'kimibot', uaMatch: 'kimi', blocked: true, tracked: false },
+      {
+        ...own,
+        token: 'Baiduspider',
+        uaMatch: 'baidu',
+        verifyMethod: 'ip-ranges',
+        verifySource: 'https://example.com/baidu.json',
+        ranges: ['198.51.100.0/24'],
+      },
+      { ...own, token: 'petalbot', uaMatch: 'petalbot', blocked: true },
+    ]);
+    const robots = await blockedCrawlers(db);
+    expect(robots).toEqual(['kimibot', 'petalbot']);
+    await syncBuiltInCrawlers(db);
+
+    // The rules are the version's, the ticks the admin's.
+    expect(await byToken('KimiBot')).toMatchObject({
+      builtin: true,
+      purpose: 'training',
+      uaMatch: 'KimiBot',
+      blocked: true,
+      tracked: false,
+    });
+    expect(await byToken('Baiduspider')).toMatchObject({
+      builtin: true,
+      purpose: 'engine',
+      uaMatch: 'Baiduspider',
+      verifyMethod: 'reverse-dns',
+      verifySource: null,
+      ranges: null,
+    });
+    // One that was not there is added: counted, not blocked.
+    expect(await byToken('YandexBot')).toMatchObject({
+      builtin: true,
+      blocked: false,
+      tracked: true,
+    });
+    // A search engine the admin turns away stays turned away, as the admin's own row.
+    expect(await byToken('PetalBot')).toBeUndefined();
+    expect(await byToken('petalbot')).toMatchObject({ builtin: false, blocked: true });
+    expect((await blockedCrawlers(db)).map((token) => token.toLowerCase())).toEqual(robots);
+    const before = await db.select().from(c);
+    await syncBuiltInCrawlers(db);
+    expect(await db.select().from(c)).toEqual(before);
+
+    // Once it is allowed again, the next start makes it the built-in one.
+    await db.update(c).set({ blocked: false }).where(eq(c.token, 'petalbot'));
+    await syncBuiltInCrawlers(db);
+    expect(await byToken('PetalBot')).toMatchObject({ builtin: true, purpose: 'engine' });
+    await db.update(c).set({ blocked: false, tracked: true }).where(eq(c.token, 'KimiBot'));
+    expect((await listCrawlers(db)).map((crawler) => crawler.token)).toEqual(
+      BUILT_IN_CRAWLERS.map((crawler) => crawler.token),
+    );
+  });
+
+  it('verifies by the ranges an operator lists on a page, without a file to read', async () => {
+    const spider = await byToken('360Spider');
+    expect(spider).toMatchObject({
+      verifyMethod: 'ip-ranges',
+      verifySource: null,
+      rangesFrom: 'page',
+      rangesPage: { url: 'https://www.so.com/help/spider_ip.html', checkedOn: '2027-01-01' },
+      rangesFetchedAt: null,
+    });
+    expect(spider.ranges).toContain('180.163.220.0/24');
+    const counted = (await countedCrawlers(db)).find((crawler) => crawler.token === 'Bytespider')!;
+    const verifier = new CrawlerVerifier();
+    expect(await verifier.verify(counted, '110.249.201.20')).toEqual({
+      verified: true,
+      reason: 'ip_range',
+    });
+    expect(await verifier.verify(counted, '203.0.113.7')).toEqual({
+      verified: false,
+      reason: 'not_in_ranges',
+    });
   });
 
   it('saves the ticks of the list with one audit entry', async () => {

@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.4.1 - 2027-01-01
+
+### Features
+
+- **seo:** Count 22 more search engines and ai crawlers
+
+### Bug fixes
+
+- **cms:** Open the webhook deliveries with the failed ones
+
+### Documentation
+
+- Record the release of 1.4.0
+- Specify that the deliveries open with the failed ones
+- Specify how the built-in crawlers grow
+- Name 1.4.1 in the examples and describe the upgrade to it
+
 ## 1.4.0 - 2027-01-01
 
 ### Breaking changes

@@ -297,7 +297,7 @@ The frontend has a folder of its own. Set `VERSION` to the version of your CMS (
 About page); the SDK the frontend uses has to be the same version:
 
 ```bash
-VERSION=1.4.0
+VERSION=1.4.1
 mkdir -p ~/bluepax-site && cd ~/bluepax-site
 curl -fsSL "https://github.com/bluepax/bluepax-cms/archive/refs/tags/v$VERSION.tar.gz" \
   | tar -xz --strip-components=3 "bluepax-cms-$VERSION/examples/minimal-site"
@@ -619,13 +619,13 @@ before migrating runs as usual. After the upgrade:
 
 ### Upgrading from 1.3 to 1.4
 
-Follow the steps above with `BLUEPAX_IMAGE` set to `ghcr.io/bluepax/bluepax-cms:1.4.0` and run `docker compose up -d`.
+Follow the steps above with `BLUEPAX_IMAGE` set to `ghcr.io/bluepax/bluepax-cms:1.4.1` and run `docker compose up -d`.
 There is one small database migration, with the usual backup before it. 1.4 removes the setting "Display time
 zone" of the site and the `timezone` field of `GET /site`.
 
 **The frontend can follow later.** One made for 1.3 keeps working with a 1.4 CMS; it only shows dates in the time zone of its
 own server (UTC in most containers) instead of the site's. To show visitors their own time, set `@bluepax/cms-client` to
-`1.4.0`, take out what reads `site.timezone` and convert times in the browser (see the
+`1.4.1`, take out what reads `site.timezone` and convert times in the browser (see the
 [frontend integration guide](../docs/frontend-integration.md)). A frontend of 1.4 works with a 1.3 CMS too, so the order is
 free.
 
@@ -640,6 +640,15 @@ After the upgrade:
   use the zone it chose; an exported file uses the zone of whoever exports it and names it.
 - **Instance configuration files of 1.3 are still accepted.** Their `site.timezone` is ignored, and `backups.time` is read
   as UTC: convert it if the hour matters.
+
+From 1.4.0 to 1.4.1, changing the image is all there is to do: no database migrations and no manual steps, and the
+frontend stays as it is. Two things look different afterwards:
+
+- **The list of crawlers has 22 more built-in ones** (Baidu, Sogou, 360, Kimi, Tencent Hunyuan, more of Google's and
+  others), all counted and none blocked, so robots.txt reads the same. The frontend picks up the new list within an
+  hour. A crawler you had added under the same name becomes the built-in one and keeps its two ticks; a search engine's
+  that you had blocked stays yours and stays blocked.
+- **"Deliveries" under "Integration & API" opens with the failed ones.** Choose "All" to see the others.
 
 ### PostgreSQL extensions
 
@@ -988,7 +997,9 @@ them, and the CMS checks whether each one really came from that operator (see th
 - A visit is verified against the address ranges the operator publishes, or by reverse DNS. Ranges ship with each
   version, and the worker reads them again from the operators' sites once a day (`openai.com`, `claude.com`,
   `www.perplexity.ai`, `developers.google.com`, `search.developer.apple.com`, `duckduckgo.com`, `mistral.ai`,
-  `index.commoncrawl.org`, `amzndevresources.com`, all on port 443). When a file cannot be read, the previous ranges
+  `index.commoncrawl.org`, `amzndevresources.com`, `search.brave.com`, `www.kimi.ai`, `hy.tencent.com`, all on port
+  443). 360Spider's and Bytespider's ranges are only listed on a web page: they ship with the version and are not read
+  again. When a file cannot be read, the previous ranges
   or the shipped ones stay in use and the statistics go on; "SEO → Crawlers" shows where each crawler's ranges came
   from and why the latest read failed, and has a "Read address ranges now" button.
 - Reverse DNS (Bingbot, for example) needs a server that can do reverse lookups; a visit that cannot be looked up
