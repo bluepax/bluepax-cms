@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## 1.4.0 - 2026-12-31
+## 1.4.0 - 2027-01-01
 
 ### Breaking changes
 
@@ -11,6 +11,10 @@ All notable changes to this project are documented in this file.
 ### Features
 
 - **minimal-site:** Show times in the time zone of the visitor's browser
+
+### Bug fixes
+
+- **cms:** Keep what is typed when the browser reports its time zone
 
 ### Documentation
 
