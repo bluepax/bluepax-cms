@@ -46,7 +46,8 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals, url }) => {
   requirePermission(locals, API_MANAGE);
   const db = getDatabase();
-  const failedOnly = url.searchParams.get('deliveries') === 'failed';
+  // A delivery that went through needs nobody: the list opens with the failed ones.
+  const failedOnly = url.searchParams.get('deliveries') !== 'all';
   return {
     frontend: await frontendState(db),
     /** The form key belongs to the inquiries module and is shown while that is on. */

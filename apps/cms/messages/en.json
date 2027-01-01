@@ -1387,6 +1387,7 @@
   "api_deliveries_all": "All",
   "api_deliveries_failed_only": "Failed only",
   "api_deliveries_none": "No deliveries yet.",
+  "api_deliveries_none_failed": "No failed deliveries.",
   "api_delivery_event": "Event",
   "api_delivery_status": "Status",
   "api_delivery_attempts": "Attempts",

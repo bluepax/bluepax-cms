@@ -1387,6 +1387,7 @@
   "api_deliveries_all": "全部",
   "api_deliveries_failed_only": "只看失败",
   "api_deliveries_none": "还没有投递记录。",
+  "api_deliveries_none_failed": "没有失败的投递。",
   "api_delivery_event": "事件",
   "api_delivery_status": "状态",
   "api_delivery_attempts": "尝试次数",

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { enhance } from '$app/forms';
+  import { enhance, type SubmitFunction } from '$app/forms';
+  import { goto } from '$app/navigation';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
@@ -9,7 +10,7 @@
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { resultToast } from '#lib/toasts.svelte.ts';
-  import { failedFields, formatDate, keepValues } from '#lib/ui.ts';
+  import { failedFields, formatDate } from '#lib/ui.ts';
   import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import ApiConsole from './api-console.svelte';
   import TokenCard from './token-card.svelte';
@@ -68,6 +69,27 @@
     'content:read': m.api_scope_content_read,
   };
   const scopeLabel = (scope: string) => scopeLabels[scope]?.() ?? scope;
+  // `?/action` has no `deliveries`: following it would put the list back to the failed ones and
+  // scroll to the top, away from a secret that is shown once.
+  const inPlace: SubmitFunction =
+    () =>
+    ({ update }) =>
+      update({ navigate: false });
+  const keepValues: SubmitFunction =
+    () =>
+    ({ update }) =>
+      update({ navigate: false, reset: false });
+  /** A new delivery has not failed: the list shows all of them, or its result would be missing. */
+  const showDelivery: SubmitFunction =
+    () =>
+    async ({ result, update }) => {
+      if (result.type !== 'success') return update({ navigate: false });
+      await update({ navigate: false, refreshAll: false });
+      await goto('/integration?deliveries=all', {
+        reset: false,
+        refreshAll: true,
+      });
+    };
   // On the button: `enhance` submits whatever a submit listener does.
   const confirmRotate = (event: MouseEvent) => {
     if (data.frontend.previewSecretSet) confirmSubmit(event, m.api_preview_rotate_confirm());
@@ -201,7 +223,7 @@
           </Alert.Description>
         </Alert.Root>
       {/if}
-      <form method="POST" action="?/preview" {@attach enhance()}>
+      <form method="POST" action="?/preview" {@attach enhance(inPlace)}>
         <Button
           type="submit"
           variant={data.frontend.previewSecretSet ? 'outline' : 'default'}
@@ -258,7 +280,7 @@
             </Alert.Description>
           </Alert.Root>
         {/if}
-        <form method="POST" action="?/formKey" {@attach enhance()}>
+        <form method="POST" action="?/formKey" {@attach enhance(inPlace)}>
           <Button
             type="submit"
             variant={data.frontend.formKeySet ? 'outline' : 'default'}
@@ -347,7 +369,7 @@
           </Alert.Root>
         {/if}
         <div class="flex flex-wrap gap-2">
-          <form method="POST" action="?/webhookSecret" {@attach enhance()}>
+          <form method="POST" action="?/webhookSecret" {@attach enhance(inPlace)}>
             <Button
               type="submit"
               variant={data.webhook.secretSet ? 'outline' : 'default'}
@@ -358,7 +380,7 @@
                 : m.api_webhook_secret_create()}
             </Button>
           </form>
-          <form method="POST" action="?/webhookTest" {@attach enhance()}>
+          <form method="POST" action="?/webhookTest" {@attach enhance(showDelivery)}>
             <Button type="submit" variant="outline" disabled={!data.webhook.configured}>
               {m.api_webhook_test()}
             </Button>
@@ -375,11 +397,17 @@
     </Card.Header>
     <Card.Content class="grid gap-4">
       <nav class="segments" aria-label={m.api_deliveries()}>
-        <a href="?" class="segment" aria-current={data.failedOnly ? undefined : 'page'}>
+        <a
+          href="?deliveries=all"
+          data-sveltekit-noscroll
+          class="segment"
+          aria-current={data.failedOnly ? undefined : 'page'}
+        >
           {m.api_deliveries_all()}
         </a>
         <a
-          href="?deliveries=failed"
+          href="?"
+          data-sveltekit-noscroll
           class="segment"
           aria-current={data.failedOnly ? 'page' : undefined}
         >
@@ -387,7 +415,9 @@
         </a>
       </nav>
       {#if data.deliveries.length === 0}
-        <p class="text-muted-foreground text-sm">{m.api_deliveries_none()}</p>
+        <p class="text-muted-foreground text-sm">
+          {data.failedOnly ? m.api_deliveries_none_failed() : m.api_deliveries_none()}
+        </p>
       {:else}
         <Table.Root>
           <Table.Header>
@@ -422,7 +452,7 @@
                       {m.api_delivery_details()}
                     </a>
                     {#if resendable(delivery.state)}
-                      <form method="POST" action="?/resend" {@attach enhance()}>
+                      <form method="POST" action="?/resend" {@attach enhance(showDelivery)}>
                         <input type="hidden" name="id" value={delivery.id} />
                         <Button type="submit" variant="outline" size="sm">
                           {m.api_delivery_resend()}

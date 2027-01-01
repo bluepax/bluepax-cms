@@ -51,7 +51,11 @@
   <title>{m.api_delivery_title()} · {m.nav_api()} · {m.app_name()}</title>
 </svelte:head>
 
-<a class="link text-muted-foreground mb-4 inline-block text-sm" href="/integration">
+<!-- Back to a list that has this delivery: the default one has only the failed. -->
+<a
+  class="link text-muted-foreground mb-4 inline-block text-sm"
+  href={delivery.state === 'failed' ? '/integration' : '/integration?deliveries=all'}
+>
   ← {m.api_delivery_back()}
 </a>
 <h1 class="mb-6 flex items-center gap-3 page-title">
