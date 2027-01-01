@@ -94,3 +94,74 @@ test('a publication is scheduled on the clock the form shows', async ({ browser 
   await expectToastWith(other, 'The scheduled publication was cancelled.');
   await Promise.all([context.close(), london.close()]);
 });
+
+test('what is typed into a form stays when the browser reports its zone for the first time', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ timezoneId: 'Asia/Tokyo' });
+  const page = await context.newPage();
+  await logIn(page, E2E.admin);
+  // Data fetched again after the page is shown would arrive while the form is filled in.
+  let fetched = 0;
+  await page.route('**/__data.json*', async (route) => {
+    fetched += 1;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  for (const [path, field] of [
+    ['/settings', 'input[name=name]'],
+    ['/seo/verification', 'input[name=google]'],
+  ] as const) {
+    await context.clearCookies({ name: 'bluepax_timezone' });
+    await page.goto(path);
+    await page.locator(field).fill('typed at once');
+    await page.waitForTimeout(1_000);
+    await expect(page.locator(field)).toHaveValue('typed at once');
+  }
+  expect(fetched).toBe(0);
+
+  // The very first page is in the zone of the browser already.
+  await context.clearCookies({ name: 'bluepax_timezone' });
+  await page.goto('/settings/backups');
+  await expect(page.getByTestId('backup-time-local')).toContainText('in Asia/Tokyo');
+  expect(fetched).toBe(0);
+
+  // The device moves to another zone while the page is open: the next link opens in it.
+  await context.addCookies([
+    { name: 'bluepax_timezone', value: encodeURIComponent('Europe/Berlin'), url: E2E.cms },
+  ]);
+  const opened = () => page.evaluate(() => performance.timeOrigin);
+  const before = await opened();
+  await page.locator('a[href="/account"]:visible').first().click();
+  await expect(page).toHaveURL(`${E2E.cms}/account`);
+  await expect(page.locator('select[name=timeZone] option:checked')).toHaveText(
+    'Automatic (follows the browser, now Asia/Tokyo)',
+  );
+  const after = await opened();
+  expect(after).not.toBe(before);
+  // Once is enough: from then on links work as usual again.
+  await page.locator('a[href="/posts"]:visible').first().click();
+  await expect(page).toHaveURL(`${E2E.cms}/posts`);
+  expect(await opened()).toBe(after);
+  await context.close();
+});
+
+test('the answer to a form sent without the script is not asked for again', async ({ browser }) => {
+  const context = await browser.newContext({ timezoneId: 'Asia/Tokyo' });
+  const page = await context.newPage();
+  await logIn(page, E2E.admin);
+  const zone = (html: string) => /<html[^>]* data-time-zone="([^"]*)"/.exec(html)?.[1];
+  const shown = await page.request.get('/settings');
+  expect(zone(await shown.text())).toBe('browser');
+  const answered = await page.request.post('/settings?/none', {
+    form: {},
+    headers: { origin: E2E.cms, accept: 'text/html' },
+  });
+  expect(zone(await answered.text())).toBe('');
+  // Nobody is signed in on the login page: it only says what the zone is.
+  const login = await (await browser.newContext()).newPage();
+  await login.goto('/login');
+  await expect(login.locator('html')).toHaveAttribute('data-time-zone', '');
+  expect((await login.context().cookies()).map((c) => c.name)).toContain('bluepax_timezone');
+  await Promise.all([context.close(), login.context().close()]);
+});

@@ -137,7 +137,11 @@ const guard: Handle = ({ event, resolve }) => {
   return resolve(event);
 };
 
-/** Admin UI language (zh / en) from the locale cookie, see setLocaleCookie. */
+/**
+ * What app.html is filled in with: the admin UI language (zh / en) from the locale cookie, see
+ * setLocaleCookie, and whether the page's times follow the browser (docs/adr/0084). The answer to
+ * a form is never marked so, because asking for it again would send the form again.
+ */
 const i18n: Handle = ({ event, resolve }) =>
   paraglideMiddleware(event.request, ({ request, locale }) =>
     resolve(
@@ -146,7 +150,12 @@ const i18n: Handle = ({ event, resolve }) =>
         transformPageChunk: ({ html }) =>
           html
             .replace('%paraglide.lang%', locale)
-            .replace('%paraglide.dir%', getTextDirection(locale)),
+            .replace('%paraglide.dir%', getTextDirection(locale))
+            .replace(
+              '%bluepax.timeZone%',
+              request.method === 'GET' && event.locals.user?.timeZone === null ? 'browser' : '',
+            )
+            .replace('%bluepax.timeZoneCookie%', TIME_ZONE_COOKIE),
       },
     ),
   );

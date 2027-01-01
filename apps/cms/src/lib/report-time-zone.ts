@@ -1,5 +1,6 @@
 // Tells the server the browser's own time zone in a cookie (docs/adr/0084), so that pages of an
-// account on automatic are rendered in it. It is the zone of the device; no address is looked
+// account on automatic are rendered in it. The script in app.html does the same when a page is
+// opened; this is for a page that stays open. It is the zone of the device; no address is looked
 // up and no location is asked for.
 import { TIME_ZONE_COOKIE } from './time.ts';
 

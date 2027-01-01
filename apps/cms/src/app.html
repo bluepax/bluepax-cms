@@ -1,9 +1,26 @@
 <!doctype html>
-<html lang="%paraglide.lang%" dir="%paraglide.dir%">
+<html lang="%paraglide.lang%" dir="%paraglide.dir%" data-time-zone="%bluepax.timeZone%">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="text-scale" content="scale" />
+    <script nonce="%sveltekit.nonce%">
+      // Before anything is shown, tells the server the browser's time zone in a cookie (see
+      // lib/report-time-zone.ts, which does the same while the page stays open). A page whose
+      // times follow the browser is then asked for once more. Never later: fetching the data
+      // again under a form that is being filled in would empty its fields (docs/adr/0084).
+      (() => {
+        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (!zone) return;
+        const entry = '%bluepax.timeZoneCookie%=' + encodeURIComponent(zone);
+        const known = () => document.cookie.split('; ').includes(entry);
+        if (known()) return;
+        const secure = location.protocol === 'https:' ? '; secure' : '';
+        document.cookie = entry + '; path=/; max-age=31536000; samesite=lax' + secure;
+        // Cookies are off: asking again would never end.
+        if (known() && document.documentElement.dataset.timeZone === 'browser') location.reload();
+      })();
+    </script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">
