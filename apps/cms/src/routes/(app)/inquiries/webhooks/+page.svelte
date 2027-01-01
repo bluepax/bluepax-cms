@@ -13,7 +13,7 @@
     WEBHOOK_TEMPLATE_TEXT,
   } from '#lib/inquiries.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { formatDateIn } from '#lib/ui.ts';
+  import { formatDateIn, inPlace } from '#lib/ui.ts';
   import Notice from '../../settings/notice.svelte';
   import InquiriesNav from '../inquiries-nav.svelte';
   import type { PageProps } from './$types';
@@ -124,7 +124,7 @@
   </Card.Header>
   <Card.Content class="grid gap-4">
     <div class="flex flex-wrap items-center justify-between gap-4">
-      <nav class="segments" aria-label={m.inquiries_pushes()}>
+      <nav class="segments" aria-label={m.inquiries_pushes()} data-sveltekit-reset="false">
         <a href="?" class="segment" aria-current={data.failedOnly ? undefined : 'page'}>
           {m.inquiries_pushes_all()}
         </a>
@@ -139,7 +139,7 @@
       <form
         method="POST"
         action="?/resendAll"
-        {@attach enhance()}
+        {@attach enhance(inPlace)}
         title={m.inquiries_push_resend_all_hint()}
       >
         <Button type="submit" variant="outline" size="sm">{m.inquiries_push_resend_all()}</Button>
@@ -201,7 +201,7 @@
                   <form
                     method="POST"
                     action="?/resend"
-                    {@attach enhance()}
+                    {@attach enhance(inPlace)}
                     class="flex justify-end"
                   >
                     <input type="hidden" name="id" value={push.id} />
@@ -216,7 +216,11 @@
         </Table.Body>
       </Table.Root>
       {#if data.pushes.pages > 1}
-        <nav class="flex items-center gap-2 text-sm" aria-label={m.pages_pagination()}>
+        <nav
+          class="flex items-center gap-2 text-sm"
+          aria-label={m.pages_pagination()}
+          data-sveltekit-reset="false"
+        >
           {#if data.pushes.page > 1}
             <a href={pageHref(data.pushes.page - 1)} class="link">{m.pages_previous()}</a>
           {/if}

@@ -39,10 +39,11 @@
   // Never keep a password in the form.
   let password = $state('');
   let clearPassword = $state(false);
+  // All three in place: the log below keeps its filter and page, and nothing scrolls.
   const submit: SubmitFunction =
     () =>
     async ({ update, result }) => {
-      await update({ reset: false });
+      await update({ reset: false, navigate: false });
       if (result.type === 'success') {
         fields = saved();
         password = '';
@@ -57,7 +58,7 @@
   const submitTest: SubmitFunction = () => {
     sending = true;
     return async ({ update, result }) => {
-      await update({ reset: false });
+      await update({ reset: false, navigate: false });
       // A failed test is in the log too, but only a success reloads the page's data by itself.
       if (result.type === 'failure') await invalidateAll();
       sending = false;
@@ -86,7 +87,7 @@
   const submitResend: SubmitFunction = () => {
     resending = true;
     return async ({ update }) => {
-      await update({ reset: false });
+      await update({ reset: false, navigate: false });
       resending = false;
     };
   };
@@ -272,18 +273,12 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class="grid gap-4">
-    <nav class="segments">
-      <a
-        href="/settings/email"
-        data-sveltekit-noscroll
-        class="segment"
-        aria-current={data.failedOnly ? undefined : 'true'}
-      >
+    <nav class="segments" data-sveltekit-reset="false">
+      <a href="/settings/email" class="segment" aria-current={data.failedOnly ? undefined : 'true'}>
         {m.settings_mail_log_all()}
       </a>
       <a
         href="/settings/email?mails=failed"
-        data-sveltekit-noscroll
         class="segment"
         aria-current={data.failedOnly ? 'true' : undefined}
       >
@@ -342,15 +337,19 @@
         </Table.Body>
       </Table.Root>
       {#if lastPage > 1}
-        <nav class="flex items-center gap-2 text-sm" aria-label={m.pages_pagination()}>
+        <nav
+          class="flex items-center gap-2 text-sm"
+          aria-label={m.pages_pagination()}
+          data-sveltekit-reset="false"
+        >
           {#if data.mails.page > 1}
-            <a href={pageHref(data.mails.page - 1)} data-sveltekit-noscroll class="link">
+            <a href={pageHref(data.mails.page - 1)} class="link">
               {m.pages_previous()}
             </a>
           {/if}
           <span>{data.mails.page} / {lastPage}</span>
           {#if data.mails.page < lastPage}
-            <a href={pageHref(data.mails.page + 1)} data-sveltekit-noscroll class="link">
+            <a href={pageHref(data.mails.page + 1)} class="link">
               {m.pages_next()}
             </a>
           {/if}

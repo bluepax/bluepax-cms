@@ -10,7 +10,7 @@
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { resultToast } from '#lib/toasts.svelte.ts';
-  import { failedFields, formatDate } from '#lib/ui.ts';
+  import { failedFields, formatDate, inPlace } from '#lib/ui.ts';
   import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import ApiConsole from './api-console.svelte';
   import TokenCard from './token-card.svelte';
@@ -69,12 +69,7 @@
     'content:read': m.api_scope_content_read,
   };
   const scopeLabel = (scope: string) => scopeLabels[scope]?.() ?? scope;
-  // `?/action` has no `deliveries`: following it would put the list back to the failed ones and
-  // scroll to the top, away from a secret that is shown once.
-  const inPlace: SubmitFunction =
-    () =>
-    ({ update }) =>
-      update({ navigate: false });
+  // In place as well (`inPlace`): a secret is shown once, and the list keeps its filter.
   const keepValues: SubmitFunction =
     () =>
     ({ update }) =>
@@ -396,21 +391,15 @@
       <Card.Description>{m.api_deliveries_hint()}</Card.Description>
     </Card.Header>
     <Card.Content class="grid gap-4">
-      <nav class="segments" aria-label={m.api_deliveries()}>
+      <nav class="segments" aria-label={m.api_deliveries()} data-sveltekit-reset="false">
         <a
           href="?deliveries=all"
-          data-sveltekit-noscroll
           class="segment"
           aria-current={data.failedOnly ? undefined : 'page'}
         >
           {m.api_deliveries_all()}
         </a>
-        <a
-          href="?"
-          data-sveltekit-noscroll
-          class="segment"
-          aria-current={data.failedOnly ? 'page' : undefined}
-        >
+        <a href="?" class="segment" aria-current={data.failedOnly ? 'page' : undefined}>
           {m.api_deliveries_failed_only()}
         </a>
       </nav>

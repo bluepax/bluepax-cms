@@ -64,7 +64,7 @@
   manage={data.inquiriesNav.manage}
 />
 
-<nav class="mb-6 segments" aria-label={m.inquiries_stats_range()}>
+<nav class="mb-6 segments" aria-label={m.inquiries_stats_range()} data-sveltekit-reset="false">
   {#each [...data.ranges, null] as days (days)}
     <a
       href="?days={days ?? 'all'}"
