@@ -253,7 +253,7 @@ CMS 自己不让搜索引擎收录：管理界面与接口都返回 `X-Robots-Ta
 前台单独放一个目录。`VERSION` 写你的 CMS 的版本号（后台“关于”页可以看到），前台用的 SDK 要与 CMS 同一版本：
 
 ```bash
-VERSION=1.4.1
+VERSION=1.4.2
 mkdir -p ~/bluepax-site && cd ~/bluepax-site
 curl -fsSL "https://github.com/bluepax/bluepax-cms/archive/refs/tags/v$VERSION.tar.gz" \
   | tar -xz --strip-components=3 "bluepax-cms-$VERSION/examples/minimal-site"
@@ -528,11 +528,11 @@ docker compose exec site wget -qO- http://bluepax-cms:3001/api/health
 
 ### 从 1.3 升到 1.4
 
-照上面的步骤，把 `BLUEPAX_IMAGE` 改为 `ghcr.io/bluepax/bluepax-cms:1.4.1`，执行 `docker compose up -d`。有一个很小的数据库迁移，
+照上面的步骤，把 `BLUEPAX_IMAGE` 改为 `ghcr.io/bluepax/bluepax-cms:1.4.2`，执行 `docker compose up -d`。有一个很小的数据库迁移，
 迁移前照常自动备份。1.4 去掉了站点的“前台显示时区”设置，也删掉了 `GET /site` 的 `timezone` 字段。
 
 **前台可以晚些再升级。** 为 1.3 做的前台配 1.4 的 CMS 照常工作，只是日期不再按站点时区，而是按前台服务器自己的时区显示（容器里
-多半是 UTC）。要让访客看到自己的时间，把 `@bluepax/cms-client` 改为 `1.4.1`，去掉读取 `site.timezone` 的地方，改成在浏览器里
+多半是 UTC）。要让访客看到自己的时间，把 `@bluepax/cms-client` 改为 `1.4.2`，去掉读取 `site.timezone` 的地方，改成在浏览器里
 换算（见[前台接入指南](../docs/frontend-integration.zh-CN.md)）。1.4 的前台也能配 1.3 的 CMS，所以先后都可以。
 
 升级之后：
@@ -551,7 +551,7 @@ docker compose exec site wget -qO- http://bluepax-cms:3001/api/health
   自己的那一行，照旧禁止。
 - **“接入与 API”的投递记录默认只看失败的。** 要看其余的，选“全部”。
 
-### 从 1.4 升到 1.4.1 之后的版本
+### 从 1.4.1 升到 1.4.2
 
 只需换镜像，没有数据库迁移。对搜索引擎来说有两处变化。
 
