@@ -11,6 +11,8 @@
 
 > **2027-01-01 补记**：`GET /site` 的时区字段（`timezone`）已在 1.4 删除（[0084](0084-time-zones.md)）：接口只给 UTC，由前台按访客的时区换算。
 
+> **2027-01-01 补记**：返回列表所属内容的端点可带 `listPage`、`listPageSize`，`seo` 对象随之指向列表的第 N 页（[0086](0086-list-paging-and-media-indexing.md)）。
+
 ## 背景
 
 第 6 章列出四类接口（Delivery、Event、Preview、Management）与全部 Delivery 端点，规定了 JSON 与 camelCase、按 `locale`

@@ -6,6 +6,8 @@
   `packages/db/src/schema/media.ts`、`apps/cms/src/lib/server/modules/media`、
   `apps/cms/src/routes/(app)/media`、`apps/cms/src/routes/uploads`、`apps/cms/src/routes/(app)/settings/branding`
 
+> **2027-01-01 补记**：本地源的媒体文件不再一律 `noindex`，改为跟随“允许搜索引擎收录”的开关（[0086](0086-list-paging-and-media-indexing.md)）。
+
 ## 背景
 
 规范第 5 章规定了驱动接口、对象 key、衍生图、替换与删除规则和缓存响应头；M1 只做本地存储。规范没有规定：
