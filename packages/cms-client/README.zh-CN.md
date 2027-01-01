@@ -68,6 +68,10 @@ if (route.status === 200 && route.type === 'post') {
 `getRobots`、`getLlms`、`getCrawlers`（要上报的爬虫，见“爬虫访问与 301 命中”）、`listRedirects`、`getFeed`、`search`（站内搜索，不进响应缓存）、
 `reportEvents` / `reportNotFound` / `reportCrawlerVisit` / `reportRedirectHit`（Event API，需要 `events:write`，从不缓存或重试）、`getOpenApi`（不需要 Token）。
 
+列表第 2 页起，给返回 `seo` 对象的那次调用（`getListPage`、`getAuthor`、带 `slug` 的 `listPostCategories` / `listTags`、
+`listCatalogCategories`）传 `listPage` 与 `listPageSize`：canonical、hreflang、`og:url` 与 JSON-LD 就指向这一页（`?page=N`），
+而不是第 1 页。1.4.1 及以前的 CMS 会忽略它们。
+
 每个方法最后一个参数可传 `{ signal }`。`cms.withFetch(fetch)` 返回改用另一个 `fetch`（如 SvelteKit 的
 `event.fetch`）、设置与缓存不变的客户端。
 

@@ -110,7 +110,11 @@ if (route.status === 200 && route.type === 'post') {
 | `search({ q, locale, type, page, pageSize })`                                         | `GET /search` (600 a minute per token; not kept in the cache)             |
 | `reportEvents(events)`, `reportNotFound({ path, … })`                                 | `POST /events` (Event API, `events:write`; never cached or retried)       |
 | `reportCrawlerVisit({ path, status, … })`, `reportRedirectHit({ path })`              | `POST /events` with one `crawler_visit` / `redirect_hit` event            |
-| `getOpenApi()`                                                                        | `GET /openapi.json` (no token)                                            |
+
+On page 2 and later of a list, pass `listPage` and `listPageSize` to the call that returns its `seo` object
+(`getListPage`, `getAuthor`, `listPostCategories` / `listTags` with `slug`, `listCatalogCategories`): canonical, hreflang,
+`og:url` and JSON-LD then name that page (`?page=N`) instead of the first. A CMS up to 1.4.1 ignores them.
+| `getOpenApi()` | `GET /openapi.json` (no token) |
 
 Every method takes `{ signal }` as its last argument. `cms.withFetch(fetch)` returns a client that
 uses another `fetch` (SvelteKit's `event.fetch`, a test double) with the same settings and cache.

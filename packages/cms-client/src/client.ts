@@ -86,6 +86,19 @@ export interface PagingQuery {
   pageSize?: number | undefined;
 }
 
+/**
+ * For the `seo` object of page N of a list on your frontend (`?page=N`): with these the addresses in
+ * `seo` (canonical, `og.url`, hreflang, JSON-LD) are those of that page, without the languages
+ * that have no such page. Leave both out while the list is filtered or sorted. A CMS older than
+ * this option ignores it.
+ */
+export interface ListingQuery {
+  /** The page of the list your page shows, default 1. */
+  listPage?: number | undefined;
+  /** How many entries your page shows: the `pageSize` you list with. Default 20. */
+  listPageSize?: number | undefined;
+}
+
 export interface PostListQuery extends LocaleQuery, PagingQuery {
   /** Only posts in the category with this slug. */
   category?: string | undefined;
@@ -95,14 +108,16 @@ export interface PostListQuery extends LocaleQuery, PagingQuery {
   author?: string | undefined;
 }
 
-export interface TermListQuery extends LocaleQuery, PagingQuery {
+/** `listPage` is the page of the posts of the term `slug` names; without `slug` it does nothing. */
+export interface TermListQuery extends LocaleQuery, PagingQuery, ListingQuery {
   /** Only the term with this slug (for a category or tag page's `seo`). */
   slug?: string | undefined;
 }
 
 export type AuthorListQuery = LocaleQuery & PagingQuery;
 
-export interface CatalogCategoryListQuery extends LocaleQuery {
+/** `listPage` is the page of the items of the type or, with `slug`, of that category. */
+export interface CatalogCategoryListQuery extends LocaleQuery, ListingQuery {
   /** Only the category with this slug (for a category page's `seo`). */
   slug?: string | undefined;
 }
@@ -349,7 +364,7 @@ export class CmsClient {
    */
   getListPage(
     type: ListPageType,
-    query: LocaleQuery = {},
+    query: LocaleQuery & ListingQuery = {},
     options?: RequestOptions,
   ): Promise<ListPage> {
     return this.#call('getListPage', { type }, { ...query }, options);
@@ -366,7 +381,11 @@ export class CmsClient {
   }
 
   /** `GET /authors/{slug}`: an author with a public author page. */
-  getAuthor(slug: string, query: LocaleQuery = {}, options?: RequestOptions): Promise<Author> {
+  getAuthor(
+    slug: string,
+    query: LocaleQuery & ListingQuery = {},
+    options?: RequestOptions,
+  ): Promise<Author> {
     return this.#call('getAuthor', { slug }, { ...query }, options);
   }
 

@@ -11,6 +11,7 @@ import { readSeoData } from '../modules/seo/settings.ts';
 import { readSiteData } from '../modules/site/settings.ts';
 import type { Media, OgImage, Publisher, Seo } from '@bluepax/cms-client/contract';
 import type { DeliveryContext } from './context.ts';
+import { pagedUrl, type ListingPage } from './listing.ts';
 import { ogImageOf } from './media.ts';
 
 export function robotsValue(robots: { index: boolean; follow: boolean }): string {
@@ -152,6 +153,8 @@ export interface SeoInput {
   path: string;
   /** Addresses of the published languages (route templates). */
   alternates: Record<string, string>;
+  /** The page of the content's list this is the `seo` object of; page 1 when missing. */
+  listing?: ListingPage | null;
   /** Title or name of the content. */
   title: string;
   /** Used when the meta description is empty, e.g. a post's excerpt. */
@@ -209,17 +212,27 @@ export async function buildSeo(
 ): Promise<Seo> {
   const { baseUrl } = ctx.config.frontend;
   const defaults = await seoDefaults(ctx);
-  const canonical = input.seo.canonical || absoluteUrl(baseUrl, input.path);
+  const { listing } = input;
+  const own = absoluteUrl(baseUrl, input.path);
+  // A canonical URL entered by hand stands for every page of the list, unless it only repeats
+  // the content's own address.
+  const canonical =
+    input.seo.canonical && input.seo.canonical !== own
+      ? input.seo.canonical
+      : pagedUrl(own, listing);
   const title = input.seo.metaTitle || input.title;
   const description =
     input.seo.metaDescription || input.description || defaults.description[input.locale] || '';
   const image = ogImageOf(input.image ?? defaults.image, input.locale);
-  const hreflang = Object.entries(input.alternates).map(([hreflang, path]) => ({
-    hreflang,
-    href: absoluteUrl(baseUrl, path),
-  }));
-  const primary = input.alternates[ctx.routing.primary];
-  if (primary) hreflang.push({ hreflang: 'x-default', href: absoluteUrl(baseUrl, primary) });
+  // On page N of a list only the languages whose list has a page N.
+  const hreflang = Object.entries(input.alternates)
+    .filter(([locale]) => !listing || listing.locales.has(locale))
+    .map(([locale, path]) => ({
+      hreflang: locale,
+      href: pagedUrl(absoluteUrl(baseUrl, path), listing),
+    }));
+  const primary = hreflang.find((entry) => entry.hreflang === ctx.routing.primary);
+  if (primary) hreflang.push({ hreflang: 'x-default', href: primary.href });
   const publisher = publisherJsonLd(await publishers.get(input.locale));
   return {
     title,
