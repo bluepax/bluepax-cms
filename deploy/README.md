@@ -300,7 +300,7 @@ The frontend has a folder of its own. Set `VERSION` to the version of your CMS (
 About page); the SDK the frontend uses has to be the same version:
 
 ```bash
-VERSION=1.4.1
+VERSION=1.4.2
 mkdir -p ~/bluepax-site && cd ~/bluepax-site
 curl -fsSL "https://github.com/bluepax/bluepax-cms/archive/refs/tags/v$VERSION.tar.gz" \
   | tar -xz --strip-components=3 "bluepax-cms-$VERSION/examples/minimal-site"
@@ -622,13 +622,13 @@ before migrating runs as usual. After the upgrade:
 
 ### Upgrading from 1.3 to 1.4
 
-Follow the steps above with `BLUEPAX_IMAGE` set to `ghcr.io/bluepax/bluepax-cms:1.4.1` and run `docker compose up -d`.
+Follow the steps above with `BLUEPAX_IMAGE` set to `ghcr.io/bluepax/bluepax-cms:1.4.2` and run `docker compose up -d`.
 There is one small database migration, with the usual backup before it. 1.4 removes the setting "Display time
 zone" of the site and the `timezone` field of `GET /site`.
 
 **The frontend can follow later.** One made for 1.3 keeps working with a 1.4 CMS; it only shows dates in the time zone of its
 own server (UTC in most containers) instead of the site's. To show visitors their own time, set `@bluepax/cms-client` to
-`1.4.1`, take out what reads `site.timezone` and convert times in the browser (see the
+`1.4.2`, take out what reads `site.timezone` and convert times in the browser (see the
 [frontend integration guide](../docs/frontend-integration.md)). A frontend of 1.4 works with a 1.3 CMS too, so the order is
 free.
 
@@ -653,7 +653,7 @@ frontend stays as it is. Two things look different afterwards:
   that you had blocked stays yours and stays blocked.
 - **"Deliveries" under "Integration & API" opens with the failed ones.** Choose "All" to see the others.
 
-### Upgrading from 1.4 to the version after 1.4.1
+### Upgrading from 1.4.1 to 1.4.2
 
 Changing the image is enough: no database migrations. Two things change for search engines.
 

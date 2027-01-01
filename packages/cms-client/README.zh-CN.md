@@ -35,7 +35,7 @@ pnpm add @bluepax/cms-client
 ```
 
 包的版本号与 CMS 一致：安装与你运行的 CMS 相同的版本（`GET /api/health` 会返回版本号），如
-`pnpm add @bluepax/cms-client@1.4.1`。npm 与 Yarn 用法相同（`npm install @bluepax/cms-client`）。它会带上同一版本的
+`pnpm add @bluepax/cms-client@1.4.2`。npm 与 Yarn 用法相同（`npm install @bluepax/cms-client`）。它会带上同一版本的
 `@bluepax/cms-blocks`；只有直接引用那个包时才需要自己安装，版本保持一致。正式版的 dist-tag 是 `latest`；
 有预发布版本时用 `beta`。
 
