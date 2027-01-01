@@ -485,8 +485,16 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
       { status: 200, body: '{"ok":true}' },
     ]);
     await expect.poll(() => siteLog).toContain(`[webhook] webhook.test ${test.id}`);
+    // Sending it switched the list to all deliveries; a failed one is what it opens with.
+    await expect(page).toHaveURL(/\/integration\?deliveries=all$/);
     await page.reload();
     await expect(deliveryRow(test.id).getByText('Delivered')).toBeVisible();
+    await deliveryRow(test.id).getByRole('link', { name: 'Details' }).click();
+    await page.getByRole('link', { name: 'Back to Integration & API' }).click();
+    await expect(deliveryRow(test.id)).toBeVisible();
+    await page.getByRole('link', { name: 'Failed only' }).click();
+    await expect(page.getByText('No failed deliveries.')).toBeVisible();
+    await expect(deliveryRow(test.id)).toHaveCount(0);
 
     // Publishing a page: the frontend drops what it had cached for that page.
     await page.goto(`${E2E.site}/en`);
@@ -561,6 +569,21 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
     await settled(gone.id, 'failed');
     expect(await webhookDelivery(gone.id)).toMatchObject({ attempts: 1, error: 'gone' });
     mode = 'pass';
+    await page.goto('/integration');
+    await expect(page.getByRole('link', { name: 'Failed only' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(deliveryRow(gone.id).getByText('Failed')).toBeVisible();
+    await expect(deliveryRow(lost.id)).toHaveCount(0);
+    // Resent from the list: the new delivery shows, without a jump to the top of the page.
+    before = await webhookDeliveryIds();
+    await deliveryRow(gone.id).getByRole('button', { name: 'Resend' }).click();
+    const again = await newWebhookDelivery('webhook.test', before);
+    await expect(deliveryRow(again.id)).toBeVisible();
+    await expect(page).toHaveURL(/\/integration\?deliveries=all$/);
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await settled(again.id, 'delivered');
     await page.goto(`/integration/webhooks/${gone.id}`);
     await expect(
       page.getByText('410: the receiver no longer accepts deliveries').first(),

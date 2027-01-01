@@ -750,7 +750,7 @@ export async function visitorAddress(peerAddress: string, request: Request) {
 
 - [ ] 浏览器里（页面源码、网络请求、打包后的 JS）找不到 Token、表单 Key 和各个密钥。
 - [ ] 随便编一个不存在的地址，返回 404；删掉一条已发布的内容，旧地址返回 410；改一次 slug，旧地址 301 到新地址。
-- [ ] 在后台发布一处修改，前台对应的页面随即更新（Webhook 生效）；后台的投递记录里是成功。
+- [ ] 在后台发布一处修改，前台对应的页面随即更新（Webhook 生效）；后台的投递记录（选“全部”）里是成功。
 - [ ] `/sitemap.xml`、`/robots.txt` 打得开；`robots.txt` 里指向的 sitemap 地址是前台的域名。
 - [ ] 预览页与搜索结果页带 `noindex`，响应头里是 `no-store`。
 - [ ] 停掉 CMS：访问过的页面仍然打得开，没访问过的返回 503 和 `Retry-After`。

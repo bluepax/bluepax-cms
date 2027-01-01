@@ -852,7 +852,7 @@ Related functions:
 - [ ] A made-up address answers 404; the old address of deleted published content answers 410;
       after a slug change the old address is a 301 to the new one.
 - [ ] A change published in the admin shows on the frontend at once (the webhook works), and the
-      delivery log in the admin says it succeeded.
+      delivery log in the admin (choose "All") says it succeeded.
 - [ ] `/sitemap.xml` and `/robots.txt` open, and the sitemap `robots.txt` names is on the
       frontend's domain.
 - [ ] Previews and search results are `noindex` and `no-store`.

@@ -165,6 +165,10 @@ pg-boss（[ADR 0019](0019-jobs-and-daily-backups.md)），`content.*` 挂在第 
 最近响应码、时间；每行可打开详情页 `/integration/webhooks/{id}`（载荷、各次尝试、错误与响应体开头）并重发。
 中英文文案齐全。原“Webhook 与表单 Key”占位卡片只剩表单 Key。
 
+**补记（2027-01-01）**：“投递记录”改为默认只看失败（用户决定：送达的不用处理，也不加分页），“全部”的地址是
+`/integration?deliveries=all`，`?deliveries=failed` 仍然有效。在页面上发送测试事件或重发之后自动切到“全部”，否则新投递的
+结果不在列表里；没有失败时显示“没有失败的投递。”；从没有失败的投递的详情页返回时也回到“全部”。
+
 ### `@bluepax/cms-client`
 
 - `verifyWebhook(request, { secret, store?, toleranceSeconds = 300, now? })`：`request` 是 Fetch `Request`，或

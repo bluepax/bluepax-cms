@@ -1,7 +1,7 @@
 <script lang="ts">
   // One kind of API token on "接入与 API" (docs/adr/0012, 0025): the list with revoking, the
   // token just issued (shown once) and the form to issue one.
-  import { enhance } from '$app/forms';
+  import { enhance, type SubmitFunction } from '$app/forms';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
@@ -72,6 +72,11 @@
         ? m.api_token_expired()
         : m.api_token_revoked_status();
 
+  // Stays on the page as it is: see the same function in +page.svelte.
+  const inPlace: SubmitFunction =
+    () =>
+    ({ update }) =>
+      update({ navigate: false });
   // On the button: `enhance` submits whatever a submit listener does.
   const confirmRevoke = (event: MouseEvent) => {
     confirmSubmit(event, m.api_token_revoke_confirm());
@@ -163,7 +168,7 @@
               </Table.Cell>
               <Table.Cell class="text-right">
                 {#if token.status === 'active'}
-                  <form method="POST" action="?/{revokeAction}" {@attach enhance()}>
+                  <form method="POST" action="?/{revokeAction}" {@attach enhance(inPlace)}>
                     <input type="hidden" name="id" value={token.id} />
                     <Button type="submit" variant="outline" size="sm" onclick={confirmRevoke}>
                       {m.api_token_revoke()}
@@ -180,7 +185,7 @@
     <form
       method="POST"
       action="?/{issueAction}"
-      {@attach enhance()}
+      {@attach enhance(inPlace)}
       class="grid gap-4 border-t pt-4"
     >
       <h3 class="text-sm font-medium">{m.api_token_new()}</h3>
