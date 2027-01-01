@@ -6,7 +6,7 @@
   import { Input } from '#lib/components/ui/input/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
   import { m } from '#lib/paraglide/messages.js';
-  import { failedFields, keepValues } from '#lib/ui.ts';
+  import { failedFields, keepValues, keepValuesInPlace } from '#lib/ui.ts';
   import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import LocalizedField from '../../../settings/localized-field.svelte';
   import Notice from '../../../settings/notice.svelte';
@@ -86,7 +86,7 @@
           <form
             method="POST"
             action="?/optionUpdate&option={option.id}"
-            {@attach enhance(keepValues)}
+            {@attach enhance(keepValuesInPlace)}
             class="grid gap-3 border-b pb-6"
           >
             <input type="hidden" name="optionId" value={option.id} />

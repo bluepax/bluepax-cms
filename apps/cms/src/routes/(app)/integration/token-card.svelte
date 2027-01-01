@@ -1,7 +1,7 @@
 <script lang="ts">
   // One kind of API token on "接入与 API" (docs/adr/0012, 0025): the list with revoking, the
   // token just issued (shown once) and the form to issue one.
-  import { enhance, type SubmitFunction } from '$app/forms';
+  import { enhance } from '$app/forms';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
@@ -10,7 +10,7 @@
   import { Label } from '#lib/components/ui/label/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
-  import { formatDate, selectClass } from '#lib/ui.ts';
+  import { formatDate, inPlace, selectClass } from '#lib/ui.ts';
   import { confirmSubmit } from '#lib/confirm.svelte.ts';
 
   interface Token {
@@ -72,11 +72,6 @@
         ? m.api_token_expired()
         : m.api_token_revoked_status();
 
-  // Stays on the page as it is: see the same function in +page.svelte.
-  const inPlace: SubmitFunction =
-    () =>
-    ({ update }) =>
-      update({ navigate: false });
   // On the button: `enhance` submits whatever a submit listener does.
   const confirmRevoke = (event: MouseEvent) => {
     confirmSubmit(event, m.api_token_revoke_confirm());

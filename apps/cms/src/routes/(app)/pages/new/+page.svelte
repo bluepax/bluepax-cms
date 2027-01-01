@@ -6,7 +6,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { failedIn, pageErrorText, type PageFormResult } from '#lib/pages.ts';
   import { resultToast } from '#lib/toasts.svelte.ts';
-  import { keepValues, selectClass } from '#lib/ui.ts';
+  import { keepValuesInPlace, selectClass } from '#lib/ui.ts';
   import TranslationFields from '#lib/components/translation-fields.svelte';
   import type { PageProps } from './$types';
 
@@ -33,7 +33,7 @@
   <h1 class="mt-2 page-title">{m.pages_new()}</h1>
 </div>
 
-<form method="POST" action="?/create" {@attach enhance(keepValues)} class="max-w-2xl">
+<form method="POST" action="?/create" {@attach enhance(keepValuesInPlace)} class="max-w-2xl">
   <Card.Root>
     <Card.Header>
       <Card.Title>{m.pages_new()}</Card.Title>

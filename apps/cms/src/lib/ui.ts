@@ -53,6 +53,23 @@ export const keepValues: SubmitFunction =
   };
 
 /**
+ * `enhance` for a page whose address says what it shows (`?pushes=failed&page=2`): `?/action` has
+ * none of that, and following it would drop the filter and scroll to the top.
+ */
+export const inPlace: SubmitFunction =
+  () =>
+  async ({ update }) => {
+    await update({ navigate: false });
+  };
+
+/** `inPlace` and `keepValues` in one. */
+export const keepValuesInPlace: SubmitFunction =
+  () =>
+  async ({ update }) => {
+    await update({ navigate: false, reset: false });
+  };
+
+/**
  * Field check for a form action result of the settings pages: whether `field`, or anything
  * below it (`content.1.code` under `content`), failed in the form called `name`.
  */

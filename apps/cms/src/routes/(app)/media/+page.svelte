@@ -15,7 +15,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { formatBytes, mediaErrorText, watchProcessing } from '#lib/media.ts';
   import { arrivalToast, getToasts, resultToast } from '#lib/toasts.svelte.ts';
-  import { keepValues } from '#lib/ui.ts';
+  import { inPlace, keepValuesInPlace } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
@@ -231,7 +231,7 @@
     </Card.Header>
     <Card.Content class="grid gap-3">
       {#if data.canNest}
-        <form method="POST" action="?/createFolder" {@attach enhance()} class="flex gap-2">
+        <form method="POST" action="?/createFolder" {@attach enhance(inPlace)} class="flex gap-2">
           <input type="hidden" name="parent" value={data.folderId ?? ''} />
           <Input
             name="name"
@@ -251,7 +251,7 @@
           <form
             method="POST"
             action="?/renameFolder"
-            {@attach enhance(keepValues)}
+            {@attach enhance(keepValuesInPlace)}
             class="flex gap-2"
           >
             <input type="hidden" name="id" value={current.id} />
@@ -265,7 +265,7 @@
             <Button type="submit" variant="outline">{m.media_folder_rename()}</Button>
           </form>
         {/key}
-        <form method="POST" action="?/deleteFolder" {@attach enhance()}>
+        <form method="POST" action="?/deleteFolder" {@attach enhance(inPlace)}>
           <input type="hidden" name="id" value={current.id} />
           <Button type="submit" variant="ghost" class="text-destructive px-0">
             {m.media_folder_delete()}

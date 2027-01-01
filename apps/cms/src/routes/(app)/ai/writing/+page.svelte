@@ -8,7 +8,7 @@
   import { Label } from '#lib/components/ui/label/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
-  import { failedFields, formatDate, keepValues, selectClass } from '#lib/ui.ts';
+  import { failedFields, formatDate, keepValuesInPlace, selectClass } from '#lib/ui.ts';
   import Notice from '../../settings/notice.svelte';
   import BriefStatus from './brief-status.svelte';
   import type { PageProps } from './$types';
@@ -63,7 +63,12 @@
           {m.ai_writing_full({ max: String(data.limits.briefs) })}
         </p>
       {:else}
-        <form method="POST" action="?/create" {@attach enhance(keepValues)} class="grid gap-4">
+        <form
+          method="POST"
+          action="?/create"
+          {@attach enhance(keepValuesInPlace)}
+          class="grid gap-4"
+        >
           <input type="hidden" name="from" value={data.start.from} />
           <input type="hidden" name="fromText" value={data.start.topic} />
           <div class="grid gap-1.5">

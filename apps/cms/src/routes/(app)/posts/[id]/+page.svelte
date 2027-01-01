@@ -9,7 +9,7 @@
   import { failedIn, statusClass, statusText } from '#lib/pages.ts';
   import { postErrorText, type PostFormResult } from '#lib/posts.ts';
   import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
-  import { keepValues, selectClass } from '#lib/ui.ts';
+  import { keepValuesInPlace, selectClass } from '#lib/ui.ts';
   import RevisionHistory from '#lib/components/revision-history.svelte';
   import ScheduleMark from '#lib/components/schedule-mark.svelte';
   import { scheduleTime } from '#lib/schedules.ts';
@@ -176,7 +176,12 @@
     />
   </div>
 {:else}
-  <form method="POST" action="?/addTranslation" {@attach enhance(keepValues)} class="max-w-2xl">
+  <form
+    method="POST"
+    action="?/addTranslation"
+    {@attach enhance(keepValuesInPlace)}
+    class="max-w-2xl"
+  >
     <input type="hidden" name="locale" value={data.locale} />
     <Card.Root>
       <Card.Header>

@@ -123,7 +123,7 @@
 </script>
 
 <div class="grid grid-cols-1 gap-6" data-gsc="search">
-  <form method="GET" class="flex flex-wrap items-center gap-2 text-sm" data-sveltekit-noscroll>
+  <form method="GET" class="flex flex-wrap items-center gap-2 text-sm" data-sveltekit-reset="false">
     <input type="hidden" name="days" value={days} />
     <label for="gsc-country" class="text-muted-foreground">{m.insights_gsc_country()}</label>
     <select id="gsc-country" name="country" class="{selectClass} w-auto max-w-56">
