@@ -123,7 +123,7 @@ function publicFetch(objects: Map<string, { data: Uint8Array }>) {
       ok: true,
       response: {
         status: found ? 200 : 404,
-        headers: { 'x-robots-tag': 'noindex' },
+        headers: {},
         body: Buffer.from(found?.data ?? new Uint8Array()),
         truncated: false,
       },
@@ -672,7 +672,7 @@ describe.skipIf(!baseUrl)('media origin and full verification', { timeout: 60_00
         actor,
         { key, endpoint },
       );
-      expect((await testR2Connection(db, actor, { key, endpoint }))?.status).toBe('warning');
+      expect((await testR2Connection(db, actor, { key, endpoint }))?.status).toBe('passed');
       await enableMirror(db, actor);
       const photo = await itemKey(await upload());
       const real = { db, storage, r2: () => r2Driver(db, { key, endpoint }) };

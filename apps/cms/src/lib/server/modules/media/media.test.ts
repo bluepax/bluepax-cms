@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { listAudit } from '../../audit.ts';
 import { exportInstanceConfig, initializeInstance } from '../../instance.ts';
 import { migrationSetNames, registry } from '../../modules.ts';
+import { saveRobots } from '../seo/settings.ts';
 import { readSiteData, saveBranding, saveGeneral } from '../site/settings.ts';
 import { InvalidInputError } from '../site/values.ts';
 import { MediaError, type MediaErrorCode } from './errors.ts';
@@ -48,6 +49,7 @@ import { mediaCacheControl, readStorageConfig, saveStorageSettings } from './sto
 // The file route reads the database and storage from the runtime; tests hand in their own.
 const runtime = vi.hoisted(() => ({ ctx: null as MediaContext | null }));
 vi.mock('../../runtime.ts', () => ({
+  isReady: async () => true,
   getDatabase: () => runtime.ctx!.db,
   getStorage: () => runtime.ctx!.storage,
 }));
@@ -588,6 +590,50 @@ describe.skipIf(!baseUrl)('media module', { timeout: IMAGE_TEST_TIMEOUT }, () =>
     ).toBe('kind_mismatch');
   });
 
+  it('lets search engines have media only while the site may be indexed (docs/adr/0086)', async () => {
+    const { GET } = await import('../../../../routes/uploads/[...key]/+server.ts');
+    const robots = await import('../../../../routes/robots.txt/+server.ts');
+    const { key } = await getMediaDetail(db, storage, imageId);
+    const file = (path: string, headers: Record<string, string> = {}) =>
+      GET({
+        params: { key: path },
+        request: new Request(`http://cms.test/uploads/${path}`, { headers }),
+      } as never) as Promise<Response>;
+    const text = async () => {
+      const response = await robots.GET({} as never);
+      expect(response.headers.get('content-type')).toContain('text/plain');
+      return response.text();
+    };
+    const save = (index: boolean, blockedAiCrawlers: string[]) =>
+      saveRobots(db, { index, blockedAiCrawlers, extra: 'Disallow: /tmp' }, actor);
+
+    // On: every answer with the file says so, a 304 too, so that caches replace an old `noindex`.
+    await save(true, ['GPTBot']);
+    const response = await file(key);
+    expect(response.headers.get('x-robots-tag')).toBe('all');
+    const etag = response.headers.get('etag')!;
+    const unchanged = await file(key, { 'if-none-match': etag });
+    expect([unchanged.status, unchanged.headers.get('x-robots-tag')]).toEqual([304, 'all']);
+    const partial = await file(key, { range: 'bytes=0-9' });
+    expect([partial.status, partial.headers.get('x-robots-tag')]).toEqual([206, 'all']);
+    const missing = await file('2020/01/' + 'a'.repeat(64) + '.jpg');
+    expect([missing.status, missing.headers.get('x-robots-tag')]).toEqual([404, 'noindex']);
+    // Media only, and not for the crawlers the admin turned away; the further rules are the
+    // frontend's.
+    expect(await text()).toBe(
+      'User-agent: *\nAllow: /uploads/\nDisallow: /\n\nUser-agent: GPTBot\nDisallow: /\n',
+    );
+
+    // Off: as before.
+    await save(false, ['GPTBot']);
+    expect((await file(key)).headers.get('x-robots-tag')).toBe('noindex');
+    expect((await file(key, { 'if-none-match': etag })).headers.get('x-robots-tag')).toBe(
+      'noindex',
+    );
+    expect(await text()).toBe('User-agent: *\nDisallow: /\n');
+    await save(true, []);
+  });
+
   it('serves the local source with cache and robots headers', async () => {
     const { GET } = await import('../../../../routes/uploads/[...key]/+server.ts');
     const detail = await getMediaDetail(db, storage, imageId);
@@ -600,7 +646,7 @@ describe.skipIf(!baseUrl)('media module', { timeout: IMAGE_TEST_TIMEOUT }, () =>
     const response = await get(detail.key);
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
-    expect(response.headers.get('x-robots-tag')).toBe('noindex');
+    expect(response.headers.get('x-robots-tag')).toBe('all');
     expect(response.headers.get('x-bluepax-origin')).toBe('local');
     expect(response.headers.get('content-type')).toBe('image/jpeg');
     expect(Number(response.headers.get('content-length'))).toBe(detail.view.size);

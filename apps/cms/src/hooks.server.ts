@@ -9,6 +9,7 @@ import {
   isOversizedBody,
   isPublicPath,
   isTokenPath,
+  ROBOTS_PATH,
 } from '#lib/server/http.ts';
 import { inactiveModules } from '#lib/server/module-switches.ts';
 import { registry } from '#lib/server/modules.ts';
@@ -28,7 +29,7 @@ export const init: ServerInit = async () => {
 
 /**
  * Security headers on every response (chapter 22); CSP comes from vite.config.ts. A route may
- * set its own `X-Robots-Tag`: media files answer `noindex` exactly (chapter 10).
+ * set its own `X-Robots-Tag`: media files follow the indexing switch of the site (chapter 10).
  */
 const securityHeaders: Handle = async ({ event, resolve }) => {
   let response = await resolve(event);
@@ -83,7 +84,7 @@ const csrf: Handle = ({ event, resolve }) => {
  */
 const setup: Handle = async ({ event, resolve }) => {
   const { pathname } = event.url;
-  if (pathname === '/api/health') return resolve(event);
+  if (pathname === '/api/health' || pathname === ROBOTS_PATH) return resolve(event);
   const ready = await isReady();
   if (!ready && pathname !== '/setup') {
     if (pathname.startsWith('/api/')) {
@@ -102,9 +103,12 @@ const session: Handle = async ({ event, resolve }) => {
   event.locals.user = null;
   event.locals.sessionId = null;
   event.locals.timeZone = 'UTC';
-  // Media responses are public and cached for a long time, API requests carry tokens: never
+  // Media responses and robots.txt are public and cached, API requests carry tokens: never
   // look at or refresh the session there, so they never carry a Set-Cookie header.
-  if (isMediaPath(event.url.pathname) || isTokenPath(event.url.pathname)) return resolve(event);
+  const { pathname } = event.url;
+  if (isMediaPath(pathname) || isTokenPath(pathname) || pathname === ROBOTS_PATH) {
+    return resolve(event);
+  }
   const token = event.cookies.get(SESSION_COOKIE);
   if (token) {
     const valid = await validateSession(getDatabase(), token, new Date());

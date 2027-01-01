@@ -14,13 +14,22 @@ export const DELIVERY_ENDPOINTS = {
     query: ['locale', 'page', 'pageSize', 'category', 'tag', 'author'],
   },
   getPost: { path: '/posts/{slug}', query: ['locale'] },
-  listPostCategories: { path: '/post-categories', query: ['locale', 'page', 'pageSize', 'slug'] },
-  getListPage: { path: '/list-pages/{type}', query: ['locale'] },
-  listTags: { path: '/tags', query: ['locale', 'page', 'pageSize', 'slug'] },
+  listPostCategories: {
+    path: '/post-categories',
+    query: ['locale', 'page', 'pageSize', 'slug', 'listPage', 'listPageSize'],
+  },
+  getListPage: { path: '/list-pages/{type}', query: ['locale', 'listPage', 'listPageSize'] },
+  listTags: {
+    path: '/tags',
+    query: ['locale', 'page', 'pageSize', 'slug', 'listPage', 'listPageSize'],
+  },
   listAuthors: { path: '/authors', query: ['locale', 'page', 'pageSize'] },
-  getAuthor: { path: '/authors/{slug}', query: ['locale'] },
+  getAuthor: { path: '/authors/{slug}', query: ['locale', 'listPage', 'listPageSize'] },
   listRegions: { path: '/regions', query: ['locale'] },
-  listCatalogCategories: { path: '/catalog/{type}/categories', query: ['locale', 'slug'] },
+  listCatalogCategories: {
+    path: '/catalog/{type}/categories',
+    query: ['locale', 'slug', 'listPage', 'listPageSize'],
+  },
   // `spec.{key}` stands for one parameter per filterable spec; see `CatalogItemListQuery.specs`.
   listCatalogItems: {
     path: '/catalog/{type}/items',

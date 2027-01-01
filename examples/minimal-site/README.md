@@ -36,6 +36,8 @@ takes, in a framework-neutral way; this page says where the step is done here.
   one queue, sent in batches of at most 100 every 10 seconds, well under the 120 requests a minute
   per token. Reports are best effort: they are dropped with a warning when the CMS cannot take
   them, and a token without `events:write` stops them after one warning.
+- **Lists with several pages**: page N is at `?page=N` with plain links to its neighbours, tells the CMS its number
+  (`listPage`, `listPageSize`) so that its `<head>` names itself, and is a 404 after the last one.
 - **`<head>` from the `seo` object**: title, description, canonical, robots, Open Graph, hreflang and
   JSON-LD (`jsonLdScript` escapes `<`, `>` and `&`, so the data cannot close the `<script>` element).
   The layout adds the search engines' site verification tags from `/site` (`verification`).

@@ -435,7 +435,7 @@ describe.skipIf(!baseUrl)('origin check of the frontend', { timeout: 60_000 }, (
         ok: true,
         response: {
           status: data ? 200 : 404,
-          headers: { 'x-robots-tag': 'noindex' },
+          headers: {},
           body: Buffer.from(data ?? new Uint8Array()),
           truncated: false,
         },

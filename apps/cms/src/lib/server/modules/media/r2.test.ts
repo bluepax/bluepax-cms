@@ -20,6 +20,7 @@ import { listAudit } from '../../audit.ts';
 import { exportInstanceConfig, initializeInstance } from '../../instance.ts';
 import { migrationSetNames, registry } from '../../modules.ts';
 import { fetchChecked, type OutboundResult } from '../../security/outbound.ts';
+import { saveRobots } from '../seo/settings.ts';
 import { InvalidInputError } from '../site/values.ts';
 import {
   publicBaseUrl,
@@ -347,7 +348,8 @@ describe.skipIf(!baseUrl)('R2 settings', { timeout: 30_000 }, () => {
 
   it('tests the connection in four steps and keeps the result for the revision', async () => {
     const { driver, objects } = memoryDriver();
-    const { fetchPublic, calls } = publicFetch(objects, { 'x-robots-tag': 'noindex' });
+    // The site may be indexed, so the public domain must not say otherwise.
+    const { fetchPublic, calls } = publicFetch(objects);
     const result = (await testR2Connection(db, actor, { key, driver, fetchPublic }))!;
     expect(result.status).toBe('passed');
     expect(result.steps).toEqual([
@@ -373,18 +375,34 @@ describe.skipIf(!baseUrl)('R2 settings', { timeout: 30_000 }, () => {
     await saveR2Settings(db, { ...input, secretAccessKey: '' }, actor, { key });
   });
 
-  it('warns without noindex and fails with the reason of a step', async () => {
-    const plain = memoryDriver();
-    const warned = (await testR2Connection(db, actor, {
+  it('warns when the robots header of the domain is not what the indexing switch says', async () => {
+    const publicStep = async (headers: Record<string, string>) => {
+      const { driver, objects } = memoryDriver();
+      const { fetchPublic } = publicFetch(objects, headers);
+      const result = (await testR2Connection(db, actor, { key, driver, fetchPublic }))!;
+      return [result.status, result.steps[2]!.code];
+    };
+    const index = (value: boolean) =>
+      saveRobots(db, { index: value, blockedAiCrawlers: [], extra: '' }, actor);
+    // docs/adr/0086: the site is open, its images on R2 are not.
+    for (const tag of ['noindex', 'NoIndex, nofollow', 'none', 'googlebot: noindex']) {
+      expect(await publicStep({ 'x-robots-tag': tag }), tag).toEqual(['warning', 'robots_header']);
+    }
+    for (const tag of [undefined, 'all', 'nofollow']) {
+      expect(await publicStep(tag ? { 'x-robots-tag': tag } : {})).toEqual(['passed', undefined]);
+    }
+    await index(false);
+    expect(await publicStep({ 'x-robots-tag': 'noindex' })).toEqual(['passed', undefined]);
+    expect(await publicStep({})).toEqual(['warning', 'no_robots_header']);
+    await index(true);
+  });
+
+  it('fails with the reason of a step; a warning does not', async () => {
+    const warning = memoryDriver();
+    await testR2Connection(db, actor, {
       key,
-      driver: plain.driver,
-      fetchPublic: publicFetch(plain.objects).fetchPublic,
-    }))!;
-    expect(warned.status).toBe('warning');
-    expect(warned.steps[2]).toEqual({
-      step: 'public',
-      status: 'warning',
-      code: 'no_robots_header',
+      driver: warning.driver,
+      fetchPublic: publicFetch(warning.objects, { 'x-robots-tag': 'noindex' }).fetchPublic,
     });
     expect((await readR2Settings(db, key))!.tested).toBe(true);
 
@@ -452,7 +470,7 @@ describe.skipIf(!baseUrl)('R2 settings', { timeout: 30_000 }, () => {
       await bucket?.remove();
     });
 
-    it('passes with a warning, since the emulator sends no X-Robots-Tag', async () => {
+    it('passes: the emulator sends no X-Robots-Tag and the site may be indexed', async () => {
       const endpoint = s3!.endpoint;
       await saveR2Settings(
         db,
@@ -471,7 +489,7 @@ describe.skipIf(!baseUrl)('R2 settings', { timeout: 30_000 }, () => {
       expect(result.steps).toEqual([
         { step: 'write', status: 'ok' },
         { step: 'read', status: 'ok' },
-        { step: 'public', status: 'warning', code: 'no_robots_header' },
+        { step: 'public', status: 'ok' },
         { step: 'delete', status: 'ok' },
       ]);
       const left: string[] = [];

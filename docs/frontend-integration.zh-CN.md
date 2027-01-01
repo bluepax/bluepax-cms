@@ -237,10 +237,43 @@ declare function render(content: unknown): Response;
 | `catalogItem`      | 目录项详情页     | `getCatalogItem(route.catalogType, slug, { locale })`                                  |
 
 - 列表都分页：`page` / `pageSize`（默认 20，最多 100），返回 `items` 与 `total`。
+- 分了页的列表还要告诉 CMS 正在显示第几页，见下面的“分页的列表”。
 - 内容对象上都带着现成的 `path`，链接直接用它。确实要自己拼地址时，用
   `routePath(site.frontend.routes.post, { locale, slug })`。
 - 末尾斜杠、大小写这类差异由 CMS 用 301 统一，前台不用自己处理。
 - 301 的目标如果是本站路径，记得带上访客原来的查询参数；示例前台的 `redirectTarget()` 是这么做的。
+
+### 分页的列表
+
+对搜索引擎来说，列表的第 2 页是一个独立的页面：它的 canonical、hreflang、`og:url` 与 JSON-LD 都要写 `?page=2`，否则只有这一页
+链接到的文章会很晚才被发现，甚至一直不被发现。这些都由 CMS 写好，但正在显示第几页、每页几条只有前台知道。取 `seo` 对象的那次
+请求里把两者传上：
+
+```ts
+import type { CmsClient } from '@bluepax/cms-client';
+
+const POSTS_PER_PAGE = 10;
+
+export async function blogPage(cms: CmsClient, locale: string, url: URL) {
+  const page = Math.max(1, Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1);
+  const [list, posts] = await Promise.all([
+    cms.getListPage('postList', { locale, listPage: page, listPageSize: POSTS_PER_PAGE }),
+    cms.listPosts({ locale, page, pageSize: POSTS_PER_PAGE }),
+  ]);
+  // 最后一页之后的页不存在。
+  if (page > 1 && posts.items.length === 0) return null; // 回 404
+  return { seo: list.seo, posts };
+}
+```
+
+- 接受这两个参数的有：`getListPage`、`getAuthor`、带 `slug` 的 `listPostCategories` 与 `listTags`、`listCatalogCategories`。
+  目录里，带 `slug` 时指这个品类的目录项的第几页，不带时指整个类型的目录项的第几页。
+- `listPageSize` 要和取列表用的 `pageSize` 相同：CMS 靠它判断哪些语言有这一页，hreflang 只列这些语言。
+- 地址是这一页自己的地址加 `?page=N`，第 1 页不带页码。前台的链接里参数名也用 `page`。访客地址里的其他参数（`utm_source` 等）
+  不会进入这些地址。
+- 目录列表带了筛选或排序时，两个参数都不要传：这样的地址仍指向不带条件的第 1 页。
+- 编辑手工填写的 canonical 优先。
+- 各页之间用普通的 `<a href>` 链接，爬虫才能跟着走。
 
 ### 列表页：全部文章与全部分类
 
@@ -341,7 +374,7 @@ export async function categoryPage(url: URL, type: string, category: string, loc
 ## 6. `<head>` 与 JSON-LD
 
 每个可路由的内容（页面、文章、分类、标签、作者、目录类型、品类、目录项）都带一个 `seo` 对象。回退规则 CMS 已经全部
-算好，前台照着输出就行：
+算好，前台照着输出就行（列表第 2 页起，按第 4 节“分页的列表”去取）：
 
 ```ts
 import { jsonLdScript, type Seo } from '@bluepax/cms-client';
@@ -753,6 +786,7 @@ export async function visitorAddress(peerAddress: string, request: Request) {
 - [ ] 在后台发布一处修改，前台对应的页面随即更新（Webhook 生效）；后台的投递记录（选“全部”）里是成功。
 - [ ] `/sitemap.xml`、`/robots.txt` 打得开；`robots.txt` 里指向的 sitemap 地址是前台的域名。
 - [ ] 预览页与搜索结果页带 `noindex`，响应头里是 `no-store`。
+- [ ] 列表第 2 页的 canonical、hreflang、`og:url` 以 `?page=2` 结尾；最后一页之后的页返回 404。
 - [ ] 停掉 CMS：访问过的页面仍然打得开，没访问过的返回 503 和 `Retry-After`。
 - [ ] 有询盘表单时：提交一条，后台记录的访客 IP 是你自己的公网 IP，而不是前台服务器或 Cloudflare 的地址。
 - [ ] 每种内容语言各看一遍，从右到左的语言方向正确。

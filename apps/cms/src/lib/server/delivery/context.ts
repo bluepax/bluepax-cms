@@ -86,7 +86,7 @@ export function requestLocale(ctx: DeliveryContext, value: string | null): strin
 
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE_SIZE = 100;
-const MAX_PAGE = 10_000;
+export const MAX_PAGE = 10_000;
 
 export interface Pagination {
   page: number;
@@ -94,7 +94,12 @@ export interface Pagination {
   offset: number;
 }
 
-function integerParam(params: URLSearchParams, name: string, fallback: number, max: number) {
+export function integerParam(
+  params: URLSearchParams,
+  name: string,
+  fallback: number,
+  max: number,
+): number {
   const value = params.get(name);
   if (value === null || value === '') return fallback;
   const number = /^\d{1,6}$/.test(value) ? Number(value) : NaN;

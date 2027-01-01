@@ -7,6 +7,8 @@
   `apps/cms/src/lib/server/backups.ts`、`packages/db/src/backup.ts`、`.github/workflows/image.yml`、
   `ci.yml`、`release.yml`、`scripts/release/`、`scripts/third-party-notices.ts`
 
+> **2027-01-01 补记**：媒体文件改为跟随“允许搜索引擎收录”的开关，CMS 的 `robots.txt` 随之放行 `/uploads/`（[0086](0086-list-paging-and-media-indexing.md)）。网关仍不设置这些响应头。
+
 ## 背景
 
 M1 的最后一项是镜像与部署：规范第 9 章给出了容器、卷、启动顺序与网关要求，第 11 章给出了镜像标签与 Release 正文。

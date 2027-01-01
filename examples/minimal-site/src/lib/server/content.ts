@@ -9,6 +9,7 @@ import {
   type CatalogCategoryList,
   type CatalogItem,
   type CatalogItemList,
+  type CatalogItemListQuery,
   type CmsClient,
   type CmsErrorKind,
   type ListPage,
@@ -98,9 +99,38 @@ export function logUnknownBlocks(page: Page): void {
 }
 
 /**
+ * A page of a list; 404 for a page after its last one. Page 1 is always there: an empty list says
+ * so itself.
+ */
+async function pageOf<T extends { items: unknown[]; page: number }>(call: Promise<T>): Promise<T> {
+  const list = await call;
+  if (list.page > 1 && list.items.length === 0) error(404, 'Not found', { code: 'not_found' });
+  return list;
+}
+
+/** A page of a catalog type's items; 400 for a filter it does not have (an old address). */
+async function catalogItems(
+  client: CmsClient,
+  type: string,
+  query: CatalogItemListQuery,
+): Promise<CatalogItemList> {
+  const items = client.listCatalogItems(type, { ...query, pageSize: ITEMS_PER_PAGE });
+  return pageOf(
+    items.catch((cause: unknown) => {
+      if (isCmsError(cause) && cause.code === 'invalid_query') {
+        error(400, 'Bad request', { code: 'bad_request' });
+      }
+      throw cause;
+    }),
+  );
+}
+
+/**
  * The content of a resolved path; `page` is the page of a list (all posts, those of a category,
- * tag or author, all categories), and `params` the address's own query: the filters of a catalog
- * category page. A type this frontend does not know, from a newer CMS, is a 404.
+ * tag or author, all categories); it goes along as `listPage`, so that the CMS gives the `seo`
+ * object of that page (canonical, hreflang and JSON-LD with `?page=N`). `params` is the address's
+ * own query: the filters of a catalog category page. A type this frontend does not know, from a
+ * newer CMS, is a 404.
  */
 export async function viewOf(
   client: CmsClient,
@@ -110,6 +140,7 @@ export async function viewOf(
 ): Promise<View> {
   const { locale, slug } = route;
   const paging = { locale, page, pageSize: POSTS_PER_PAGE };
+  const listing = { listPage: page, listPageSize: POSTS_PER_PAGE };
   switch (route.type) {
     case 'page': {
       const found = await client.getPage(slug, { locale });
@@ -120,15 +151,19 @@ export async function viewOf(
       return { kind: 'post', post: await client.getPost(slug, { locale }) };
     case 'postList': {
       const [list, posts] = await Promise.all([
-        client.getListPage('postList', { locale }),
-        client.listPosts(paging),
+        client.getListPage('postList', { locale, ...listing }),
+        pageOf(client.listPosts(paging)),
       ]);
       return { kind: 'postList', list, posts };
     }
     case 'postCategoryList': {
       const [list, categories] = await Promise.all([
-        client.getListPage('postCategoryList', { locale }),
-        client.listPostCategories({ locale, page, pageSize: CATEGORIES_PER_PAGE }),
+        client.getListPage('postCategoryList', {
+          locale,
+          listPage: page,
+          listPageSize: CATEGORIES_PER_PAGE,
+        }),
+        pageOf(client.listPostCategories({ locale, page, pageSize: CATEGORIES_PER_PAGE })),
       ]);
       return { kind: 'postCategoryList', list, categories };
     }
@@ -136,12 +171,14 @@ export async function viewOf(
     case 'tag': {
       const [terms, posts] = await Promise.all([
         route.type === 'tag'
-          ? client.listTags({ locale, slug })
-          : client.listPostCategories({ locale, slug }),
-        client.listPosts({
-          ...paging,
-          ...(route.type === 'tag' ? { tag: slug } : { category: slug }),
-        }),
+          ? client.listTags({ locale, slug, ...listing })
+          : client.listPostCategories({ locale, slug, ...listing }),
+        pageOf(
+          client.listPosts({
+            ...paging,
+            ...(route.type === 'tag' ? { tag: slug } : { category: slug }),
+          }),
+        ),
       ]);
       const term = terms.items[0];
       if (!term) error(404, 'Not found', { code: 'not_found' });
@@ -149,8 +186,8 @@ export async function viewOf(
     }
     case 'author': {
       const [author, posts] = await Promise.all([
-        client.getAuthor(slug, { locale }),
-        client.listPosts({ ...paging, author: slug }),
+        client.getAuthor(slug, { locale, ...listing }),
+        pageOf(client.listPosts({ ...paging, author: slug })),
       ]);
       return { kind: 'author', author, posts };
     }
@@ -168,35 +205,21 @@ export async function viewOf(
       if (!query.q && !query.brand && !query.specs) {
         return { kind: 'catalogType', catalog, items: null };
       }
-      const items = await client
-        .listCatalogItems(slug, { ...query, locale, page, pageSize: ITEMS_PER_PAGE })
-        .catch((cause: unknown) => {
-          if (isCmsError(cause) && cause.code === 'invalid_query') {
-            error(400, 'Bad request', { code: 'bad_request' });
-          }
-          throw cause;
-        });
+      const items = await catalogItems(client, slug, { ...query, locale, page });
       return { kind: 'catalogType', catalog, items };
     }
     case 'catalogCategory': {
       // The filter form uses the API's parameter names, so the address's query passes through.
+      const query = catalogListQuery(params);
+      // A filtered or sorted list stays a variant of the plain category page: no page of its own.
+      const plain = !query.q && !query.brand && !query.specs && !query.sort;
       const [categories, items] = await Promise.all([
-        client.listCatalogCategories(route.catalogType!, { locale, slug }),
-        client
-          .listCatalogItems(route.catalogType!, {
-            ...catalogListQuery(params),
-            locale,
-            category: slug,
-            page,
-            pageSize: ITEMS_PER_PAGE,
-          })
-          .catch((cause: unknown) => {
-            // A filter the list does not have (an old or hand-written address).
-            if (isCmsError(cause) && cause.code === 'invalid_query') {
-              error(400, 'Bad request', { code: 'bad_request' });
-            }
-            throw cause;
-          }),
+        client.listCatalogCategories(route.catalogType!, {
+          locale,
+          slug,
+          ...(plain && { listPage: page, listPageSize: ITEMS_PER_PAGE }),
+        }),
+        catalogItems(client, route.catalogType!, { ...query, locale, category: slug, page }),
       ]);
       const category = categories.categories[0];
       if (!category) error(404, 'Not found', { code: 'not_found' });

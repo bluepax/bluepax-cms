@@ -40,7 +40,8 @@
         {#if !index}
           <p class="text-destructive text-sm" role="alert">{m.seo_robots_noindex_warning()}</p>
         {/if}
-        <fieldset class="grid gap-2" disabled={!index}>
+        <!-- Never disabled: a browser leaves disabled ticks out of the form, which saves as none. -->
+        <fieldset class="grid gap-2">
           <legend class="mb-1 text-sm font-medium">{m.seo_robots_ai()}</legend>
           <p class="text-muted-foreground text-xs">
             {m.seo_robots_ai_hint()}

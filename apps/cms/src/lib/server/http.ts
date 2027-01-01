@@ -8,7 +8,10 @@ const TOKEN_PATHS = ['/api/delivery/', '/api/inquiry/', '/api/manage/'];
 /** Paths reachable without logging in. */
 const PUBLIC_PATHS = ['/login', '/forgot-password', '/reset-password', '/setup', '/api/health'];
 /** The local media source (chapter 10); frontends and visitors load media from here. */
-const MEDIA_PREFIX = '/uploads/';
+export const MEDIA_PREFIX = '/uploads/';
+
+/** The CMS's own robots.txt: the same for everybody, so no session and no cookies. */
+export const ROBOTS_PATH = '/robots.txt';
 
 export function isTokenPath(pathname: string): boolean {
   return TOKEN_PATHS.some((p) => pathname.startsWith(p));
@@ -19,7 +22,12 @@ export function isMediaPath(pathname: string): boolean {
 }
 
 export function isPublicPath(pathname: string): boolean {
-  return isTokenPath(pathname) || isMediaPath(pathname) || PUBLIC_PATHS.includes(pathname);
+  return (
+    isTokenPath(pathname) ||
+    isMediaPath(pathname) ||
+    pathname === ROBOTS_PATH ||
+    PUBLIC_PATHS.includes(pathname)
+  );
 }
 
 /**

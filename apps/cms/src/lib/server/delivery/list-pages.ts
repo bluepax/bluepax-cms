@@ -7,6 +7,7 @@ import { isListRoute, type ListRouteKind } from '@bluepax/presets';
 import { contentAddresses, listRef } from '../content/routes.ts';
 import { emptySeo } from '../content/seo.ts';
 import { readSeoData, type SeoData } from '../modules/seo/settings.ts';
+import { listingPage } from './listing.ts';
 import { notFound, requestLocale, type DeliveryContext } from './context.ts';
 import type { HandlerResult } from './operations.ts';
 import { compact } from './posts.ts';
@@ -61,6 +62,7 @@ export async function getListPage(
       locale,
       path,
       alternates,
+      listing: await listingPage(ctx, listRef(type), params),
       title,
       description,
       seo: emptySeo(),

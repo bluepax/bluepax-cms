@@ -25,6 +25,8 @@ robots.txt、llms.txt 与 RSS，并把 404、爬虫访问与 301 命中上报给
   页签，301 命中在 SEO 页签的技术健康里）。它在响应之后运行，不会抛错。看板模块关闭或 CMS 早于 1.1 时，这两种都
   不上报。三种事件共用一个队列，每 10 秒最多一批 100 个，远低于每个 Token 每分钟 120 次的上限。上报尽力而为：CMS
   收不了时丢弃并记一条警告；Token 没有 `events:write` 时警告一次后不再上报。
+- **分页的列表**：第 N 页在 `?page=N`，前后页之间是普通链接；它把页码告诉 CMS（`listPage`、`listPageSize`），所以 `<head>`
+  指向这一页自己；最后一页之后是 404。
 - **`<head>` 来自 `seo` 对象**：title、description、canonical、robots、Open Graph、hreflang 与 JSON-LD
   （`jsonLdScript` 转义了 `<`、`>`、`&`，数据无法闭合 `<script>` 元素）。布局另外输出 `/site` 里的搜索引擎站点验证
   标签（`verification`）。
