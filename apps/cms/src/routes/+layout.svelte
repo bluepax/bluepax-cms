@@ -1,16 +1,19 @@
 <script lang="ts">
   import './layout.css';
-  import { afterNavigate, invalidateAll } from '$app/navigation';
+  import { onNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import { reportTimeZone } from '#lib/report-time-zone.ts';
   import type { LayoutProps } from './$types';
 
   let { children }: LayoutProps = $props();
 
-  // On every page, the login included: the first page after it is then in the right time zone
-  // already. Only an account on automatic has anything to show again.
-  afterNavigate(() => {
-    if (reportTimeZone() && page.data.timeZoneAuto) void invalidateAll();
+  // app.html reports the time zone when a page is opened. While it stays open the device may move
+  // to another zone: the next link is then opened as a whole page, so that all of it is in the new
+  // one. Fetching the data again after the page is shown would empty fields already filled in.
+  onNavigate(({ type, to }) => {
+    if (type !== 'link' || !to || !page.data.timeZoneAuto || !reportTimeZone()) return;
+    location.href = to.url.href;
+    return new Promise<void>(() => undefined);
   });
 </script>
 
