@@ -35,7 +35,7 @@ pnpm add @bluepax/cms-blocks
 ```
 
 The packages share their version numbers with the CMS: install the version of the CMS you run
-(`GET /api/health` shows it), e.g. `pnpm add @bluepax/cms-blocks@1.4.0`. npm and Yarn work the
+(`GET /api/health` shows it), e.g. `pnpm add @bluepax/cms-blocks@1.4.1`. npm and Yarn work the
 same way (`npm install @bluepax/cms-blocks`). Releases have the dist-tag `latest`; prereleases,
 when there are any, `beta`.
 
