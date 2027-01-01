@@ -515,8 +515,8 @@ export async function inquiriesBody(
   ]);
   const filter = inquiryFilterOf(query);
   const { page, pageSize } = query.pagination();
-  const { site } = await instanceSettings(db);
-  const list = await listInquiries(db, filter, site.timezone, page, { pageSize, exact: true });
+  // A token is nobody's account: `from` and `to` are UTC days (docs/adr/0084).
+  const list = await listInquiries(db, filter, 'UTC', page, { pageSize, exact: true });
   return {
     items: list.items.map((item) => ({
       id: item.id,

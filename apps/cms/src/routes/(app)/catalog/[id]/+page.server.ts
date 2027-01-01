@@ -15,7 +15,7 @@ import {
   aiContentData,
   aiReviewActions,
 } from '#lib/server/ai-content-actions.ts';
-import { field, requirePermission } from '#lib/server/guard.ts';
+import { field, requirePermission, scheduledInstant } from '#lib/server/guard.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
 import { listBrands } from '#lib/server/modules/catalog/brands.ts';
 import { categoryOptions, categoryTypes } from '#lib/server/modules/catalog/categories.ts';
@@ -42,7 +42,6 @@ import { getMediaViews } from '#lib/server/modules/media/library.ts';
 import { can } from '#lib/server/modules/users/auth.ts';
 import { chosenLocale } from '#lib/server/posts-actions.ts';
 import { getDatabase, getJobs } from '#lib/server/runtime.ts';
-import { parseZonedInput } from '#lib/time.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 // The editor of one catalog item (chapter 8, "目录项"; docs/adr/0037): a language at a time,
@@ -125,8 +124,7 @@ export const load: PageServerLoad = async ({ locals, params, url, depends }) => 
     /** Set after a rollback or a copy, which redirect here. */
     rolledBack: url.searchParams.has('rolledBack'),
     copied: url.searchParams.has('copied'),
-    /** Scheduled publications are entered and shown in the site's time zone (docs/adr/0021). */
-    timeZone: setup.timeZone,
+    /** Scheduled publications are entered and shown in the time zone of the account (docs/adr/0084). */
     now: new Date().toISOString(),
     can: {
       publish: can(user, CATALOG_PUBLISH),
@@ -147,8 +145,7 @@ const save =
     catalogAction(event, [CATALOG_EDIT, ...permissions], name, async (form, actor) => {
       let schedule;
       if (status === 'schedule') {
-        const { timeZone } = await catalogSetup(getDatabase());
-        const at = parseZonedInput(field(form, 'scheduleAt'), timeZone);
+        const at = scheduledInstant(form);
         if (!at) throw new CatalogError('invalid', { fields: ['scheduleAt'] });
         schedule = { at, queue: getJobs() };
       }

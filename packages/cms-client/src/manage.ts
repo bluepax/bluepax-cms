@@ -1053,7 +1053,7 @@ export interface ManagedInquiryQuery {
   businessType?: string | undefined;
   /** An account's ID, or `none` for inquiries nobody follows up. */
   assignee?: string | undefined;
-  /** Days `YYYY-MM-DD` in the site's time zone, both included. */
+  /** Days `YYYY-MM-DD` in UTC, both included. */
   from?: string | undefined;
   to?: string | undefined;
   /** Part of the name, e-mail, phone, company, city or message. */

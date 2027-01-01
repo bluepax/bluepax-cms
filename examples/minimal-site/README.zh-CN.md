@@ -28,6 +28,9 @@ robots.txt、llms.txt 与 RSS，并把 404、爬虫访问与 301 命中上报给
 - **`<head>` 来自 `seo` 对象**：title、description、canonical、robots、Open Graph、hreflang 与 JSON-LD
   （`jsonLdScript` 转义了 `<`、`>`、`&`，数据无法闭合 `<script>` 元素）。布局另外输出 `/site` 里的搜索引擎站点验证
   标签（`verification`）。
+- **时间**：收到的是 UTC，服务端也按 UTC 输出（`src/lib/components/LocalTime.svelte`，一个 `<time>` 元素），所以每个人
+  拿到的 HTML 都一样；`static/local-time.js` 只有几行、没有依赖，在浏览器里把它们改写成访客自己的时区。没有 JavaScript
+  时保持 UTC。
 - **区块**：标准区块见 `src/lib/components/blocks/`；富文本使用接口返回的安全 HTML。`{@html}` 只用于接口的 `html`
   字段与 JSON-LD。不认识的区块类型被跳过并记录日志。区块 10（服务网络）显示 CMS 解析进区块的
   法律主体与分部；分部的“联系该分部”打开询盘表单，没有表单时显示它的邮箱与电话。区块 12（联系行动）按编辑的设置在页面里

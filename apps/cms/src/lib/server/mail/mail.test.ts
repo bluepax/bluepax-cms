@@ -27,6 +27,7 @@ import {
   createUser,
   setPassword,
   setUserDisabled,
+  setOwnProfile,
 } from '../modules/users/accounts.ts';
 import {
   checkCredentials,
@@ -171,7 +172,6 @@ describe.skipIf(!baseUrl)('mail', { timeout: 60_000 }, () => {
       adminLocale: 'en',
       frontendBaseUrl: 'https://www.example.com',
     });
-    config.site.timezone = 'Asia/Shanghai';
     await initializeInstance(db, config, { registry, source: 'wizard' });
     const roles = await db.select().from(schema.roles);
     editorRole = roles.find((r) => r.key === 'editor')!.id;
@@ -232,6 +232,20 @@ describe.skipIf(!baseUrl)('mail', { timeout: 60_000 }, () => {
       expect(await rows()).toMatchObject([{ recipient: user.email, kind: 'password_changed' }]);
     });
 
+    it('writes the time to an account in the zone it chose, else in UTC', async () => {
+      const chosen = await account();
+      const automatic = await account();
+      await setOwnProfile(db, chosen.id, {
+        displayName: 'Chosen',
+        locale: 'en',
+        timeZone: 'Asia/Shanghai',
+      });
+      await run(await queue(chosen.email));
+      await run(await queue(automatic.email));
+      expect(smtp.mails[0]!.text).toContain('December 16, 2026 at 4:00 PM (Asia/Shanghai)');
+      expect(smtp.mails[1]!.text).toContain('December 16, 2026 at 8:00 AM (UTC)');
+    });
+
     it('hands every mail to the queue once, with the row ID as job ID', async () => {
       const ids = [await queue('a@example.com'), await queue('b@example.com')];
       const sent: { data: unknown; id: string | undefined }[] = [];
@@ -271,9 +285,9 @@ describe.skipIf(!baseUrl)('mail', { timeout: 60_000 }, () => {
       expect(mail!.headers.get('to')).toBe('someone@example.com');
       expect(mail!.headers.get('message-id')).toBe(`<${id}@example.com>`);
       expect(mail!.headers.get('auto-submitted')).toBe('auto-generated');
-      // 08:00 UTC in the site's time zone.
-      expect(mail!.text).toContain('2026年12月16日 16:00 (Asia/Shanghai)');
-      expect(mail!.html).toContain('2026年12月16日 16:00 (Asia/Shanghai)');
+      // The recipient is no account: UTC, and the mail says so.
+      expect(mail!.text).toContain('2026年12月16日 08:00 (UTC)');
+      expect(mail!.html).toContain('2026年12月16日 08:00 (UTC)');
       expect(mail!.html).toContain('<html lang="zh-CN">');
       const english = await queue('someone@example.com', 'en');
       await run(english);

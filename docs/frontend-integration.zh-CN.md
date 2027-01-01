@@ -152,6 +152,39 @@ site.mediaOrigin; // 媒体文件从哪里分发，写 CSP 时用
 
 > 示例前台：`src/routes/+layout.server.ts`、`src/lib/server/content.ts`（`siteFor`）。
 
+### 日期与时间：收到的是 UTC，显示访客的时间
+
+CMS 里所有时间都按 UTC 存储，接口也按 UTC 给出（ISO 8601，例如 `2026-11-25T23:30:00Z`）。站点没有自己的时区：
+谁在看，就按谁的钟显示。换算放在浏览器里做，它知道这台设备的时区：
+
+1. **服务端输出 UTC**，写在 `<time datetime="…">` 里，`datetime` 就是接口给的原值。这样每个人拿到的 HTML 都一样，
+   可以放进 CDN 缓存，爬虫读到的也是准确时间。
+2. **页面加载后由浏览器改写文字**，时区取 `Intl.DateTimeFormat().resolvedOptions().timeZone`：
+
+```ts
+const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+for (const element of document.querySelectorAll<HTMLTimeElement>('time[datetime]')) {
+  element.textContent = new Intl.DateTimeFormat(document.documentElement.lang, {
+    dateStyle: 'long',
+    timeZone,
+  }).format(new Date(element.dateTime));
+}
+```
+
+- 放进网站自己的一个小脚本文件（`defer`），严格的 Content-Security-Policy 就不用开口子。框架会水合页面的话，要在水合
+  **之后**做（`onMount`、`useEffect`），不要在渲染时做：浏览器的首次渲染必须与服务端的 HTML 一致。
+- 显示到几点几分的地方，把时区也写出来（`timeZoneName: 'short'`）。
+- JSON-LD、sitemap 与 RSS 保持 CMS 给的 UTC，不要换算。
+- **不要用 IP 猜时区。** VPN 和移动网络会把访客算到别的地方；按访客渲染的页面不能缓存；拿 IP 去第三方查询，等于把
+  访客的地址交给别人。浏览器定位要弹窗征求许可，为一个日期不值得。浏览器自己的时区两样都不需要，而且正是访客自己的钟。
+
+> 示例前台：`static/local-time.js`、`src/lib/components/LocalTime.svelte`。
+
+到 1.3 为止 `GET /site` 有一个 `timezone` 字段，1.4 已删除。还在读它的前台照常工作：读到的是 `undefined`，`Intl` 就按前台
+服务器自己的时区显示（容器里多半是 UTC）。`@bluepax/cms-client` 1.4 的类型里也没有这个字段了，类型检查会指出每一处要改的
+地方。
+
 ## 4. 解析路径：一个路由接住所有地址
 
 前台只需要一个“兜底”路由。访客请求任何路径，都先问 CMS 这是什么：

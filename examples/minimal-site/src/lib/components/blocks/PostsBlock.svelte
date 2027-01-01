@@ -14,7 +14,7 @@
     <h2>{block.type === 'featured-posts' ? t.featuredPosts : t.latestPosts}</h2>
     <div class="grid">
       {#each block.posts as post (post.id)}
-        <PostCard {post} site={ctx.site} />
+        <PostCard {post} />
       {/each}
     </div>
   </section>

@@ -84,7 +84,7 @@ const event = (user: AuthUser, path: string, params: Record<string, string> = {}
   ({
     url: new URL(`http://cms.test${path}`),
     params,
-    locals: { user, sessionId: null },
+    locals: { user, sessionId: null, timeZone: 'UTC' },
     request: new Request(`http://cms.test${path}`),
     getClientAddress: () => '127.0.0.1',
     depends: () => {},

@@ -155,8 +155,6 @@ export interface PagesSetup {
    * templates and the catalog type keys.
    */
   reserved: { configured: string[]; routes: string[] };
-  /** The site's time zone, which scheduled publications are entered and shown in. */
-  timeZone: string;
 }
 
 export async function pagesSetup(
@@ -175,7 +173,6 @@ export async function pagesSetup(
       configured: config.frontend.reservedSlugs,
       routes: [...routeFixedSegments(config.frontend.routes), ...(await catalogTypeKeys(db))],
     },
-    timeZone: config.site.timezone,
   };
 }
 

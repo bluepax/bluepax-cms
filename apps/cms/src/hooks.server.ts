@@ -20,6 +20,7 @@ import {
   SESSION_COOKIE,
   setSessionCookie,
 } from '#lib/server/session-cookie.ts';
+import { TIME_ZONE_COOKIE, viewerTimeZone } from '#lib/time.ts';
 
 export const init: ServerInit = async () => {
   await startup();
@@ -100,6 +101,7 @@ const setup: Handle = async ({ event, resolve }) => {
 const session: Handle = async ({ event, resolve }) => {
   event.locals.user = null;
   event.locals.sessionId = null;
+  event.locals.timeZone = 'UTC';
   // Media responses are public and cached for a long time, API requests carry tokens: never
   // look at or refresh the session there, so they never carry a Set-Cookie header.
   if (isMediaPath(event.url.pathname) || isTokenPath(event.url.pathname)) return resolve(event);
@@ -116,6 +118,10 @@ const session: Handle = async ({ event, resolve }) => {
       clearSessionCookie(event.cookies);
     }
   }
+  event.locals.timeZone = viewerTimeZone(
+    event.locals.user?.timeZone,
+    event.cookies.get(TIME_ZONE_COOKIE),
+  );
   return resolve(event);
 };
 
@@ -131,7 +137,11 @@ const guard: Handle = ({ event, resolve }) => {
   return resolve(event);
 };
 
-/** Admin UI language (zh / en) from the locale cookie, see setLocaleCookie. */
+/**
+ * What app.html is filled in with: the admin UI language (zh / en) from the locale cookie, see
+ * setLocaleCookie, and whether the page's times follow the browser (docs/adr/0084). The answer to
+ * a form is never marked so, because asking for it again would send the form again.
+ */
 const i18n: Handle = ({ event, resolve }) =>
   paraglideMiddleware(event.request, ({ request, locale }) =>
     resolve(
@@ -140,7 +150,12 @@ const i18n: Handle = ({ event, resolve }) =>
         transformPageChunk: ({ html }) =>
           html
             .replace('%paraglide.lang%', locale)
-            .replace('%paraglide.dir%', getTextDirection(locale)),
+            .replace('%paraglide.dir%', getTextDirection(locale))
+            .replace(
+              '%bluepax.timeZone%',
+              request.method === 'GET' && event.locals.user?.timeZone === null ? 'browser' : '',
+            )
+            .replace('%bluepax.timeZoneCookie%', TIME_ZONE_COOKIE),
       },
     ),
   );

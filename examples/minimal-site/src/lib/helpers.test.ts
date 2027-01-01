@@ -140,12 +140,9 @@ describe('format', () => {
     expect(htmlLang(undefined)).toBe('en');
   });
 
-  it('formats dates in the site time zone', () => {
-    expect(formatDate('2026-11-25T23:30:00Z', 'en', 'Asia/Shanghai')).toBe('November 26, 2026');
-    expect(formatDate('2026-11-25T23:30:00Z', 'en', 'Not/AZone')).toBe('November 25, 2026');
-    expect(formatDateTime('2026-11-25T23:30:00Z', 'en', 'Asia/Shanghai')).toBe(
-      'Nov 26, 2026, 7:30:00 AM GMT+8',
-    );
+  it('renders dates in UTC, wherever the server runs', () => {
+    expect(formatDate('2026-11-25T23:30:00Z', 'en')).toBe('November 25, 2026');
+    expect(formatDateTime('2026-11-25T23:30:00Z', 'en')).toBe('Nov 25, 2026, 11:30:00 PM UTC');
   });
 });
 

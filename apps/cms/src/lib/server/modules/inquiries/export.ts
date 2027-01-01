@@ -28,6 +28,7 @@ function localTime(value: Date, timeZone: string): string {
 export interface ExportOptions {
   config: InquiriesConfig;
   primary: string;
+  /** Zone of the times and of the days of the filter: the one of whoever exports. */
   timeZone: string;
   /** Include the visitor's address and browser (admins). */
   technical: boolean;
@@ -104,7 +105,9 @@ export async function* exportCsv(
     ...(await unknownFields(db, config)).map((key) => ({ key, field: undefined })),
   ];
   yield `\uFEFF${line([
-    ...fixed.map(([name]) => options.label(name)),
+    ...fixed.map(([name]) =>
+      name === 'created' ? `${options.label(name)} (${options.timeZone})` : options.label(name),
+    ),
     ...custom.map(({ key, field }) =>
       field ? `${textIn(field.label, primary, primary, key)} (${key})` : key,
     ),

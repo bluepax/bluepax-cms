@@ -251,7 +251,7 @@ CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓�
 前台单独放一个目录。`VERSION` 写你的 CMS 的版本号（后台“关于”页可以看到），前台用的 SDK 要与 CMS 同一版本：
 
 ```bash
-VERSION=1.3.0
+VERSION=1.4.0
 mkdir -p ~/bluepax-site && cd ~/bluepax-site
 curl -fsSL "https://github.com/bluepax/bluepax-cms/archive/refs/tags/v$VERSION.tar.gz" \
   | tar -xz --strip-components=3 "bluepax-cms-$VERSION/examples/minimal-site"
@@ -524,6 +524,24 @@ docker compose exec site wget -qO- http://bluepax-cms:3001/api/health
 - **不用加环境变量，`docker-compose.yml` 也不用换。** 供应商、密钥与上限都在后台填。
 - **前台不用动。** AI 不改变 Delivery API，`@bluepax/cms-client` 可以晚些再升。
 
+### 从 1.3 升到 1.4
+
+照上面的步骤，把 `BLUEPAX_IMAGE` 改为 `ghcr.io/bluepax/bluepax-cms:1.4.0`，执行 `docker compose up -d`。有一个很小的数据库迁移，
+迁移前照常自动备份。1.4 去掉了站点的“前台显示时区”设置，也删掉了 `GET /site` 的 `timezone` 字段。
+
+**前台可以晚些再升级。** 为 1.3 做的前台配 1.4 的 CMS 照常工作，只是日期不再按站点时区，而是按前台服务器自己的时区显示（容器里
+多半是 UTC）。要让访客看到自己的时间，把 `@bluepax/cms-client` 改为 `1.4.0`，去掉读取 `site.timezone` 的地方，改成在浏览器里
+换算（见[前台接入指南](../docs/frontend-integration.zh-CN.md)）。1.4 的前台也能配 1.3 的 CMS，所以先后都可以。
+
+升级之后：
+
+- **每个人在后台看到自己的时间。** 账号默认是“自动”，即浏览器的时区；要固定成某个时区，在“我的账号”里选。
+- **每日备份的钟点不变。** 备份时间现在按 UTC 填写，已从站点原来的时区换算好：上海的 03:00 显示为 UTC 19:00。旧时区与
+  前后两个时间都记在审计日志里。有夏令时的地区，换季后备份会跟着差一小时。内容体检改为 UTC 3:00。
+- **新询盘的邮件与推送、Management API 的日期筛选都是 UTC。** 发给账号的邮件用该账号选定的时区；导出文件用导出者的
+  时区，并在表头写明。
+- **1.3 导出的实例配置仍能导入。** 其中的 `site.timezone` 被忽略，`backups.time` 按 UTC 理解：在意钟点的话请自己换算。
+
 ### PostgreSQL 扩展
 
 目录模块的迁移会执行 `CREATE EXTENSION IF NOT EXISTS pg_trgm`：目录的型号搜索（`GET /catalog/{type}/items?q=`，
@@ -552,8 +570,8 @@ key（如 `products`）。把所有路径都交给 `GET /routes/resolve` 的前�
 
 ## 备份
 
-- **每日备份。** worker 每天在站点时区（设置 → 站点）03:00 做一次全量备份 `/data/backups/daily-<UTC 时间>.dump`。
-  保留最近 7 天的每日备份，另保留此前 4 周每周日的那份（最多共 11 份），每次备份成功后删除其余的每日备份。
+- **每日备份。** worker 每天在 UTC 03:00（时间在“设置 → 备份”里改，按 UTC 填）做一次全量备份 `/data/backups/daily-<UTC 时间>.dump`。
+  保留最近 7 天的每日备份，另保留此前 4 周每周日（UTC）的那份（最多共 11 份；某一周没有周日的备份时，留那一周最后的一份），每次备份成功后删除其余的每日备份。
   失败的备份会重试两次（约 5–10 分钟、10–20 分钟后），失败时不删除任何文件。03:00 时若没有 worker 在运行，
   等 worker 再次运行时补做一次。
 - **总开关。** 在“设置 → 备份”点“关闭每日备份”，就不再做每日备份，也不再同步到异地（实例配置
@@ -776,7 +794,7 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 - 关闭模块后，菜单、首页卡片、每天的同步与监测、爬虫访问的记录全部停止，已有的数据保留，再开启时接着用。
 - 看板的设置里，默认国家、AI 引荐来源、竞品词、监测频率与费用上限属于实例配置，随配置导出；各种密钥不导出。
 
-内容体检每天在站点时区 3:00 扫描一遍全部在线内容，也可以在面板上点“立即重新扫描”；它只读数据库，不访问前台。
+内容体检每天 UTC 3:00 扫描一遍全部在线内容，也可以在面板上点“立即重新扫描”；它只读数据库，不访问前台。
 
 **AI 爬虫访问**的数字来自前台：前台用 SDK 识别爬虫的请求并上报，CMS 再核对它是不是真的来自那家运营方（接法见
 [前台接入指南](../docs/frontend-integration.zh-CN.md)）。部署时要注意：

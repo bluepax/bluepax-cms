@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { isTimeZone, parseZonedInput, zonedInputValue } from './time.ts';
+import { isTimeZone, parseZonedInput, utcTimeIn, viewerTimeZone, zonedInputValue } from './time.ts';
 
 describe('zoned wall-clock times', () => {
-  it('reads an input in the site time zone and stores UTC', () => {
+  it('reads an input in a time zone and stores UTC', () => {
     expect(parseZonedInput('2026-12-02T10:00', 'Asia/Shanghai')?.toISOString()).toBe(
       '2026-12-02T02:00:00.000Z',
     );
@@ -49,6 +49,28 @@ describe('zoned wall-clock times', () => {
     expect(parseZonedInput('2026-12-02T10:00', 'Mars/Base')).toBeNull();
     expect(isTimeZone('Asia/Shanghai')).toBe(true);
     expect(isTimeZone('Mars/Base')).toBe(false);
+    // Intl takes offsets; PostgreSQL would read the sign the other way round.
+    expect(isTimeZone('+08:00')).toBe(false);
+  });
+
+  it('takes the zone the account chose, then the one its browser reports, then UTC', () => {
+    expect(viewerTimeZone('Asia/Tokyo', 'Europe/Berlin')).toBe('Asia/Tokyo');
+    expect(viewerTimeZone(null, 'Europe/Berlin')).toBe('Europe/Berlin');
+    expect(viewerTimeZone(null, undefined)).toBe('UTC');
+    // The cookie is whatever the client sends.
+    expect(viewerTimeZone(null, 'Etc/Unknown')).toBe('UTC');
+    expect(viewerTimeZone(null, "UTC'; drop table users")).toBe('UTC');
+    expect(viewerTimeZone('Mars/Base', 'Europe/Berlin')).toBe('Europe/Berlin');
+  });
+
+  it('says what a UTC time of day is on the clocks of a zone', () => {
+    const winter = new Date('2026-12-02T12:00:00Z');
+    expect(utcTimeIn('03:00', 'Asia/Shanghai', winter)).toBe('11:00');
+    expect(utcTimeIn('19:30', 'Asia/Shanghai', winter)).toBe('03:30');
+    expect(utcTimeIn('03:00', 'America/New_York', winter)).toBe('22:00');
+    expect(utcTimeIn('03:00', 'America/New_York', new Date('2026-07-01T12:00:00Z'))).toBe('23:00');
+    // The input is empty while it is typed in.
+    expect(utcTimeIn('', 'UTC', winter)).toBe('');
   });
 
   it('shows an instant as the input value in the zone', () => {

@@ -13,6 +13,11 @@ declare global {
       user: AuthUser | null;
       /** Hash id of the current session, or null. */
       sessionId: string | null;
+      /**
+       * The zone times are shown, entered and counted in for this request: the one the account
+       * chose, else the one the browser reports, else UTC (docs/adr/0084).
+       */
+      timeZone: string;
     }
     // interface PageData {}
     // interface PageState {}

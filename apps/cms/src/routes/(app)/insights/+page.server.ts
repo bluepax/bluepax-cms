@@ -54,7 +54,7 @@ export const load: PageServerLoad = async ({ locals, url, depends }) => {
       db,
       active,
       editable: visibleKinds(user, active),
-      timeZone: settings.site.timezone,
+      timeZone: locals.timeZone,
       languages: settings.languages.content,
       days,
     }),

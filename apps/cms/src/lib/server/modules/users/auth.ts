@@ -24,6 +24,8 @@ export interface AuthUser {
   email: string;
   displayName: string;
   locale: AdminLocale;
+  /** The time zone the account chose; null: automatic, the one its browser reports. */
+  timeZone: string | null;
   role: { id: string; key: string; name: string };
   permissions: ReadonlySet<string>;
   totpEnabled: boolean;
@@ -58,6 +60,7 @@ export async function loadAuthUser(db: Database, userId: string): Promise<AuthUs
       email: schema.users.email,
       displayName: schema.users.displayName,
       locale: schema.users.locale,
+      timeZone: schema.users.timeZone,
       totpEnabledAt: schema.users.totpEnabledAt,
       roleId: schema.roles.id,
       roleKey: schema.roles.key,
@@ -76,6 +79,7 @@ export async function loadAuthUser(db: Database, userId: string): Promise<AuthUs
     email: row.email,
     displayName: row.displayName,
     locale: row.locale === 'zh' ? 'zh' : 'en',
+    timeZone: row.timeZone,
     role: { id: row.roleId, key: row.roleKey, name: row.roleName },
     permissions: new Set(permissions.map((p) => p.permission)),
     totpEnabled: row.totpEnabledAt !== null,

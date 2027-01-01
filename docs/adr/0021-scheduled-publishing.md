@@ -8,6 +8,9 @@
   `apps/cms/src/lib/server/content/schedules.ts`、`apps/cms/src/lib/server/scheduled-publishing.ts`、`worker.ts`、
   pages 与 posts 模块、编辑页与内容列表
 
+> **2027-01-01 补记**：“时间与时区”一节的站点时区已被 [0084](0084-time-zones.md) 取消：计划时间按账号选定的时区（“自动”时按浏览器的时区）
+> 填写和显示，照旧存 UTC。
+
 ## 背景
 
 规范第 3 章把“定时发布”列为有状态内容的通用能力（与草稿 / 待审核 / 已发布 / 已下线并列），并规定“定时发布同样

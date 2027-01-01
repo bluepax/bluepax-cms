@@ -59,6 +59,8 @@ const migrations = fileURLToPath(
   new URL('../../../../../../../packages/db/migrations', import.meta.url),
 );
 const DAY = 86_400_000;
+/** Of whoever looks at the panels. */
+const ZONE = 'Asia/Shanghai';
 const LOCALES = ['en', 'zh-CN'] as const;
 type Locale = (typeof LOCALES)[number];
 type Kind = 'page' | 'post' | 'item';
@@ -809,7 +811,7 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
       // A stored configuration that no longer reads makes the scan fail.
       await db
         .update(schema.settings)
-        .set({ value: { ...(site!.value as object), timezone: 7 } })
+        .set({ value: { ...(site!.value as object), name: 7 } })
         .where(eq(schema.settings.key, 'site'));
       const failing = await requestContentScan(db, jobs, actor);
       await expect(runContentScan({ db, registry }, { scanId: failing })).rejects.toThrow();
@@ -828,7 +830,7 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
         panel: 'audit',
         active: await activeModules(db, registry),
         editable: [],
-        timeZone: settings.site.timezone,
+        timeZone: ZONE,
         languages: settings.languages.content,
         days: 7,
       });
@@ -884,7 +886,6 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
 
   describe('what the panels read', () => {
     let latest: string;
-    let zone: string;
     const report = async (input: Partial<ReportInput> = {}) => {
       const settings = await instanceSettings(db);
       return contentReport({
@@ -892,7 +893,7 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
         panel: 'audit',
         active: await activeModules(db, registry),
         editable: ['page', 'post', 'catalog_item'],
-        timeZone: settings.site.timezone,
+        timeZone: ZONE,
         languages: settings.languages.content,
         days: 7,
         ...input,
@@ -900,7 +901,6 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
     };
 
     beforeAll(async () => {
-      zone = (await instanceSettings(db)).site.timezone;
       await db.delete(schema.contentScans);
     });
 
@@ -913,7 +913,7 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
         categories: [],
         total: 0,
         trend: Array.from({ length: 7 }, (_, n) => ({
-          day: daysBefore(zonedDay(new Date(), zone), 6 - n),
+          day: daysBefore(zonedDay(new Date(), ZONE), 6 - n),
           count: null,
         })),
       });
@@ -1011,10 +1011,10 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
       expect(meta.issues.some((entry) => entry.kind === 'catalog_item')).toBe(false);
     });
 
-    it('draws the trend from the last scan of each day of the site', async () => {
-      const today = zonedDay(new Date(), zone);
+    it('draws the trend from the last scan of each day of the viewer', async () => {
+      const today = zonedDay(new Date(), ZONE);
       const at = (day: string, time: string) =>
-        sql`(${day}::date + ${time}::time) at time zone ${zone}`;
+        sql`(${day}::date + ${time}::time) at time zone ${ZONE}`;
       const past = (day: string, time: string, counts: Record<string, number>) => ({
         status: 'done' as const,
         source: 'schedule' as const,
@@ -1072,7 +1072,7 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
           panel: 'audit',
           active,
           editable: [],
-          timeZone: settings.site.timezone,
+          timeZone: ZONE,
           languages: settings.languages.content,
           days: 90,
         }),
@@ -1093,8 +1093,7 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
       return { jobs, written };
     };
 
-    it('is written at 03:00 of the site time zone when it is missing or the zone changed', async () => {
-      const zone = (await instanceSettings(db)).site.timezone;
+    it('is written at 03:00 UTC when it is missing or an older version left another zone', async () => {
       const missing = fake(null);
       await syncScanSchedule(db, missing.jobs);
       expect(missing.written).toEqual([
@@ -1102,13 +1101,13 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
           'content-scan',
           '0 3 * * *',
           {},
-          { key: SCAN_SCHEDULE.key, tz: zone, singletonKey: SCAN_SCHEDULE.key, missed: 'once' },
+          { key: SCAN_SCHEDULE.key, tz: 'UTC', singletonKey: SCAN_SCHEDULE.key, missed: 'once' },
         ],
       ]);
-      const same = fake({ cron: '0 3 * * *', tz: zone });
+      const same = fake({ cron: '0 3 * * *', tz: 'UTC' });
       await syncScanSchedule(db, same.jobs);
       expect(same.written).toEqual([]);
-      const moved = fake({ cron: '0 3 * * *', tz: zone === 'UTC' ? 'Asia/Tokyo' : 'UTC' });
+      const moved = fake({ cron: '0 3 * * *', tz: 'Asia/Tokyo' });
       await syncScanSchedule(db, moved.jobs);
       expect(moved.written).toHaveLength(1);
     });

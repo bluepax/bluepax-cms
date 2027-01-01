@@ -1,9 +1,9 @@
 <script lang="ts">
   import CatalogItemView from '#lib/components/catalog/CatalogItemView.svelte';
+  import LocalTime from '#lib/components/LocalTime.svelte';
   import PageView from '#lib/components/PageView.svelte';
   import PostView from '#lib/components/PostView.svelte';
   import Seo from '#lib/components/Seo.svelte';
-  import { formatDateTime } from '#lib/format.ts';
   import { messages } from '#lib/i18n.ts';
 
   let { data } = $props();
@@ -23,13 +23,13 @@
   <strong>{t.preview}</strong> · {t.status[preview.status]}{preview.workingCopy
     ? ` + ${t.previewChanges}`
     : ''} · {t.previewExpires}
-  {formatDateTime(preview.expiresAt, site.locale, site.timezone)}
+  <LocalTime iso={preview.expiresAt} locale={site.locale} time />
 </p>
 
 {#if preview.type === 'page'}
   <PageView page={preview.page} {site} />
 {:else if preview.type === 'post'}
-  <PostView post={preview.post} {site} />
+  <PostView post={preview.post} />
 {:else}
   <CatalogItemView item={preview.item} {site} />
 {/if}

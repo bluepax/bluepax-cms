@@ -95,7 +95,7 @@ describe('card order', () => {
     ]);
   });
 
-  it('counts days in the site time zone', () => {
+  it('counts days in the time zone it is given', () => {
     // 2026-12-20 17:30 UTC is already the 21st in Shanghai, still the 20th in New York.
     const now = new Date('2026-12-20T17:30:00Z');
     expect(zonedDay(now, 'Asia/Shanghai')).toBe('2026-12-21');

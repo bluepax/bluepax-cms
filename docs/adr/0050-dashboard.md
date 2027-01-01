@@ -7,6 +7,8 @@
   [0025](0025-management-api-and-system-status.md) 的系统状态，[0035](0035-module-switches-and-tracking.md) 的模块开关，
   [0044](0044-inquiries.md)、[0045](0045-inquiry-routing-and-form.md)、[0048](0048-inquiry-webhooks.md) 的询盘、通知与推送
 
+> **2027-01-01 补记**：本文凡说“站点时区”的地方（“最近 7 天”、卡片上的时间）已被 [0084](0084-time-zones.md) 改为查看者的时区。
+
 之前后台首页只有一句欢迎语。本项把它变成登录后第一眼看到的“现在有什么要处理”：只读，每张卡片都链到已有的列表，
 不新造处理流程。
 

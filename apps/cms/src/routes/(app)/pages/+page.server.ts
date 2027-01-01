@@ -27,7 +27,5 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     languages: setup.languages,
     primary: setup.primary,
     statuses: STATUS_FILTERS,
-    /** Scheduled publications are shown in the site's time zone (docs/adr/0021). */
-    timeZone: setup.timeZone,
   };
 };

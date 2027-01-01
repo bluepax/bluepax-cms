@@ -1,7 +1,7 @@
 <script lang="ts">
   import * as Card from '#lib/components/ui/card/index.js';
   import { m } from '#lib/paraglide/messages.js';
-  import { getLocale } from '#lib/paraglide/runtime.js';
+  import { formatDate } from '#lib/ui.ts';
   import SystemStatus from './system-status.svelte';
   import type { PageProps } from './$types';
 
@@ -10,10 +10,7 @@
   const rows = $derived([
     [m.about_version(), data.version],
     [m.about_build(), String(data.build)],
-    [
-      m.about_built_at(),
-      new Date(data.builtAt).toLocaleString(getLocale() === 'zh' ? 'zh-CN' : 'en'),
-    ],
+    [m.about_built_at(), formatDate(data.builtAt)],
     [m.about_commit(), data.commit],
   ]);
 </script>

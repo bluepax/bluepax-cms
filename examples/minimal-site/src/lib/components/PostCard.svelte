@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { PostSummary, Site } from '@bluepax/cms-client';
+  import type { PostSummary } from '@bluepax/cms-client';
   import MediaImage from './MediaImage.svelte';
   import PostMeta from './PostMeta.svelte';
 
-  let { post, site }: { post: PostSummary; site: Site } = $props();
+  let { post }: { post: PostSummary } = $props();
 </script>
 
 <article class="card post-card">
@@ -13,6 +13,6 @@
     </a>
   {/if}
   <h3><a href={post.path}>{post.title}</a></h3>
-  <PostMeta {post} {site} />
+  <PostMeta {post} />
   {#if post.excerpt}<p>{post.excerpt}</p>{/if}
 </article>

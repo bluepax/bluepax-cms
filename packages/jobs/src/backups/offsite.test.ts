@@ -50,7 +50,7 @@ describe.skipIf(!baseUrl || !server)('runOffsiteSync', { timeout: 60_000 }, () =
     driver,
     bucket: bucket.name,
     key: KEY,
-    policy: async () => ({ keepDaily: 3, keepWeekly: 1, timeZone: 'UTC' }),
+    policy: async () => ({ keepDaily: 3, keepWeekly: 1 }),
     log,
     now: () => now,
     ...extra,
@@ -177,7 +177,7 @@ describe.skipIf(!baseUrl || !server)('runOffsiteSync', { timeout: 60_000 }, () =
   it('records a failed removal and keeps going', async () => {
     await daily(0);
     // The rules count the days that have a backup: with one day kept, the older copy goes.
-    const policy = async () => ({ keepDaily: 1, keepWeekly: 0, timeZone: 'UTC' });
+    const policy = async () => ({ keepDaily: 1, keepWeekly: 0 });
     const old = backupFileName('daily', new Date(now.getTime() - 30 * DAY));
     await driver.put(`${old}.enc`, new Uint8Array(10), { contentType: 'x/y' });
     const locked: StorageDriver = {

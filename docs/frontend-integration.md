@@ -169,6 +169,46 @@ site.mediaOrigin; // where media files are served from, for your CSP
 
 > In the example: `src/routes/+layout.server.ts`, `src/lib/server/content.ts` (`siteFor`).
 
+### Dates and times: UTC in, the visitor's time out
+
+The CMS stores and delivers every time in UTC (ISO 8601, e.g. `2026-11-25T23:30:00Z`). It has no time
+zone for the site: whoever reads the page decides which clock it is shown on. Convert in the
+browser, which knows the zone of its device:
+
+1. **The server renders UTC**, inside `<time datetime="…">` with the untouched value of the API. The
+   HTML is then the same for everybody, so it can be cached by a CDN, and crawlers read an exact
+   time.
+2. **The browser writes the text again** once the page has loaded, in the zone of
+   `Intl.DateTimeFormat().resolvedOptions().timeZone`:
+
+```ts
+const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+for (const element of document.querySelectorAll<HTMLTimeElement>('time[datetime]')) {
+  element.textContent = new Intl.DateTimeFormat(document.documentElement.lang, {
+    dateStyle: 'long',
+    timeZone,
+  }).format(new Date(element.dateTime));
+}
+```
+
+- Put it in a small script file of the site (`defer`), so a strict Content-Security-Policy needs no
+  exception. If your framework hydrates the page, do it **after** that (`onMount`, `useEffect`), never
+  while rendering: the first render in the browser has to match the server's HTML.
+- Where the time of day matters, show the zone as well (`timeZoneName: 'short'`).
+- Leave JSON-LD, the sitemap and RSS in UTC, as the CMS delivers them.
+- **Do not guess the zone from the IP address.** A VPN or a mobile network puts the visitor
+  somewhere else, a page rendered per visitor cannot be cached, and looking addresses up at a third
+  party gives it your visitors' addresses. The geolocation API asks for a permission no date is
+  worth. The browser's zone needs neither and is the one the visitor's own clock shows.
+
+> In the example: `static/local-time.js`, `src/lib/components/LocalTime.svelte`.
+
+`GET /site` had a `timezone` field up to 1.3; 1.4 has removed it. A frontend that still reads it keeps
+working: the value is `undefined`, and `Intl` then takes the time zone of the frontend's server
+(UTC in most containers). With `@bluepax/cms-client` 1.4 the field is gone from the types as well, so
+the type check names every place to change.
+
 ## 4. Resolve paths: one route for every address
 
 A frontend needs a single catch-all route. Whatever path a visitor asks for, it first asks the CMS

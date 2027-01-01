@@ -513,7 +513,7 @@ describe('permissions of a module that is switched off', () => {
   it('answer 404 on the module’s pages and actions, 403 stays for missing permissions', () => {
     const status = (user: ReturnType<typeof testUser>, permission: string) => {
       try {
-        requirePermission({ user, sessionId: null }, permission);
+        requirePermission({ user, sessionId: null, timeZone: 'UTC' }, permission);
         return 200;
       } catch (error) {
         return isHttpError(error) ? error.status : error;

@@ -1,14 +1,14 @@
 <script lang="ts">
-  import type { PostSummary, Site } from '@bluepax/cms-client';
-  import { formatDate } from '#lib/format.ts';
+  import type { PostSummary } from '@bluepax/cms-client';
   import { messages } from '#lib/i18n.ts';
+  import LocalTime from './LocalTime.svelte';
 
-  let { post, site }: { post: PostSummary; site: Site } = $props();
+  let { post }: { post: PostSummary } = $props();
   const t = $derived(messages(post.locale));
-  const date = (iso: string) => formatDate(iso, post.locale, site.timezone);
-  // Only worth showing when the content changed on a later day.
+  const day = (iso: string) => new Date(iso).toISOString().slice(0, 10);
+  // Only worth showing when the content changed on a later day (UTC, like all the server renders).
   const updated = $derived(
-    post.modifiedAt && (!post.publishedAt || date(post.modifiedAt) !== date(post.publishedAt))
+    post.modifiedAt && (!post.publishedAt || day(post.modifiedAt) !== day(post.publishedAt))
       ? post.modifiedAt
       : null,
   );
@@ -18,13 +18,13 @@
   {#if post.publishedAt}
     <span>
       {t.publishedOn}
-      <time datetime={post.publishedAt}>{date(post.publishedAt)}</time>
+      <LocalTime iso={post.publishedAt} locale={post.locale} />
     </span>
   {/if}
   {#if updated}
     <span>
       {t.updatedOn}
-      <time datetime={updated}>{date(updated)}</time>
+      <LocalTime iso={updated} locale={post.locale} />
     </span>
   {/if}
   {#if post.authors.length > 0}

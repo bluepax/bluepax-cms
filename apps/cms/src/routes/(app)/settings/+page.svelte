@@ -46,21 +46,6 @@
             </select>
             {@render hint(m.settings_type_hint())}
           </div>
-          <div class="grid gap-2">
-            <Label for="timezone">{m.settings_timezone()}</Label>
-            <select
-              id="timezone"
-              name="timezone"
-              class={selectClass}
-              value={site.timezone}
-              aria-invalid={bad('timezone')}
-            >
-              {#each data.timeZones as zone (zone)}
-                <option value={zone}>{zone}</option>
-              {/each}
-            </select>
-            {@render hint(m.settings_timezone_hint())}
-          </div>
         </div>
         <div class="grid gap-2">
           <Label for="name">{m.setup_name()}</Label>

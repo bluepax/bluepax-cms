@@ -297,7 +297,7 @@ The frontend has a folder of its own. Set `VERSION` to the version of your CMS (
 About page); the SDK the frontend uses has to be the same version:
 
 ```bash
-VERSION=1.3.0
+VERSION=1.4.0
 mkdir -p ~/bluepax-site && cd ~/bluepax-site
 curl -fsSL "https://github.com/bluepax/bluepax-cms/archive/refs/tags/v$VERSION.tar.gz" \
   | tar -xz --strip-components=3 "bluepax-cms-$VERSION/examples/minimal-site"
@@ -617,6 +617,30 @@ before migrating runs as usual. After the upgrade:
 - **Nothing to do on the frontend.** AI does not change the Delivery API, and `@bluepax/cms-client` can be upgraded
   later.
 
+### Upgrading from 1.3 to 1.4
+
+Follow the steps above with `BLUEPAX_IMAGE` set to `ghcr.io/bluepax/bluepax-cms:1.4.0` and run `docker compose up -d`.
+There is one small database migration, with the usual backup before it. 1.4 removes the setting "Display time
+zone" of the site and the `timezone` field of `GET /site`.
+
+**The frontend can follow later.** One made for 1.3 keeps working with a 1.4 CMS; it only shows dates in the time zone of its
+own server (UTC in most containers) instead of the site's. To show visitors their own time, set `@bluepax/cms-client` to
+`1.4.0`, take out what reads `site.timezone` and convert times in the browser (see the
+[frontend integration guide](../docs/frontend-integration.md)). A frontend of 1.4 works with a 1.3 CMS too, so the order is
+free.
+
+After the upgrade:
+
+- **Everyone sees the admin in their own time.** Accounts start on "Automatic", the time zone of the browser; a fixed one
+  is chosen under "My account".
+- **The daily backup keeps its hour.** Its time is in UTC now and was converted from the site's old time zone: 03:00 in
+  Shanghai reads 19:00 UTC. The old zone and both times are in the audit log. Where the clocks change, the backup moves
+  by an hour with them. The content audit runs at 03:00 UTC.
+- **Mails and pushes about new inquiries, and the date filters of the Management API, are in UTC.** Mails to an account
+  use the zone it chose; an exported file uses the zone of whoever exports it and names it.
+- **Instance configuration files of 1.3 are still accepted.** Their `site.timezone` is ignored, and `backups.time` is read
+  as UTC: convert it if the hour matters.
+
 ### PostgreSQL extensions
 
 The migrations of the catalog module run `CREATE EXTENSION IF NOT EXISTS pg_trgm`: the model
@@ -657,8 +681,8 @@ Renaming a type, a category or a published item, or moving an item to another ca
 ## Backups
 
 - **Daily.** The worker takes a full backup `/data/backups/daily-<UTC time>.dump` every day at
-  03:00 in the site's time zone (Settings → Site). It keeps the latest 7 daily backups and,
-  besides them, the Sunday backups of the 4 weeks before (at most 11) and deletes the rest after
+  03:00 UTC (the time is set, in UTC, under Settings → Backups). It keeps the latest 7 daily backups and,
+  besides them, the Sunday (UTC) backups of the 4 weeks before (at most 11; a week without one keeps its last backup) and deletes the rest after
   each successful backup. A failed backup is retried twice (5–10 and 10–20 minutes later) and
   never deletes anything. If no worker was running at 03:00, the backup is taken once when one runs again.
 - **Switch.** "Switch off daily backups" on Settings → Backups stops the daily backup and its
@@ -951,7 +975,7 @@ home: a search summary, a conversion summary and the popular posts. The module i
 - Of the settings, the default country, the AI referral sources, the competitor terms, the monitoring frequency and
   the monthly limit belong to the instance configuration and are exported with it; no key is.
 
-The content audit scans all online content every day at 03:00 in the site's time zone, and "Scan again now" on the
+The content audit scans all online content every day at 03:00 UTC, and "Scan again now" on the
 panel does it at once; it reads the database only and never requests the frontend.
 
 The numbers of **AI crawler visits** come from the frontend: it recognizes crawler requests with the SDK and reports

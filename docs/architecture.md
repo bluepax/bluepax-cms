@@ -217,6 +217,14 @@ documents, the SDK's types and the contract tests all come from them, so the thr
 (ADRs [0012](adr/0012-delivery-preview-api.md),
 [0013](adr/0013-cms-client-and-cms-blocks-packages.md)).
 
+One exception was made: 1.4 removed `timezone` from `GET /site` within v1, together with the setting
+behind it (ADR [0084](adr/0084-time-zones.md)).
+
+**Times** are stored as `timestamptz` and delivered in UTC (ISO 8601) everywhere. Only the display
+is converted: the admin to the zone the account chose or, on "automatic", the one its browser
+reports; the frontend to that of the visitor's browser. Jobs nobody watches (the daily backup, the
+content audit) run by UTC.
+
 | API        | Path                                   | Caller and credential                                      | What                                                                 |
 | ---------- | -------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------- |
 | Delivery   | `GET /api/delivery/v1/…`               | Frontend server; Delivery Token (`delivery:read`)          | Published content, site settings, path resolution, SEO data, search  |
@@ -273,7 +281,7 @@ touches paths or an object storage SDK.
 ## Backups and observability
 
 - **Backups.** A full `pg_dump` every day, keeping the daily backups of the last 7 days and the
-  Sunday backups of the last 4 weeks, and one before every upgrade. Optionally the daily backups
+  Sunday (UTC) backups of the last 4 weeks, and one before every upgrade. Optionally the daily backups
   are encrypted (AES-256-GCM, with a key derived from `ENCRYPTION_KEY`) and synced to a private R2
   bucket of their own; the image contains the command to restore from it (ADRs
   [0019](adr/0019-jobs-and-daily-backups.md), [0032](adr/0032-offsite-backup.md)). Media files
@@ -300,7 +308,7 @@ warns under "data source sync" (ADR [0055](adr/0055-insights-base.md)).
 
 | Data                                         | Where it comes from                                                                                                      | Where it is kept (tables of `insights`)                       |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| Content audit, content readiness             | The worker scans the live content once a day (3:00 in the site's time zone), or on request                               | `content_scans`, `content_issues`                             |
+| Content audit, content readiness             | The worker scans the live content once a day (03:00 UTC), or on request                                                  | `content_scans`, `content_issues`                             |
 | Top 404s, recent publications                | The 404 log and the revisions that already exist                                                                         | Core tables, nothing extra                                    |
 | AI crawler visits, 301 hits                  | The frontend reports them through the Event API (`crawler_visit`, `redirect_hit`); the CMS verifies where they come from | `crawler_hits_daily`, `crawler_visits`, `redirect_hits_daily` |
 | Search performance, opportunities, indexing  | Fetched daily from Google Search Console (an authorized Google account, read only)                                       | `gsc_*`                                                       |

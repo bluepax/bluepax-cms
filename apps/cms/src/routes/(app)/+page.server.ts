@@ -18,7 +18,7 @@ export const load: PageServerLoad = async ({ locals }) => {
       user,
       active,
       siteType: settings.site.type,
-      timeZone: settings.site.timezone,
+      timeZone: locals.timeZone,
       languages: settings.languages.content,
       primary: settings.languages.primary,
       // The same checks as the about page; asked for admins only.

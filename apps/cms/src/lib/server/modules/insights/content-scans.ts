@@ -1,5 +1,5 @@
 // Running the content scan and reading its results (docs/spec/README.md chapter 14, "看板";
-// docs/adr/0056). The worker scans once a day at 03:00 of the site's time zone; whoever may
+// docs/adr/0056). The worker scans once a day at 03:00 UTC (docs/adr/0084); whoever may
 // view the dashboards can start one more at any time. One scan at a time. The pages read the
 // latest finished scan and the counts of the earlier ones; nothing is worked out when a page
 // opens. Scans are kept 90 days, the problems themselves only of the latest finished scan.
@@ -24,7 +24,7 @@ import { scanContent } from './content-scan.ts';
 /** A scan that made no progress for this long is treated as interrupted. */
 export const SCAN_STALE_MS = 10 * 60_000;
 
-/** The daily scan: 03:00 in the site's time zone. */
+/** The daily scan: 03:00 UTC. */
 export const SCAN_SCHEDULE = { key: 'daily', cron: '0 3 * * *' } as const;
 
 const SCAN_LOCK = 'insights.content_scan';
@@ -182,19 +182,19 @@ export async function runContentScan(
 }
 
 /**
- * Keeps the daily schedule at 03:00 of the site's time zone: written when it is missing or the
- * time zone changed. An instance that is not set up yet has no schedule.
+ * Keeps the daily schedule at 03:00 UTC (docs/adr/0084): written when it is missing or an older
+ * version left it in another time zone. An instance that is not set up yet has no schedule.
  */
 export async function syncScanSchedule(
   db: Database,
   jobs: Pick<Jobs, 'schedule' | 'getSchedule'>,
 ): Promise<void> {
   const [row] = await db
-    .select({ value: schema.settings.value })
+    .select({ key: schema.settings.key })
     .from(schema.settings)
     .where(eq(schema.settings.key, 'site'));
-  const tz = (row?.value as { timezone?: unknown } | undefined)?.timezone;
-  if (typeof tz !== 'string' || tz === '') return;
+  if (!row) return;
+  const tz = 'UTC';
   const current = await jobs.getSchedule('content-scan', SCAN_SCHEDULE.key);
   if (current?.cron === SCAN_SCHEDULE.cron && current.tz === tz) return;
   await jobs.schedule(

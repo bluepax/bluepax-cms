@@ -148,8 +148,6 @@ export interface PostsSetup {
    * templates and the catalog type keys.
    */
   reserved: { configured: string[]; routes: string[] };
-  /** The site's time zone, which scheduled publications are entered and shown in. */
-  timeZone: string;
 }
 
 export async function postsSetup(db: Executor): Promise<PostsSetup> {
@@ -163,7 +161,6 @@ export async function postsSetup(db: Executor): Promise<PostsSetup> {
       configured: config.frontend.reservedSlugs,
       routes: [...routeFixedSegments(config.frontend.routes), ...(await catalogTypeKeys(db))],
     },
-    timeZone: config.site.timezone,
   };
 }
 

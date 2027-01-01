@@ -12,6 +12,13 @@
 
   let { data, form }: PageProps = $props();
 
+  // A zone chosen under a name the list does not have (another version's) stays selectable.
+  const timeZones = $derived(
+    data.profile.timeZone && !data.timeZones.includes(data.profile.timeZone)
+      ? [data.profile.timeZone, ...data.timeZones]
+      : data.timeZones,
+  );
+
   const savedText: Record<string, () => string> = {
     profile: m.saved,
     password: m.account_password_changed,
@@ -60,6 +67,28 @@
             <option value="zh">{m.lang_zh()}</option>
             <option value="en">{m.lang_en()}</option>
           </select>
+        </div>
+        <div class="grid gap-2">
+          <Label for="timeZone">{m.account_time_zone()}</Label>
+          <select
+            id="timeZone"
+            name="timeZone"
+            class={selectClass}
+            value={data.profile.timeZone ?? ''}
+            aria-describedby="timeZone-hint"
+          >
+            <option value="">
+              {data.reportedZone
+                ? m.account_time_zone_auto({ timeZone: data.reportedZone })
+                : m.account_time_zone_auto_unknown()}
+            </option>
+            {#each timeZones as zone (zone)}
+              <option value={zone}>{zone}</option>
+            {/each}
+          </select>
+          <p id="timeZone-hint" class="text-muted-foreground text-xs">
+            {m.account_time_zone_hint()}
+          </p>
         </div>
         <div><Button type="submit">{m.save()}</Button></div>
       </form>

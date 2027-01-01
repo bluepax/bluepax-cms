@@ -45,14 +45,14 @@ test('the admin changes the schedule, downloads and deletes a backup', async ({ 
   await page.goto('/settings');
   await page.getByRole('link', { name: 'Backups', exact: true }).click();
   await expect(page).toHaveURL(`${E2E.cms}/settings/backups`);
-  await expect(page.getByText('Every day at 03:00 (UTC)')).toBeVisible();
+  await expect(page.getByText('Every day at 03:00 UTC')).toBeVisible();
 
   await page.locator('input[name=time]').fill('04:30');
   await page.locator('input[name=keepDaily]').fill('10');
   // The page has a second form, the off-site backup's (docs/adr/0032).
   await page.locator('form[action="?/settings"]').getByRole('button', { name: 'Save' }).click();
   await expectToastWith(page, 'Saved; the backup schedule is updated.');
-  await expect(page.getByText('Every day at 04:30 (UTC)')).toBeVisible();
+  await expect(page.getByText('Every day at 04:30 UTC')).toBeVisible();
   await expect(page.getByText('The latest 10 daily backups are kept')).toBeVisible();
   // The settings are part of the exported instance configuration.
   const config = await (await page.request.get('/settings/config/download')).text();
@@ -218,7 +218,7 @@ test('a scheduled page goes live at its time, a cancelled one never, and writers
   await page.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByText('User created.')).toBeVisible();
 
-  // The editor writes a new page and schedules it two hours ahead (the site's zone is UTC).
+  // The editor writes a new page and schedules it two hours ahead (the browser is in UTC).
   await page.context().clearCookies();
   await logIn(page, E2E.editor);
   await page.goto('/pages/new');
@@ -258,6 +258,7 @@ test('a scheduled page goes live at its time, a cancelled one never, and writers
         slug: 'launch-notes',
         blocks: '[]',
         scheduleAt: at,
+        scheduleZone: 'UTC',
       },
     });
     expect(response.status(), action).toBe(403);

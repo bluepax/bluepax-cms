@@ -1,7 +1,7 @@
 import { richTextCatalogItems, richTextMedia } from '@bluepax/cms-blocks';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
-import { field, requirePermission } from '#lib/server/guard.ts';
+import { field, requirePermission, scheduledInstant } from '#lib/server/guard.ts';
 import { clientIp } from '#lib/server/http.ts';
 import { instanceSettings } from '#lib/server/instance.ts';
 import { mediaContext } from '#lib/server/media-actions.ts';
@@ -47,7 +47,6 @@ import {
 import { altSuggestionsOf } from '#lib/server/modules/ai/writing.ts';
 import { aiContentActions, aiContentData } from '#lib/server/ai-content-actions.ts';
 import { getDatabase, getJobs } from '#lib/server/runtime.ts';
-import { parseZonedInput } from '#lib/time.ts';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params, url, depends }) => {
@@ -128,8 +127,7 @@ export const load: PageServerLoad = async ({ locals, params, url, depends }) => 
     revisions,
     /** Set after a rollback, which redirects back here. */
     rolledBack: url.searchParams.has('rolledBack'),
-    /** Scheduled publications are entered and shown in the site's time zone (docs/adr/0021). */
-    timeZone: setup.timeZone,
+    /** Scheduled publications are entered and shown in the time zone of the account (docs/adr/0084). */
     now: new Date().toISOString(),
     can: {
       publish: can(user, POSTS_PUBLISH),
@@ -153,7 +151,7 @@ const save =
       if (!can(event.locals.user!, POSTS_PUBLISH)) delete input.publishedAt;
       let schedule;
       if (status === 'schedule') {
-        const at = parseZonedInput(field(form, 'scheduleAt'), (await currentPostsSetup()).timeZone);
+        const at = scheduledInstant(form);
         if (!at) throw new PostError('invalid', { fields: ['scheduleAt'] });
         schedule = { at, queue: getJobs() };
       }

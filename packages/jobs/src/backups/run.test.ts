@@ -36,7 +36,7 @@ describe.skipIf(!baseUrl)('runBackup', { timeout: 30_000 }, () => {
     db,
     dir,
     databaseUrl: 'postgres://bluepax:secret@postgres/bluepax',
-    policy: async () => ({ keepDaily: 7, keepWeekly: 4, timeZone: 'UTC' }),
+    policy: async () => ({ keepDaily: 7, keepWeekly: 4 }),
     log,
     dump,
     now: () => now,

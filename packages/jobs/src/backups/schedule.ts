@@ -1,16 +1,12 @@
-// When the daily backup runs (chapter 25: every day at 03:00 in the site's time zone). The
-// schedule is a pg-boss schedule row; any role may write it, only worker processes act on it.
+// When the daily backup runs (chapter 25: every day at 03:00 UTC). The schedule is a pg-boss
+// schedule row; any role may write it, only worker processes act on it.
 import type { Jobs } from '../jobs.ts';
 
 /** Key of the daily backup's schedule (and singleton key of its jobs). */
 export const DAILY_BACKUP = 'daily';
 
-export interface BackupSchedule {
-  /** `HH:MM`, 24-hour clock. */
-  time: string;
-  /** IANA time zone, e.g. `Asia/Shanghai`. */
-  timeZone: string;
-}
+/** Nobody is there when it runs, so its time is nobody's local time (docs/adr/0084). */
+export const BACKUP_TIME_ZONE = 'UTC';
 
 /** `03:00` → `0 3 * * *`. */
 export function dailyCron(time: string): string {
@@ -20,22 +16,22 @@ export function dailyCron(time: string): string {
 }
 
 /**
- * Creates or updates the daily backup's schedule. A backup that came due while no worker was
- * running is taken once when one runs again (`missed: 'once'`).
+ * Creates or updates the daily backup's schedule; `time` is `HH:MM`, UTC. A backup that came due
+ * while no worker was running is taken once when one runs again (`missed: 'once'`).
  */
-export async function scheduleDailyBackup(jobs: Jobs, schedule: BackupSchedule): Promise<void> {
-  const cron = dailyCron(schedule.time);
+export async function scheduleDailyBackup(jobs: Jobs, time: string): Promise<void> {
+  const cron = dailyCron(time);
   const current = await jobs.getSchedule('backup', DAILY_BACKUP);
-  if (current?.cron === cron && current.tz === schedule.timeZone) return;
+  if (current?.cron === cron && current.tz === BACKUP_TIME_ZONE) return;
   await jobs.schedule(
     'backup',
     cron,
     { kind: 'daily' },
-    { key: DAILY_BACKUP, tz: schedule.timeZone, singletonKey: DAILY_BACKUP, missed: 'once' },
+    { key: DAILY_BACKUP, tz: BACKUP_TIME_ZONE, singletonKey: DAILY_BACKUP, missed: 'once' },
   );
 }
 
 /** When the daily backup runs next after `from`. */
-export function nextDailyBackup(jobs: Jobs, schedule: BackupSchedule, from: Date): Date | null {
-  return jobs.previewSchedule(dailyCron(schedule.time), schedule.timeZone, from)[0] ?? null;
+export function nextDailyBackup(jobs: Jobs, time: string, from: Date): Date | null {
+  return jobs.previewSchedule(dailyCron(time), BACKUP_TIME_ZONE, from)[0] ?? null;
 }

@@ -13,6 +13,7 @@ function user(permissions: string[]): AuthUser {
     email: 'someone@example.com',
     displayName: 'Someone',
     locale: 'en',
+    timeZone: null,
     role: { id: '00000000-0000-4000-8000-000000000002', key: 'custom', name: 'Custom' },
     permissions: new Set(permissions),
     totpEnabled: false,

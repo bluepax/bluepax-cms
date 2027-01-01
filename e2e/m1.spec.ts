@@ -243,6 +243,7 @@ test('the admin issues a Delivery Token and the API serves what was published', 
 
 test('the example frontend renders the home page, a post and a 404 with the SDK only', async ({
   page,
+  browser,
 }) => {
   expect(token, 'the previous test issues the token').not.toBe('');
   const site = spawn(process.execPath, ['examples/minimal-site/build/index.js'], {
@@ -282,6 +283,25 @@ test('the example frontend renders the home page, a post and a 404 with the SDK 
       'href',
       `${E2E.site}/en/blog/hello-world`,
     );
+
+    // Times (docs/adr/0084): the server says UTC to everybody, the browser says its own zone. The
+    // two zones are 25 hours apart, so at any moment their dates differ.
+    const html = await (await page.request.get(`${E2E.site}/en/blog/hello-world`)).text();
+    const [, iso, rendered] = /<time datetime="([^"]+)"[^>]*>([^<]+)<\/time>/.exec(html)!;
+    expect(iso).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/);
+    const day = (timeZone: string) =>
+      new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone }).format(new Date(iso!));
+    expect(rendered).toBe(day('UTC'));
+    expect(day('Pacific/Kiritimati')).not.toBe(day('Pacific/Pago_Pago'));
+    for (const timezoneId of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+      const visitor = await browser.newContext({ timezoneId });
+      const article = await visitor.newPage();
+      await article.goto(`${E2E.site}/en/blog/hello-world`);
+      const time = article.locator('main time').first();
+      await expect(time).toHaveText(day(timezoneId));
+      await expect(time).toHaveAttribute('datetime', iso!);
+      await visitor.close();
+    }
 
     expect((await page.goto(`${E2E.site}/en/nothing-here`))?.status()).toBe(404);
     expect((await page.goto(`${E2E.site}/zh-cn/blog/hello-world`))?.status()).toBe(404);
