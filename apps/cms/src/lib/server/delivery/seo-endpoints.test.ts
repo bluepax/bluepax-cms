@@ -582,7 +582,7 @@ describe.skipIf(!baseUrl)('delivery api: seo data and events', { timeout: 60_000
       });
     const list = await get('/seo/crawlers', crawlerListSchema);
     expect(list.reporting).toBe(true);
-    expect(list.crawlers).toHaveLength(18);
+    expect(list.crawlers).toHaveLength(40);
     expect(list.crawlers).toContainEqual({ token: 'GPTBot', match: 'GPTBot' });
     expect(list.crawlers).toContainEqual({ token: 'Bingbot', match: 'bingbot' });
     // Names that exist in robots.txt only cannot be looked for.

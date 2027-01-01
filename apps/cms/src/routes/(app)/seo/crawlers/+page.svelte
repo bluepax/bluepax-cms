@@ -132,6 +132,11 @@
                           count: String(crawler.rangesCount),
                           day: data.shippedOn,
                         })}
+                      {:else if crawler.rangesFrom === 'page'}
+                        {m.seo_crawler_ranges_page({
+                          count: String(crawler.rangesCount),
+                          day: crawler.rangesPage?.checkedOn ?? '',
+                        })}
                       {:else}
                         {m.seo_crawler_ranges_none()}
                       {/if}
@@ -147,9 +152,9 @@
                     <span
                       class="text-muted-foreground block max-w-64 truncate font-mono"
                       dir="ltr"
-                      title={crawler.verifySource}
+                      title={crawler.verifySource ?? crawler.rangesPage?.url}
                     >
-                      {crawler.verifySource}
+                      {crawler.verifySource ?? crawler.rangesPage?.url}
                     </span>
                   {:else if crawler.verifyMethod === 'reverse-dns'}
                     <span>{m.seo_crawler_verify_dns()}</span>
