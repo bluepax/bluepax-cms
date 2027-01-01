@@ -15,7 +15,7 @@ import { emitSiteUpdated } from '../../webhooks/outbox.ts';
 import { parseRanges, type AddressRanges } from '@bluepax/cms-client';
 import type { Actor } from '../site/settings.ts';
 import { InvalidInputError, parseInput } from '../site/values.ts';
-import { BUILT_IN_CRAWLERS } from './crawler-list.ts';
+import { BUILT_IN_CRAWLERS, listedRanges } from './crawler-list.ts';
 import { isCrawlerRangeList, MAX_RANGES_BYTES, rangesOfDocument } from './crawler-ranges-read.ts';
 import { builtInRanges } from './crawler-ranges.ts';
 import { SeoError } from './errors.ts';
@@ -49,8 +49,12 @@ export interface Crawler {
   verifyDomains: string[];
   /** The ranges visits are judged by now; null when the method is another or none are known. */
   ranges: string[] | null;
-  /** `official`: read from the operator's file; `builtin`: those shipped with the version. */
-  rangesFrom: 'official' | 'builtin' | null;
+  /**
+   * `official`: read from the operator's file; `builtin`: that file as shipped with the version;
+   * `page`: copied from a page of the operator's, who has no file (`rangesPage`).
+   */
+  rangesFrom: 'official' | 'builtin' | 'page' | null;
+  rangesPage: { url: string; checkedOn: string } | null;
   rangesFetchedAt: Date | null;
   rangesCheckedAt: Date | null;
   rangesError: string | null;
@@ -74,6 +78,8 @@ function crawlerOf(row: Row): Crawler {
   const byRanges = row.verifyMethod === 'ip-ranges';
   const stored = byRanges && isCrawlerRangeList(row.ranges) ? row.ranges : null;
   const shipped = byRanges && stored === null ? builtInRanges(row.verifySource) : null;
+  const listed =
+    byRanges && row.builtin && row.verifySource === null ? listedRanges(row.token) : null;
   return {
     id: row.id,
     token: row.token,
@@ -84,8 +90,9 @@ function crawlerOf(row: Row): Crawler {
     verifyMethod: row.verifyMethod,
     verifySource: row.verifySource,
     verifyDomains: Array.isArray(row.verifyDomains) ? row.verifyDomains : [],
-    ranges: stored ?? shipped,
-    rangesFrom: stored ? 'official' : shipped ? 'builtin' : null,
+    ranges: stored ?? shipped ?? listed?.ranges ?? null,
+    rangesFrom: stored ? 'official' : shipped ? 'builtin' : listed ? 'page' : null,
+    rangesPage: listed && { url: listed.page, checkedOn: listed.checkedOn },
     rangesFetchedAt: stored ? row.rangesFetchedAt : null,
     rangesCheckedAt: row.rangesCheckedAt,
     rangesError: row.rangesError,
@@ -99,7 +106,10 @@ const LOCK = sql`select pg_advisory_xact_lock(hashtext('bluepax.crawlers'))`;
 /**
  * Brings the built-in rows in line with this version: new ones are added (not blocked,
  * counted), known ones get the version's rules and place while `blocked` and `tracked` stay as
- * the admin left them, and a row the version no longer knows becomes the admin's. Idempotent.
+ * the admin left them, and a row the version no longer knows becomes the admin's. A crawler
+ * the admin had added under the name of a new built-in one becomes built-in the same way —
+ * except a search engine's that the admin turns away: a built-in one cannot be, so the row
+ * stays the admin's and robots.txt stays as it was (docs/adr/0085). Idempotent.
  */
 export async function syncBuiltInCrawlers(db: Database): Promise<void> {
   const c = schema.crawlers;
@@ -118,7 +128,7 @@ export async function syncBuiltInCrawlers(db: Database): Promise<void> {
         purpose: crawler.purpose,
         builtin: true,
         uaMatch: crawler.uaMatch,
-        verifyMethod: verify.method,
+        verifyMethod: verify.method === 'listed-ranges' ? 'ip-ranges' : verify.method,
         verifySource: verify.method === 'ip-ranges' ? verify.source : null,
         verifyDomains: verify.method === 'reverse-dns' ? [...verify.domains] : [],
         position: index + 1,
@@ -128,6 +138,7 @@ export async function syncBuiltInCrawlers(db: Database): Promise<void> {
         await tx.insert(c).values(rules);
         continue;
       }
+      if (!row.builtin && row.blocked && rules.purpose === 'engine') continue;
       const same =
         row.token === rules.token &&
         row.operator === rules.operator &&

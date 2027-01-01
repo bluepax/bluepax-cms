@@ -803,8 +803,9 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
   地址，访问全部算“未核验”。
 - 核验用运营方公布的地址段，或反向 DNS。地址段随版本带一份，worker 每天再从运营方的网站读一次（`openai.com`、
   `claude.com`、`www.perplexity.ai`、`developers.google.com`、`search.developer.apple.com`、`duckduckgo.com`、
-  `mistral.ai`、`index.commoncrawl.org`、`amzndevresources.com`，都是 443 端口）。读不到时沿用上一份或随版本带的
-  那份，不影响统计；“SEO → 爬虫”里能看到每个爬虫的地址段来自哪里与最近一次失败的原因，也可以点“立即更新地址段”。
+  `mistral.ai`、`index.commoncrawl.org`、`amzndevresources.com`、`search.brave.com`、`www.kimi.ai`、`hy.tencent.com`，
+  都是 443 端口）。360Spider 与 Bytespider 的地址段官方只写在网页上，随版本带一份，不再读取。读不到时沿用上一份或
+  随版本带的那份，不影响统计；“SEO → 爬虫”里能看到每个爬虫的地址段来自哪里与最近一次失败的原因，也可以点“立即更新地址段”。
 - 反向 DNS（例如 Bingbot）要求服务器能做 DNS 反查；查不到的访问算未核验。
 - 访问计数保留 400 天，明细保留 30 天。
 

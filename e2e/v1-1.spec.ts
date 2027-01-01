@@ -317,9 +317,10 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
   await page.goto('/seo/crawlers');
   const list = page.getByTestId('crawlers');
   const row = (name: string) => list.locator(`tr[data-crawler="${name}"]`);
-  await expect(list.locator('tbody tr')).toHaveCount(20);
+  await expect(list.locator('tbody tr')).toHaveCount(42);
   await expect(row('GPTBot').locator('input[name=blocked]')).toBeChecked();
   await expect(row('GPTBot').locator('[data-ranges="builtin"]')).toBeVisible();
+  await expect(row('360Spider').locator('[data-ranges="page"]')).toBeVisible();
   // A search engine's crawler is counted only; a robots-only name cannot be counted.
   await expect(row('Googlebot').locator('input[name=tracked]')).toBeChecked();
   await expect(row('Googlebot').locator('input[name=blocked]')).toHaveCount(0);
@@ -340,7 +341,7 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page).toHaveURL(`${E2E.cms}/seo/crawlers?saved`);
   await expectToast(page, 'Crawler saved.');
-  await expect(list.locator('tbody tr')).toHaveCount(21);
+  await expect(list.locator('tbody tr')).toHaveCount(43);
   await page.goto('/seo/robots');
   await expect(page.locator('input[name=blockedAiCrawlers][value=E2EBot]')).toBeChecked();
   await expect(page.locator('main pre')).toContainText(/User-agent: E2EBot\s+Disallow: \//);
@@ -476,7 +477,7 @@ test('crawler visits and 301 hits reach the dashboards from the example frontend
   await page.getByRole('button', { name: 'Delete this crawler' }).click();
   await expect(page).toHaveURL(`${E2E.cms}/seo/crawlers?deleted`);
   await expectToast(page, 'Crawler deleted; its counts stay.');
-  await expect(list.locator('tbody tr')).toHaveCount(20);
+  await expect(list.locator('tbody tr')).toHaveCount(42);
   await page.goto('/seo/robots');
   await expect(page.locator('main pre')).not.toContainText('E2EBot');
 });

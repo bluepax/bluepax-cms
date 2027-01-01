@@ -988,7 +988,9 @@ them, and the CMS checks whether each one really came from that operator (see th
 - A visit is verified against the address ranges the operator publishes, or by reverse DNS. Ranges ship with each
   version, and the worker reads them again from the operators' sites once a day (`openai.com`, `claude.com`,
   `www.perplexity.ai`, `developers.google.com`, `search.developer.apple.com`, `duckduckgo.com`, `mistral.ai`,
-  `index.commoncrawl.org`, `amzndevresources.com`, all on port 443). When a file cannot be read, the previous ranges
+  `index.commoncrawl.org`, `amzndevresources.com`, `search.brave.com`, `www.kimi.ai`, `hy.tencent.com`, all on port
+  443). 360Spider's and Bytespider's ranges are only listed on a web page: they ship with the version and are not read
+  again. When a file cannot be read, the previous ranges
   or the shipped ones stay in use and the statistics go on; "SEO → Crawlers" shows where each crawler's ranges came
   from and why the latest read failed, and has a "Read address ranges now" button.
 - Reverse DNS (Bingbot, for example) needs a server that can do reverse lookups; a visit that cannot be looked up

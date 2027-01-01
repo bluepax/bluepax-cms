@@ -1,9 +1,9 @@
 // Verifying a crawler's visit and reading the operators' files of address ranges
 // (docs/spec/README.md chapter 14, "AI 爬虫统计"; docs/adr/0057). The DNS is a stand-in here:
 // nothing in this file leaves the machine.
-import { parseRanges } from '@bluepax/cms-client';
+import { matchCrawler, parseRanges } from '@bluepax/cms-client';
 import { describe, expect, it, vi } from 'vitest';
-import { BUILT_IN_CRAWLERS, LEGACY_AI_CRAWLERS } from './crawler-list.ts';
+import { BUILT_IN_CRAWLERS, LEGACY_AI_CRAWLERS, listedRanges } from './crawler-list.ts';
 import { isCrawlerRangeList, MAX_CRAWLER_RANGES, rangesOfDocument } from './crawler-ranges-read.ts';
 import { builtInRanges } from './crawler-ranges.ts';
 import { CrawlerVerifier, type DnsLookups } from './crawler-verify.ts';
@@ -41,8 +41,8 @@ const byDns = (...domains: string[]) => ({
 });
 
 describe('the built-in crawlers', () => {
-  it('are twenty, the fourteen of before 1.1 first and in their old order', () => {
-    expect(BUILT_IN_CRAWLERS).toHaveLength(20);
+  it('are forty-two, the fourteen of before 1.1 first and in their old order', () => {
+    expect(BUILT_IN_CRAWLERS).toHaveLength(42);
     expect(LEGACY_AI_CRAWLERS).toHaveLength(14);
     // The names migration seo/0001 moves from the old setting.
     expect(LEGACY_AI_CRAWLERS).toEqual([
@@ -62,11 +62,23 @@ describe('the built-in crawlers', () => {
       'CCBot',
     ]);
     const tokens = BUILT_IN_CRAWLERS.map((crawler) => crawler.token.toLowerCase());
-    expect(new Set(tokens).size).toBe(20);
-    // Search engines' own crawlers came with 1.1 and are never turned away one by one.
+    expect(new Set(tokens).size).toBe(42);
+    // Search engines' own crawlers are never turned away one by one.
     expect(
       BUILT_IN_CRAWLERS.filter((crawler) => crawler.purpose === 'engine').map((c) => c.token),
-    ).toEqual(['Googlebot', 'Bingbot', 'Applebot']);
+    ).toEqual([
+      'Googlebot',
+      'Bingbot',
+      'Applebot',
+      'Baiduspider',
+      'Sogou web spider',
+      '360Spider',
+      'YisouSpider',
+      'PetalBot',
+      'YandexBot',
+      'DuckDuckBot',
+      'BraveSearchBot',
+    ]);
   });
 
   it('ship usable ranges for every crawler verified by ranges', () => {
@@ -77,6 +89,11 @@ describe('the built-in crawlers', () => {
         expect(isCrawlerRangeList(ranges), crawler.token).toBe(true);
         expect(() => parseRanges(ranges!)).not.toThrow();
       }
+      if (crawler.verify.method === 'listed-ranges') {
+        expect(crawler.verify.page).toMatch(/^https:\/\//);
+        expect(crawler.verify.checkedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(isCrawlerRangeList(listedRanges(crawler.token)?.ranges), crawler.token).toBe(true);
+      }
       if (crawler.verify.method === 'reverse-dns') {
         expect(crawler.verify.domains.length).toBeGreaterThan(0);
         for (const domain of crawler.verify.domains) expect(domain).toMatch(/^\.[a-z0-9.-]+$/);
@@ -86,6 +103,57 @@ describe('the built-in crawlers', () => {
     }
     expect(builtInRanges('https://example.com/unknown.json')).toBeNull();
     expect(builtInRanges(null)).toBeNull();
+    expect(listedRanges('GPTBot')).toBeNull();
+    expect(listedRanges('unknown')).toBeNull();
+  });
+
+  // The strings are those of the operators' pages, or of the kind they describe (docs/adr/0085).
+  it.each([
+    [
+      'Baiduspider',
+      'Mozilla/5.0 (compatible; Baiduspider/2.0; +http://www.baidu.com/search/spider.html)',
+    ],
+    [
+      'Baiduspider',
+      'Mozilla/5.0 (compatible; Baiduspider-render/2.0; +http://www.baidu.com/search/spider.html)',
+    ],
+    ['Sogou web spider', 'Sogou web spider/4.0'],
+    ['360Spider', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Safari/537.36; 360Spider'],
+    ['YisouSpider', 'Mozilla/5.0 (Windows NT 6.1) Chrome/69.0 YisouSpider/5.0 Safari/537.36'],
+    [
+      'PetalBot',
+      'Mozilla/5.0 (compatible;PetalBot;+https://webmaster.petalsearch.com/site/petalbot)',
+    ],
+    ['YandexBot', 'Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)'],
+    ['DuckDuckBot', 'DuckDuckBot/1.1; (+http://duckduckgo.com/duckduckbot.html)'],
+    ['DuckAssistBot', 'DuckAssistBot/1.2; (+http://duckduckgo.com/duckassistbot.html)'],
+    ['BraveSearchBot', 'BraveSearchBot/1.0 (+https://search.brave.com/help/brave-search-crawler)'],
+    ['KimiBot', 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; KimiBot/1.0'],
+    ['Kimi-SearchBot', 'Mozilla/5.0 AppleWebKit/537.36; compatible; Kimi-SearchBot/1.0'],
+    ['Kimi-User', 'Mozilla/5.0 AppleWebKit/537.36; compatible; Kimi-User/1.0'],
+    ['HySpider', 'Mozilla/5.0 AppleWebKit/537.36; compatible; HySpider/1.0'],
+    ['GoogleOther', 'Mozilla/5.0 (compatible; GoogleOther) Chrome/140.0 Safari/537.36'],
+    ['GoogleOther', 'GoogleOther-Image/1.0'],
+    ['Googlebot', 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'],
+    ['Google-CloudVertexBot', 'Mozilla/5.0 (compatible; Google-CloudVertexBot)'],
+    [
+      'Google-Agent',
+      'Mozilla/5.0 (X11; Linux x86_64) (KHTML, like Gecko; compatible; Google-Agent)',
+    ],
+    ['Google-GeminiNotebook', 'Mozilla/5.0 (X11) (compatible; Google-GeminiNotebook)'],
+    ['Amzn-SearchBot', 'Mozilla/5.0 (KHTML, like Gecko; compatible; Amzn-SearchBot/0.1)'],
+    ['Amzn-User', 'Mozilla/5.0 (KHTML, like Gecko; compatible; Amzn-User/0.1)'],
+    ['OAI-SearchBot', 'Mozilla/5.0 (compatible; OAI-SearchBot/1.3; +https://openai.com/searchbot)'],
+    ['MistralAI-Index', 'Mozilla/5.0 (compatible; MistralAI-Index/1.0)'],
+    ['MistralAI-Training', 'Mozilla/5.0 (compatible; MistralAI-Training/1.0)'],
+    ['MistralAI-User', 'Mozilla/5.0 (compatible; MistralAI-User/1.0)'],
+    ['Meta-WebIndexer', 'meta-webindexer/1.1'],
+    ['Claude-Agent', 'Mozilla/5.0 (X11) (KHTML, like Gecko; compatible; Claude-Agent/1.0)'],
+  ])('tell %s from the others by %s', (token, userAgent) => {
+    const rules = BUILT_IN_CRAWLERS.flatMap((crawler) =>
+      crawler.uaMatch === null ? [] : [{ token: crawler.token, match: crawler.uaMatch }],
+    );
+    expect(matchCrawler(userAgent, rules)?.token).toBe(token);
   });
 });
 
