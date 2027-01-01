@@ -92,6 +92,18 @@ describe('admin forms', () => {
     const files = svelteFiles();
     expect(files.filter((file) => native.test(readFileSync(join(src, file), 'utf8')))).toEqual([]);
   });
+
+  // A browser leaves disabled inputs out of the form. The ticks of the robots form were disabled
+  // while indexing was off, so saving then cleared the crawlers turned away.
+  it('send a group of inputs whatever the other inputs say', () => {
+    const disabled = svelteFiles().filter((file) =>
+      openTags(readFileSync(join(src, file), 'utf8'), '<fieldset').some((tag) =>
+        /\sdisabled\b/.test(tag),
+      ),
+    );
+    // Locked as a whole, its submit buttons too: nothing of it can be saved then.
+    expect(disabled).toEqual(['routes/(app)/ai/writing/[id]/brief-form.svelte']);
+  });
 });
 
 // A filter above a list changes what the list shows, not where the reader is. SvelteKit 3 replaced

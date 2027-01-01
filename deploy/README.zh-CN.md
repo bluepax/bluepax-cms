@@ -564,6 +564,8 @@ docker compose exec site wget -qO- http://bluepax-cms:3001/api/health
 2. **媒体放在 Cloudflare R2 上的，停用那条响应头规则**（给公开域名设置 `X-Robots-Tag: noindex` 的），这个域名的缓存也清一次，
    再点一次“测试连接”（见“Cloudflare R2”第 3 步）。
 3. 看一个文件：`curl -sI https://cms.example.com/uploads/…` 应返回 `x-robots-tag: all`。
+4. **曾经在这个开关关闭时保存过 Robots 规则的，核对一遍那里“阻止的爬虫”的勾选**：1.4.1 及以前这样做会清空勾选，再打开
+   开关时这些爬虫就被放行了。
 
 **列表第 2 页起，canonical、hreflang、Open Graph 与 JSON-LD 指向这一页自己**，不再指向第 1 页。这要前台来要：升级
 `@bluepax/cms-client`，并传 `listPage` 与 `listPageSize`（见[前台接入指南](../docs/frontend-integration.zh-CN.md)的“分页的列表”）。

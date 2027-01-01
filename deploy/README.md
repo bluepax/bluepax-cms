@@ -668,6 +668,8 @@ keep the whole site out. Then:
 2. **With media on Cloudflare R2, turn off the response header rule** that sets `X-Robots-Tag: noindex` on the public
    domain, purge that domain's cache too, and run "Test connection" again (see "Cloudflare R2", step 3).
 3. Check a file: `curl -sI https://cms.example.com/uploads/…` answers `x-robots-tag: all`.
+4. **If you ever saved the robots rules with that switch off, check the ticks under "Crawlers to turn away"** there: up to
+   1.4.1 this cleared them, and switching it on again let those crawlers in.
 
 **Page 2 and later of a list name themselves** in canonical, hreflang, Open Graph and JSON-LD, instead of page 1. The
 frontend has to ask for it: update `@bluepax/cms-client` and pass `listPage` and `listPageSize` (see "Lists with

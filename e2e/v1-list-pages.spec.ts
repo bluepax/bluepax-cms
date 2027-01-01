@@ -288,6 +288,9 @@ test('page 2 of a list names itself; only the media of the CMS can be found by s
   expect(await robotsTxt()).toBe('User-agent: *\nDisallow: /\n');
   await everythingElse();
 
+  // Switching off and on again forgets none of the crawlers turned away.
   await setIndexing(true);
   expect(await robotsTag(media)).toBe('all');
+  await expect(page.locator('input[name=blockedAiCrawlers][value=GPTBot]')).toBeChecked();
+  expect(await robotsTxt()).toContain('User-agent: GPTBot\nDisallow: /\n');
 });
