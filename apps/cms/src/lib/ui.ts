@@ -62,6 +62,13 @@ export const inPlace: SubmitFunction =
     await update({ navigate: false });
   };
 
+/** `inPlace` and `keepValues` in one. */
+export const keepValuesInPlace: SubmitFunction =
+  () =>
+  async ({ update }) => {
+    await update({ navigate: false, reset: false });
+  };
+
 /**
  * Field check for a form action result of the settings pages: whether `field`, or anything
  * below it (`content.1.code` under `content`), failed in the form called `name`.

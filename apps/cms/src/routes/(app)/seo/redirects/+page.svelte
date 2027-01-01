@@ -9,7 +9,7 @@
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
-  import { formatDate, selectClass } from '#lib/ui.ts';
+  import { formatDate, inPlace, selectClass } from '#lib/ui.ts';
   import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import { csvRowText, seoErrorText, sourceLabel } from '../seo-text.ts';
   import type { PageProps } from './$types';
@@ -152,7 +152,7 @@
                   {formatDate(item.updatedAt)}{item.updatedBy ? ` · ${item.updatedBy}` : ''}
                 </Table.Cell>
                 <Table.Cell class="text-end">
-                  <form method="POST" action="?/delete" {@attach enhance()}>
+                  <form method="POST" action="?/delete" {@attach enhance(inPlace)}>
                     <input type="hidden" name="id" value={item.id} />
                     <Button
                       type="submit"
@@ -190,7 +190,7 @@
     method="POST"
     action="?/import"
     enctype="multipart/form-data"
-    {@attach enhance()}
+    {@attach enhance(inPlace)}
     class="content-start"
   >
     <Card.Root>

@@ -10,7 +10,7 @@
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { resultToast } from '#lib/toasts.svelte.ts';
-  import { failedFields, formatDate, inPlace } from '#lib/ui.ts';
+  import { failedFields, formatDate, inPlace, keepValuesInPlace } from '#lib/ui.ts';
   import { confirmSubmit } from '#lib/confirm.svelte.ts';
   import ApiConsole from './api-console.svelte';
   import TokenCard from './token-card.svelte';
@@ -69,11 +69,7 @@
     'content:read': m.api_scope_content_read,
   };
   const scopeLabel = (scope: string) => scopeLabels[scope]?.() ?? scope;
-  // In place as well (`inPlace`): a secret is shown once, and the list keeps its filter.
-  const keepValues: SubmitFunction =
-    () =>
-    ({ update }) =>
-      update({ navigate: false, reset: false });
+  // Every form stays in place: a secret is shown once, and the list keeps its filter.
   /** A new delivery has not failed: the list shows all of them, or its result would be missing. */
   const showDelivery: SubmitFunction =
     () =>
@@ -126,7 +122,7 @@
 <p class="text-muted-foreground mb-6 max-w-3xl text-sm">{m.api_intro()}</p>
 
 <div class="grid max-w-3xl gap-6">
-  <form method="POST" action="?/frontend" {@attach enhance(keepValues)}>
+  <form method="POST" action="?/frontend" {@attach enhance(keepValuesInPlace)}>
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.api_frontend()}</Card.Title>
@@ -301,7 +297,12 @@
       <Card.Description>{m.api_webhook_hint()}</Card.Description>
     </Card.Header>
     <Card.Content class="grid gap-6">
-      <form method="POST" action="?/webhook" {@attach enhance(keepValues)} class="grid gap-4">
+      <form
+        method="POST"
+        action="?/webhook"
+        {@attach enhance(keepValuesInPlace)}
+        class="grid gap-4"
+      >
         <div class="grid gap-2">
           <Label for="webhookUrl">{m.api_webhook_url()}</Label>
           <Input

@@ -4,6 +4,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createPool } from '../packages/db/src/index.ts';
 import { E2E } from './config.ts';
+import { answerConfirm } from './confirm.ts';
 import { logIn } from './login.ts';
 import { expectToastWith } from './toast.ts';
 
@@ -21,11 +22,17 @@ async function query(text: string): Promise<void> {
 const scrollY = (page: Page) => page.evaluate(() => Math.round(window.scrollY));
 
 /** Clicks with the element at the bottom of the window: nothing after it can move the page. */
-async function clickInPlace(page: Page, target: Locator, url: string | RegExp): Promise<void> {
+async function clickInPlace(
+  page: Page,
+  target: Locator,
+  url: string | RegExp,
+  asks = false,
+): Promise<void> {
   await target.evaluate((element) => element.scrollIntoView({ block: 'end' }));
   const before = await scrollY(page);
   expect(before).toBeGreaterThan(0);
   await target.click();
+  if (asks) await answerConfirm(page);
   await expect(page).toHaveURL(url);
   // The router scrolls once the new page is on the screen.
   await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
@@ -94,5 +101,82 @@ test('filters and page links leave the page where it is', async ({ page }) => {
       await inquiries.getByRole('button', { name: 'Switch off Inquiries' }).click();
       await expect(inquiries.getByText('Off', { exact: true })).toBeVisible();
     }
+  }
+});
+
+// A form is sent to `?/action`, which has nothing of the address the page was opened with.
+test('sending a form keeps the filter and the folder of the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 300 });
+  await logIn(page, E2E.admin);
+  await query(
+    `insert into redirects (from_path, status, source, updated_at)
+     select '/keep-place/' || g, 410, 'manual', now() - g * interval '1 minute'
+     from generate_series(1, 51) g`,
+  );
+  await query(`insert into media_folders (name) values ('Keep place')`);
+  try {
+    const rows = page.locator('main tbody tr');
+    const filter = '/seo/redirects?q=keep-place&status=410';
+    const remove = (from: string) =>
+      rows
+        .filter({ has: page.getByText(from, { exact: true }) })
+        .getByRole('button', { name: 'Delete' });
+
+    // The only entry of the last page: the list shows the page that is the last one now.
+    await page.goto(`${filter}&page=2`);
+    await expect(rows).toHaveCount(1);
+    await remove('/keep-place/51').click();
+    await answerConfirm(page);
+    await expectToastWith(page, 'Redirect deleted.');
+    await expect(rows).toHaveCount(50);
+    await expect(page).toHaveURL(`${filter}&page=2`);
+
+    await page.goto(filter);
+    await clickInPlace(page, remove('/keep-place/25'), filter, true);
+    await expectToastWith(page, 'Redirect deleted.');
+    await expect(rows).toHaveCount(49);
+
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'redirects.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('from,to,status\n/keep-place/imported,,410\n'),
+    });
+    await clickInPlace(page, page.getByRole('button', { name: 'Import', exact: true }), filter);
+    await expectToastWith(page, 'Imported 1 rows');
+    await expect(rows).toHaveCount(50);
+
+    await page.setViewportSize({ width: 1280, height: 120 });
+    await page.goto('/media');
+    await page.getByRole('link', { name: 'Keep place', exact: true }).click();
+    await expect(page).toHaveURL(/\/media\?folder=[0-9a-f-]{36}$/);
+    const folder = page.url();
+    const create = page.locator('form[action="?/createFolder"]');
+    await create.getByLabel('Folder name').fill('Keep place inside');
+    await clickInPlace(page, create.getByRole('button'), folder);
+    await expect(page.getByRole('link', { name: 'Keep place inside', exact: true })).toBeVisible();
+    const rename = page.locator('form[action="?/renameFolder"]');
+    await rename.getByLabel('Folder name').fill('Keep place renamed');
+    await clickInPlace(page, rename.getByRole('button'), folder);
+    await expect(
+      page.locator('main nav').getByRole('link', { name: 'Keep place renamed', exact: true }),
+    ).toBeVisible();
+    // Refused, as there is a folder in it.
+    await clickInPlace(page, page.getByRole('button', { name: 'Delete this folder' }), folder);
+    await expectToastWith(page, 'Only empty folders can be deleted.');
+    await expect(page).toHaveURL(folder);
+
+    // A refused form as well: this one was opened for an address of the 404 log.
+    const opened = '/seo/redirects/new?from=%2Fkeep-place%2Flost';
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(opened);
+    await page.locator('input[name=to]').fill('no address');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('input[name=to]')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page).toHaveURL(opened);
+    await expect(page.locator('input[name=from]')).toHaveValue('/keep-place/lost');
+  } finally {
+    await query(`delete from redirects where from_path like '/keep-place/%'`);
+    await query(`delete from media_folders where name = 'Keep place inside'`);
+    await query(`delete from media_folders where name like 'Keep place%'`);
   }
 });

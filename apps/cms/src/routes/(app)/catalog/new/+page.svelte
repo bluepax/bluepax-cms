@@ -9,7 +9,7 @@
   import { failedIn } from '#lib/pages.ts';
   import { labelIn } from '#lib/posts.ts';
   import { resultToast } from '#lib/toasts.svelte.ts';
-  import { keepValues, selectClass } from '#lib/ui.ts';
+  import { keepValuesInPlace, selectClass } from '#lib/ui.ts';
   import { typeName } from '../categories/text.ts';
   import type { PageProps } from './$types';
 
@@ -49,7 +49,7 @@
 {#if data.categories.length === 0}
   <p class="text-muted-foreground max-w-2xl text-sm">{m.catalog_items_no_categories()}</p>
 {:else}
-  <form method="POST" action="?/create" {@attach enhance(keepValues)} class="max-w-2xl">
+  <form method="POST" action="?/create" {@attach enhance(keepValuesInPlace)} class="max-w-2xl">
     <Card.Root>
       <Card.Header>
         <Card.Title>{m.catalog_items_new()}</Card.Title>
