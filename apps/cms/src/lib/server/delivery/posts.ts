@@ -27,6 +27,7 @@ import {
   slugParam,
   type DeliveryContext,
 } from './context.ts';
+import { listingPage } from './listing.ts';
 import { catalogCards, relatedItemsOfPost } from './catalog.ts';
 import { richTextHtml } from './html.ts';
 import { buildSeo, firstImage, PublisherCache, websiteNode } from './seo.ts';
@@ -543,6 +544,7 @@ export async function listTerms(
         locale,
         path,
         alternates: alternates.get(row.id)!,
+        listing: slug ? await listingPage(ctx, { type: kind, id: row.id }, params) : null,
         title: row.name,
         description: row.description,
         seo: row.seo,
@@ -573,6 +575,8 @@ async function authorItems(
   locale: string,
   where: SQL | undefined,
   page: { limit: number; offset: number },
+  /** The request for one author: it may ask for a page of the author's posts. */
+  params?: URLSearchParams,
 ) {
   const rows = await ctx.db
     .select({
@@ -619,6 +623,7 @@ async function authorItems(
         locale,
         path,
         alternates: alternates.get(row.id)!,
+        listing: params ? await listingPage(ctx, { type: 'author', id: row.id }, params) : null,
         title: row.name,
         description: row.bio,
         seo: row.seo,
@@ -667,10 +672,13 @@ export async function listAuthors(
 /** `GET /authors/{slug}`. */
 export async function getAuthor(ctx: DeliveryContext, slug: string, params: URLSearchParams) {
   const locale = requestLocale(ctx, params.get('locale'));
-  const [item] = await authorItems(ctx, locale, and(publicAuthors(locale), eq(aut.slug, slug)), {
-    limit: 1,
-    offset: 0,
-  });
+  const [item] = await authorItems(
+    ctx,
+    locale,
+    and(publicAuthors(locale), eq(aut.slug, slug)),
+    { limit: 1, offset: 0 },
+    params,
+  );
   if (!item) throw notFound('author');
   return { body: item, lastModified: null };
 }

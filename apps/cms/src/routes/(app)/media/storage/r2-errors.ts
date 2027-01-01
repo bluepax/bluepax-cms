@@ -16,6 +16,7 @@ const texts: Record<string, () => string> = {
   connection_failed: m.media_r2_error_connection_failed,
   http_404: m.media_r2_error_http_404,
   no_robots_header: m.media_r2_no_robots_header,
+  robots_header: m.media_r2_robots_header,
   missing_local: m.media_mirror_error_missing_local,
   checksum_mismatch: m.media_mirror_error_checksum_mismatch,
   size_mismatch: m.media_mirror_error_size_mismatch,

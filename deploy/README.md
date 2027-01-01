@@ -275,8 +275,11 @@ So one configuration works before and after you put Cloudflare in front:
   example) can still send their own `CF-Connecting-IP` when connecting to the origin directly.
 - A gateway already set up with `trusted_proxies` needs no change; the result is the same.
 
-The CMS answers `X-Robots-Tag: noindex` on every response and serves a `robots.txt` that disallows
-everything; do not block AI crawlers at the gateway. The admin UI may sit behind Cloudflare Access
+The CMS keeps itself out of search engines: `X-Robots-Tag: noindex` on the admin UI and the API, and
+a `robots.txt` that allows only `/uploads/`. The media files there may be indexed as long as "Let
+search engines index the site" is on under SEO → Robots rules; with it off they are `noindex` too
+and the `robots.txt` disallows everything. The AI crawlers you block for the site are blocked here as well. Do
+not set these headers or block AI crawlers at the gateway. The admin UI may sit behind Cloudflare Access
 or an IP allow list, but `/api/*` and `/uploads/*` must stay reachable for frontends.
 
 ## A frontend in a container
@@ -297,7 +300,7 @@ The frontend has a folder of its own. Set `VERSION` to the version of your CMS (
 About page); the SDK the frontend uses has to be the same version:
 
 ```bash
-VERSION=1.4.1
+VERSION=1.4.2
 mkdir -p ~/bluepax-site && cd ~/bluepax-site
 curl -fsSL "https://github.com/bluepax/bluepax-cms/archive/refs/tags/v$VERSION.tar.gz" \
   | tar -xz --strip-components=3 "bluepax-cms-$VERSION/examples/minimal-site"
@@ -619,13 +622,13 @@ before migrating runs as usual. After the upgrade:
 
 ### Upgrading from 1.3 to 1.4
 
-Follow the steps above with `BLUEPAX_IMAGE` set to `ghcr.io/bluepax/bluepax-cms:1.4.1` and run `docker compose up -d`.
+Follow the steps above with `BLUEPAX_IMAGE` set to `ghcr.io/bluepax/bluepax-cms:1.4.2` and run `docker compose up -d`.
 There is one small database migration, with the usual backup before it. 1.4 removes the setting "Display time
 zone" of the site and the `timezone` field of `GET /site`.
 
 **The frontend can follow later.** One made for 1.3 keeps working with a 1.4 CMS; it only shows dates in the time zone of its
 own server (UTC in most containers) instead of the site's. To show visitors their own time, set `@bluepax/cms-client` to
-`1.4.1`, take out what reads `site.timezone` and convert times in the browser (see the
+`1.4.2`, take out what reads `site.timezone` and convert times in the browser (see the
 [frontend integration guide](../docs/frontend-integration.md)). A frontend of 1.4 works with a 1.3 CMS too, so the order is
 free.
 
@@ -649,6 +652,29 @@ frontend stays as it is. Two things look different afterwards:
   hour. A crawler you had added under the same name becomes the built-in one and keeps its two ticks; a search engine's
   that you had blocked stays yours and stays blocked.
 - **"Deliveries" under "Integration & API" opens with the failed ones.** Choose "All" to see the others.
+
+### Upgrading from 1.4.1 to 1.4.2
+
+Changing the image is enough: no database migrations. Two things change for search engines.
+
+**Media files can be found by search engines.** Up to 1.4.1 every image, video and PDF below `/uploads/` was
+`noindex`, and the CMS's `robots.txt` shut crawlers out. Now they follow the switch "Let search engines index the
+site" (SEO → Robots rules), which is on unless you turned it off. To keep media out of search engines, you have to
+keep the whole site out. Then:
+
+1. **Purge the cache of a CDN in front of the CMS once**, at least everything below `/uploads/` and `/robots.txt`
+   (in Cloudflare: Caching → Configuration → Purge Everything, or by prefix). The files are cached for a year, and
+   the cached copies still say `noindex`.
+2. **With media on Cloudflare R2, turn off the response header rule** that sets `X-Robots-Tag: noindex` on the public
+   domain, purge that domain's cache too, and run "Test connection" again (see "Cloudflare R2", step 3).
+3. Check a file: `curl -sI https://cms.example.com/uploads/…` answers `x-robots-tag: all`.
+4. **If you ever saved the robots rules with that switch off, check the ticks under "Crawlers to turn away"** there: up to
+   1.4.1 this cleared them, and switching it on again let those crawlers in.
+
+**Page 2 and later of a list name themselves** in canonical, hreflang, Open Graph and JSON-LD, instead of page 1. The
+frontend has to ask for it: update `@bluepax/cms-client` and pass `listPage` and `listPageSize` (see "Lists with
+several pages" in the [frontend integration guide](../docs/frontend-integration.md)). A frontend that does not keeps
+working as before. **Upgrade the CMS first**: older ones ignore the two parameters.
 
 ### PostgreSQL extensions
 
@@ -1334,9 +1360,12 @@ connects, tests and mirrors to R2, switches the media origin and verifies both s
    EU or FedRAMP jurisdiction only if you need it; the CMS asks which one.
 2. Connect a custom domain to the bucket (the bucket's settings, "Custom Domains"), e.g.
    `media.example.com`. The `r2.dev` subdomain is rate-limited and meant for development only.
-3. Keep the files on R2 out of search engines: in the Cloudflare zone of that domain, add a
-   response header transform rule for the domain that sets `X-Robots-Tag: noindex`. Without it
-   the connection test passes with a warning.
+3. Search engines may index the files on R2 like the rest of the site: there must be **no** rule in
+   Cloudflare that sets `X-Robots-Tag: noindex` on that domain. Only when "Let search engines index the site" is off
+   (SEO → Robots rules) add a response header transform rule for the domain that sets it. The CMS
+   cannot set this header on R2; the connection test passes with a warning when the domain and
+   the switch disagree. The `robots.txt` of this domain is not the CMS's either: to keep the
+   AI crawlers you block for the site away from it, block them in Cloudflare too.
 4. Create an R2 API token with the permission "Object Read & Write", limited to this bucket.
    Note its Access Key ID and Secret Access Key (the Secret is shown only once).
 5. In the CMS, Media → Storage settings → Cloudflare R2: enter the Account ID (on the R2 overview

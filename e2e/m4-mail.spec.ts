@@ -212,6 +212,8 @@ test('the log has pages, and all failed mails are sent again at once', async ({ 
     await page.getByRole('link', { name: 'Previous' }).click();
     await expect(page.getByText('1 / 2')).toBeVisible();
 
+    await page.getByRole('link', { name: 'Failed only' }).click();
+    await expect(page).toHaveURL(/\?mails=failed$/);
     const button = page.getByRole('button', { name: 'Send all failed again' });
     await button.click();
     await answerConfirm(page);
@@ -222,6 +224,7 @@ test('the log has pages, and all failed mails are sent again at once', async ({ 
       'they were sent again before: 1.',
       'test mails are not sent again: 1.',
     );
+    await expect(page).toHaveURL(/\?mails=failed$/);
     for (const name of ['again1', 'again2', 'again3']) {
       await mailTo(`${name}@e2e.example.com`, 'Your password was changed', 1);
     }

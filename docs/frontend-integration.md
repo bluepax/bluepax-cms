@@ -264,11 +264,46 @@ declare function render(content: unknown): Response;
 
 - Lists are paged with `page` and `pageSize` (20 by default, 100 at most) and return `items` and
   `total`.
+- A list with several pages also tells the CMS which page it shows: see "Lists with several pages" below.
 - Content objects carry their `path`: use it for links. When you do have to build an address,
   `routePath(site.frontend.routes.post, { locale, slug })` fills a template.
 - The CMS settles trailing slashes and letter case with a 301; the frontend need not.
 - When a 301 leads to a path of your own site, keep the visitor's query; `redirectTarget()` in
   the example does that.
+
+### Lists with several pages
+
+Page 2 of a list is a page of its own for search engines: its canonical address, hreflang, `og:url` and JSON-LD must say
+`?page=2`, or the posts only it links to are found late or never. The CMS writes all of these, but only the frontend knows
+which page it shows and how many entries it puts on one. Pass both with the request that returns the `seo` object:
+
+```ts
+import type { CmsClient } from '@bluepax/cms-client';
+
+const POSTS_PER_PAGE = 10;
+
+export async function blogPage(cms: CmsClient, locale: string, url: URL) {
+  const page = Math.max(1, Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1);
+  const [list, posts] = await Promise.all([
+    cms.getListPage('postList', { locale, listPage: page, listPageSize: POSTS_PER_PAGE }),
+    cms.listPosts({ locale, page, pageSize: POSTS_PER_PAGE }),
+  ]);
+  // A page after the last one does not exist.
+  if (page > 1 && posts.items.length === 0) return null; // answer 404
+  return { seo: list.seo, posts };
+}
+```
+
+- `getListPage`, `getAuthor`, `listPostCategories` and `listTags` (with `slug`) and `listCatalogCategories` take the two
+  parameters. For the catalog they mean the page of a category's items when you pass `slug`, and of the type's items
+  when you do not.
+- `listPageSize` must be the `pageSize` you list with: it decides which languages have that page, and so which ones hreflang
+  names.
+- The address is the page's own plus `?page=N`; page 1 has no number. Use the parameter name `page` in your links. Other
+  parameters of the visitor's address (`utm_source` and the like) never get into these addresses.
+- Leave both out while a catalog list is filtered or sorted: such an address keeps pointing at the plain first page.
+- A canonical address an editor entered wins over all of this.
+- Link the pages with plain `<a href>` links, so that crawlers can follow them.
 
 ### List pages: all posts and all categories
 
@@ -386,7 +421,7 @@ export async function categoryPage(url: URL, type: string, category: string, loc
 
 Everything with an address (pages, posts, categories, tags, authors, catalog types, categories and
 items) carries a `seo` object. The CMS has applied every fallback already, so write it out as it
-is:
+is (for page 2 and later of a list, ask for it as "Lists with several pages" in section 4 says):
 
 ```ts
 import { jsonLdScript, type Seo } from '@bluepax/cms-client';
@@ -856,6 +891,7 @@ Related functions:
 - [ ] `/sitemap.xml` and `/robots.txt` open, and the sitemap `robots.txt` names is on the
       frontend's domain.
 - [ ] Previews and search results are `noindex` and `no-store`.
+- [ ] On page 2 of a list, canonical, hreflang and `og:url` end in `?page=2`; a page after the last one answers 404.
 - [ ] With the CMS stopped, pages visited before still open, and the others answer 503 with
       `Retry-After`.
 - [ ] With an inquiry form: send one, and the visitor IP recorded in the admin is your own public

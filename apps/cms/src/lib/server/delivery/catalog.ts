@@ -58,6 +58,7 @@ import {
   slugParam,
   type DeliveryContext,
 } from './context.ts';
+import { listingPage } from './listing.ts';
 import { richTextHtml } from './html.ts';
 import { compact } from './posts.ts';
 import { buildSeo, firstImage, PublisherCache, websiteNode } from './seo.ts';
@@ -234,6 +235,9 @@ export async function listCatalogCategories(
         locale,
         path,
         alternates: alternates.get(row.id)!,
+        listing: slug
+          ? await listingPage(ctx, { type: 'catalogCategory', id: row.id }, params)
+          : null,
         title: row.name,
         description: row.description,
         seo: row.seo,
@@ -262,6 +266,10 @@ export async function listCatalogCategories(
               locale,
               path: ref.path,
               alternates: typeAlternates,
+              // With `slug` the page in question is the category's, not the type's.
+              listing: slug
+                ? null
+                : await listingPage(ctx, { type: 'catalogType', id: type.id }, params),
               title: typeName,
               description: '',
               seo: emptySeo(),

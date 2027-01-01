@@ -8,7 +8,7 @@
   import { failedIn } from '#lib/pages.ts';
   import { postErrorText, type PostFormResult } from '#lib/posts.ts';
   import { resultToast } from '#lib/toasts.svelte.ts';
-  import { keepValues, selectClass } from '#lib/ui.ts';
+  import { keepValuesInPlace, selectClass } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
@@ -34,7 +34,7 @@
   <h1 class="mt-2 page-title">{m.posts_new()}</h1>
 </div>
 
-<form method="POST" action="?/create" {@attach enhance(keepValues)} class="max-w-2xl">
+<form method="POST" action="?/create" {@attach enhance(keepValuesInPlace)} class="max-w-2xl">
   <Card.Root>
     <Card.Header>
       <Card.Title>{m.posts_new()}</Card.Title>

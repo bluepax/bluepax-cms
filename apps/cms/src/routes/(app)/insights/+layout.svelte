@@ -40,13 +40,17 @@
   <!-- One range for every panel below it (chapter 14); pages under a tab have none. -->
   <div class="mb-6 flex flex-wrap items-center gap-2 text-sm" data-range>
     <span class="text-muted-foreground" id="insights-range">{m.insights_range()}</span>
-    <div class="segments" role="group" aria-labelledby="insights-range">
+    <div
+      class="segments"
+      role="group"
+      aria-labelledby="insights-range"
+      data-sveltekit-reset="false"
+    >
       {#each data.ranges as days (days)}
         <a
           href={withRange(current.href, days)}
           class="segment"
           aria-current={days === data.days ? 'true' : undefined}
-          data-sveltekit-noscroll
         >
           {m.insights_range_days({ days: String(days) })}
         </a>

@@ -495,6 +495,11 @@ describe.skipIf(!baseUrl)('seo: redirects and the 404 log', { timeout: 60_000 },
     expect((await listRedirects(db, { status: 410 })).items.every((i) => i.status === 410)).toBe(
       true,
     );
+    // A page after the last one is the last one: deleting its only entry leaves the address there.
+    const loops = { q: 'LOOP', pageSize: 1 };
+    expect(await listRedirects(db, { ...loops, page: 9 })).toMatchObject({ page: 2, total: 2 });
+    expect((await listRedirects(db, { ...loops, page: 9 })).items).toHaveLength(1);
+    expect(await listRedirects(db, { q: 'no-such-entry', page: 9 })).toMatchObject({ page: 1 });
     const counts = await redirectCounts(db);
     expect(counts.total).toBe((await entries()).length);
     expect(counts.moved + counts.gone).toBe(counts.total);

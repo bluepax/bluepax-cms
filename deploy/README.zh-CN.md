@@ -234,7 +234,9 @@ CMS 自己判断请求是否经过 Cloudflare，没有开关，也不用在网�
   自带 `CF-Connecting-IP`。
 - 网关里已经配置过 `trusted_proxies` 的不用改，结果相同。
 
-CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓取的 `robots.txt`；不要在网关拦截 AI 爬虫。管理界面
+CMS 自己不让搜索引擎收录：管理界面与接口都返回 `X-Robots-Tag: noindex`，`robots.txt` 只放行 `/uploads/`。那里的媒体文件
+在“SEO → Robots 规则”的“允许搜索引擎索引”打开时可以被收录；关闭时它们也返回 `noindex`，`robots.txt` 禁止全部抓取。给网站
+禁止的 AI 爬虫，在这里同样禁止。不要在网关另设这些响应头，也不要在网关拦截 AI 爬虫。管理界面
 可以放在 Cloudflare Access 或 IP 白名单之后，但 `/api/*` 与 `/uploads/*` 必须让前台能够访问。
 
 ## 前台放进容器
@@ -251,7 +253,7 @@ CMS 对每个响应都返回 `X-Robots-Tag: noindex`，并提供禁止全部抓�
 前台单独放一个目录。`VERSION` 写你的 CMS 的版本号（后台“关于”页可以看到），前台用的 SDK 要与 CMS 同一版本：
 
 ```bash
-VERSION=1.4.1
+VERSION=1.4.2
 mkdir -p ~/bluepax-site && cd ~/bluepax-site
 curl -fsSL "https://github.com/bluepax/bluepax-cms/archive/refs/tags/v$VERSION.tar.gz" \
   | tar -xz --strip-components=3 "bluepax-cms-$VERSION/examples/minimal-site"
@@ -526,11 +528,11 @@ docker compose exec site wget -qO- http://bluepax-cms:3001/api/health
 
 ### 从 1.3 升到 1.4
 
-照上面的步骤，把 `BLUEPAX_IMAGE` 改为 `ghcr.io/bluepax/bluepax-cms:1.4.1`，执行 `docker compose up -d`。有一个很小的数据库迁移，
+照上面的步骤，把 `BLUEPAX_IMAGE` 改为 `ghcr.io/bluepax/bluepax-cms:1.4.2`，执行 `docker compose up -d`。有一个很小的数据库迁移，
 迁移前照常自动备份。1.4 去掉了站点的“前台显示时区”设置，也删掉了 `GET /site` 的 `timezone` 字段。
 
 **前台可以晚些再升级。** 为 1.3 做的前台配 1.4 的 CMS 照常工作，只是日期不再按站点时区，而是按前台服务器自己的时区显示（容器里
-多半是 UTC）。要让访客看到自己的时间，把 `@bluepax/cms-client` 改为 `1.4.1`，去掉读取 `site.timezone` 的地方，改成在浏览器里
+多半是 UTC）。要让访客看到自己的时间，把 `@bluepax/cms-client` 改为 `1.4.2`，去掉读取 `site.timezone` 的地方，改成在浏览器里
 换算（见[前台接入指南](../docs/frontend-integration.zh-CN.md)）。1.4 的前台也能配 1.3 的 CMS，所以先后都可以。
 
 升级之后：
@@ -548,6 +550,26 @@ docker compose exec site wget -qO- http://bluepax-cms:3001/api/health
   前台在 1 小时内自动用上新名单。自己添加过同名爬虫的，那一行改为内置，两个勾保留；其中已经禁止的搜索引擎爬虫仍是
   自己的那一行，照旧禁止。
 - **“接入与 API”的投递记录默认只看失败的。** 要看其余的，选“全部”。
+
+### 从 1.4.1 升到 1.4.2
+
+只需换镜像，没有数据库迁移。对搜索引擎来说有两处变化。
+
+**媒体文件可以被搜索引擎收录了。** 1.4.1 及以前，`/uploads/` 下的图片、视频、PDF 一律 `noindex`，CMS 的 `robots.txt` 也不让
+抓取。现在它们跟随“SEO → Robots 规则”里的“允许搜索引擎索引”，这个开关默认是打开的。不想让媒体被收录，就只能让整个网站
+都不被收录。升级后：
+
+1. **CMS 前面有 CDN 的，清一次缓存**，至少清掉 `/uploads/` 下的全部与 `/robots.txt`（Cloudflare：缓存 → 配置 → 清除所有内容，
+   或按前缀清除）。这些文件缓存一年，缓存里的旧副本仍然写着 `noindex`。
+2. **媒体放在 Cloudflare R2 上的，停用那条响应头规则**（给公开域名设置 `X-Robots-Tag: noindex` 的），这个域名的缓存也清一次，
+   再点一次“测试连接”（见“Cloudflare R2”第 3 步）。
+3. 看一个文件：`curl -sI https://cms.example.com/uploads/…` 应返回 `x-robots-tag: all`。
+4. **曾经在这个开关关闭时保存过 Robots 规则的，核对一遍那里“阻止的爬虫”的勾选**：1.4.1 及以前这样做会清空勾选，再打开
+   开关时这些爬虫就被放行了。
+
+**列表第 2 页起，canonical、hreflang、Open Graph 与 JSON-LD 指向这一页自己**，不再指向第 1 页。这要前台来要：升级
+`@bluepax/cms-client`，并传 `listPage` 与 `listPageSize`（见[前台接入指南](../docs/frontend-integration.zh-CN.md)的“分页的列表”）。
+不改的前台照旧工作。**先升 CMS**：旧版 CMS 会忽略这两个参数。
 
 ### PostgreSQL 扩展
 
@@ -1073,8 +1095,10 @@ AI 写作与翻译（`ai` 模块，1.3 起）是可选模块：用 1.3 新装的
    CMS 里要填同一个管辖区。
 2. 给 bucket 绑定自定义域名（bucket 设置里的“自定义域”），例如 `media.example.com`。`r2.dev` 子域名有限速，
    只适合开发。
-3. 不让搜索引擎收录 R2 上的文件：在这个域名所在的 Cloudflare 区域里，为该域名加一条响应头转换规则，设置
-   `X-Robots-Tag: noindex`。没有这条规则时，连接测试会通过但给出警告。
+3. R2 上的文件和网站一样可以被搜索引擎收录：Cloudflare 里**不要**有给这个域名设置 `X-Robots-Tag: noindex` 的规则。
+   只有“SEO → Robots 规则”的“允许搜索引擎索引”关闭时，才为该域名加一条响应头转换规则，设置 `X-Robots-Tag: noindex`。
+   R2 上的这个响应头 CMS 管不到；域名与开关不一致时，连接测试会通过但给出警告。这个域名的 `robots.txt` 也不归 CMS 管：
+   给网站禁止的 AI 爬虫，要在 Cloudflare 里另外拦截。
 4. 创建一个 R2 API Token，权限为“对象读和写”，只允许访问这个 bucket。记下 Access Key ID 与 Secret Access Key
    （Secret 只显示一次）。
 5. 在 CMS 的“媒体库 → 存储设置 → Cloudflare R2”填写 Account ID（在 R2 概览页）、管辖区、Access Key ID、Secret、

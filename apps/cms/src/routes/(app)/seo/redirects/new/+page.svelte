@@ -4,7 +4,7 @@
   import * as Card from '#lib/components/ui/card/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { resultToast } from '#lib/toasts.svelte.ts';
-  import { failedFields, keepValues } from '#lib/ui.ts';
+  import { failedFields, keepValuesInPlace } from '#lib/ui.ts';
   import { seoErrorText } from '../../seo-text.ts';
   import RedirectForm from '../redirect-form.svelte';
   import type { PageProps } from './$types';
@@ -27,7 +27,7 @@
   ← {m.seo_redirects()}
 </a>
 
-<form method="POST" action="?/save" {@attach enhance(keepValues)} class="max-w-2xl">
+<form method="POST" action="?/save" {@attach enhance(keepValuesInPlace)} class="max-w-2xl">
   <Card.Root>
     <Card.Header><Card.Title>{m.seo_redirect_new()}</Card.Title></Card.Header>
     <Card.Content class="grid gap-4">

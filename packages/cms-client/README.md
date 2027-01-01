@@ -42,7 +42,7 @@ pnpm add @bluepax/cms-client
 ```
 
 The packages share their version numbers with the CMS: install the version of the CMS you run
-(`GET /api/health` shows it), e.g. `pnpm add @bluepax/cms-client@1.4.1`. npm and Yarn work the
+(`GET /api/health` shows it), e.g. `pnpm add @bluepax/cms-client@1.4.2`. npm and Yarn work the
 same way (`npm install @bluepax/cms-client`). It brings `@bluepax/cms-blocks` of the same version
 along; add that package yourself only if you import it directly, at the same version. Releases
 have the dist-tag `latest`; prereleases, when there are any, `beta`.
@@ -111,6 +111,10 @@ if (route.status === 200 && route.type === 'post') {
 | `reportEvents(events)`, `reportNotFound({ path, … })`                                 | `POST /events` (Event API, `events:write`; never cached or retried)       |
 | `reportCrawlerVisit({ path, status, … })`, `reportRedirectHit({ path })`              | `POST /events` with one `crawler_visit` / `redirect_hit` event            |
 | `getOpenApi()`                                                                        | `GET /openapi.json` (no token)                                            |
+
+On page 2 and later of a list, pass `listPage` and `listPageSize` to the call that returns its `seo` object
+(`getListPage`, `getAuthor`, `listPostCategories` / `listTags` with `slug`, `listCatalogCategories`): canonical, hreflang,
+`og:url` and JSON-LD then name that page (`?page=N`) instead of the first. A CMS up to 1.4.1 ignores them.
 
 Every method takes `{ signal }` as its last argument. `cms.withFetch(fetch)` returns a client that
 uses another `fetch` (SvelteKit's `event.fetch`, a test double) with the same settings and cache.

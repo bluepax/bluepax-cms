@@ -12,7 +12,7 @@
   import { failedIn, statusClass, statusText } from '#lib/pages.ts';
   import { scheduleTime } from '#lib/schedules.ts';
   import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
-  import { keepValues, selectClass } from '#lib/ui.ts';
+  import { keepValuesInPlace, selectClass } from '#lib/ui.ts';
   import AiTranslatePanel from '#lib/components/ai-translate-panel.svelte';
   import { aiResultMessage } from '#lib/ai-content.ts';
   import AiReviewPanel from '#lib/components/ai-review-panel.svelte';
@@ -196,7 +196,12 @@
     />
   </div>
 {:else}
-  <form method="POST" action="?/addTranslation" {@attach enhance(keepValues)} class="max-w-2xl">
+  <form
+    method="POST"
+    action="?/addTranslation"
+    {@attach enhance(keepValuesInPlace)}
+    class="max-w-2xl"
+  >
     <input type="hidden" name="locale" value={data.locale} />
     <Card.Root>
       <Card.Header>

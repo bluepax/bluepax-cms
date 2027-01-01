@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.4.2 - 2027-01-01
+
+### Bug fixes
+
+- **cms:** Keep the page in place when a list is filtered or paged
+- **cms:** Keep the filter and the folder when a form is sent
+- **seo:** Point page N of a list at itself
+- **media:** Let search engines index media while they may index the site
+- **seo:** Keep the crawlers turned away while indexing is off
+
+### Documentation
+
+- Record the release of 1.4.1
+- Specify the pages of a list for search engines and the indexing of media
+- Name 1.4.2 in the upgrade notes and the install examples
+
 ## 1.4.1 - 2027-01-01
 
 ### Features

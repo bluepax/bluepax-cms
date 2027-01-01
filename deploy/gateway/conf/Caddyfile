@@ -19,7 +19,7 @@ cms.example.com {
 		header_up X-Forwarded-For {client_ip}
 	}
 
-	# The CMS already sends `X-Robots-Tag: noindex` on every response, media files included,
-	# and serves a robots.txt that disallows everything. Do not block AI crawlers here: that is
-	# up to the frontend sites.
+	# The CMS already sends `X-Robots-Tag: noindex` on everything but the media files, and serves
+	# a robots.txt that allows only those (neither while the site is not to be indexed: SEO ->
+	# Robots rules). Do not set these headers or block AI crawlers here.
 }

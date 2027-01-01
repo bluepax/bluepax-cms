@@ -71,7 +71,6 @@ export async function listRedirects(
   filter: RedirectFilter = {},
 ): Promise<{ items: RedirectView[]; total: number; page: number; pageSize: number }> {
   const pageSize = Math.min(Math.max(filter.pageSize ?? REDIRECT_PAGE_SIZE, 1), 200);
-  const page = Math.max(filter.page ?? 1, 1);
   const q = filter.q?.trim().toLowerCase();
   const where = and(
     q
@@ -81,6 +80,9 @@ export async function listRedirects(
     filter.source ? eq(r.source, filter.source) : undefined,
   );
   const [total] = await db.select({ n: count() }).from(r).where(where);
+  // Deleting the only entry of the last page leaves the address on a page that is no more.
+  const last = Math.max(Math.ceil((total?.n ?? 0) / pageSize), 1);
+  const page = Math.min(Math.max(filter.page ?? 1, 1), last);
   const items = await db
     .select(viewColumns)
     .from(r)

@@ -117,7 +117,7 @@ describe('requests', () => {
   });
 
   it('builds paths and query strings for every endpoint', async () => {
-    const answers = Array.from({ length: 14 }, () => json({}));
+    const answers = Array.from({ length: 19 }, () => json({}));
     const { fn, calls } = mockFetch(...answers);
     const cms = client(fn);
     await cms.getSite();
@@ -141,6 +141,12 @@ describe('requests', () => {
     await cms.getNetwork();
     await cms.getPreview('abc.def');
     await cms.getListPage('postList', { locale: 'zh-CN' });
+    const listing = { locale: 'en', listPage: 2, listPageSize: 10 };
+    await cms.getListPage('postCategoryList', listing);
+    await cms.listPostCategories({ ...listing, slug: 'news' });
+    await cms.listTags({ ...listing, slug: 'release' });
+    await cms.getAuthor('ada', listing);
+    await cms.listCatalogCategories('products', { ...listing, slug: 'pumps' });
     expect(calls.map((c) => c.url.slice(API.length))).toEqual([
       '/site',
       '/routes/resolve?path=%2Fzh-cn%2Fblog%2Fa+b%3Fc',
@@ -156,6 +162,11 @@ describe('requests', () => {
       '/network',
       '/preview/abc.def',
       '/list-pages/postList?locale=zh-CN',
+      '/list-pages/postCategoryList?locale=en&listPage=2&listPageSize=10',
+      '/post-categories?locale=en&slug=news&listPage=2&listPageSize=10',
+      '/tags?locale=en&slug=release&listPage=2&listPageSize=10',
+      '/authors/ada?locale=en&listPage=2&listPageSize=10',
+      '/catalog/products/categories?locale=en&slug=pumps&listPage=2&listPageSize=10',
     ]);
   });
 

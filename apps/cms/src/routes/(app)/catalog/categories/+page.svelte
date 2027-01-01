@@ -10,7 +10,7 @@
   import { failedIn, statusClass } from '#lib/pages.ts';
   import { labelIn } from '#lib/posts.ts';
   import { arrivalToast, resultToast } from '#lib/toasts.svelte.ts';
-  import { keepValues, selectClass } from '#lib/ui.ts';
+  import { keepValuesInPlace, selectClass } from '#lib/ui.ts';
   import CatalogNav from '../catalog-nav.svelte';
   import type { PageProps } from './$types';
   import { categoryErrorText, typeName, type CategoryFormResult } from './text.ts';
@@ -154,7 +154,12 @@
         {m.catalog_categories_no_enabled_types()}
       </p>
     {:else}
-      <form method="POST" action="?/create" {@attach enhance(keepValues)} class="content-start">
+      <form
+        method="POST"
+        action="?/create"
+        {@attach enhance(keepValuesInPlace)}
+        class="content-start"
+      >
         <Card.Root>
           <Card.Header>
             <Card.Title>{m.catalog_category_new()}</Card.Title>

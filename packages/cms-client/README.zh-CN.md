@@ -35,7 +35,7 @@ pnpm add @bluepax/cms-client
 ```
 
 包的版本号与 CMS 一致：安装与你运行的 CMS 相同的版本（`GET /api/health` 会返回版本号），如
-`pnpm add @bluepax/cms-client@1.4.1`。npm 与 Yarn 用法相同（`npm install @bluepax/cms-client`）。它会带上同一版本的
+`pnpm add @bluepax/cms-client@1.4.2`。npm 与 Yarn 用法相同（`npm install @bluepax/cms-client`）。它会带上同一版本的
 `@bluepax/cms-blocks`；只有直接引用那个包时才需要自己安装，版本保持一致。正式版的 dist-tag 是 `latest`；
 有预发布版本时用 `beta`。
 
@@ -67,6 +67,10 @@ if (route.status === 200 && route.type === 'post') {
 `getCatalogItem`（catalog 模块，关闭时 404）、`getBlockSchemas`、`getNetwork`（Cloudflare 地址段，见“访客地址”）、`getPreview`（从不缓存）、`getSitemapIndex`、`getSitemapSegment`、
 `getRobots`、`getLlms`、`getCrawlers`（要上报的爬虫，见“爬虫访问与 301 命中”）、`listRedirects`、`getFeed`、`search`（站内搜索，不进响应缓存）、
 `reportEvents` / `reportNotFound` / `reportCrawlerVisit` / `reportRedirectHit`（Event API，需要 `events:write`，从不缓存或重试）、`getOpenApi`（不需要 Token）。
+
+列表第 2 页起，给返回 `seo` 对象的那次调用（`getListPage`、`getAuthor`、带 `slug` 的 `listPostCategories` / `listTags`、
+`listCatalogCategories`）传 `listPage` 与 `listPageSize`：canonical、hreflang、`og:url` 与 JSON-LD 就指向这一页（`?page=N`），
+而不是第 1 页。1.4.1 及以前的 CMS 会忽略它们。
 
 每个方法最后一个参数可传 `{ signal }`。`cms.withFetch(fetch)` 返回改用另一个 `fetch`（如 SvelteKit 的
 `event.fetch`）、设置与缓存不变的客户端。
