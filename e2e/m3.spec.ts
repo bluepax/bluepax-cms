@@ -5,7 +5,6 @@ import { spawn } from 'node:child_process';
 import { readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { crc32, deflateSync } from 'node:zlib';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { storageCheckSchema, type StorageCheck } from '../packages/cms-client/src/manage.ts';
 import { createPool } from '../packages/db/src/index.ts';
@@ -19,6 +18,7 @@ import {
 import { acceptConfirms, answerConfirm } from './confirm.ts';
 import { E2E } from './config.ts';
 import { logIn } from './login.ts';
+import { png } from './png.ts';
 import { expectToast } from './toast.ts';
 
 test.describe.configure({ mode: 'serial' });
@@ -66,14 +66,14 @@ test('the admin connects R2 and tests the connection', async ({ page }) => {
   await expect(page.getByText('Saved. Leave empty to keep it.')).toBeVisible();
 
   await page.getByRole('button', { name: 'Test connection' }).click();
-  // The emulator sends no X-Robots-Tag: noindex, which only warns.
-  await expect(state).toHaveText('Test passed with a warning');
+  // The emulator sends no X-Robots-Tag: right for a site that may be indexed (docs/adr/0086).
+  await expect(state).toHaveText('Test passed');
   const steps = page.getByTestId('r2-steps').getByRole('listitem');
   await expect(steps).toHaveCount(4);
   await expect(steps).toContainText([
     'Write a test file · Passed',
     'Read it back · Passed',
-    /Fetch it from the public domain · Warning.*X-Robots-Tag: noindex/,
+    'Fetch it from the public domain · Passed',
     'Delete it · Passed',
   ]);
   // The test object is gone again.
@@ -93,7 +93,7 @@ test('the admin connects R2 and tests the connection', async ({ page }) => {
   await save.click();
   await expect(state).toHaveText('Changed, test again');
   await page.getByRole('button', { name: 'Test connection' }).click();
-  await expect(state).toHaveText('Test passed with a warning');
+  await expect(state).toHaveText('Test passed');
 });
 
 test('editors cannot see or change the R2 settings', async ({ page }) => {
@@ -130,7 +130,7 @@ test('editors cannot see or change the R2 settings', async ({ page }) => {
   // The settings are unchanged.
   await logIn(page, E2E.admin);
   await page.goto('/media/storage');
-  await expect(page.getByTestId('r2-state')).toHaveText('Test passed with a warning');
+  await expect(page.getByTestId('r2-state')).toHaveText('Test passed');
   await expect(page.getByLabel('Bucket', { exact: true })).toHaveValue(bucket.name);
 });
 
@@ -234,7 +234,7 @@ test('the admin mirrors the media to R2', async ({ page }) => {
   await page.waitForTimeout(3_000);
   expect((await fromBucket(key)).headers.get('cache-control')).toBe(cacheControl(days));
   await page.getByRole('button', { name: 'Test connection' }).click();
-  await expect(page.getByTestId('r2-state')).toHaveText('Test passed with a warning');
+  await expect(page.getByTestId('r2-state')).toHaveText('Test passed');
   await expect(state).toHaveText('On');
   await expect
     .poll(async () => (await fromBucket(key)).headers.get('cache-control'), { timeout: 30_000 })
@@ -722,31 +722,6 @@ test('the admin removes the R2 settings', async ({ page }) => {
   await expect(page.getByTestId('r2-state')).toHaveText('Not connected');
   await expect(page.getByLabel('Account ID')).toHaveValue('');
 });
-
-/** A PNG of one colour, without an image library. */
-function png(width: number, height: number, rgb: [number, number, number]): Buffer {
-  const row = Buffer.alloc(1 + width * 3);
-  for (let x = 0; x < width; x++) row.set(rgb, 1 + x * 3);
-  const chunk = (type: string, data: Buffer) => {
-    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, crc]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header[8] = 8; // bits per channel
-  header[9] = 2; // RGB
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk('IHDR', header),
-    chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-}
 
 // Derived files come from the worker (docs/adr/0028): the upload is usable at once and the
 // media page shows the AVIF / WebP files once they are made, without a reload.

@@ -422,8 +422,8 @@ shipped with the version. A frontend reads the same ranges from `GET /network`, 
   refused by default, and the connection only uses the addresses that were checked. The data
   sources of the dashboards are reached at their providers' fixed addresses only (see "Insights");
   the address of an AI provider must be a public HTTPS address (see "AI").
-- **The CMS's domain is `noindex` as a whole**, media files included; public pages exist on the
-  frontend only.
+- **The CMS's domain is `noindex`**, except for the media files below `/uploads/` while the site itself
+  may be indexed; public pages exist on the frontend only.
 
 Report vulnerabilities as [SECURITY.md](../SECURITY.md) describes.
 

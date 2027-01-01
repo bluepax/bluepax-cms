@@ -26,6 +26,7 @@ import { decrypt, encrypt } from '../../security/crypto.ts';
 import { fetchChecked, headerValue, type OutboundResult } from '../../security/outbound.ts';
 import { InvalidInputError, parseInput } from '../site/values.ts';
 import { MediaError } from './errors.ts';
+import { blocksIndexing, mediaIndexable } from './indexing.ts';
 import type { Actor } from './library.ts';
 import { readStorageConfig } from './storage.ts';
 
@@ -56,7 +57,8 @@ export interface R2TestStep {
   /**
    * Why it failed or warns: R2's error code (`AccessDenied`, `NoSuchBucket`,
    * `SignatureDoesNotMatch` …), `network`, `timeout`, `mismatch`, `http_<status>`, the outbound
-   * errors (`dns_failed`, `address_not_allowed` …) or `no_robots_header`.
+   * errors (`dns_failed`, `address_not_allowed` …), `no_robots_header` or
+   * `robots_header`.
    */
   code?: string;
 }
@@ -354,15 +356,19 @@ const codeOf = (error: unknown): string => (error instanceof StorageError ? erro
 const sameBytes = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((byte, i) => byte === b[i]);
 
-/** The public step: the object must come back unchanged; a missing noindex only warns. */
-function publicStep(result: OutboundResult, expected: Uint8Array): R2TestStep {
+/**
+ * The public step: the object must come back unchanged. An `X-Robots-Tag` that says otherwise than
+ * the indexing switch of the site only warns: the admin sets it at Cloudflare (docs/adr/0086).
+ */
+function publicStep(result: OutboundResult, expected: Uint8Array, indexable: boolean): R2TestStep {
   if (!result.ok) return { step: 'public', status: 'failed', code: result.error };
   const { status, headers, body } = result.response;
   if (status !== 200) return { step: 'public', status: 'failed', code: `http_${status}` };
   if (!sameBytes(body, expected)) return { step: 'public', status: 'failed', code: 'mismatch' };
-  const robots = headerValue(headers, 'x-robots-tag') ?? '';
-  if (!robots.toLowerCase().includes('noindex')) {
-    return { step: 'public', status: 'warning', code: 'no_robots_header' };
+  const blocked = blocksIndexing(headerValue(headers, 'x-robots-tag') ?? '');
+  if (blocked === indexable) {
+    const code = indexable ? 'robots_header' : 'no_robots_header';
+    return { step: 'public', status: 'warning', code };
   }
   return { step: 'public', status: 'ok' };
 }
@@ -417,7 +423,7 @@ export async function testR2Connection(
       timeoutMs: TEST_TIMEOUT_MS,
       maxBytes: body.length + 1024,
     });
-    steps.push(publicStep(response, body));
+    steps.push(publicStep(response, body, await mediaIndexable(db)));
     try {
       await driver.delete(key);
       steps.push({ step: 'delete', status: 'ok' });

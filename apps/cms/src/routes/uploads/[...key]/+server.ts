@@ -1,22 +1,29 @@
 // The local media source (chapter 10): serves stored objects without login, with the cache
-// lifetime from the storage settings, `X-Robots-Tag: noindex` and `X-BluePax-Origin: local`.
+// lifetime from the storage settings, `X-BluePax-Origin: local` and an `X-Robots-Tag` that follows
+// the indexing switch of the site (docs/adr/0086).
 // Keys are content hashes, so responses are immutable; byte ranges are supported for video.
 import { schema } from '@bluepax/db';
 import { isMediaKey } from '@bluepax/storage';
 import { and, eq } from 'drizzle-orm';
 import { parseRange } from '#lib/server/modules/media/http.ts';
+import { mediaIndexable, mediaRobotsTag } from '#lib/server/modules/media/indexing.ts';
 import { mediaCacheControl, readStorageConfig } from '#lib/server/modules/media/storage.ts';
 import { getDatabase, getStorage } from '#lib/server/runtime.ts';
 import type { RequestHandler } from './$types';
 
-const COMMON = { 'X-Robots-Tag': 'noindex', 'X-BluePax-Origin': 'local' };
+const COMMON = { 'X-BluePax-Origin': 'local' };
 /** SVG may be opened directly: it runs nothing and loads nothing (defence in depth, chapter 22). */
 const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
 
 function notFound(): Response {
   return new Response('Not Found', {
     status: 404,
-    headers: { ...COMMON, 'Cache-Control': 'no-store', 'Content-Type': 'text/plain' },
+    headers: {
+      ...COMMON,
+      'X-Robots-Tag': mediaRobotsTag(false),
+      'Cache-Control': 'no-store',
+      'Content-Type': 'text/plain',
+    },
   });
 }
 
@@ -40,6 +47,7 @@ export const GET: RequestHandler = async ({ params, request }) => {
   const etag = `"${object.sha256}"`;
   const headers: Record<string, string> = {
     ...COMMON,
+    'X-Robots-Tag': mediaRobotsTag(await mediaIndexable(db)),
     'Cache-Control': mediaCacheControl(cacheDays),
     'Content-Type': object.contentType,
     ETag: etag,
