@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { m } from '#lib/paraglide/messages.js';
@@ -23,9 +24,7 @@
   <title>{m.seo_crawler_add()} · {m.seo_crawlers()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/seo/crawlers" class="text-muted-foreground mb-4 inline-block text-sm">
-  ← {m.seo_crawlers()}
-</a>
+<BackLink href="/seo/crawlers" label={m.seo_crawlers()} class="mb-4" />
 
 <form method="POST" action="?/save" {@attach enhance(keepValues)} class="max-w-2xl">
   <Card.Root>

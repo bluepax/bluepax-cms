@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { m } from '#lib/paraglide/messages.js';
@@ -16,9 +17,7 @@
   <title>{m.settings_entity_new()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/settings/entities" class="text-muted-foreground mb-4 inline-block text-sm">
-  ← {m.settings_entities()}
-</a>
+<BackLink href="/settings/entities" label={m.settings_entities()} class="mb-4" />
 <Notice {form} />
 
 <form method="POST" {@attach enhance(keepValues)} class="max-w-3xl">

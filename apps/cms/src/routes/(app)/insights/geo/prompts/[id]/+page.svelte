@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -48,9 +49,7 @@
   <title>{data.prompt.text} · {m.insights_geo_prompts()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/insights/geo/prompts" class="text-muted-foreground mb-4 inline-block text-sm">
-  ← {m.insights_geo_prompts()}
-</a>
+<BackLink href="/insights/geo/prompts" label={m.insights_geo_prompts()} class="mb-4" />
 
 <Notice {form} {texts} errorText={promptErrorText} />
 

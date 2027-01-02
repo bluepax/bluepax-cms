@@ -1,6 +1,6 @@
 <script lang="ts">
   import { invalidate } from '$app/navigation';
-  import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { m } from '#lib/paraglide/messages.js';
@@ -36,13 +36,7 @@
   <title>{m.media_check_report_title()} · {m.app_name()}</title>
 </svelte:head>
 
-<a
-  href="/media/storage"
-  class="text-muted-foreground hover:text-foreground mb-4 inline-flex items-center gap-1 text-sm"
->
-  <ArrowLeftIcon class="size-4" />
-  {m.media_storage()}
-</a>
+<BackLink href="/media/storage" label={m.media_storage()} class="mb-4" />
 <h1 class="mb-2 flex items-center gap-2 page-title">
   {m.media_check_report_title()}
   <Badge

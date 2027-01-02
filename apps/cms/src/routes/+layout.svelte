@@ -2,10 +2,14 @@
   import './layout.css';
   import { onNavigate } from '$app/navigation';
   import { page } from '$app/state';
+  import { trackVisits } from '#lib/back.ts';
   import { reportTimeZone } from '#lib/report-time-zone.ts';
   import type { LayoutProps } from './$types';
 
   let { children }: LayoutProps = $props();
+
+  // For the links back at the top of pages of the admin (docs/adr/0087).
+  trackVisits();
 
   // app.html reports the time zone when a page is opened. While it stays open the device may move
   // to another zone: the next link is then opened as a whole page, so that all of it is in the new

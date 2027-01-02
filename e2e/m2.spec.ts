@@ -490,7 +490,7 @@ test('webhooks reach the frontend signed, once, after retries and when resent', 
     await page.reload();
     await expect(deliveryRow(test.id).getByText('Delivered')).toBeVisible();
     await deliveryRow(test.id).getByRole('link', { name: 'Details' }).click();
-    await page.getByRole('link', { name: 'Back to Integration & API' }).click();
+    await page.getByTestId('back-link').click();
     await expect(deliveryRow(test.id)).toBeVisible();
     await page.getByRole('link', { name: 'Failed only' }).click();
     await expect(page.getByText('No failed deliveries.')).toBeVisible();

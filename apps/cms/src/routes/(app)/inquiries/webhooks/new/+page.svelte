@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { inquiriesReason, WEBHOOK_LIMIT } from '#lib/inquiries.ts';
@@ -20,9 +21,7 @@
   <title>{m.inquiries_webhooks_new()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/inquiries/webhooks" class="text-muted-foreground mb-2 inline-block text-sm">
-  ← {m.inquiries_nav_webhooks()}
-</a>
+<BackLink href="/inquiries/webhooks" label={m.inquiries_nav_webhooks()} class="mb-2" />
 <h1 class="mb-6 page-title">{m.inquiries_webhooks_new()}</h1>
 
 {#if created}

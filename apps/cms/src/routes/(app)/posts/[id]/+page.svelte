@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import TranslationFields from '#lib/components/translation-fields.svelte';
   import ResultDetails from '#lib/components/result-details.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
@@ -73,12 +74,7 @@
 </svelte:head>
 
 <div class="mb-4">
-  <a
-    href="/posts?locale={encodeURIComponent(data.locale)}"
-    class="text-muted-foreground text-sm hover:underline"
-  >
-    ← {m.nav_posts()}
-  </a>
+  <BackLink href="/posts?locale={encodeURIComponent(data.locale)}" label={m.nav_posts()} />
   <h1 class="mt-2 page-title"><span {dir}>{heading}</span></h1>
 </div>
 

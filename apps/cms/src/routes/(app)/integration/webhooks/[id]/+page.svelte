@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -52,12 +53,11 @@
 </svelte:head>
 
 <!-- Back to a list that has this delivery: the default one has only the failed. -->
-<a
-  class="link text-muted-foreground mb-4 inline-block text-sm"
+<BackLink
   href={delivery.state === 'failed' ? '/integration' : '/integration?deliveries=all'}
->
-  ← {m.api_delivery_back()}
-</a>
+  label={m.api_delivery_back()}
+  class="mb-4"
+/>
 <h1 class="mb-6 flex items-center gap-3 page-title">
   {m.api_delivery_title()}
   <Badge variant={variant(delivery.state)}>{states[delivery.state]?.() ?? delivery.state}</Badge>

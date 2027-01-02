@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { RouteTemplates } from '@bluepax/presets/routes';
+  import BackLink from '#lib/components/back-link.svelte';
   import type { PickedMedia } from '#lib/components/media-dialog.svelte';
   import ResultDetails from '#lib/components/result-details.svelte';
   import { m } from '#lib/paraglide/messages.js';
@@ -74,9 +75,7 @@
 <PostsNav current={base} />
 
 <div class="mb-4">
-  <a href={base} class="text-muted-foreground text-sm hover:underline">
-    ← {data.kind === 'category' ? m.posts_categories() : m.posts_tags()}
-  </a>
+  <BackLink href={base} label={data.kind === 'category' ? m.posts_categories() : m.posts_tags()} />
   <h2 class="mt-2 text-xl font-semibold"><span {dir}>{heading}</span></h2>
   <p class="text-muted-foreground text-sm">
     {#if data.kind === 'category'}

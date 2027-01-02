@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BackLink from '#lib/components/back-link.svelte';
   import { m } from '#lib/paraglide/messages.js';
   import { labelIn, postErrorText, type PostFormResult } from '#lib/posts.ts';
   import PostsNav from '../../posts-nav.svelte';
@@ -42,9 +43,7 @@
 <PostsNav current="/posts/authors" />
 
 <div class="mb-4">
-  <a href="/posts/authors" class="text-muted-foreground text-sm hover:underline">
-    ← {m.posts_authors()}
-  </a>
+  <BackLink href="/posts/authors" label={m.posts_authors()} />
   <h2 class="mt-2 flex items-center gap-2 text-xl font-semibold">
     <span {dir}>{heading}</span>
     {#if data.author.primary}

@@ -1,8 +1,8 @@
 <script lang="ts">
+  import BackLink from '#lib/components/back-link.svelte';
   import AiFill from '#lib/components/ai-fill.svelte';
   import { enhance } from '$app/forms';
   import { invalidateAll } from '$app/navigation';
-  import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
   import FileIcon from '@lucide/svelte/icons/file-text';
   import LoaderIcon from '@lucide/svelte/icons/loader-circle';
   import * as Alert from '#lib/components/ui/alert/index.js';
@@ -61,13 +61,11 @@
   <title>{media.name} · {m.nav_media()} · {m.app_name()}</title>
 </svelte:head>
 
-<a
+<BackLink
   href={parent ? `/media?folder=${parent.id}` : '/media'}
-  class="text-muted-foreground hover:text-foreground mb-4 inline-flex items-center gap-1 text-sm"
->
-  <ArrowLeftIcon class="size-4" />
-  {parent ? parent.name : m.nav_media()}
-</a>
+  label={parent ? parent.name : m.nav_media()}
+  class="mb-4"
+/>
 <h1 class="mb-6 page-title break-all">{media.name}</h1>
 
 <div class="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
