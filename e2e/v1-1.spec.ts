@@ -186,8 +186,9 @@ test('the content panels list a problem and drop it at the next scan after the f
   };
   await scanAgain(audit);
   await expect(page).toHaveURL(/\/insights\?days=7$/);
-  // The new page has no description, no Chinese version and links to nothing.
-  for (const category of ['missing-meta', 'missing-translation', 'no-internal-links']) {
+  // The new page has no description and no Chinese version. That it links to nothing is no
+  // problem (docs/adr/0088).
+  for (const category of ['missing-meta', 'missing-translation']) {
     await expect(listed(audit, category), category).toHaveCount(1);
   }
   await expect(listed(audit, 'broken-links')).toHaveCount(0);
@@ -195,7 +196,7 @@ test('the content panels list a problem and drop it at the next scan after the f
     audit.getByRole('img', { name: 'Problems found by the content audit' }),
   ).toBeVisible();
   // Every category of the panel is there, with its number.
-  await expect(audit.locator('[data-category]')).toHaveCount(9);
+  await expect(audit.locator('[data-category]')).toHaveCount(8);
   const count = async (category: string) =>
     Number(await audit.locator(`[data-category="${category}"]`).getAttribute('data-count'));
   const metaBefore = await count('missing-meta');
