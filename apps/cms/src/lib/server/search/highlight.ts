@@ -1,7 +1,8 @@
 // Snippets and highlights of search results (docs/adr/0024). The database finds the results;
 // this finds where a result's text shows the query words, with the same folding as
-// `bluepax_search_fold` done character by character, so every folded character knows where it
-// came from in the original text. Chinese, Japanese and Korean words match as substrings, Arabic
+// `bluepax_search_fold` done in the smallest pieces that fold on their own — a character with the
+// marks and parts that join it — so every folded character knows where it came from in the
+// original text (docs/adr/0090). Chinese, Japanese and Korean words match as substrings, Arabic
 // words of an Arabic text by their light10 stem (the whole word is marked), other words at the
 // start of a word (the whole word is marked when at most 3 letters follow, e.g. plurals). There
 // is no Snowball stemming here: a result found only through it has a snippet without highlights.
@@ -45,37 +46,61 @@ const ENDING = 3;
 
 const folds = new Map<string, string>();
 
-/** One character (code point) folded like `bluepax_search_fold`. */
-function foldChar(char: string): string {
-  const code = char.codePointAt(0)!;
-  if (code < 0x80) return char.toLowerCase();
-  // Kana, Han and Hangul syllables fold to themselves.
-  if (
-    (code >= 0x3040 && code <= 0x30ff) ||
+/** Kana that fold to something else: marks, and letters that stand for two (ゟ, ヿ). */
+const isOddKana = (code: number) => (code >= 0x3099 && code <= 0x309f) || code === 0x30ff;
+
+/** Kana, Han and Hangul syllables, which fold to themselves and join nothing before them. */
+function isPlainCjk(code: number): boolean {
+  return (
+    (code >= 0x3040 && code <= 0x30ff && !isOddKana(code)) ||
     (code >= 0x3400 && code <= 0x4dbf) ||
     (code >= 0x4e00 && code <= 0x9fff) ||
     (code >= 0xac00 && code <= 0xd7af)
-  ) {
-    return char;
-  }
-  const known = folds.get(char);
+  );
+}
+
+/**
+ * What can join the character before it once decomposed: marks, the vowels and final consonants
+ * of Hangul written in parts, and the tatweel, which is removed.
+ */
+const JOINING = /^[\p{M}\u1160-\u11ff\u0640]/u;
+const joins = new Map<string, boolean>();
+
+/** Whether a character folds together with the one before it (half-width `ﾞ` after `ｶ`). */
+function joinsPrevious(char: string): boolean {
+  const code = char.codePointAt(0)!;
+  if (code < 0x300 || isPlainCjk(code)) return false;
+  const known = joins.get(char);
   if (known !== undefined) return known;
-  let folded = char.normalize('NFKD').toLowerCase().replace(MARKS, '').normalize('NFC');
+  const joining = JOINING.test(char.normalize('NFKD'));
+  if (joins.size < 10_000) joins.set(char, joining);
+  return joining;
+}
+
+/** One piece — a character and what joins it — folded like `bluepax_search_fold`. */
+function foldPiece(piece: string): string {
+  const code = piece.codePointAt(0)!;
+  const single = piece.length === (code > 0xffff ? 2 : 1);
+  if (single && code < 0x80) return piece.toLowerCase();
+  if (single && isPlainCjk(code)) return piece;
+  const known = folds.get(piece);
+  if (known !== undefined) return known;
+  // Lower case letter by letter: as a word, a final Σ would become ς, which PostgreSQL leaves σ.
+  let folded = Array.from(piece.normalize('NFKD'), (c) => c.toLowerCase()).join('');
+  folded = folded.replace(MARKS, '').normalize('NFC');
   folded = Array.from(folded, (c) => SPELLED[c] ?? TRANSLATED[c] ?? c).join('');
-  if (folds.size < 10_000) folds.set(char, folded);
+  if (folds.size < 10_000 && piece.length <= 8) folds.set(piece, folded);
   return folded;
 }
 
 /** `bluepax_search_fold` of a whole text, without the positions. */
 export function fold(text: string): string {
-  let out = '';
-  for (const char of text) out += foldChar(char);
-  return out;
+  return foldMapped(text).text;
 }
 
 export interface Folded {
   text: string;
-  /** For every UTF-16 unit of `text`: where its character starts and ends in the original. */
+  /** For every UTF-16 unit of `text`: where its piece starts and ends in the original. */
   from: number[];
   to: number[];
 }
@@ -84,19 +109,23 @@ export function foldMapped(original: string): Folded {
   let text = '';
   const from: number[] = [];
   const to: number[] = [];
-  let at = 0;
-  for (const char of original) {
-    const folded = foldChar(char);
-    const end = at + char.length;
-    // A removed mark (an accent written separately) belongs to the character before it.
-    if (folded === '' && to.length > 0) to[to.length - 1] = end;
+  let start = 0;
+  const endPiece = (end: number) => {
+    if (end === start) return;
+    const folded = foldPiece(original.slice(start, end));
     for (let i = 0; i < folded.length; i++) {
-      from.push(at);
+      from.push(start);
       to.push(end);
     }
     text += folded;
-    at = end;
+    start = end;
+  };
+  let at = 0;
+  for (const char of original) {
+    if (!joinsPrevious(char)) endPiece(at);
+    at += char.length;
   }
+  endPiece(at);
   return { text, from, to };
 }
 

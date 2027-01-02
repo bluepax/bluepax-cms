@@ -40,6 +40,23 @@ describe('folding', () => {
     expect(text.slice(folded.from[x - 2], folded.to[x - 1])).toBe('𠀋');
   });
 
+  it('composes what was written in parts and keeps where it came from (#22)', () => {
+    const kana = foldMapped('xｶﾞｲ');
+    expect(kana.text).toBe('xガイ');
+    expect([kana.from[1], kana.to[1]]).toEqual([1, 3]);
+    expect([kana.from[2], kana.to[2]]).toEqual([3, 4]);
+    const hangul = foldMapped('한국'.normalize('NFD'));
+    expect(hangul.text).toBe('한국');
+    expect(hangul.from).toEqual([0, 3]);
+    expect(hangul.to).toEqual([3, 6]);
+    // A syllable of two parts, and one whose final consonant follows a whole syllable.
+    expect(fold('하\u11ab')).toBe('한');
+    // The tatweel and the accents go before the parts are put together.
+    expect(fold('\u0648\u0640\u0654')).toBe('\u0624');
+    expect(fold('\u1112\u0301\u1161')).toBe('하');
+    expect(fold('ゟヿ')).toBe('よりコト');
+  });
+
   it('stems Arabic words with light10', () => {
     for (const word of ['مدرسة', 'المدرسة', 'مدرسه', 'المدرسه']) {
       expect(arabicStem(fold(word))).toBe('مدرس');
@@ -128,5 +145,30 @@ describe('snippets', () => {
     expect(result.snippet).not.toMatch(/[\ud800-\udfff]/u);
     expect(result.snippet).toContain(' 目标 ');
     expect(marked(result)).toEqual(['目标']);
+  });
+
+  const snippet = (body: string, term = 'needle', locale = 'en') =>
+    snippetOf([body], [body], [term], locale);
+
+  it('highlights text written in parts like text written whole (#22)', () => {
+    for (const [locale, query, whole, parts] of [
+      ['ja', 'ガイド', 'ガイドブック', 'ｶﾞｲﾄﾞブック'],
+      ['ja', 'パン', 'おいしいパンです', 'おいしいﾊﾟﾝです'],
+      ['ko', '한국', '한국', '한국'.normalize('NFD')],
+      ['ko', '한국', '우리는 한국어를', '우리는 한국어를'.normalize('NFD')],
+      ['ar', 'مؤمن', 'مؤمن', 'مؤمن'.normalize('NFD')],
+      ['ar', 'آمن', 'هو آمن هنا', 'هو آمن هنا'.normalize('NFD')],
+      ['fr', 'café', 'Un café noir', 'Un café noir'.normalize('NFD')],
+    ] as const) {
+      const term = query.normalize('NFC');
+      for (const q of [term, term.normalize('NFD')]) {
+        const a = marked(snippet(whole, q, locale));
+        const b = marked(snippet(parts, q, locale));
+        expect(a, `${q} in ${whole}`).toHaveLength(1);
+        expect(b, `${q} in ${parts}`).toHaveLength(1);
+        // The same words, in the characters of each original.
+        expect(b[0]!.normalize('NFKC')).toBe(a[0]!.normalize('NFKC'));
+      }
+    }
   });
 });
