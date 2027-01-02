@@ -30,8 +30,9 @@ typed SDK.
 - Optional insights dashboards (from 1.1) in two tabs, SEO and GEO (administrators also have a
   settings tab): content audit, technical health, search performance and index status from Search
   Console, traffic and conversions from GA4, AI crawler visits, AI referral traffic, and citation
-  monitoring in AI search. The data is synced to the instance once a day; the dashboards read
-  local data only.
+  monitoring in AI search. Google's data is synced once a day, citation monitoring runs weekly by
+  default, and the frontend reports crawler visits as they happen; the dashboards read local data
+  only.
 - Optional AI writing and translation (from 1.3): connect a model provider of your own (an
   OpenAI-compatible API or the Anthropic API), draft posts from your brand facts, and translate
   posts, pages and catalog items into other languages; figures and standard numbers without a

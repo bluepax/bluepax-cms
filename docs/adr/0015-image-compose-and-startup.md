@@ -7,7 +7,7 @@
   `apps/cms/src/lib/server/backups.ts`、`packages/db/src/backup.ts`、`.github/workflows/image.yml`、
   `ci.yml`、`release.yml`、`scripts/release/`、`scripts/third-party-notices.ts`
 
-> **2027-01-01 补记**：媒体文件改为跟随“允许搜索引擎收录”的开关，CMS 的 `robots.txt` 随之放行 `/uploads/`（[0086](0086-list-paging-and-media-indexing.md)）。网关仍不设置这些响应头。
+> **2027-01-01 补记**：媒体文件改为跟随“允许搜索引擎索引”的开关，CMS 的 `robots.txt` 随之放行 `/uploads/`（[0086](0086-list-paging-and-media-indexing.md)）。网关仍不设置这些响应头。
 
 ## 背景
 

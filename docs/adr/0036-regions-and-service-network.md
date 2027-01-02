@@ -4,7 +4,7 @@
 - 涉及：规范第 2 章（实例配置“区域”）、第 3 章（模块表）、第 4 章（区块 10、“区域与分部”）、第 6 章（`GET /regions`、
   `regions.updated`）、第 12 章（模块与权限第 3 条）；M4 第 2 项（[0034](0034-m4-order.md)）。模块开关见
   [0035](0035-module-switches-and-tracking.md)，法律主体与多语言 JSONB 见 [0007](0007-site-settings.md)，区块见
-  [0009](0009-pages-and-blocks.md)，Webhook 见 [0022](0022-webhooks.md)，示例前台见 [0014](0014-minimal-site-example.md)
+  [0009](0009-pages-block-pages.md)，Webhook 见 [0022](0022-webhooks.md)，示例前台见 [0014](0014-minimal-site-example.md)
 
 ## 背景
 

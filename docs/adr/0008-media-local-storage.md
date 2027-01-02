@@ -6,7 +6,7 @@
   `packages/db/src/schema/media.ts`、`apps/cms/src/lib/server/modules/media`、
   `apps/cms/src/routes/(app)/media`、`apps/cms/src/routes/uploads`、`apps/cms/src/routes/(app)/settings/branding`
 
-> **2027-01-01 补记**：本地源的媒体文件不再一律 `noindex`，改为跟随“允许搜索引擎收录”的开关（[0086](0086-list-paging-and-media-indexing.md)）。
+> **2027-01-01 补记**：本地源的媒体文件不再一律 `noindex`，改为跟随“允许搜索引擎索引”的开关（[0086](0086-list-paging-and-media-indexing.md)）。
 
 ## 背景
 

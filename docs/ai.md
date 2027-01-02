@@ -178,7 +178,8 @@ AI drafts **posts** only. The steps: topic → brief → outline → draft → c
 
 A failed generation creates no post. The record states the reason (the model refused, the answer was cut off or not
 in the form asked for, the provider failed, the cost limit was reached, the server failed, and so on), and a person
-chooses "Try again"; nothing is retried automatically. A generation interrupted on the way counts as failed after 20
+chooses "Try again"; no generation starts again by itself (only a call the provider turned away as too many requests
+or temporarily unavailable is sent once more, after 2 seconds). A generation interrupted on the way counts as failed after 20
 minutes; one that is only waiting in the queue does not, and fails after 4 hours in the queue.
 
 Limits to know:

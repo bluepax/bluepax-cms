@@ -3,7 +3,7 @@
 - 状态：已采纳（2026-12-22）
 - 涉及：规范主本 **rev 312**（第 6 章询盘转交访客 IP 的说明、接口表加 `GET /network`、“健康检查”加“访客地址”一项；
   第 8 章追踪加 GTM 的地区提示；第 9 章“网关要求”重写访客地址一条）；1.0.1 的代码部分。改写
-  [0015](0015-image-compose-and-startup.md)“网关”一节关于真实 IP 的做法，补充 [0025](0025-management-api.md) 的检查项、
+  [0015](0015-image-compose-and-startup.md)“网关”一节关于真实 IP 的做法，补充 [0025](0025-management-api-and-system-status.md) 的检查项、
   [0035](0035-module-switches-and-tracking.md) 的追踪设置页与 [0045](0045-inquiry-routing-and-form.md) 的前台表单
 
 ## 背景

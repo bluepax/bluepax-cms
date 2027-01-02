@@ -123,7 +123,8 @@ takes, in a framework-neutral way; this page says where the step is done here.
      preview links point there;
    - **签发 Token**: issue a Delivery Token with the `delivery:read` and `events:write` scopes (the
      latter for the reports: 404s, crawler visits and 301 hits). It is shown once;
-   - optionally **更换预览密钥** (rotate the preview secret) and copy it, so `/preview` checks links itself;
+   - optionally **生成预览密钥** (create the preview secret; once there is one the button reads
+     **更换预览密钥**) and copy it, so `/preview` checks links itself;
    - optionally, under **Webhook**, set the webhook URL to `http://localhost:5180/api/bluepax-webhook`,
      turn on **允许内网地址** (allow private addresses: the CMS refuses localhost otherwise), save,
      then **生成密钥** (create the secret) and copy it. **发送测试事件** (send a test event) checks the
