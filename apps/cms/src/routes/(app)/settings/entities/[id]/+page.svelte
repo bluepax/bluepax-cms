@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BackLink from '#lib/components/back-link.svelte';
   import AiFill from '#lib/components/ai-fill.svelte';
   import { enhance } from '$app/forms';
   import { Button } from '#lib/components/ui/button/index.js';
@@ -172,9 +173,7 @@
   {/if}
 {/snippet}
 
-<a href="/settings/entities" class="text-muted-foreground mb-4 inline-block text-sm">
-  ← {m.settings_entities()}
-</a>
+<BackLink href="/settings/entities" label={m.settings_entities()} class="mb-4" />
 <Notice
   {form}
   arrived={data.created && 'create'}

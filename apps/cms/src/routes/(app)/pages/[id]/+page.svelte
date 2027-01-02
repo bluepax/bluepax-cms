@@ -1,6 +1,7 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
   import HouseIcon from '@lucide/svelte/icons/house';
+  import BackLink from '#lib/components/back-link.svelte';
   import ResultDetails from '#lib/components/result-details.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -104,12 +105,7 @@
 </svelte:head>
 
 <div class="mb-4">
-  <a
-    href="/pages?locale={encodeURIComponent(data.locale)}"
-    class="text-muted-foreground text-sm hover:underline"
-  >
-    ← {m.nav_pages()}
-  </a>
+  <BackLink href="/pages?locale={encodeURIComponent(data.locale)}" label={m.nav_pages()} />
   <h1 class="mt-2 flex items-center gap-2 page-title">
     {#if data.page.isHome}
       <HouseIcon class="size-5" aria-hidden="true" />

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import TranslationFields from '#lib/components/translation-fields.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -30,7 +31,7 @@
 </svelte:head>
 
 <div class="mb-6">
-  <a href="/posts" class="text-muted-foreground text-sm hover:underline">← {m.nav_posts()}</a>
+  <BackLink href="/posts" label={m.nav_posts()} />
   <h1 class="mt-2 page-title">{m.posts_new()}</h1>
 </div>
 

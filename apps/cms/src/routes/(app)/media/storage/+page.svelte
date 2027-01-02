@@ -1,7 +1,7 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
   import { invalidate } from '$app/navigation';
-  import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
@@ -45,13 +45,7 @@
   <title>{m.media_storage()} · {m.app_name()}</title>
 </svelte:head>
 
-<a
-  href="/media"
-  class="text-muted-foreground hover:text-foreground mb-4 inline-flex items-center gap-1 text-sm"
->
-  <ArrowLeftIcon class="size-4" />
-  {m.nav_media()}
-</a>
+<BackLink href="/media" label={m.nav_media()} class="mb-4" />
 <h1 class="mb-6 page-title">{m.media_storage()}</h1>
 
 <Notice

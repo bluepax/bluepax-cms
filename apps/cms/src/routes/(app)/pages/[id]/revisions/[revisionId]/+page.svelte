@@ -2,6 +2,7 @@
   // A version snapshot of a page language, read-only (docs/adr/0020).
   import { pagePath } from '@bluepax/presets/routes';
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { m } from '#lib/paraglide/messages.js';
   import { blockName } from '#lib/pages.ts';
@@ -21,7 +22,7 @@
 </svelte:head>
 
 <div class="mb-6 grid gap-2">
-  <a href={editor} class="text-muted-foreground text-sm hover:underline">← {m.revision_back()}</a>
+  <BackLink href={editor} label={m.revision_back()} />
   <h1 class="page-title">
     {m.revision_title({ time: formatDate(revision.publishedAt) })}
   </h1>

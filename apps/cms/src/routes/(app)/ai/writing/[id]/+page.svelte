@@ -4,6 +4,7 @@
   // every few seconds, so the result shows without a reload.
   import { enhance } from '$app/forms';
   import { invalidate } from '$app/navigation';
+  import BackLink from '#lib/components/back-link.svelte';
   import { AI_ERRORS } from '#lib/ai.ts';
   import { Button } from '#lib/components/ui/button/index.js';
   import { m } from '#lib/paraglide/messages.js';
@@ -58,7 +59,7 @@
 
 <div class="grid max-w-4xl grid-cols-1 gap-6">
   <div class="grid gap-2">
-    <a href="/ai/writing" class="link text-sm">← {m.ai_brief_back()}</a>
+    <BackLink href="/ai/writing" label={m.ai_brief_back()} />
     <div class="flex flex-wrap items-center gap-3">
       <h2 class="min-w-0 text-lg font-medium break-words" dir="auto">{brief.topic}</h2>
       <BriefStatus status={brief.status} ready={brief.outline.trim() !== ''} />

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BackLink from '#lib/components/back-link.svelte';
   import AiFill from '#lib/components/ai-fill.svelte';
   import { untrack } from 'svelte';
   import PlusIcon from '@lucide/svelte/icons/plus';
@@ -33,9 +34,7 @@
   <title>{m.regions_relation_types()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/regions" class="text-muted-foreground mb-2 inline-block text-sm">
-  ← {m.regions_title()}
-</a>
+<BackLink href="/regions" label={m.regions_title()} class="mb-2" />
 <h1 class="mb-2 page-title">{m.regions_relation_types()}</h1>
 <p class="text-muted-foreground mb-6 max-w-3xl text-sm">{m.regions_relation_types_hint()}</p>
 <Notice {form} reasonText={regionsReason} />

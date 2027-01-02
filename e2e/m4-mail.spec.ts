@@ -131,9 +131,9 @@ test('the admin sets up SMTP and sends test mails', async ({ page }) => {
   await expect(page.locator('main dl')).toContainText('535 5.7.8 bad login');
   // A test is repeated with its own button, not resent.
   await expect(page.getByRole('button', { name: 'Send again' })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Back to email settings' }).click();
-  await expect(log(page)).toHaveCount(2);
-  await page.getByRole('link', { name: 'Failed only' }).click();
+  // Back to the log as it was: only the failed.
+  await page.getByTestId('back-link').click();
+  await expect(page).toHaveURL(/\?mails=failed$/);
   await expect(log(page)).toHaveCount(1);
   await page.getByRole('link', { name: 'All', exact: true }).click();
   await expect(log(page)).toHaveCount(2);

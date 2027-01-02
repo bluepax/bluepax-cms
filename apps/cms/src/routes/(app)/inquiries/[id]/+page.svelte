@@ -1,6 +1,7 @@
 <script lang="ts">
   import { enhance, type SubmitFunction } from '$app/forms';
   import { invalidateAll } from '$app/navigation';
+  import BackLink from '#lib/components/back-link.svelte';
   import * as Alert from '#lib/components/ui/alert/index.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
@@ -87,9 +88,7 @@
   <title>{inquiry.name} · {m.nav_inquiries()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/inquiries" class="text-muted-foreground mb-4 inline-block text-sm">
-  ← {m.nav_inquiries()}
-</a>
+<BackLink href="/inquiries" label={m.nav_inquiries()} class="mb-4" />
 
 <div class="mb-4 flex flex-wrap items-center gap-3">
   <h1 class="page-title" dir="auto">{inquiry.name}</h1>
