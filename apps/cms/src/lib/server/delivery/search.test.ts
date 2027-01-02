@@ -30,7 +30,7 @@ import { uploadMedia, type MediaContext } from '../modules/media/library.ts';
 import { createPage, pagesSetup, saveTranslation } from '../modules/pages/pages.ts';
 import { createPost, publishPost, savePost } from '../modules/posts/posts.ts';
 import { fillBodyText } from '../search/fill.ts';
-import { fold } from '../search/highlight.ts';
+import { fold, snippetOf } from '../search/highlight.ts';
 import { SlidingWindowLimiter } from '../security/rate-limit.ts';
 import { handleDeliveryRequest, type DeliveryDeps } from './http.ts';
 
@@ -435,6 +435,23 @@ describe.skipIf(!baseUrl)('delivery search', { timeout: 60_000 }, () => {
         : [`${hex(text)}: ${hex(fold(text))}, not ${hex(rows[i]!.folded)}`],
     );
     expect(different).toEqual([]);
+  });
+
+  it('highlights what it finds in text written in parts, and to the last character (#22, #23)', async () => {
+    for (const [locale, term, text] of [
+      ['ja', 'ガイド', 'ｶﾞｲﾄﾞブック'],
+      ['ko', '한국', '한국'.normalize('NFD')],
+      ['ar', 'مؤمن', 'مؤمن'.normalize('NFD')],
+      ['en', 'needle', `${'😀'.repeat(10)}${'.'.repeat(39_981)} needle`],
+      ['en', 'needle', `${'.'.repeat(39_992)} needle😀`],
+      ['zh', '搜索', '搜索'.repeat(500)],
+    ] as const) {
+      const { rows } = await db.execute<{ found: boolean }>(
+        sql`select bluepax_search_vector(${locale}, ${text}) @@ bluepax_search_term(${locale}, ${term}) as found`,
+      );
+      expect(rows[0]!.found, term).toBe(true);
+      expect(snippetOf([text], [text], [term], locale).highlights, term).toHaveLength(1);
+    }
   });
 
   it('only finds the published version, not the working copy', async () => {
