@@ -625,7 +625,9 @@ before migrating runs as usual. After the upgrade:
 
 Follow the steps above with `BLUEPAX_IMAGE` set to `ghcr.io/bluepax/bluepax-cms:1.4.2` and run `docker compose up -d`.
 There is one small database migration, with the usual backup before it. 1.4 removes the setting "Display time
-zone" of the site and the `timezone` field of `GET /site`.
+zone" of the site and the `timezone` field of `GET /site`. This image includes the changes of 1.4.1 and 1.4.2, so what is
+described for them below happens as well, and a few steps are yours, such as purging the cache of a CDN (see
+"[Upgrading from 1.4.1 to 1.4.2](#upgrading-from-141-to-142)").
 
 **The frontend can follow later.** One made for 1.3 keeps working with a 1.4 CMS; it only shows dates in the time zone of its
 own server (UTC in most containers) instead of the site's. To show visitors their own time, set `@bluepax/cms-client` to
@@ -676,6 +678,16 @@ keep the whole site out. Then:
 frontend has to ask for it: update `@bluepax/cms-client` and pass `listPage` and `listPageSize` (see "Lists with
 several pages" in the [frontend integration guide](../docs/frontend-integration.md)). A frontend that does not keeps
 working as before. **Upgrade the CMS first**: older ones ignore the two parameters.
+
+### Upgrading from 1.4.2 to a later version
+
+Changing the image is enough: no database migrations, and the frontend stays as it is. Two things look different
+afterwards:
+
+- **The content audit counts fewer problems at once.** The category "No internal links" is gone, and the total drops by
+  exactly its entries; so does every past day of the trend. The other categories stay as they were.
+- **The link back at the top left of an editor leads to the page it was opened from**, with the filters of the list and the
+  scroll position kept, instead of always to the list above it.
 
 ### PostgreSQL extensions
 
