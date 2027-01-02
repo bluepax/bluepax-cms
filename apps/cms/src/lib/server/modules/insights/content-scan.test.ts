@@ -466,41 +466,23 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
       expect(await found()).toEqual([]);
     });
 
-    it('lists pages and posts that link to nothing of the site until they do', async () => {
-      // No link, a link to another site, a link to the page itself: none counts.
+    it('has nothing to say about content without a link of the site (docs/adr/0088)', async () => {
       await setBlocks('en', [picture(id.image)]);
-      expect(await found()).toEqual(['no-internal-links page en']);
+      await setBody('zh-CN', characters(CONTENT_LIMITS.postCharacters));
+      const { issues, counts } = await scan();
+      expect(issues).toEqual([]);
+      expect(Object.keys(counts)).toEqual([...CONTENT_CATEGORIES]);
+      // Files of the frontend, whose names may have a `%20`, are no broken links
+      // (docs/adr/0062); nor is a link of the page to itself.
       await setBlocks('en', [
-        richText(doc(paragraph('Elsewhere', 'https://other.example/en/guide'))),
         richText(doc(paragraph('Here', `https://www.example.com${path.page.en}#top`))),
-        picture(id.image),
-      ]);
-      expect(await found()).toEqual(['no-internal-links page en']);
-      // Nor do the page's own old address, which leads back to it, and files of the frontend —
-      // whose names with `%20` are no broken links either (docs/adr/0062).
-      await db
-        .insert(schema.redirects)
-        .values({ fromPath: '/en/former', toPath: path.page.en, status: 301, source: 'manual' });
-      await setBlocks('en', [
-        richText(doc(paragraph('Before', '/en/former'))),
         richText(doc(paragraph('Map', '/sitemap.xml'))),
         richText(doc(paragraph('Sheet', '/downloads/Product%20Sheet.pdf'))),
         picture(id.image),
       ]);
-      expect(await found()).toEqual(['no-internal-links page en', 'redirected-links page en']);
-      await db.delete(schema.redirects).where(eq(schema.redirects.fromPath, '/en/former'));
-      // A block that lists content links to it.
-      await setBlocks('en', [
-        { type: 'latest-posts', data: emptyBlockData('latest-posts') },
-        picture(id.image),
-      ]);
       expect(await found()).toEqual([]);
       await setBlocks('en', goodBlocks('en'));
-
-      await setBody('zh-CN', characters(CONTENT_LIMITS.postCharacters));
-      expect(await found()).toEqual(['no-internal-links post zh-CN']);
       await setBody('zh-CN', goodBody('zh-CN'));
-      // A catalog item needs none.
       expect(await found()).toEqual([]);
     });
 
@@ -530,12 +512,12 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
         goodBody('en', ['https://other.example/en/nope', '/en/blog', '/sitemap.xml']),
       );
       expect(await found()).toEqual([]);
-      // A page with nothing but a broken link also links to nothing.
+      // In a block of a page as well.
       await setBlocks('zh-CN', [
         richText(doc(paragraph('坏链', '/zh-cn/nope'))),
         picture(id.image),
       ]);
-      expect(await found()).toEqual(['no-internal-links page zh-CN', 'broken-links page zh-CN']);
+      expect(await found()).toEqual(['broken-links page zh-CN']);
       await setBlocks('zh-CN', goodBlocks('zh-CN'));
       await setBody('en', goodBody('en'));
       expect(await found()).toEqual([]);
@@ -690,22 +672,21 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
       expect(after.length).toBeLessThanOrEqual(22);
       const outcome = await scan();
       expect(outcome.scanned).toBe(30);
-      // Each of the 24 lacks its other language, a description, a link and an answer; the
-      // posts are thin and lack an author and an image as well.
+      // Each of the 24 lacks its other language, a description and an answer; the posts
+      // are thin and lack an author and an image as well.
       expect(outcome.counts).toMatchObject({
         'missing-translation': 24,
         'missing-meta': 24,
         'thin-content': 12,
-        'no-internal-links': 24,
         'no-summary': 24,
         'incomplete-schema': 12,
         stale: 0,
       });
-      expect(outcome.issues).toHaveLength(120);
+      expect(outcome.issues).toHaveLength(96);
     });
   });
 
-  // From here on the instance has the 24 extra versions above: 120 problems, 84 of the audit
+  // From here on the instance has the 24 extra versions above: 96 problems, 60 of the audit
   // and 24 + 12 of the readiness.
   describe('running a scan', () => {
     const sent: { name: string; data: unknown }[] = [];
@@ -757,11 +738,11 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
       expect(row!.startedAt).not.toBeNull();
       expect(row!.finishedAt).not.toBeNull();
       expect(row!.counts).toMatchObject({ 'missing-meta': 24, 'broken-links': 0 });
-      expect(await issueCount(first)).toBe(120);
+      expect(await issueCount(first)).toBe(96);
       // A job delivered twice does nothing the second time.
       expect(await runContentScan({ db, registry }, { scanId: first })).toBeNull();
       expect(await runContentScan({ db, registry }, { scanId: actor.id })).toBeNull();
-      expect(await issueCount()).toBe(120);
+      expect(await issueCount()).toBe(96);
     });
 
     it('replaces the problems at the next scan and keeps the counts of the earlier one', async () => {
@@ -783,7 +764,7 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
       ]);
       expect(rows[1]!.counts).toMatchObject({ 'missing-meta': 23 });
       expect(await issueCount(first)).toBe(0);
-      expect(await issueCount(second!)).toBe(119);
+      expect(await issueCount(second!)).toBe(95);
     });
 
     it('treats a scan without progress as interrupted, and lets a new one start', async () => {
@@ -801,8 +782,8 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
       // The interrupted one writes nothing, should its job arrive after all.
       expect(await runContentScan({ db, registry }, { scanId: stuck })).toBeNull();
       expect(await runContentScan({ db, registry }, { scanId: next })).toBe(next);
-      expect(await issueCount(next)).toBe(119);
-      expect(await issueCount()).toBe(119);
+      expect(await issueCount(next)).toBe(95);
+      expect(await issueCount()).toBe(95);
     });
 
     it('records a scan that fails and keeps the results of the last good one', async () => {
@@ -823,7 +804,7 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
         status: 'failed',
         error: 'error',
       });
-      expect(await issueCount(good)).toBe(119);
+      expect(await issueCount(good)).toBe(95);
       const settings = await instanceSettings(db);
       const report = await contentReport({
         db,
@@ -877,7 +858,7 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
       await switchModule(db, registry, { id: 'insights', enabled: false }, actor);
       await handler({ data: {} });
       expect(await scans()).toEqual(before);
-      expect(await issueCount()).toBe(119);
+      expect(await issueCount()).toBe(95);
       await switchModule(db, registry, { id: 'insights', enabled: true }, actor);
       await handler({ data: {} });
       expect(await scans()).toHaveLength(before.length + 1);
@@ -940,7 +921,7 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
       expect(count('missing-translation')).toBe(24);
       expect(count('missing-meta')).toBe(23);
       expect(count('broken-links')).toBe(0);
-      expect(audit.total).toBe(83);
+      expect(audit.total).toBe(59);
 
       const readiness = await report({ panel: 'readiness' });
       expect(readiness.categories.map((category) => category.category)).toEqual([
@@ -969,6 +950,39 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
       expect(many.issues).toHaveLength(CONTENT_LIMITS.listed);
       // In the order of the scan: the made-up ones come last and are cut first.
       expect(many.issues.filter((issue) => issue.kind === 'catalog_item')).toHaveLength(27);
+    });
+
+    it('leaves out what a version up to 1.4.2 listed for want of internal links', async () => {
+      // As that version left it: a number of its own, and its entries until the next scan
+      // replaces them (docs/adr/0088).
+      const before = await report();
+      const [old] = await db
+        .select({ counts: schema.contentScans.counts })
+        .from(schema.contentScans)
+        .where(eq(schema.contentScans.id, latest));
+      await db
+        .update(schema.contentScans)
+        .set({ counts: { ...old!.counts, 'no-internal-links': 24 } })
+        .where(eq(schema.contentScans.id, latest));
+      await db.insert(schema.contentIssues).values(
+        LOCALES.map((locale, n) => ({
+          scanId: latest,
+          category: 'no-internal-links',
+          entityType: 'page',
+          entityId: id.page,
+          locale,
+          title: `Links to nothing ${n}`,
+          detail: {},
+          position: 3000 + n,
+        })),
+      );
+      // Neither the list, nor the total, nor the trend knows of it, on either panel.
+      expect(await report()).toEqual(before);
+      const readiness = await report({ panel: 'readiness' });
+      expect(readiness.categories.map((category) => category.category)).toEqual([
+        ...CONTENT_READINESS_CATEGORIES,
+      ]);
+      expect(readiness.total).toBe(36);
     });
 
     it('links to the editor only for what the account may edit, and hides kinds that are off', async () => {
@@ -1030,7 +1044,7 @@ describe.skipIf(!baseUrl)('content scan', { timeout: 120_000 }, () => {
         past(daysBefore(today, 10), '03:00', { 'long-title': 2 }),
       ]);
       const week = await report();
-      expect(week.trend.map((point) => point.count)).toEqual([null, null, null, null, 5, null, 83]);
+      expect(week.trend.map((point) => point.count)).toEqual([null, null, null, null, 5, null, 59]);
       expect(week.trend.at(-1)!.day).toBe(today);
       expect(week.trend[4]!.day).toBe(two);
       const readiness = await report({ panel: 'readiness' });
