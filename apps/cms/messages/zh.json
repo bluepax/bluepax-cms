@@ -1600,6 +1600,7 @@
   "seo_csv_file_too_large": "文件太大。",
   "seo_csv_file_too_many_rows": "行数太多，最多 20,000 行。请拆成几个文件导入。",
   "seo_csv_line": "第 {line} 行：",
+  "seo_csv_row_quotes": "引号没有成对，或结束引号后面还有别的字。",
   "seo_csv_row_columns": "应有 3 列（from,to,status）。",
   "seo_csv_row_from": "来源不是有效路径（以 / 开头，不含 ? 和 #，不能是 /）。",
   "seo_csv_row_to": "目标不是路径或 http(s) 网址。",

@@ -628,6 +628,57 @@ describe.skipIf(!baseUrl)('seo: redirects and the 404 log', { timeout: 60_000 },
     expect(await exportRedirects(db)).toBe(exported);
   });
 
+  it('imports nothing when a cell is not closed or goes on after its quotes (#21)', async () => {
+    await db.delete(schema.redirects);
+    await saveRedirect(db, null, { from: '/existing', to: '/initial', status: '301' }, admin);
+    const before = await table();
+    const rows = async (text: string) =>
+      (await failure(importRedirects(db, csv(text), admin))) as unknown;
+    expect(await rows('from,to,status\n/existing,/change,301\n/last,"/end"extra,301\n')).toEqual({
+      code: 'csv',
+      rows: [{ line: 3, code: 'quotes' }],
+    });
+    expect(await rows('from,to,status\n/existing,/change,301\n/last,/end,"301')).toEqual({
+      code: 'csv',
+      rows: [{ line: 3, code: 'quotes' }],
+    });
+    // An open quote takes the following lines with it: the line it starts on is named.
+    expect(await rows('from,to,status\n/a,"/b,301\n/c,/d,301\nbad,/e,301\n')).toEqual({
+      code: 'csv',
+      rows: [{ line: 2, code: 'quotes' }],
+    });
+    // A lone quote is no empty line, and other lines are still checked.
+    expect(await rows('from,to,status\nbad,/x,301\n/a,/b,301\n"')).toEqual({
+      code: 'csv',
+      rows: [
+        { line: 2, code: 'from' },
+        { line: 4, code: 'quotes' },
+      ],
+    });
+    for (const header of [
+      '"from,to,status"',
+      '"from,to",status',
+      'from,to,status,',
+      '"from"x,to,status',
+      '"from,to,status',
+    ]) {
+      expect(await rows(`${header}\n/existing,/change,301\n`), header).toEqual({
+        code: 'csv',
+        file: 'header',
+      });
+    }
+    expect(await table()).toEqual(before);
+    // What was fine stays fine: every cell quoted, spaces after a closing quote.
+    expect(
+      await importRedirects(
+        db,
+        csv('"from","to","status"\r\n"/existing" ,"/change"  ,\r\n"/q","/a""b",301'),
+        admin,
+      ),
+    ).toMatchObject({ rows: 2, created: 1, updated: 1 });
+    expect(await table()).toMatchObject({ '/existing': '/change', '/q': '/a"b' });
+  });
+
   it('replays the slug and route changes logged before the table once', async () => {
     await db.delete(schema.redirects);
     await db.delete(schema.auditLog);

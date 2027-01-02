@@ -28,6 +28,7 @@ export type SeoErrorCode = (typeof SEO_ERROR_CODES)[number];
 export interface CsvRowIssue {
   line: number;
   code:
+    | 'quotes'
     | 'columns'
     | 'from'
     | 'to'

@@ -1600,6 +1600,7 @@
   "seo_csv_file_too_large": "The file is too large.",
   "seo_csv_file_too_many_rows": "Too many rows: at most 20,000. Split the file and import the parts.",
   "seo_csv_line": "Line {line}: ",
+  "seo_csv_row_quotes": "a quote is not closed, or text follows a closing quote.",
   "seo_csv_row_columns": "needs 3 columns (from,to,status).",
   "seo_csv_row_from": "the source is not a valid path (starts with /, no ? or #, not /).",
   "seo_csv_row_to": "the target is not a path or an http(s) URL.",

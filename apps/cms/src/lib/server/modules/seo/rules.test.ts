@@ -249,4 +249,21 @@ describe('CSV reader', () => {
     expect(parseCsv('')).toEqual([]);
     expect(parseCsv('a,')).toEqual([{ line: 1, cells: ['a', ''] }]);
   });
+
+  it('marks records whose quotes are not in order, and reads on after them', () => {
+    expect(parseCsv('/a,"/b"c,301\n/d,/e,301')).toEqual([
+      { line: 1, cells: ['/a', '/bc', '301'], malformed: true },
+      { line: 2, cells: ['/d', '/e', '301'] },
+    ]);
+    expect(parseCsv('a\n"b\nc')).toEqual([
+      { line: 1, cells: ['a'] },
+      { line: 2, cells: ['b\nc'], malformed: true },
+    ]);
+    expect(parseCsv('"')).toEqual([{ line: 1, cells: [''], malformed: true }]);
+    expect(parseCsv('"a""')).toEqual([{ line: 1, cells: ['a"'], malformed: true }]);
+    // Empty quotes and spaces after the closing quote are fine.
+    expect(parseCsv('"","b" \t,c')).toEqual([{ line: 1, cells: ['', 'b \t', 'c'] }]);
+    expect(parseCsv('"" x')).toEqual([{ line: 1, cells: [' x'], malformed: true }]);
+    expect(parseCsv('"a""b"')).toEqual([{ line: 1, cells: ['a"b'] }]);
+  });
 });

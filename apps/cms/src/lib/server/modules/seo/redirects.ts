@@ -241,6 +241,7 @@ export async function deleteRedirect(
 /** Larger files are refused before they are read. */
 export const CSV_MAX_BYTES = 2 * 1024 * 1024;
 export const CSV_MAX_ROWS = 20_000;
+const CSV_COLUMNS = ['from', 'to', 'status'] as const;
 /** At most this many problems are reported. */
 const MAX_ISSUES = 200;
 
@@ -270,17 +271,31 @@ export async function importRedirects(
     throw new SeoError('csv', { file: 'encoding' });
   }
   const records = parseCsv(text);
-  const header = records[0]?.cells.map((c) => c.trim().toLowerCase());
+  const [header] = records;
   if (!header) throw new SeoError('csv', { file: 'empty' });
-  if (header.join(',') !== 'from,to,status') throw new SeoError('csv', { file: 'header' });
-  const rows = records.slice(1).filter((record) => record.cells.some((c) => c.trim() !== ''));
+  // Cell by cell: one quoted cell `"from,to,status"` is no header of three columns.
+  const names = header.cells.map((c) => c.trim().toLowerCase());
+  if (
+    header.malformed ||
+    names.length !== CSV_COLUMNS.length ||
+    CSV_COLUMNS.some((name, i) => names[i] !== name)
+  ) {
+    throw new SeoError('csv', { file: 'header' });
+  }
+  const rows = records
+    .slice(1)
+    .filter((record) => record.malformed || record.cells.some((c) => c.trim() !== ''));
   if (rows.length === 0) throw new SeoError('csv', { file: 'empty' });
   if (rows.length > CSV_MAX_ROWS) throw new SeoError('csv', { file: 'too_many_rows' });
 
   const issues: CsvRowIssue[] = [];
   const rules: { line: number; rule: RedirectRule }[] = [];
   const seen = new Set<string>();
-  for (const { line, cells } of rows) {
+  for (const { line, cells, malformed } of rows) {
+    if (malformed) {
+      issues.push({ line, code: 'quotes' });
+      continue;
+    }
     if (cells.length !== 3) {
       issues.push({ line, code: 'columns' });
       continue;

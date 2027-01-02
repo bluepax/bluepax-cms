@@ -833,6 +833,10 @@ test('moved and deleted content answer 301 and 410, and the redirect table impor
     await expect(page.getByText(/^Imported \d+ rows: 0 new/)).toBeVisible();
     expect(await exportCsv()).toBe(written);
     expect(await frontend('/sale-50%25')).toEqual({ status: 301, location: '/sku-%2541' });
+    // A quote that is not closed: nothing of the file is taken over.
+    await importCsv('from,to,status\n/sale-50%25,/changed,301\n/last,/end,"301');
+    await expect(page.getByText(/Line 3: a quote is not closed/)).toBeVisible();
+    expect(await exportCsv()).toBe(written);
   } finally {
     site.stop();
   }
