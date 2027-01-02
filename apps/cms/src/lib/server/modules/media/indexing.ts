@@ -1,5 +1,5 @@
 // Whether search engines may index media files (docs/spec/README.md chapter 10, "缓存与收录";
-// docs/adr/0086): media follow "SEO → Robots 规则 → 允许搜索引擎收录", the switch of the whole
+// docs/adr/0086): media follow "SEO → Robots 规则 → 允许搜索引擎索引", the switch of the whole
 // site. The local source says so in `X-Robots-Tag`; the CMS's own robots.txt lets crawlers reach
 // `/uploads/` and nothing else. The admin and the APIs stay out of search engines either way.
 import type { Database, Executor } from '@bluepax/db';

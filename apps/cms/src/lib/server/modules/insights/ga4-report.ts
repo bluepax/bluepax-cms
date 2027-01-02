@@ -68,7 +68,10 @@ export interface PopularPost {
   locale: string;
   /** The title the post has now. */
   title: string;
-  /** The path with the most views among those that were this post's address. */
+  /**
+   * The path with the most views over the whole range among those that were this post's
+   * address; of several with as many, the first by name (docs/adr/0090).
+   */
   path: string;
   views: number;
 }
@@ -101,10 +104,12 @@ async function popularPostsSince(
       select p.post_id as "postId", p.locale, t.title,
              (array_agg(p.page order by p.views desc, p.page))[1] as path,
              sum(p.views)::int as views
-        from ga4_pages_daily p
+        from (select post_id, locale, page, sum(views) as views
+                from ga4_pages_daily
+               where day >= ${first}::date and post_id is not null
+               group by post_id, locale, page) p
         join posts_translations t
           on t.entity_id = p.post_id and t.locale = p.locale and t.status = 'published'
-       where p.day >= ${first}::date and p.post_id is not null
        group by p.post_id, p.locale, t.title
        order by sum(p.views) desc, t.title, p.post_id, p.locale
        limit ${limit}`)

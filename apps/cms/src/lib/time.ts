@@ -135,3 +135,21 @@ export function parseZonedInput(value: string, timeZone: string): Date | null {
   // Skipped by a change: keep the offset from before it.
   return new Date(wall - before);
 }
+
+/**
+ * What an input says that was filled with the instant `shown` (ISO 8601, or null): that very
+ * instant while the input still shows it, else the time as `parseZonedInput` reads it. In the
+ * hour that comes twice when daylight saving ends the input cannot tell the two apart, and an
+ * untouched time must not move (docs/adr/0090).
+ */
+export function readZonedInput(
+  value: string,
+  timeZone: string,
+  shown: Date | string | null | undefined,
+): Date | null {
+  const read = parseZonedInput(value, timeZone);
+  if (!read || !shown) return read;
+  const instant = new Date(shown);
+  if (Number.isNaN(instant.getTime())) return read;
+  return zonedInputValue(instant, timeZone) === value.trim() ? instant : read;
+}

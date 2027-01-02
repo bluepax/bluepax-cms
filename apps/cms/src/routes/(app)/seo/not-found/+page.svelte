@@ -5,6 +5,7 @@
   import { Input } from '#lib/components/ui/input/index.js';
   import * as Table from '#lib/components/ui/table/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { writtenPath } from '#lib/redirect-paths.ts';
   import { formatDate, selectClass } from '#lib/ui.ts';
   import type { PageProps } from './$types';
 
@@ -101,7 +102,7 @@
                   </a>
                 {:else}
                   <Button
-                    href="/seo/redirects/new?from={encodeURIComponent(row.path)}"
+                    href="/seo/redirects/new?from={encodeURIComponent(writtenPath(row.path))}"
                     variant="outline"
                     size="sm"
                   >

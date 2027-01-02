@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import TranslationFields from '#lib/components/translation-fields.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -30,9 +31,7 @@
 </svelte:head>
 
 <div class="mb-6">
-  <a href="/posts/authors" class="text-muted-foreground text-sm hover:underline">
-    ← {m.posts_authors()}
-  </a>
+  <BackLink href="/posts/authors" label={m.posts_authors()} />
   <h1 class="mt-2 page-title">{m.posts_author_new()}</h1>
 </div>
 

@@ -4,6 +4,7 @@
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { Label } from '#lib/components/ui/label/index.js';
+  import { rememberOpen } from '#lib/open-details.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import type {
     StorageCheckDigest,
@@ -18,6 +19,8 @@
     problemText,
     sourceText,
   } from './check-texts.ts';
+
+  const open = rememberOpen('origin-checks');
 
   // "前台源站检查" of chapter 10 (docs/adr/0031): which pages are read, an optional list of pages,
   // the progress of a running check, the latest finished one (where the frontend's media come
@@ -261,7 +264,7 @@
     {/if}
 
     {#if check.history.length > 1}
-      <details class="text-xs" data-testid="check-history">
+      <details class="text-xs" data-testid="check-history" bind:open={open['history']}>
         <summary class="cursor-pointer">{m.media_check_history()}</summary>
         <table class="mt-2 w-full text-left">
           <thead class="text-muted-foreground">

@@ -3,6 +3,9 @@
 // the same entry: percent-decoded, lowercase, without trailing slashes, query or fragment. A
 // target (`to`) is a frontend path in the same form, optionally with a query and fragment kept as
 // written (non-ASCII characters percent-encoded), or an absolute http(s) URL of another site.
+import { isExternalTarget } from '#lib/redirect-paths.ts';
+
+export { isExternalTarget };
 
 /** Longer paths are never addresses (the same limit as `resolvePath`). */
 export const MAX_REDIRECT_PATH = 1000;
@@ -77,11 +80,6 @@ export function normalizeRequestPath(value: string): string | null {
   const trimmed = value.trim();
   const cut = trimmed.search(/[?#]/);
   return countablePath(normalPathPart(cut === -1 ? trimmed : trimmed.slice(0, cut), true));
-}
-
-/** Whether a stored target is an absolute URL (another site) rather than a frontend path. */
-export function isExternalTarget(target: string): boolean {
-  return /^https?:\/\//i.test(target);
 }
 
 /**

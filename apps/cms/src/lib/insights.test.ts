@@ -47,9 +47,9 @@ describe('insights panels', () => {
   });
 
   it('name every kind of content problem in both languages', () => {
-    expect(CONTENT_AUDIT_CATEGORIES).toHaveLength(9);
+    expect(CONTENT_AUDIT_CATEGORIES).toHaveLength(8);
     expect(CONTENT_READINESS_CATEGORIES).toHaveLength(4);
-    expect(new Set(CONTENT_CATEGORIES).size).toBe(13);
+    expect(new Set(CONTENT_CATEGORIES).size).toBe(12);
     for (const category of CONTENT_CATEGORIES) {
       for (const kind of ['title', 'about']) {
         const key = `insights_issue_${category.replaceAll('-', '_')}_${kind}`;

@@ -261,7 +261,7 @@ export interface ContentReport {
   /** The categories the latest scan checked, in the panel's order. */
   categories: CategoryView[];
   total: number;
-  /** Problems of this panel per day of the site, from each day's last scan; null without one. */
+  /** Problems of this panel per day of the viewer, from each day's last scan; null without one. */
   trend: { day: string; count: number | null }[];
 }
 

@@ -27,7 +27,6 @@ import {
   textSize,
   titleKey,
   titleWidth,
-  isInnerLink,
   type ContentRefs,
   type LinkMap,
 } from './content-rules.ts';
@@ -61,12 +60,6 @@ interface Version {
   /** Last change of the live content. */
   changedAt: Date | null;
 }
-
-const ROUTE_TYPE: Record<ContentKind, string> = {
-  page: 'page',
-  post: 'post',
-  catalog_item: 'catalogItem',
-};
 
 /** Media IDs are looked up in slices, so one statement never carries tens of thousands. */
 const MEDIA_SLICE = 5000;
@@ -195,13 +188,10 @@ export async function scanContent(db: Database, input: ScanInput): Promise<ScanO
     .from(schema.redirects);
   const defaults = await readSeoData(db, 'seo.defaults');
 
-  // The addresses: what answers, and where each version itself lives.
+  // The addresses live content answers at.
   const paths = new Set<string>();
-  const ownPath = new Map<string, string>();
   for (const address of addresses) {
-    const path = address.path.toLowerCase();
-    paths.add(path);
-    ownPath.set(`${address.type}/${address.id}/${address.locale}`, path);
+    paths.add(address.path.toLowerCase());
   }
   const map: LinkMap = {
     baseUrl: settings.frontend.baseUrl,
@@ -211,12 +201,6 @@ export async function scanContent(db: Database, input: ScanInput): Promise<ScanO
     templates: setup.templates,
     languages: new Set(languages.map((code) => code.toLowerCase())),
     reserved: new Set(settings.frontend.reservedSlugs),
-    home:
-      addresses
-        .find(
-          (address) => address.route === 'home' && address.locale === settings.languages.primary,
-        )
-        ?.path.toLowerCase() ?? null,
   };
 
   const blocksOf = new Map<string, { type: string; data: unknown }[]>();
@@ -398,18 +382,13 @@ export async function scanContent(db: Database, input: ScanInput): Promise<ScanO
     }
 
     // Links: only those of the site itself are judged.
-    const own = ownPath.get(`${ROUTE_TYPE[version.kind]}/${version.id}/${version.locale}`);
-    let inner = refs.lists ? 1 : 0;
     const broken: { url: string; status: number }[] = [];
     const redirected: { url: string; to: string }[] = [];
     for (const url of refs.links) {
       const target = linkTarget(url, map);
-      if (target.kind === 'external') continue;
       if (target.kind === 'broken') broken.push({ url, status: target.status });
       else if (target.kind === 'redirected') redirected.push({ url, to: target.to });
-      if (isInnerLink(target, own, map)) inner += 1;
     }
-    if (version.kind !== 'catalog_item' && inner === 0) add(version, 'no-internal-links');
     if (broken.length > 0) {
       add(version, 'broken-links', {
         count: broken.length,

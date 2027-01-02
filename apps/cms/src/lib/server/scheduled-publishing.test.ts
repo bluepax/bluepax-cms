@@ -24,6 +24,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listAudit } from './audit.ts';
 import { findSchedule, SCHEDULE_MIN_LEAD_MS, type PublishQueue } from './content/schedules.ts';
 import { activeModules, initializeInstance } from './instance.ts';
+import { switchModule } from './module-switches.ts';
 import { migrationSetNames, registry } from './modules.ts';
 import { createCategory } from './modules/catalog/categories.ts';
 import { createItem, getItemTranslation, saveItem } from './modules/catalog/items.ts';
@@ -783,6 +784,10 @@ describe.skipIf(!baseUrl)('scheduled publishing', { timeout: 60_000 }, () => {
   });
 
   describe('catalog items', () => {
+    const catalog = (enabled: boolean) =>
+      switchModule(db, registry, { id: 'catalog', enabled, confirm: 0 }, admin);
+    beforeAll(() => catalog(true));
+
     it('publishes an item when its time has come, not before (docs/adr/0037)', async () => {
       const [type] = await db
         .insert(schema.catalogTypes)
@@ -835,6 +840,68 @@ describe.skipIf(!baseUrl)('scheduled publishing', { timeout: 60_000 }, () => {
         locale: 'en',
         scheduled: { id: row!.id, at: at.toISOString() },
       });
+    });
+
+    it('publishes nothing while the module is off, and leaves the decision to people (#24)', async () => {
+      const [category] = await db.select().from(schema.categories).limit(1);
+      const q = recordingQueue();
+      const item = async (slug: string, minutes: number) => {
+        const id = await createItem(
+          ctx,
+          { locale: 'en', name: slug, slug, categoryId: category!.id },
+          admin,
+        );
+        await schedule(id, slug, minutes);
+        return { id, job: q.last() };
+      };
+      const schedule = (id: string, slug: string, minutes: number) =>
+        saveItem(
+          ctx,
+          id,
+          'en',
+          { name: slug, slug, description: doc('Words'), applications: [], seo: {} },
+          admin,
+          { schedule: { at: inMinutes(minutes), queue: q.queue } },
+        );
+      const due = await item('due-while-off', 30);
+      const later = await item('due-later', 90);
+      const other = await createPage(ctx, { locale: 'en', title: 'Core', slug: 'core' }, admin);
+      await saveTranslation(ctx, other, 'en', page({ title: 'Core', slug: 'core' }), admin, {
+        offer,
+        schedule: { at: inMinutes(30), queue: q.queue },
+      });
+      const core = q.last();
+
+      // Switched off after it was scheduled: the time comes and nothing goes live.
+      await catalog(false);
+      expect(await run(due.job)).toBe('failed');
+      expect(await getItemTranslation(db, due.id, 'en')).toMatchObject({
+        status: 'draft',
+        schedule: { status: 'failed', error: 'module_off', errorDetails: { module: 'catalog' } },
+      });
+      expect(await audits('catalog.item_publish', due.id)).toEqual([]);
+      expect((await audits('catalog.schedule_fail', due.id))[0]).toMatchObject({
+        actorName: null,
+        details: { locale: 'en', error: 'module_off', scheduledBy: admin.id },
+      });
+      // Other kinds of content and the queue's second try are as before.
+      expect(await run(core)).toBe('published');
+      expect(await run(due.job, 1)).toBe('stale');
+
+      // On again: what came due meanwhile stays a draft until someone decides …
+      await catalog(true);
+      expect(await run(due.job)).toBe('stale');
+      expect((await getItemTranslation(db, due.id, 'en')).status).toBe('draft');
+      // … and what was not due yet is published at its time.
+      expect(await run(later.job)).toBe('published');
+      // It can be scheduled anew.
+      await schedule(due.id, 'due-while-off', 30);
+      expect((await getItemTranslation(db, due.id, 'en')).schedule).toMatchObject({
+        status: 'scheduled',
+        error: null,
+      });
+      expect(await run(q.last())).toBe('published');
+      expect((await getItemTranslation(db, due.id, 'en')).status).toBe('published');
     });
   });
 });

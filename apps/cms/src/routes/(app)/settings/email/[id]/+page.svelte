@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -36,9 +37,7 @@
   <title>{m.mail_log_title()} · {m.settings_email()} · {m.app_name()}</title>
 </svelte:head>
 
-<a class="link text-muted-foreground mb-4 inline-block text-sm" href="/settings/email">
-  ← {m.mail_log_back()}
-</a>
+<BackLink href="/settings/email" label={m.mail_log_back()} class="mb-4" />
 <h2 class="mb-6 flex items-center gap-3 text-xl font-semibold">
   {m.mail_log_title()}
   <Badge variant={mailStateVariant(mail.state)}>{mailStateLabel(mail.state)}</Badge>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -39,7 +40,7 @@
 </svelte:head>
 
 <div class="mb-6 flex flex-wrap items-center gap-3">
-  <a href="/users" class="text-muted-foreground text-sm">← {m.users_title()}</a>
+  <BackLink href="/users" label={m.users_title()} />
   <h1 class="page-title">{user.displayName}</h1>
   {#if user.disabledAt}<Badge variant="neutral">{m.users_disabled()}</Badge>{/if}
   {#if user.locked}<Badge variant="destructive">{m.users_locked()}</Badge>{/if}

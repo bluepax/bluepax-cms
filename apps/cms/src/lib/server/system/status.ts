@@ -31,12 +31,13 @@ import type { ClientAddress } from '@bluepax/cms-client';
 import type { ModuleRegistry } from '@bluepax/core';
 import { schema, type Database } from '@bluepax/db';
 import type { Jobs } from '@bluepax/jobs';
-import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, notInArray, sql } from 'drizzle-orm';
 import { readBackupSettings } from '../backups.ts';
 import { clientAddressCheck } from '../client-address.ts';
 import { activeModules } from '../instance.ts';
 import { mailCounts } from '../mail/log.ts';
 import { mailEnabled } from '../mail/outbox.ts';
+import { inactiveModules } from '../module-switches.ts';
 import { aiProvidersCheck } from '../modules/ai/usage.ts';
 import { webhookState } from '../modules/api/webhooks.ts';
 import { failedInquiryDeliveries, pushCounts } from '../modules/inquiries/webhooks/addresses.ts';
@@ -46,6 +47,7 @@ import { checkRunning, latestFinishedCheck } from '../modules/media/origin-check
 import { mediaDistribution } from '../modules/media/origin.ts';
 import { verifications } from '../modules/media/verification.ts';
 import { offsiteReadiness, type OffsiteRunDetails } from '../offsite.ts';
+import { PUBLISHERS } from '../scheduled-publishing.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -174,6 +176,12 @@ async function queuesCheck(
   // nothing is taken.
   const taken = new Set(alive.flatMap((i) => i.queues));
   const served = (name: string) => alive.length === 0 || taken.has(name);
+  // Content of a module that is off cannot be opened, so nobody is sent there; once the module
+  // is on again its failed schedules count (docs/adr/0090).
+  const off = await inactiveModules(deps.db, deps.registry);
+  const hidden = Object.entries(PUBLISHERS)
+    .filter(([, publisher]) => off.has(publisher.module))
+    .map(([type]) => type);
   const [failed] = await deps.db
     .select({ n: sql<number>`count(*)::int` })
     .from(schema.publishSchedules)
@@ -181,6 +189,7 @@ async function queuesCheck(
       and(
         eq(schema.publishSchedules.status, 'failed'),
         gte(schema.publishSchedules.failedAt, since),
+        hidden.length > 0 ? notInArray(schema.publishSchedules.entityType, hidden) : undefined,
       ),
     );
   const findings = new Findings<QueuesCheck['reasons'][number]>();

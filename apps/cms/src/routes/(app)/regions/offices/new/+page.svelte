@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { m } from '#lib/paraglide/messages.js';
@@ -17,9 +18,7 @@
   <title>{m.regions_office_new()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/regions" class="text-muted-foreground mb-2 inline-block text-sm">
-  ← {m.regions_title()}
-</a>
+<BackLink href="/regions" label={m.regions_title()} class="mb-2" />
 <h1 class="mb-6 page-title">{m.regions_office_new()}</h1>
 <Notice {form} reasonText={regionsReason} />
 

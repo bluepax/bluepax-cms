@@ -5,10 +5,12 @@
   import { enhance } from '$app/forms';
   import { invalidate } from '$app/navigation';
   import { page } from '$app/state';
+  import { untrack } from 'svelte';
   import { shortDay } from '#lib/charts.ts';
   import LineChart from '#lib/components/charts/line-chart.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { CONTENT_LIMITS } from '#lib/insights.ts';
+  import { rememberOpen } from '#lib/open-details.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import type { ContentReport, IssueView } from '#lib/server/modules/insights/content-scans.ts';
   import { formatDate } from '#lib/ui.ts';
@@ -20,6 +22,8 @@
     scan?: 'started' | 'running';
   }
   let { report, panel, scan }: Props = $props();
+
+  const open = rememberOpen(`content-${untrack(() => panel)}`);
 
   /** How often the page asks whether the scan is still running. */
   const REFRESH_MS = 2_000;
@@ -207,7 +211,7 @@
               <span class="text-muted-foreground text-xs">{m.insights_content_none()}</span>
             </div>
           {:else}
-            <details>
+            <details bind:open={open[category.category]}>
               <summary
                 class="flex cursor-pointer items-baseline justify-between gap-3 px-3 py-2 font-medium"
               >

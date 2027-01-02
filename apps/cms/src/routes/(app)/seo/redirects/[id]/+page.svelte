@@ -1,8 +1,10 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { writtenPath, writtenTarget } from '#lib/redirect-paths.ts';
   import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDate, keepValues } from '#lib/ui.ts';
   import { confirmSubmit } from '#lib/confirm.svelte.ts';
@@ -30,9 +32,7 @@
   <title>{entry.from} · {m.seo_redirects()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/seo/redirects" class="text-muted-foreground mb-4 inline-block text-sm">
-  ← {m.seo_redirects()}
-</a>
+<BackLink href="/seo/redirects" label={m.seo_redirects()} class="mb-4" />
 
 <div class="grid max-w-2xl gap-6">
   <form method="POST" action="?/save" {@attach enhance(keepValues)}>
@@ -51,7 +51,11 @@
         {/if}
         {#key entry.id}
           <RedirectForm
-            values={{ from: entry.from, to: entry.to ?? '', status: String(entry.status) }}
+            values={{
+              from: writtenPath(entry.from),
+              to: writtenTarget(entry.to ?? ''),
+              status: String(entry.status),
+            }}
             invalid={bad}
           />
         {/key}

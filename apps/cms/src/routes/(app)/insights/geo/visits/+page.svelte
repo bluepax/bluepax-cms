@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
@@ -28,9 +29,7 @@
   <title>{m.insights_visits()} · {m.nav_insights()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/insights/geo" class="text-muted-foreground mb-4 inline-block text-sm">
-  ← {m.insights_panel_ai_crawlers_title()}
-</a>
+<BackLink href="/insights/geo" label={m.insights_panel_ai_crawlers_title()} class="mb-4" />
 
 <Card.Root class="min-w-0">
   <Card.Header>

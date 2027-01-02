@@ -5,7 +5,6 @@ import { DEFAULT_ROUTE_TEMPLATES } from '@bluepax/presets';
 import { describe, expect, it } from 'vitest';
 import {
   blockRefs,
-  isInnerLink,
   isShort,
   linkTarget,
   richTextRefs,
@@ -60,7 +59,7 @@ describe('titles', () => {
 });
 
 describe('references', () => {
-  it('finds links, images and item cards anywhere in a rich text', () => {
+  it('finds links and images anywhere in a rich text', () => {
     const doc = {
       type: 'doc',
       content: [
@@ -85,13 +84,8 @@ describe('references', () => {
     expect(richTextRefs(doc)).toEqual({
       links: ['/en/a', 'https://other.example/x'],
       images: ['m1'],
-      lists: false,
     });
-    expect(
-      richTextRefs({ type: 'doc', content: [{ type: 'catalogItem', attrs: { itemId: 'i' } }] })
-        .lists,
-    ).toBe(true);
-    expect(richTextRefs(null)).toEqual({ links: [], images: [], lists: false });
+    expect(richTextRefs(null)).toEqual({ links: [], images: [] });
   });
 
   it('reads the links of every block and only the images that carry meaning', () => {
@@ -145,40 +139,7 @@ describe('references', () => {
     expect(blockRefs(blocks)).toEqual({
       links: ['/en/a', '/en/c', '/en/b', '/en/d', '/en/e', 'mailto:a@example.com'],
       images: ['picture'],
-      lists: false,
     });
-  });
-
-  it('counts blocks that list content as links to it, unless they are empty', () => {
-    const lists = (block: unknown) => blockRefs([block as BlockContent]).lists;
-    expect(lists({ type: 'latest-posts', data: { limit: 3, categoryId: null } })).toBe(true);
-    expect(
-      lists({
-        type: 'featured-posts',
-        data: { mode: 'manual', categoryId: null, postIds: [], limit: 3 },
-      }),
-    ).toBe(false);
-    expect(
-      lists({
-        type: 'featured-posts',
-        data: { mode: 'latest', categoryId: null, postIds: [], limit: 3 },
-      }),
-    ).toBe(true);
-    expect(
-      lists({
-        type: 'catalog-list',
-        data: { mode: 'manual', itemIds: [], categoryId: null, limit: 6 },
-      }),
-    ).toBe(false);
-    expect(
-      lists({
-        type: 'catalog-list',
-        data: { mode: 'category', itemIds: [], categoryId: 'c', limit: 6 },
-      }),
-    ).toBe(true);
-    expect(lists({ type: 'category-entry', data: { catalogType: null } })).toBe(false);
-    expect(lists({ type: 'category-entry', data: { catalogType: 'products' } })).toBe(true);
-    expect(lists({ type: 'stats', data: { items: [] } })).toBe(false);
   });
 });
 
@@ -271,39 +232,6 @@ describe('linkTarget', () => {
     // Without an extension it stays what it was.
     expect(kind('/en/no%20such%20page')).toBe('broken');
     expect(kind('/en/%zz')).toBe('broken');
-  });
-
-  it('counts as an internal link only what leads to other content of the site', () => {
-    const linked = { ...map, home: '/en' };
-    const inner = (url: string, own: string) => isInnerLink(linkTarget(url, linked), own, linked);
-    expect(inner('/en/about', '/en/blog/guide')).toBe(true);
-    expect(inner('/en/blog', '/en/blog/guide')).toBe(true);
-    // Itself: directly, by an old address of its own, and the home page by `/`.
-    expect(inner('/en/about#team', '/en/about')).toBe(false);
-    expect(inner('/en/old', '/en/about')).toBe(false);
-    expect(inner('/en/old', '/en/blog/guide')).toBe(true);
-    expect(inner('/', '/en')).toBe(false);
-    expect(inner('/', '/en/about')).toBe(true);
-    // Files, broken links, other sites, and old addresses that leave the site.
-    expect(inner('/sitemap.xml', '/en/about')).toBe(false);
-    expect(inner('/uploads/2026/12/file.pdf', '/en/about')).toBe(false);
-    expect(inner('/en/nope', '/en/about')).toBe(false);
-    expect(inner('https://other.example/', '/en/about')).toBe(false);
-    const away = {
-      ...linked,
-      redirects: new Map([
-        ['/en/partner', { status: 301, to: 'https://other.example/x' }],
-        ['/en/old', { status: 301, to: '/en/about' }],
-        ['/en/older', { status: 301, to: '/en/old?x=1' }],
-        ['/en/file', { status: 301, to: '/downloads/sheet.pdf' }],
-      ]),
-    };
-    const from = (url: string) => isInnerLink(linkTarget(url, away), '/en/about', away);
-    expect(from('/en/partner')).toBe(false);
-    expect(from('/en/file')).toBe(false);
-    // An old address that leads to another old one is followed on: back to the page itself.
-    expect(from('/en/older')).toBe(false);
-    expect(isInnerLink(linkTarget('/en/older', away), '/en/blog/guide', away)).toBe(true);
   });
 
   it('reads a base URL with a path', () => {

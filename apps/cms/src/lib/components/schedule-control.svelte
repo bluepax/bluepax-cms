@@ -37,6 +37,13 @@
   const at = new ZonedField(schedule ? schedule.publishAt : nextFullHour(now), () => timeZone);
   // svelte-ignore state_referenced_locally
   const earliest = new Date(Date.parse(now) + 60_000);
+  // In the hour that comes twice, a later instant can show an earlier time than `earliest` does:
+  // the browser must not refuse what the input was filled with.
+  const min = $derived.by(() => {
+    const first = zonedInputValue(earliest, at.zone);
+    const shown = zonedInputValue(at.shown, at.zone);
+    return Date.parse(at.shown) >= earliest.getTime() && shown < first ? shown : first;
+  });
 </script>
 
 <details class="relative" open={invalid}>
@@ -53,11 +60,12 @@
         type="datetime-local"
         name="scheduleAt"
         bind:value={at.local}
-        min={zonedInputValue(earliest, at.zone)}
+        {min}
         aria-invalid={invalid}
         oninput={(event: Event) => event.stopPropagation()}
       />
       <input type="hidden" name="scheduleZone" value={at.zone} />
+      <input type="hidden" name="scheduleShown" value={at.shown} />
       <span class="text-muted-foreground text-xs">{m.schedule_at_hint()}</span>
     </label>
     <div class="flex flex-wrap gap-2">

@@ -13,7 +13,7 @@
 apps/cms/            SvelteKit 应用：管理界面、全部接口与启动入口
 packages/core/       模块清单与注册表、权限、事件（不发布）
 packages/db/         Drizzle 表结构、迁移集、备份与检索查询（不发布）
-packages/jobs/       pg-boss 队列上的后台任务及其处理函数，例如备份（不发布）
+packages/jobs/       pg-boss 任务队列的定义与备份任务，其余处理函数在 apps/cms（不发布）
 packages/presets/    企业与博客预设、实例配置文件的格式（不发布）
 packages/storage/    存储驱动：本地与 Cloudflare R2（不发布）
 packages/cms-blocks/ 区块与富文本的 schema，发布为 @bluepax/cms-blocks
@@ -22,11 +22,11 @@ examples/config/     虚构的实例配置文件
 examples/minimal-site/ 只使用 @bluepax/cms-client 的最小 SvelteKit 前台（不发布）
 deploy/              镜像（Dockerfile）、docker compose 文件、Caddy 网关（deploy/README.zh-CN.md）
 deploy/dev/          开发用的数据库与代替 R2 的 S3 模拟服务（docker compose）
-docs/                架构说明与前台接入指南
+docs/                架构说明、前台接入指南与 AI 使用说明
 docs/spec/           设计规范
 docs/adr/            架构决策记录
 docs/acceptance/     验收记录
-docs/images/         README 用的截图
+docs/images/         README 与 AI 使用说明用的截图
 e2e/                 Playwright 端到端测试
 scripts/             仓库工具：许可证检查、发布脚本、第三方声明
 ```
@@ -117,7 +117,8 @@ Git 钩子（由 `pnpm install` 安装）：
 3. Pull Request 提向 `dev`。它以合并提交的方式合并；squash 与 rebase 合并已禁用，历史从不改写。
 
 热修复同样用 `fix/xxx` 分支。仓库所有者自己的分支（含热修复）在本地用 `git merge --no-ff` 合并，再直接推送 `dev`
-（所有者可绕过 Pull Request 规则）；`pre-push` 钩子代替 CI 的预检，推送后 CI 照常运行。
+（所有者可绕过 Pull Request 规则）；`pre-push` 钩子代替 CI 的预检，推送后 CI 照常运行，只改文档（Markdown 文件
+与 `docs/`）的推送除外。
 
 ## 提交信息
 

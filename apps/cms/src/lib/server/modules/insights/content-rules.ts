@@ -51,12 +51,10 @@ export interface ContentRefs {
   links: string[];
   /** Media IDs of images shown with the text, repeated ones once. */
   images: string[];
-  /** Whether it shows other content of the site by itself: lists, entries, item cards. */
-  lists: boolean;
 }
 
 function emptyRefs(): ContentRefs {
-  return { links: [], images: [], lists: false };
+  return { links: [], images: [] };
 }
 
 function push(list: string[], value: unknown): void {
@@ -72,7 +70,6 @@ function walkRichText(node: unknown, refs: ContentRefs): void {
     content?: unknown;
   };
   if (type === 'image') push(refs.images, attrs?.mediaId);
-  if (type === 'catalogItem') refs.lists = true;
   if (Array.isArray(marks)) {
     for (const mark of marks as { type?: unknown; attrs?: Record<string, unknown> }[]) {
       if (mark?.type === 'link') push(refs.links, mark.attrs?.href);
@@ -81,7 +78,7 @@ function walkRichText(node: unknown, refs: ContentRefs): void {
   if (Array.isArray(content)) for (const child of content) walkRichText(child, refs);
 }
 
-/** Links, images and item cards of a rich text (a post's body, an item's description). */
+/** Links and images of a rich text (a post's body, an item's description). */
 export function richTextRefs(doc: unknown, into: ContentRefs = emptyRefs()): ContentRefs {
   walkRichText(doc, into);
   return into;
@@ -90,8 +87,7 @@ export function richTextRefs(doc: unknown, into: ContentRefs = emptyRefs()): Con
 /**
  * Links and images of a page's blocks. Images are the ones that carry meaning: the picture of a
  * text block and the images in rich text. Backgrounds, card icons and logos are not judged for
- * alternative text (a logo has its name next to it). Blocks that list posts or catalog content
- * link to them without a written link.
+ * alternative text (a logo has its name next to it).
  */
 export function blockRefs(
   blocks: readonly BlockContent[],
@@ -101,7 +97,6 @@ export function blockRefs(
     switch (block.type) {
       case 'hero':
         for (const button of block.data.buttons) push(into.links, button.url);
-        if (block.data.selector) into.lists = true;
         break;
       case 'text-media':
         push(into.images, block.data.image);
@@ -119,20 +114,6 @@ export function blockRefs(
         break;
       case 'rich-text':
         richTextRefs(block.data.body, into);
-        break;
-      case 'category-entry':
-        if (block.data.catalogType) into.lists = true;
-        break;
-      case 'catalog-list':
-        if (block.data.mode === 'manual' ? block.data.itemIds.length > 0 : block.data.categoryId) {
-          into.lists = true;
-        }
-        break;
-      case 'featured-posts':
-        if (block.data.mode === 'latest' || block.data.postIds.length > 0) into.lists = true;
-        break;
-      case 'latest-posts':
-        into.lists = true;
         break;
       default:
         break;
@@ -156,8 +137,6 @@ export interface LinkMap {
   languages: ReadonlySet<string>;
   /** `frontend.reservedSlugs`: fixed sections of the frontend. */
   reserved: ReadonlySet<string>;
-  /** The address `/` leads to: the home page of the primary language, when it is live. */
-  home?: string | null;
 }
 
 export type LinkTarget =
@@ -247,34 +226,6 @@ export function linkTarget(url: string, map: LinkMap): LinkTarget {
 function isFile(path: string): boolean {
   const last = path.replace(/\/+$/u, '').split('/').at(-1) ?? '';
   return /\.[^./]+$/u.test(last);
-}
-
-/**
- * Whether a link counts as an internal link of the content at `own` (chapter 14, "没有内链":
- * a link to other content of the site; docs/adr/0062). Not: a broken link, a link to the
- * content itself — also by its old address, which the redirect table sends back to it, and
- * by `/` for the home page of the primary language —, an old address that leads to another
- * site, and a file (`/sitemap.xml`, a PDF).
- */
-export function isInnerLink(
-  target: LinkTarget,
-  own: string | undefined,
-  map: LinkMap,
-  hops = 0,
-): boolean {
-  switch (target.kind) {
-    case 'external':
-    case 'broken':
-      return false;
-    case 'frontend':
-      return !isFile(target.path);
-    case 'content':
-      return (target.path === '/' ? (map.home ?? '/') : target.path) !== own;
-    case 'redirected': {
-      // Judged by where it leads, through a few old addresses in a row at most.
-      return hops >= 5 || isInnerLink(linkTarget(target.to, map), own, map, hops + 1);
-    }
-  }
 }
 
 /** The paths above the given ones, for `LinkMap.sections`. */

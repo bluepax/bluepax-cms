@@ -138,8 +138,9 @@ Every background task is a pg-boss job, and the queues live in PostgreSQL
 | `offsite`         | Encrypts the daily backups and syncs them to the off-site R2 bucket                     |
 | `cleanup`         | Daily clean-up of logs past their retention                                             |
 
-Failed jobs are retried with exponential backoff; each queue has its own limits (`ai-draft` and
-`ai-translate` are never retried automatically, see "AI"). The worker also
+Failed jobs are retried with exponential backoff; each queue has its own limits (`verify`,
+`origin-check`, `content-scan`, `geo-monitor`, `ai-draft` and `ai-translate` are never retried
+automatically; for the last two see "AI"). The worker also
 reads Cloudflare's address ranges from Cloudflare's official endpoint once a day (see "The
 visitor's address") and, while `insights` is on, the address ranges crawler operators publish
 (see "Insights").
@@ -206,6 +207,8 @@ is live (ADR [0020](adr/0020-working-copies-revisions-rollback.md)):
   nothing changes the live version directly.
 - **Scheduled publishing** is done by the worker at the set time, from the working copy as well.
   A worker that was down catches up when it is back (ADR [0021](adr/0021-scheduled-publishing.md)).
+  If the module the content belongs to is off at that time, nothing is published: it is recorded as
+  failed and left to people (ADR [0090](adr/0090-issues-20-27.md)).
 - **Previews** are short-lived signed links that show the working copy on the frontend, never
   cached and never indexed.
 
@@ -225,15 +228,15 @@ is converted: the admin to the zone the account chose or, on "automatic", the on
 reports; the frontend to that of the visitor's browser. Jobs nobody watches (the daily backup, the
 content audit) run by UTC.
 
-| API        | Path                                   | Caller and credential                                      | What                                                                 |
-| ---------- | -------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------- |
-| Delivery   | `GET /api/delivery/v1/…`               | Frontend server; Delivery Token (`delivery:read`)          | Published content, site settings, path resolution, SEO data, search  |
-| Event      | `POST /api/delivery/v1/events`         | Frontend server; Delivery Token (`events:write`)           | Events the frontend reports (404s, crawler visits, 301 hits)         |
-| Preview    | `GET /api/delivery/v1/preview/{token}` | Frontend server; short-lived signed preview token          | Working copies                                                       |
-| Inquiry    | `POST /api/inquiry/v1/inquiries`       | Frontend server; form key                                  | Submits an inquiry (rate limit, honeypot, optional Turnstile)        |
-| Webhook    | CMS → frontend                         | HMAC-SHA256 signature with a timestamp and a delivery ID   | Changes of content and settings, so the frontend refreshes its cache |
-| Management | `/api/manage/v1/…`                     | Operations and internal systems; Management Token (scopes) | System status, origin check, read-only content and inquiries         |
-| Health     | `GET /api/health`                      | None                                                       | Overall status, version and build number                             |
+| API        | Path                                   | Caller and credential                                            | What                                                                 |
+| ---------- | -------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Delivery   | `GET /api/delivery/v1/…`               | Frontend server; Delivery Token (`delivery:read`)                | Published content, site settings, path resolution, SEO data, search  |
+| Event      | `POST /api/delivery/v1/events`         | Frontend server; Delivery Token (`events:write`)                 | Events the frontend reports (404s, crawler visits, 301 hits)         |
+| Preview    | `GET /api/delivery/v1/preview/{token}` | Frontend server; Delivery Token and the signed token of the link | Working copies                                                       |
+| Inquiry    | `POST /api/inquiry/v1/inquiries`       | Frontend server; form key                                        | Submits an inquiry (rate limit, honeypot, optional Turnstile)        |
+| Webhook    | CMS → frontend                         | HMAC-SHA256 signature with a timestamp and a delivery ID         | Changes of content and settings, so the frontend refreshes its cache |
+| Management | `/api/manage/v1/…`                     | Operations and internal systems; Management Token (scopes)       | System status, origin check, read-only content and inquiries         |
+| Health     | `GET /api/health`                      | None                                                             | Overall status, version and build number                             |
 
 What they have in common:
 
@@ -292,7 +295,7 @@ touches paths or an object storage SDK.
   `insights` is on, the sync of its data sources, and the AI providers while `ai` is on (ADR
   [0025](adr/0025-management-api-and-system-status.md)). The CMS sends no alerts itself; an
   external monitor reads the status.
-- **Logs.** Structured JSON with a request ID. The audit log records logins, permissions,
+- **Logs.** Structured JSON (time, level, message and related fields). The audit log records logins, permissions,
   settings, publications, deletions, tokens and storage switches.
 
 ## Insights

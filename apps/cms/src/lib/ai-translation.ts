@@ -240,6 +240,8 @@ interface Collector {
   slots: Slot[];
   /** Every text of the content as a person reads it, with or without letters, in order. */
   texts: string[];
+  /** The same texts as they are written, line breaks included. */
+  written: string[];
   /** A text that is never translated but is part of what the content says: a figure. */
   figure: (value: unknown) => void;
   plain: (
@@ -256,15 +258,19 @@ interface Collector {
 function collector(): Collector {
   const slots: Slot[] = [];
   const texts: string[] = [];
+  const written: string[] = [];
   // Without marks, with single spaces, and nothing for a text that is empty (docs/adr/0081).
   const note = (value: unknown) => {
     if (typeof value !== 'string') return;
     const text = value.replaceAll('\ufffc', ' ').replace(/\s+/g, ' ').trim();
-    if (text !== '') texts.push(text);
+    if (text === '') return;
+    texts.push(text);
+    written.push(value);
   };
   return {
     slots,
     texts,
+    written,
     figure: note,
     plain(key, field, holder, name, max, lines = false) {
       const bag = holder as Record<string | number, unknown>;
@@ -408,6 +414,12 @@ export interface Collected<T> {
   /** A copy of the content; applying the slots turns it into the translation. */
   content: T;
   slots: Slot[];
+  /**
+   * Every text of the source, in order: the slots' and those without a word, which no model gets
+   * and the translation takes over as they are. A figure of the translation that stands in one
+   * of them was not made up (docs/adr/0090).
+   */
+  sources: string[];
 }
 
 /**
@@ -416,8 +428,8 @@ export interface Collected<T> {
  * older form does no harm.
  */
 export function collectSlots<T>(type: AiTranslationType, content: T): Collected<T> {
-  const { content: copy, slots } = collect(type, content);
-  return { content: copy, slots };
+  const { content: copy, slots, sources } = collect(type, content);
+  return { content: copy, slots, sources };
 }
 
 /**
@@ -461,7 +473,7 @@ function collect<T>(type: AiTranslationType, content: T): Collected<T> & { texts
     }
   }
   seoSlots(c, copy.seo);
-  return { content: copy, slots: c.slots, texts: c.texts };
+  return { content: copy, slots: c.slots, sources: c.written, texts: c.texts };
 }
 
 /** The texts of a content with their fields, for the check of figures and standard numbers. */

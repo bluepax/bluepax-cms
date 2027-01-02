@@ -44,7 +44,6 @@ export const CONTENT_AUDIT_CATEGORIES = [
   'duplicate-title',
   'missing-alt',
   'thin-content',
-  'no-internal-links',
   'broken-links',
   'redirected-links',
 ] as const;

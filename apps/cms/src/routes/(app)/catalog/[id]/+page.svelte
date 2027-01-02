@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import { catalogErrorText, type CatalogFormResult } from '#lib/catalog.ts';
   import RevisionHistory from '#lib/components/revision-history.svelte';
   import ScheduleMark from '#lib/components/schedule-mark.svelte';
@@ -87,12 +88,7 @@
 </svelte:head>
 
 <div class="mb-4">
-  <a
-    href="/catalog?locale={encodeURIComponent(data.locale)}"
-    class="text-muted-foreground text-sm hover:underline"
-  >
-    ← {m.nav_catalog()}
-  </a>
+  <BackLink href="/catalog?locale={encodeURIComponent(data.locale)}" label={m.nav_catalog()} />
   <h1 class="mt-2 page-title"><span {dir}>{heading}</span></h1>
 </div>
 

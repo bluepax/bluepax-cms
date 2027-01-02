@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BackLink from '#lib/components/back-link.svelte';
   import CatalogUses from '#lib/components/catalog-uses.svelte';
   import { m } from '#lib/paraglide/messages.js';
   import { labelIn } from '#lib/posts.ts';
@@ -53,9 +54,7 @@
 />
 
 <div class="mb-4">
-  <a href="/catalog/categories" class="text-muted-foreground text-sm hover:underline">
-    ← {m.catalog_categories_title()}
-  </a>
+  <BackLink href="/catalog/categories" label={m.catalog_categories_title()} />
   <h2 class="mt-2 text-xl font-semibold"><span {dir}>{heading}</span></h2>
   <p class="text-muted-foreground text-sm">
     {m.catalog_category_type_text({ name: typeName(data.category.type, primary) })}

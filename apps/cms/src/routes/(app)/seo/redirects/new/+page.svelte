@@ -1,5 +1,6 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
+  import BackLink from '#lib/components/back-link.svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { m } from '#lib/paraglide/messages.js';
@@ -23,9 +24,7 @@
   <title>{m.seo_redirect_new()} · {m.app_name()}</title>
 </svelte:head>
 
-<a href="/seo/redirects" class="text-muted-foreground mb-4 inline-block text-sm">
-  ← {m.seo_redirects()}
-</a>
+<BackLink href="/seo/redirects" label={m.seo_redirects()} class="mb-4" />
 
 <form method="POST" action="?/save" {@attach enhance(keepValuesInPlace)} class="max-w-2xl">
   <Card.Root>

@@ -15,7 +15,7 @@ Decisions that interpret or deviate from the specification are recorded in
 apps/cms/            SvelteKit app: admin UI, all APIs and the startup entry
 packages/core/       module manifests and registry, permissions, events (private)
 packages/db/         Drizzle schema, migration sets, backups and search queries (private)
-packages/jobs/       background jobs on the pg-boss queue and their handlers, e.g. backups (private)
+packages/jobs/       the pg-boss queues and the backup jobs; other handlers live in apps/cms (private)
 packages/presets/    corporate and blog presets, instance config format (private)
 packages/storage/    storage drivers: local and Cloudflare R2 (private)
 packages/cms-blocks/ block and rich text schemas, published as @bluepax/cms-blocks
@@ -24,11 +24,11 @@ examples/config/     fictional instance config files
 examples/minimal-site/ minimal SvelteKit frontend that only uses @bluepax/cms-client (private)
 deploy/              image (Dockerfile), docker compose files, Caddy gateway (deploy/README.md)
 deploy/dev/          development database and S3 emulator for R2 (docker compose)
-docs/                architecture overview and frontend integration guide
+docs/                architecture overview, frontend integration guide and AI guide
 docs/spec/           the specification
 docs/adr/            architecture decision records
 docs/acceptance/     acceptance records
-docs/images/         screenshots for the README
+docs/images/         screenshots for the README and the AI guide
 e2e/                 Playwright end-to-end tests
 scripts/             repository tooling: license gate, release scripts, third-party notices
 ```
@@ -135,7 +135,7 @@ Git hooks (installed by `pnpm install`):
 Hotfixes use `fix/xxx` branches too. The repository owner merges their own branches, hotfixes
 included, locally with `git merge --no-ff` and pushes `dev` directly (the owner bypasses the
 pull request rule); the `pre-push` hook replaces the CI pre-check, and CI still runs after the
-push.
+push, except for a push that only changes documents (Markdown files and `docs/`).
 
 ## Commit messages
 
