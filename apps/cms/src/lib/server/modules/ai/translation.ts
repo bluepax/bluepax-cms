@@ -771,10 +771,7 @@ async function translate(
     const own = typeof content.slug === 'string' ? content.slug : '';
     content.slug = slug || own;
   }
-  const grounding = collected.slots
-    .map((slot) => slot.plain)
-    .join('\n')
-    .slice(0, AI_TRANSLATION_LIMITS.groundingLength);
+  const grounding = collected.sources.join('\n').slice(0, AI_TRANSLATION_LIMITS.groundingLength);
 
   try {
     return await db.transaction(async (tx): Promise<TranslationJobOutcome> => {
@@ -805,8 +802,8 @@ async function translate(
           status: 'done',
           error: null,
           jobId: null,
-          // The source text, word for word: the figures and standard numbers of the
-          // translation are checked against it (grounding.ts).
+          // The source text, word for word, with what was copied untranslated: the figures and
+          // standard numbers of the translation are checked against it (grounding.ts).
           grounding,
           verifiedClaims: [],
           altSuggestions: suggestions,

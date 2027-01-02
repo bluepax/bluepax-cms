@@ -777,6 +777,47 @@ describe.skipIf(!baseUrl)('insights: GA4', { timeout: 120_000 }, () => {
       .where(eq(schema.postsTranslations.entityId, postId));
   });
 
+  it('names the path with the most views over the range, not on one day (#26)', async () => {
+    const pages = schema.ga4PagesDaily;
+    await db.delete(pages);
+    const day = (n: number) => `2026-12-${n}`;
+    const row = (date: string, page: string, views: number) => ({
+      day: date,
+      page,
+      views,
+      users: views,
+      postId,
+      locale: 'en',
+    });
+    const plain = '/en/blog/pump-guide';
+    const path = async (days: 7 | 28) => {
+      const [popular] = await popularPosts(db, { days, limit: 5, now: NOW });
+      const report = await trafficReport(db, { days, now: NOW });
+      expect(report.posts).toEqual([popular]);
+      return [popular!.path, popular!.views];
+    };
+    await db
+      .insert(pages)
+      .values([
+        row(day(20), plain, 6),
+        row(day(21), plain, 6),
+        row(day(20), `${plain}/`, 10),
+        row(day(21), `${plain}/`, 0),
+      ]);
+    expect(await path(7)).toEqual([plain, 22]);
+    // Days before the range do not count for it.
+    await db.insert(pages).values(row(day(10), `${plain}/`, 50));
+    expect(await path(7)).toEqual([plain, 22]);
+    expect(await path(28)).toEqual([`${plain}/`, 72]);
+    // As many views each: the first by name, every time.
+    await db.delete(pages);
+    await db
+      .insert(pages)
+      .values([row(day(20), `${plain}/`, 12), row(day(20), plain, 5), row(day(21), plain, 7)]);
+    expect(await path(7)).toEqual([plain, 24]);
+    await db.delete(pages);
+  });
+
   it('counts the sessions of AI assistants by source, with the added host names', async () => {
     await setUp();
     await sync();

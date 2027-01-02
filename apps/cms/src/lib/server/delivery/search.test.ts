@@ -18,7 +18,7 @@ import {
 import { freshTestDatabase } from '@bluepax/db/testing';
 import { configFromPreset } from '@bluepax/presets';
 import { createLocalDriver, type StorageDriver } from '@bluepax/storage';
-import { eq, isNull } from 'drizzle-orm';
+import { eq, isNull, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { emptySeo } from '../content/seo.ts';
@@ -30,6 +30,7 @@ import { uploadMedia, type MediaContext } from '../modules/media/library.ts';
 import { createPage, pagesSetup, saveTranslation } from '../modules/pages/pages.ts';
 import { createPost, publishPost, savePost } from '../modules/posts/posts.ts';
 import { fillBodyText } from '../search/fill.ts';
+import { fold, snippetOf } from '../search/highlight.ts';
 import { SlidingWindowLimiter } from '../security/rate-limit.ts';
 import { handleDeliveryRequest, type DeliveryDeps } from './http.ts';
 
@@ -407,6 +408,50 @@ describe.skipIf(!baseUrl)('delivery search', { timeout: 60_000 }, () => {
     }
     const [result] = (await search(q('المدرسة', '&locale=ar'))).items;
     expect(marks(result!)).toEqual(['مدرسه']);
+  });
+
+  it('folds texts for the highlights as the database does for the search (#22)', async () => {
+    // Whole characters, their parts, and marks that are kept or removed, in any order.
+    const parts = Array.from(
+      'aZß eéÅŁøǿİΣςﬁ①½Ａｶｷﾊﾞﾟｰガパゟヿㇰ漢﨑豈𠀋' +
+        'مؤئأإآٱىةهولاﷲﺍ한국하ㅎㅏㄴﾡￂ' +
+        'कि😀\u0301\u0327\u0654\u0655\u0651\u064e\u0640\u0670\u3099\u309a\u1112\u1161\u11ab\u11a8\u0344',
+    );
+    let seed = 20;
+    const next = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+    const texts = Array.from({ length: 4000 }, () =>
+      Array.from({ length: 1 + next(8) }, () => parts[next(parts.length)]!).join(''),
+    );
+    const { rows } = await db.execute<{ folded: string }>(
+      sql`select bluepax_search_fold(value) as folded
+            from jsonb_array_elements_text(${JSON.stringify(texts)}::jsonb) with ordinality as t(value, n)
+           order by n`,
+    );
+    const hex = (value: string) =>
+      Array.from(value, (c) => c.codePointAt(0)!.toString(16)).join(' ');
+    const different = texts.flatMap((text, i) =>
+      fold(text) === rows[i]!.folded
+        ? []
+        : [`${hex(text)}: ${hex(fold(text))}, not ${hex(rows[i]!.folded)}`],
+    );
+    expect(different).toEqual([]);
+  });
+
+  it('highlights what it finds in text written in parts, and to the last character (#22, #23)', async () => {
+    for (const [locale, term, text] of [
+      ['ja', 'ガイド', 'ｶﾞｲﾄﾞブック'],
+      ['ko', '한국', '한국'.normalize('NFD')],
+      ['ar', 'مؤمن', 'مؤمن'.normalize('NFD')],
+      ['en', 'needle', `${'😀'.repeat(10)}${'.'.repeat(39_981)} needle`],
+      ['en', 'needle', `${'.'.repeat(39_992)} needle😀`],
+      ['zh', '搜索', '搜索'.repeat(500)],
+    ] as const) {
+      const { rows } = await db.execute<{ found: boolean }>(
+        sql`select bluepax_search_vector(${locale}, ${text}) @@ bluepax_search_term(${locale}, ${term}) as found`,
+      );
+      expect(rows[0]!.found, term).toBe(true);
+      expect(snippetOf([text], [text], [term], locale).highlights, term).toHaveLength(1);
+    }
   });
 
   it('only finds the published version, not the working copy', async () => {

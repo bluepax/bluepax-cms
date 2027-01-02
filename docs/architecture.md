@@ -207,6 +207,8 @@ is live (ADR [0020](adr/0020-working-copies-revisions-rollback.md)):
   nothing changes the live version directly.
 - **Scheduled publishing** is done by the worker at the set time, from the working copy as well.
   A worker that was down catches up when it is back (ADR [0021](adr/0021-scheduled-publishing.md)).
+  If the module the content belongs to is off at that time, nothing is published: it is recorded as
+  failed and left to people (ADR [0090](adr/0090-issues-20-27.md)).
 - **Previews** are short-lived signed links that show the working copy on the frontend, never
   cached and never indexed.
 

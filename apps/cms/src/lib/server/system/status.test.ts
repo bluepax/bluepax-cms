@@ -323,6 +323,20 @@ describe.skipIf(!baseUrl)('system status', { timeout: 60_000 }, () => {
       reasons: ['failed_schedules'],
       failedSchedules: 1,
     });
+    // Content of a module that is off cannot be opened: nobody is sent there (docs/adr/0090).
+    await db
+      .insert(schema.publishSchedules)
+      .values({ ...schedule(HOUR), entityType: 'catalog_item', error: 'module_off' });
+    const catalog = (enabled: boolean) =>
+      db
+        .insert(schema.instanceModules)
+        .values({ moduleId: 'catalog', enabled })
+        .onConflictDoUpdate({ target: schema.instanceModules.moduleId, set: { enabled } });
+    await catalog(false);
+    expect(await check('queues')).toMatchObject({ failedSchedules: 1 });
+    await catalog(true);
+    expect(await check('queues')).toMatchObject({ failedSchedules: 2 });
+    await catalog(false);
   });
 
   it('judges the backups by the age of the latest successful daily one', async () => {

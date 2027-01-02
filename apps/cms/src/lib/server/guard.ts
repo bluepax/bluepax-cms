@@ -1,7 +1,7 @@
 // Permission checks for admin routes. UI and API refuse alike (chapter 28).
 import { error, redirect } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
-import { parseZonedInput } from '#lib/time.ts';
+import { readZonedInput } from '#lib/time.ts';
 import { can, permissionModule, type AuthUser } from './modules/users/auth.ts';
 
 export function requireUser(locals: App.Locals): AuthUser {
@@ -34,10 +34,15 @@ export function field(form: FormData, name: string): string {
 /**
  * The time of a scheduled publication (docs/adr/0021): what the input said, on the clocks of the
  * zone the form was shown in. The form names the zone, so a zone that changed since, in another
- * tab or on the way, cannot move the time. Null when it is no time.
+ * tab or on the way, cannot move the time, and the instant the input was filled with, so a time
+ * nobody changed stays that instant (docs/adr/0090). Null when it is no time.
  */
 export function scheduledInstant(form: FormData): Date | null {
-  return parseZonedInput(field(form, 'scheduleAt'), field(form, 'scheduleZone'));
+  return readZonedInput(
+    field(form, 'scheduleAt'),
+    field(form, 'scheduleZone'),
+    field(form, 'scheduleShown'),
+  );
 }
 
 /** Password fields are not trimmed. */

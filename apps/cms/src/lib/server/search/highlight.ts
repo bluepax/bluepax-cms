@@ -1,7 +1,8 @@
 // Snippets and highlights of search results (docs/adr/0024). The database finds the results;
 // this finds where a result's text shows the query words, with the same folding as
-// `bluepax_search_fold` done character by character, so every folded character knows where it
-// came from in the original text. Chinese, Japanese and Korean words match as substrings, Arabic
+// `bluepax_search_fold` done in the smallest pieces that fold on their own — a character with the
+// marks and parts that join it — so every folded character knows where it came from in the
+// original text (docs/adr/0090). Chinese, Japanese and Korean words match as substrings, Arabic
 // words of an Arabic text by their light10 stem (the whole word is marked), other words at the
 // start of a word (the whole word is marked when at most 3 letters follow, e.g. plurals). There
 // is no Snowball stemming here: a result found only through it has a snippet without highlights.
@@ -32,7 +33,10 @@ const ONLY_ARABIC = /^[ء-يٱ-ۓ]+$/u;
 const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
 const EDGE_PUNCTUATION = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
 
-/** Texts longer than this are only searched in their beginning, like the search vectors. */
+/**
+ * Texts longer than this many characters (code points, as PostgreSQL counts them) are only
+ * searched in their beginning, like the search vectors.
+ */
 export const SEARCHED_LENGTH = 40_000;
 /** About how long a snippet is, in UTF-16 code units, without the `…`. */
 export const SNIPPET_LENGTH = 160;
@@ -45,37 +49,61 @@ const ENDING = 3;
 
 const folds = new Map<string, string>();
 
-/** One character (code point) folded like `bluepax_search_fold`. */
-function foldChar(char: string): string {
-  const code = char.codePointAt(0)!;
-  if (code < 0x80) return char.toLowerCase();
-  // Kana, Han and Hangul syllables fold to themselves.
-  if (
-    (code >= 0x3040 && code <= 0x30ff) ||
+/** Kana that fold to something else: marks, and letters that stand for two (ゟ, ヿ). */
+const isOddKana = (code: number) => (code >= 0x3099 && code <= 0x309f) || code === 0x30ff;
+
+/** Kana, Han and Hangul syllables, which fold to themselves and join nothing before them. */
+function isPlainCjk(code: number): boolean {
+  return (
+    (code >= 0x3040 && code <= 0x30ff && !isOddKana(code)) ||
     (code >= 0x3400 && code <= 0x4dbf) ||
     (code >= 0x4e00 && code <= 0x9fff) ||
     (code >= 0xac00 && code <= 0xd7af)
-  ) {
-    return char;
-  }
-  const known = folds.get(char);
+  );
+}
+
+/**
+ * What can join the character before it once decomposed: marks, the vowels and final consonants
+ * of Hangul written in parts, and the tatweel, which is removed.
+ */
+const JOINING = /^[\p{M}\u1160-\u11ff\u0640]/u;
+const joins = new Map<string, boolean>();
+
+/** Whether a character folds together with the one before it (half-width `ﾞ` after `ｶ`). */
+function joinsPrevious(char: string): boolean {
+  const code = char.codePointAt(0)!;
+  if (code < 0x300 || isPlainCjk(code)) return false;
+  const known = joins.get(char);
   if (known !== undefined) return known;
-  let folded = char.normalize('NFKD').toLowerCase().replace(MARKS, '').normalize('NFC');
+  const joining = JOINING.test(char.normalize('NFKD'));
+  if (joins.size < 10_000) joins.set(char, joining);
+  return joining;
+}
+
+/** One piece — a character and what joins it — folded like `bluepax_search_fold`. */
+function foldPiece(piece: string): string {
+  const code = piece.codePointAt(0)!;
+  const single = piece.length === (code > 0xffff ? 2 : 1);
+  if (single && code < 0x80) return piece.toLowerCase();
+  if (single && isPlainCjk(code)) return piece;
+  const known = folds.get(piece);
+  if (known !== undefined) return known;
+  // Lower case letter by letter: as a word, a final Σ would become ς, which PostgreSQL leaves σ.
+  let folded = Array.from(piece.normalize('NFKD'), (c) => c.toLowerCase()).join('');
+  folded = folded.replace(MARKS, '').normalize('NFC');
   folded = Array.from(folded, (c) => SPELLED[c] ?? TRANSLATED[c] ?? c).join('');
-  if (folds.size < 10_000) folds.set(char, folded);
+  if (folds.size < 10_000 && piece.length <= 8) folds.set(piece, folded);
   return folded;
 }
 
 /** `bluepax_search_fold` of a whole text, without the positions. */
 export function fold(text: string): string {
-  let out = '';
-  for (const char of text) out += foldChar(char);
-  return out;
+  return foldMapped(text).text;
 }
 
 export interface Folded {
   text: string;
-  /** For every UTF-16 unit of `text`: where its character starts and ends in the original. */
+  /** For every UTF-16 unit of `text`: where its piece starts and ends in the original. */
   from: number[];
   to: number[];
 }
@@ -84,19 +112,23 @@ export function foldMapped(original: string): Folded {
   let text = '';
   const from: number[] = [];
   const to: number[] = [];
-  let at = 0;
-  for (const char of original) {
-    const folded = foldChar(char);
-    const end = at + char.length;
-    // A removed mark (an accent written separately) belongs to the character before it.
-    if (folded === '' && to.length > 0) to[to.length - 1] = end;
+  let start = 0;
+  const endPiece = (end: number) => {
+    if (end === start) return;
+    const folded = foldPiece(original.slice(start, end));
     for (let i = 0; i < folded.length; i++) {
-      from.push(at);
+      from.push(start);
       to.push(end);
     }
     text += folded;
-    at = end;
+    start = end;
+  };
+  let at = 0;
+  for (const char of original) {
+    if (!joinsPrevious(char)) endPiece(at);
+    at += char.length;
   }
+  endPiece(at);
   return { text, from, to };
 }
 
@@ -135,12 +167,17 @@ export function termPieces(term: string): string[] {
   return pieces;
 }
 
-/** Ranges of the folded text where the query words show. */
+/** Ranges of the folded text where the query words show, those that touch or overlap as one. */
 export function matchRanges(
   folded: string,
   terms: readonly string[],
   locale: string,
 ): [number, number][] {
+  return merge(findMatches(folded, terms, locale));
+}
+
+/** Every single place where a query word shows, in order. */
+function findMatches(folded: string, terms: readonly string[], locale: string): [number, number][] {
   const ranges: [number, number][] = [];
   const arabic = isArabicLocale(locale);
   let arabicWords: { start: number; end: number; stem: string }[] | undefined;
@@ -173,11 +210,13 @@ export function matchRanges(
       }
     }
   }
-  return merge(ranges);
+  return ranges.sort(inOrder);
 }
 
+const inOrder = (a: [number, number], b: [number, number]) => a[0] - b[0] || a[1] - b[1];
+
+/** Ranges in order, those that touch or overlap as one. */
 function merge(ranges: [number, number][]): [number, number][] {
-  ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const merged: [number, number][] = [];
   for (const range of ranges) {
     const last = merged.at(-1);
@@ -190,6 +229,16 @@ function merge(ranges: [number, number][]): [number, number][] {
 /** Whitespace runs as single spaces, trimmed. */
 export function collapse(text: string): string {
   return text.replace(/\s+/gu, ' ').trim();
+}
+
+/** The characters of a text that are searched: as many as `left(text, 40000)` keeps. */
+function searched(text: string): string {
+  if (text.length <= SEARCHED_LENGTH) return text;
+  let at = 0;
+  for (let n = 0; n < SEARCHED_LENGTH && at < text.length; n++) {
+    at += text.codePointAt(at)! > 0xffff ? 2 : 1;
+  }
+  return text.slice(0, at);
 }
 
 /** Moves a cut off the second half of a surrogate pair. */
@@ -213,17 +262,21 @@ export interface Snippet {
   highlights: SearchHighlight[];
 }
 
-/** The part of `text` from `start` to `end`, with `…` where it is cut and the ranges in it. */
-function cut(text: string, start: number, end: number, ranges: [number, number][]): Snippet {
+/**
+ * The part of `text` from `start` to `end`, with `…` where it is cut and the matches in it, those
+ * that touch or overlap as one highlight.
+ */
+function cut(text: string, start: number, end: number, matches: [number, number][]): Snippet {
   let from = start;
   let to = end;
   while (from < to && text[from] === ' ') from++;
   while (to > from && text[to - 1] === ' ') to--;
   const before = from > 0 ? '…' : '';
   const snippet = before + text.slice(from, to) + (to < text.length ? '…' : '');
-  const highlights = ranges
-    .filter(([s, e]) => s >= from && e <= to)
-    .map(([s, e]) => ({ start: s - from + before.length, end: e - from + before.length }));
+  const highlights = merge(matches.filter(([s, e]) => s >= from && e <= to)).map(([s, e]) => ({
+    start: s - from + before.length,
+    end: e - from + before.length,
+  }));
   return { snippet, highlights };
 }
 
@@ -245,27 +298,28 @@ export function snippetOf(
   locale: string,
 ): Snippet {
   for (const value of texts) {
-    const text = collapse(value.slice(0, SEARCHED_LENGTH));
+    const text = collapse(searched(value));
     if (!text) continue;
     const folded = foldMapped(text);
-    const found = matchRanges(folded.text, terms, locale);
-    if (found.length === 0) continue;
-    // Two folded characters can come from one original (ﬁ → fi): merge again.
-    const ranges = merge(
-      found.map(([s, e]): [number, number] => [folded.from[s]!, folded.to[e - 1]!]),
-    );
-    const first = ranges[0]![0];
+    const matches = findMatches(folded.text, terms, locale).map(([s, e]): [number, number] => [
+      folded.from[s]!,
+      folded.to[e - 1]!,
+    ]);
+    if (matches.length === 0) continue;
+    // The window is laid around one match, not around all that touch it: a word repeated without
+    // a space would otherwise make the whole text the snippet (docs/adr/0090).
+    const [first, firstEnd] = matches[0]!;
     let start = Math.max(0, first - LEAD);
     let end = Math.min(text.length, start + SNIPPET_LENGTH);
     if (end === text.length) start = Math.max(0, end - SNIPPET_LENGTH);
     start = onCharacter(text, start);
     end = onCharacter(text, end);
     if (start > 0) start = Math.min(snap(text, start, true), first);
-    if (end < text.length) end = Math.max(snap(text, end, false), ranges[0]![1]);
-    return cut(text, start, end, ranges);
+    if (end < text.length) end = Math.max(snap(text, end, false), firstEnd);
+    return cut(text, start, end, matches);
   }
   for (const value of fallbacks) {
-    const text = collapse(value.slice(0, SEARCHED_LENGTH));
+    const text = collapse(searched(value));
     if (text) return beginning(text);
   }
   return { snippet: '', highlights: [] };

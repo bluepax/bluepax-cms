@@ -77,6 +77,7 @@ import {
 } from '../posts/posts.ts';
 import { createUser } from '../users/accounts.ts';
 import { checkedTransport } from './adapters.ts';
+import { postClaims, ungroundedClaims } from '#lib/ai-grounding.ts';
 import { aiPing } from './calls.ts';
 import { saveKeepTerms } from './facts.ts';
 import {
@@ -1073,6 +1074,48 @@ describe.skipIf(!baseUrl)('ai translation', { timeout: 180_000 }, () => {
       await deleteTranslationRecord(db, job.translationId, editor);
       expect(await aiCheckOf(db, 'page', id, 'de')).toBeNull();
       expect((await getTranslation(db, id, 'de')).title).toBe('[de] Services');
+    });
+
+    it('takes figures without a word next to them as grounds, and sends none (#27)', async () => {
+      const id = await post('Pump guide', {
+        excerpt: '24/7',
+        keyTakeaways: ['365', 'Runs quietly'],
+        body: doc(paragraph(text('777')), paragraph(text('Words stand here.'))),
+      });
+      await translate('post', id);
+      const check = await aiCheckOf(db, 'post', id, 'de');
+      const german = await getPostTranslation(db, id, 'de');
+      expect(german.excerpt).toBe('24/7');
+      expect(prompts().join()).not.toMatch(/777|24\/7|365/);
+      const claims = (content: typeof german) =>
+        postClaims(
+          {
+            title: content.title,
+            excerpt: content.excerpt,
+            keyTakeaways: content.keyTakeaways,
+            description: content.seo.metaDescription ?? '',
+            body: content.body,
+          },
+          check!.index,
+        ).map((claim) => claim.text);
+      expect(claims(german)).toEqual([]);
+      // A figure the source does not have is still named.
+      expect(claims({ ...german, excerpt: '24/7, 888' })).toEqual(['888']);
+      expect(
+        claims({ ...german, body: doc(paragraph(text('778'))) as typeof german.body }),
+      ).toEqual(['778']);
+
+      const pageId = await page('Figures', {
+        blocks: [
+          { type: 'stats', data: { items: [{ value: '4200', unit: 'bar', label: 'Pressure' }] } },
+          { type: 'rich-text', data: { title: 'Table', body: doc(paragraph(text('9100'))) } },
+        ],
+      });
+      await translate('page', pageId);
+      const pageCheck = await aiCheckOf(db, 'page', pageId, 'de');
+      expect(ungroundedClaims('4200 and 9100, not 4300', pageCheck!.index)).toMatchObject([
+        { text: '4300' },
+      ]);
     });
 
     it('checks a translated post against its source, and a catalog item too', async () => {

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { isTimeZone, parseZonedInput, utcTimeIn, viewerTimeZone, zonedInputValue } from './time.ts';
+import {
+  isTimeZone,
+  parseZonedInput,
+  readZonedInput,
+  utcTimeIn,
+  viewerTimeZone,
+  zonedInputValue,
+} from './time.ts';
 
 describe('zoned wall-clock times', () => {
   it('reads an input in a time zone and stores UTC', () => {
@@ -82,5 +89,29 @@ describe('zoned wall-clock times', () => {
     // Round trip.
     const at = parseZonedInput('2026-06-15T23:45', 'Australia/Sydney')!;
     expect(zonedInputValue(at, 'Australia/Sydney')).toBe('2026-06-15T23:45');
+  });
+
+  it('keeps the instant of an input that still says what it was filled with (#25)', () => {
+    const zone = 'America/New_York';
+    const at = (value: string, shown: string | null, timeZone = zone) =>
+      readZonedInput(value, timeZone, shown)?.toISOString();
+    // 01:30 twice in one night: each of the two stays what it was.
+    for (const shown of ['2026-11-01T05:30:00.000Z', '2026-11-01T06:30:00.000Z']) {
+      expect(at(zonedInputValue(shown, zone), shown)).toBe(shown);
+    }
+    // Another time, or none it was filled with: the first of the two, as before.
+    expect(at('2026-11-01T01:45', '2026-11-01T06:30:00.000Z')).toBe('2026-11-01T05:45:00.000Z');
+    expect(at('2026-11-01T01:30', null)).toBe('2026-11-01T05:30:00.000Z');
+    expect(at('2026-11-01T01:30', 'nonsense')).toBe('2026-11-01T05:30:00.000Z');
+    expect(at('2026-11-01T01:30', '2026-12-01T06:30:00.000Z')).toBe('2026-11-01T05:30:00.000Z');
+    // Half an hour only, in Lord Howe; and a zone without daylight saving.
+    expect(at('2026-04-05T01:45', '2026-04-04T15:15:00.000Z', 'Australia/Lord_Howe')).toBe(
+      '2026-04-04T15:15:00.000Z',
+    );
+    expect(at('2026-12-02T10:00', '2026-12-02T02:00:00.000Z', 'Asia/Shanghai')).toBe(
+      '2026-12-02T02:00:00.000Z',
+    );
+    expect(readZonedInput('', zone, '2026-11-01T06:30:00.000Z')).toBeNull();
+    expect(readZonedInput('2026-11-01T01:30', 'Mars/Base', '2026-11-01T06:30:00Z')).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ import {
   type RedirectStatus,
 } from '@bluepax/db';
 import { and, asc, count, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
+import { writtenPath, writtenTarget } from '#lib/redirect-paths.ts';
 import { audit } from '../../audit.ts';
 import { contentPaths, currentRouting } from '../../content/routes.ts';
 import { escapeLike, isUuid } from '../../content/status.ts';
@@ -240,6 +241,7 @@ export async function deleteRedirect(
 /** Larger files are refused before they are read. */
 export const CSV_MAX_BYTES = 2 * 1024 * 1024;
 export const CSV_MAX_ROWS = 20_000;
+const CSV_COLUMNS = ['from', 'to', 'status'] as const;
 /** At most this many problems are reported. */
 const MAX_ISSUES = 200;
 
@@ -269,17 +271,31 @@ export async function importRedirects(
     throw new SeoError('csv', { file: 'encoding' });
   }
   const records = parseCsv(text);
-  const header = records[0]?.cells.map((c) => c.trim().toLowerCase());
+  const [header] = records;
   if (!header) throw new SeoError('csv', { file: 'empty' });
-  if (header.join(',') !== 'from,to,status') throw new SeoError('csv', { file: 'header' });
-  const rows = records.slice(1).filter((record) => record.cells.some((c) => c.trim() !== ''));
+  // Cell by cell: one quoted cell `"from,to,status"` is no header of three columns.
+  const names = header.cells.map((c) => c.trim().toLowerCase());
+  if (
+    header.malformed ||
+    names.length !== CSV_COLUMNS.length ||
+    CSV_COLUMNS.some((name, i) => names[i] !== name)
+  ) {
+    throw new SeoError('csv', { file: 'header' });
+  }
+  const rows = records
+    .slice(1)
+    .filter((record) => record.malformed || record.cells.some((c) => c.trim() !== ''));
   if (rows.length === 0) throw new SeoError('csv', { file: 'empty' });
   if (rows.length > CSV_MAX_ROWS) throw new SeoError('csv', { file: 'too_many_rows' });
 
   const issues: CsvRowIssue[] = [];
   const rules: { line: number; rule: RedirectRule }[] = [];
   const seen = new Set<string>();
-  for (const { line, cells } of rows) {
+  for (const { line, cells, malformed } of rows) {
+    if (malformed) {
+      issues.push({ line, code: 'quotes' });
+      continue;
+    }
     if (cells.length !== 3) {
       issues.push({ line, code: 'columns' });
       continue;
@@ -349,14 +365,19 @@ function csvCell(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
-/** The whole table as a CSV file that `importRedirects` reads back, sources in order. */
+/**
+ * The whole table as a CSV file that `importRedirects` reads back as the same table, sources in
+ * order: paths are written so that decoding them gives what is stored (docs/adr/0090).
+ */
 export async function exportRedirects(db: Database): Promise<string> {
   const rows = await db
     .select({ from: r.fromPath, to: r.toPath, status: r.status })
     .from(r)
     .orderBy(asc(r.fromPath));
   const lines = rows.map((row) =>
-    [row.from, row.to ?? '', String(row.status)].map(csvCell).join(','),
+    [writtenPath(row.from), row.to === null ? '' : writtenTarget(row.to), String(row.status)]
+      .map(csvCell)
+      .join(','),
   );
   return `from,to,status\r\n${lines.map((l) => `${l}\r\n`).join('')}`;
 }

@@ -4,6 +4,7 @@
   import { Button } from '#lib/components/ui/button/index.js';
   import * as Card from '#lib/components/ui/card/index.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { writtenPath, writtenTarget } from '#lib/redirect-paths.ts';
   import { resultToast } from '#lib/toasts.svelte.ts';
   import { failedFields, formatDate, keepValues } from '#lib/ui.ts';
   import { confirmSubmit } from '#lib/confirm.svelte.ts';
@@ -50,7 +51,11 @@
         {/if}
         {#key entry.id}
           <RedirectForm
-            values={{ from: entry.from, to: entry.to ?? '', status: String(entry.status) }}
+            values={{
+              from: writtenPath(entry.from),
+              to: writtenTarget(entry.to ?? ''),
+              status: String(entry.status),
+            }}
             invalid={bad}
           />
         {/key}

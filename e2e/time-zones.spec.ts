@@ -95,6 +95,49 @@ test('a publication is scheduled on the clock the form shows', async ({ browser 
   await Promise.all([context.close(), london.close()]);
 });
 
+test('a scheduled time nobody changed stays in the hour that comes twice', async ({ browser }) => {
+  // The night daylight saving ends in New York: the first Sunday of November, at least a month away.
+  let year = new Date().getUTCFullYear();
+  const sunday = () => {
+    const first = new Date(Date.UTC(year, 10, 1)).getUTCDay();
+    return new Date(Date.UTC(year, 10, 1 + ((7 - first) % 7)));
+  };
+  if (sunday().getTime() < Date.now() + 30 * 86_400_000) year += 1;
+  const day = sunday().toISOString().slice(0, 10);
+
+  const context = await browser.newContext({ timezoneId: 'UTC' });
+  const page = await context.newPage();
+  await logIn(page, E2E.admin);
+  await page.goto('/pages/new');
+  await page.locator('input[name=title]').fill('Twice half past one');
+  await page.locator('input[name=slug]').fill('twice-half-past-one');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page).toHaveURL(/\/pages\/[0-9a-f-]{36}/);
+  const editor = page.url();
+  await page.getByText('Schedule…').click();
+  await page.locator('input[name=scheduleAt]').fill(`${day}T06:30`);
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await expect(page.getByText(/^Goes live at .*6:30.* \(UTC\)/)).toBeVisible();
+
+  // 06:30 in UTC is the second 01:30 in New York; sent again as it is, it stays the second.
+  await choose(page, 'America/New_York');
+  await page.goto(editor);
+  await page.getByText('Reschedule…').click();
+  await expect(page.locator('input[name=scheduleAt]')).toHaveValue(`${day}T01:30`);
+  await page.getByRole('button', { name: 'Move to this time' }).click();
+  await expectToastWith(page, 'Saved and scheduled for');
+  await choose(page, 'UTC');
+  await page.goto(editor);
+  await page.getByText('Reschedule…').click();
+  await expect(page.locator('input[name=scheduleAt]')).toHaveValue(`${day}T06:30`);
+
+  await page.getByRole('button', { name: 'Cancel schedule' }).click();
+  await answerConfirm(page);
+  await expectToastWith(page, 'The scheduled publication was cancelled.');
+  await choose(page, '');
+  await context.close();
+});
+
 test('what is typed into a form stays when the browser reports its zone for the first time', async ({
   browser,
 }) => {
