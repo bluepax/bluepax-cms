@@ -2,7 +2,7 @@ import { defineModule } from '@bluepax/core';
 import { SITE_DATA_DEFAULTS } from './settings.ts';
 
 // site module (chapter 4): site type, name, languages, publisher, legal entities and locations,
-// contact details, instant messaging, social links, navigation, footer, branding, time zone,
+// contact details, instant messaging, social links, navigation, footer, branding,
 // SMTP, the export of the instance configuration, and the database backups ("设置 → 备份",
 // docs/adr/0019). Admin only: editors get nothing here.
 export const siteModule = defineModule({

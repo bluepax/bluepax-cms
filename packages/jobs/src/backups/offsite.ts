@@ -31,7 +31,7 @@ export interface OffsiteServices {
   bucket: string;
   /** The key the copies are encrypted with (`offsiteKey(ENCRYPTION_KEY)`). */
   key: Buffer;
-  /** The retention rules and time zone as they are set now. */
+  /** The retention rules as they are set now. */
   policy: () => Promise<RetentionPolicy>;
   log: Logger;
   now?: () => Date;

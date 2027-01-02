@@ -8,7 +8,7 @@ BluePax CMS 不渲染公开页面：网站的前台由你自己实现，从 CMS 
 - 代码用 TypeScript 和标准的 `Request` / `Response`，不依赖某个框架。完整可运行的例子是
   [`examples/minimal-site`](../examples/minimal-site/README.zh-CN.md)（SvelteKit），文中会指出对应的文件。
 - 不用 JavaScript 的技术栈按 OpenAPI 文档生成客户端：`GET /api/delivery/v1/openapi.json`（不需要 Token）。文中每个 SDK
-  方法都对应一个端点，对照表在 [SDK 说明](../packages/cms-client/README.md)里。
+  方法都对应一个端点，对照表在 [SDK 英文说明](../packages/cms-client/README.md)里。
 - CMS 本身怎么构成见[架构说明](architecture.zh-CN.md)；规则的出处是[设计规范](spec/README.md)第三部分（第 15–20 章）。
 
 ## 先看全貌

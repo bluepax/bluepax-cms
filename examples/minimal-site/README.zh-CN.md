@@ -87,7 +87,7 @@ robots.txt、llms.txt 与 RSS，并把 404、爬虫访问与 301 命中上报给
    - 把 **前台基础 URL** 设为 `http://localhost:5180`，canonical、hreflang 与预览链接都会指向这里；
    - **签发 Token**：签发带 `delivery:read` 与 `events:write` 权限的 Delivery Token（后者用于上报 404、爬虫访问与 301 命中），
      它只显示一次；
-   - 可选：**更换预览密钥** 并复制，`/preview` 就会先自行校验链接；
+   - 可选：**生成预览密钥**（已经有密钥时按钮是 **更换预览密钥**）并复制，`/preview` 就会先自行校验链接；
    - 可选：在 **Webhook** 中把地址设为 `http://localhost:5180/api/bluepax-webhook`，勾选 **允许内网地址**（否则 CMS
      拒绝投递到 localhost），保存，再 **生成密钥** 并复制。**发送测试事件** 可检查配置，投递记录列在下方。
 3. `cp examples/minimal-site/.env.example examples/minimal-site/.env`，填入 `BLUEPAX_CMS_URL`、

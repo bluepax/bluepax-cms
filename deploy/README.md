@@ -17,7 +17,7 @@ Background and decisions: chapters 2 and 21–23 of the [specification](../docs/
 | `gateway/`                 | the gateway: a Caddy container and its `conf/Caddyfile`    |
 | `docker-compose.local.yml` | only for a try on your own computer                        |
 | `Dockerfile`               | the image `ghcr.io/bluepax/bluepax-cms`                    |
-| `dev/`                     | development database only, not for production              |
+| `dev/`                     | development database and S3 emulator, not for production   |
 
 ## Quick start
 
@@ -280,7 +280,8 @@ a `robots.txt` that allows only `/uploads/`. The media files there may be indexe
 search engines index the site" is on under SEO → Robots rules; with it off they are `noindex` too
 and the `robots.txt` disallows everything. The AI crawlers you block for the site are blocked here as well. Do
 not set these headers or block AI crawlers at the gateway. The admin UI may sit behind Cloudflare Access
-or an IP allow list, but `/api/*` and `/uploads/*` must stay reachable for frontends.
+or an IP allow list, but `/api/*` and `/uploads/*` must stay reachable for frontends and their visitors, and
+`/robots.txt` for crawlers.
 
 ## A frontend in a container
 
@@ -780,7 +781,7 @@ Restore on a new server, from a file downloaded in Settings → Backups:
 4. `docker compose up -d`, then start the gateway (step 3 of "Quick start"). The instance starts
    where the backup left it; no setup wizard. Its
    Settings → Backups lists the run that took the backup as running until the job times out
-   (4 hours) and is marked interrupted, and for about 90 seconds it also lists the old
+   (4 hours) and then as "Failed" with the error `interrupted: …`, and for about 90 seconds it also lists the old
    instance's worker (its registration is in the backup too) until three missed heartbeats
    mark it offline. Neither affects the new instance.
 
@@ -1482,7 +1483,7 @@ worker job reads frontend pages, takes the media addresses from them and sends e
   scope `storage:check`; the result at `GET /api/manage/v1/storage/checks/{id}`). It does not run
   on a schedule: call the API from a cron job if you want one. The last 20 checks are kept, each
   with a full report.
-- The "Origin check" item of the system status warns when the latest check found addresses that
+- The "Frontend origin check" item of the system status warns when the latest check found addresses that
   differ, are unreachable or gone, or when it could not read any page. After switching the media
   origin the older result no longer counts: check again once the frontend has refreshed.
 
@@ -1573,4 +1574,5 @@ docker build -f deploy/Dockerfile -t bluepax-cms:local \
 ```
 
 Then set `BLUEPAX_IMAGE=bluepax-cms:local`. Published images: `X.Y.Z`, `X.Y`, `X` and `latest`
-for releases, `X.0.0-beta.N` and `beta` for betas, and `edge` for every merge into dev.
+for releases, `X.0.0-beta.N` and `beta` for betas, and `edge` for every merge into dev that
+passed CI (not for pushes that change documents only).

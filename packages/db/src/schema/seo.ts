@@ -104,7 +104,7 @@ export type CrawlerPurpose = (typeof CRAWLER_PURPOSES)[number];
 
 /**
  * How a visit is verified: `ip-ranges` — the address is in the ranges the operator publishes
- * at `verify_source`; `reverse-dns` — the address resolves to a host under one of
+ * at `verify_source`, or lists on a web page (no `verify_source`, docs/adr/0085); `reverse-dns` — the address resolves to a host under one of
  * `verify_domains` that resolves back to it; `none` — the operator publishes neither, so
  * every visit counts as unverified.
  */

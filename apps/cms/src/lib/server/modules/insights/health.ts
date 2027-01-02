@@ -1,7 +1,7 @@
 // The technical health panel of the SEO dashboard (docs/spec/README.md chapter 14, "看板";
 // docs/adr/0055): the 404 ranking from the log the frontend reports to (`seo`), and the recent
 // publications from the revisions. Read-only, from local tables, bounded by the chosen range.
-// The 404 log counts by UTC day (that is how it is stored); publications by the site's day.
+// The 404 log counts by UTC day (that is how it is stored); publications by the viewer's day.
 // "301 命中" joins with the crawler statistics, which add the events it needs to the Event API.
 import type { ModuleId } from '@bluepax/core';
 import { schema, type Database } from '@bluepax/db';
@@ -82,7 +82,7 @@ export interface PublishingHealth {
   latest: PublishedEntry[];
   /** Publications in the range, repeated ones of the same language version included. */
   total: number;
-  /** Publications per day of the site, every day of the range. */
+  /** Publications per day of the viewer, every day of the range. */
   daily: DayCount[];
 }
 
@@ -112,7 +112,7 @@ export async function publishingHealth(input: PublishingInput): Promise<Publishi
   if (kinds.length === 0 || locales.length === 0) {
     return { latest: [], total: 0, daily: fillDays(first, last, new Map()) };
   }
-  // The first instant of the first day in the site's zone.
+  // The first instant of the first day in the viewer's zone.
   const since = sql`(${first}::date::timestamp at time zone ${timeZone})`;
   const text = (values: readonly string[]) =>
     sql.join(

@@ -122,7 +122,7 @@ pnpm workspace，一个仓库放下全部代码：
 | `offsite`         | 把每日备份加密后同步到异地的 R2 桶                                 |
 | `cleanup`         | 每天清理过了保留期的日志                                           |
 
-失败的任务按指数退避重试，次数与间隔按队列设定（`ai-draft` 与 `ai-translate` 不自动重试，见“AI”）。worker 另外每天从 Cloudflare 官方接口读一次它的地址段（见“访客地址”）；
+失败的任务按指数退避重试，次数与间隔按队列设定（`verify`、`origin-check`、`content-scan`、`geo-monitor`、`ai-draft` 与 `ai-translate` 不自动重试，后两个见“AI”）。worker 另外每天从 Cloudflare 官方接口读一次它的地址段（见“访客地址”）；
 `insights` 开启时，还每天读一次各爬虫运营方公布的地址段（见“看板”）。
 
 **发件箱（outbox）**：Webhook、邮件与询盘推送都不在请求里直接发出。业务改动在同一个数据库事务里写下“要发什么”的一行，
@@ -185,15 +185,15 @@ OpenAPI 文档、SDK 的类型和契约测试都从它来，三者不会各说�
 **时间**一律存成 `timestamptz`，接口一律给 UTC（ISO 8601），只在显示时换算：后台按账号自己选的时区，选“自动”就按
 浏览器报告的时区；前台按访客浏览器的时区。没人盯着的任务（每日备份、内容体检）按 UTC 运行。
 
-| 接口       | 路径                                   | 谁调用 · 凭证                                   | 内容                                           |
-| ---------- | -------------------------------------- | ----------------------------------------------- | ---------------------------------------------- |
-| Delivery   | `GET /api/delivery/v1/…`               | 前台服务端 · Delivery Token（`delivery:read`）  | 已发布内容、站点设置、路径解析、SEO 数据、搜索 |
-| Event      | `POST /api/delivery/v1/events`         | 前台服务端 · Delivery Token（`events:write`）   | 前台上报的事件（404、爬虫访问、301 命中）      |
-| Preview    | `GET /api/delivery/v1/preview/{token}` | 前台服务端 · 短时签名的预览 Token               | 工作副本                                       |
-| Inquiry    | `POST /api/inquiry/v1/inquiries`       | 前台服务端 · 表单 Key                           | 提交询盘（限速、蜜罐、可选 Turnstile）         |
-| Webhook    | CMS → 前台                             | HMAC-SHA256 签名，带时间戳与投递 ID             | 内容与设置的变更，前台据此刷新缓存             |
-| Management | `/api/manage/v1/…`                     | 运维与内部系统 · Management Token（按范围授权） | 系统状态、前台源站检查、只读的内容与询盘       |
-| Health     | `GET /api/health`                      | 无需凭证                                        | 总体状态、版本与 build 号                      |
+| 接口       | 路径                                   | 谁调用 · 凭证                                            | 内容                                           |
+| ---------- | -------------------------------------- | -------------------------------------------------------- | ---------------------------------------------- |
+| Delivery   | `GET /api/delivery/v1/…`               | 前台服务端 · Delivery Token（`delivery:read`）           | 已发布内容、站点设置、路径解析、SEO 数据、搜索 |
+| Event      | `POST /api/delivery/v1/events`         | 前台服务端 · Delivery Token（`events:write`）            | 前台上报的事件（404、爬虫访问、301 命中）      |
+| Preview    | `GET /api/delivery/v1/preview/{token}` | 前台服务端 · Delivery Token 与链接里短时签名的预览 Token | 工作副本                                       |
+| Inquiry    | `POST /api/inquiry/v1/inquiries`       | 前台服务端 · 表单 Key                                    | 提交询盘（限速、蜜罐、可选 Turnstile）         |
+| Webhook    | CMS → 前台                             | HMAC-SHA256 签名，带时间戳与投递 ID                      | 内容与设置的变更，前台据此刷新缓存             |
+| Management | `/api/manage/v1/…`                     | 运维与内部系统 · Management Token（按范围授权）          | 系统状态、前台源站检查、只读的内容与询盘       |
+| Health     | `GET /api/health`                      | 无需凭证                                                 | 总体状态、版本与 build 号                      |
 
 几条共同的约定：
 
@@ -233,7 +233,7 @@ OpenAPI 文档、SDK 的类型和契约测试都从它来，三者不会各说�
   备份与异地同步、磁盘、Webhook 与邮件的成败、存储同步、最近一次源站检查、模块、访客地址，`insights` 开启时另有
   数据源同步，`ai` 开启时另有 AI 供应商
   （ADR [0025](adr/0025-management-api-and-system-status.md)）。系统不主动推送告警，由外部监控来读。
-- **日志**：结构化 JSON，带请求 ID；审计日志记录登录、权限、设置、发布、删除、Token 与存储切换。
+- **日志**：结构化 JSON（时间、级别、消息与相关字段）；审计日志记录登录、权限、设置、发布、删除、Token 与存储切换。
 
 ## 看板
 

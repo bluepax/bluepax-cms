@@ -15,7 +15,7 @@
 | `gateway/`                 | 网关：Caddy 容器与它的 `conf/Caddyfile`               |
 | `docker-compose.local.yml` | 只用于在自己电脑上试用                                |
 | `Dockerfile`               | 镜像 `ghcr.io/bluepax/bluepax-cms`                    |
-| `dev/`                     | 仅用于开发的数据库，不要用于生产                      |
+| `dev/`                     | 仅用于开发的数据库与 S3 模拟服务，不要用于生产        |
 
 ## 快速开始
 
@@ -237,7 +237,8 @@ CMS 自己判断请求是否经过 Cloudflare，没有开关，也不用在网�
 CMS 自己不让搜索引擎收录：管理界面与接口都返回 `X-Robots-Tag: noindex`，`robots.txt` 只放行 `/uploads/`。那里的媒体文件
 在“SEO → Robots 规则”的“允许搜索引擎索引”打开时可以被收录；关闭时它们也返回 `noindex`，`robots.txt` 禁止全部抓取。给网站
 禁止的 AI 爬虫，在这里同样禁止。不要在网关另设这些响应头，也不要在网关拦截 AI 爬虫。管理界面
-可以放在 Cloudflare Access 或 IP 白名单之后，但 `/api/*` 与 `/uploads/*` 必须让前台能够访问。
+可以放在 Cloudflare Access 或 IP 白名单之后，但 `/api/*` 与 `/uploads/*` 必须让前台和访客能够访问，`/robots.txt` 要让
+爬虫能读到。
 
 ## 前台放进容器
 
@@ -539,7 +540,7 @@ docker compose exec site wget -qO- http://bluepax-cms:3001/api/health
 
 - **每个人在后台看到自己的时间。** 账号默认是“自动”，即浏览器的时区；要固定成某个时区，在“我的账号”里选。
 - **每日备份的钟点不变。** 备份时间现在按 UTC 填写，已从站点原来的时区换算好：上海的 03:00 显示为 UTC 19:00。旧时区与
-  前后两个时间都记在审计日志里。有夏令时的地区，换季后备份会跟着差一小时。内容体检改为 UTC 3:00。
+  前后两个时间都记在操作日志里（“用户 → 操作日志”）。有夏令时的地区，换季后备份会跟着差一小时。内容体检改为 UTC 3:00。
 - **新询盘的邮件与推送、Management API 的日期筛选都是 UTC。** 发给账号的邮件用该账号选定的时区；导出文件用导出者的
   时区，并在表头写明。
 - **1.3 导出的实例配置仍能导入。** 其中的 `site.timezone` 被忽略，`backups.time` 按 UTC 理解：在意钟点的话请自己换算。
@@ -655,7 +656,7 @@ docker compose up -d
    ```
 
 4. `docker compose up -d`，再启动网关（“快速开始”第 3 步）。实例从备份时的状态继续运行，不会出现初始化向导。“设置 → 备份”会把生成这份备份的
-   那一次显示为“进行中”，直到任务超时（4 小时）后标为“中断”；worker 一栏在最初约 90 秒内还会列出原实例的
+   那一次显示为“进行中”，直到任务超时（4 小时）后显示为“失败”，原因是 `interrupted: …`（被中断）；worker 一栏在最初约 90 秒内还会列出原实例的
    worker（它的登记也在备份里），连续三个心跳周期没有心跳后自动视为离线。这两处都不影响新实例运行。
 
 正式依赖之前先演练一次（规范第 23 章：发版前做恢复演练）。
@@ -667,7 +668,7 @@ docker compose up -d
 
 1. 在 Cloudflare 控制台为备份再建一个 R2 bucket，例如 `example-backups`。保持私有：不要绑自定义域名，也不要开
    `r2.dev` 访问。不能用媒体的桶（两边的设置都会拒绝）。是否给它加对象锁定或生命周期规则由你决定；被锁定规则
-   留住的副本会显示为“没能删除”，下次再删。
+   留住的副本会显示为“没能从 R2 删除”，下次同步再删。
 2. 创建一个 R2 API Token，权限选“对象读和写”，只授权这个桶。
 3. 在 CMS 的“设置 → 备份 → 异地备份”中填写 Account ID（媒体已接入 R2 时，可点“使用媒体 R2 的 Account ID”
    带入）、管辖区、Access Key ID、Secret 和 Bucket，保存后点“测试连接”（在 `_bluepax/connection-test/` 下写入、
@@ -904,7 +905,7 @@ read -rs BLUEPAX_OFFSITE_SECRET_ACCESS_KEY && export BLUEPAX_OFFSITE_SECRET_ACCE
 之后的事：
 
 - 客户端密钥与 Google 发回的授权凭证（刷新令牌）用 `ENCRYPTION_KEY` 加密保存，保存后不再显示，不在导出的配置、日志
-  与审计记录里；界面只显示客户端 ID、客户端密钥的末四位与授权账号的邮箱。更换 `ENCRYPTION_KEY` 后、或用配置重建
+  与操作日志里；界面只显示客户端 ID、客户端密钥的末四位与授权账号的邮箱。更换 `ENCRYPTION_KEY` 后、或用配置重建
   实例后，要重新保存客户端并重新授权。
 - **授权失效**时同步停下，不会一直重试：设置页写明原因并给出“重新授权”，系统状态的“数据源同步”给出警告，面板继续
   显示已经取回的数据。常见原因：应用还停在“测试”状态（7 天）、授权的账号在
@@ -1142,7 +1143,7 @@ Access Key ID 与 Secret 用 `ENCRYPTION_KEY` 加密保存（这个密钥要和�
   失败项不阻止切换。
 - 分发源为 R2 时，在 R2 上已同步的文件给 R2 地址；待同步或失败的文件（例如同步暂停期间上传的）在同步完成前
   仍给本地地址。SVG 一律给本地地址：本服务器会给它加严格的 Content-Security-Policy。后台始终显示本地地址。
-- 每次切换都发 `media.origin_changed` Webhook（`allPaths: true`），让前台全量刷新，并记入审计日志。
+- 每次切换都发 `media.origin_changed` Webhook（`allPaths: true`），让前台全量刷新，并记入操作日志。
   `GET /site` 返回 `mediaOrigin`：当前分发源，以及 `localBaseUrl` 与 `r2BaseUrl`。前台的 Content-Security-Policy
   要同时允许两者，因为还没上 R2 的文件仍从本服务器提供；示例前台已经这样做。
 - 随时可以切回本服务器；停用镜像时也会自动切回。要改公开域名，请先切回本服务器；改 Access Key ID 或 Secret
@@ -1260,4 +1261,4 @@ docker build -f deploy/Dockerfile -t bluepax-cms:local \
 ```
 
 然后设置 `BLUEPAX_IMAGE=bluepax-cms:local`。已发布的镜像标签：正式版 `X.Y.Z`、`X.Y`、`X` 与 `latest`，beta 为
-`X.0.0-beta.N` 与 `beta`，dev 每次合入发布 `edge`。
+`X.0.0-beta.N` 与 `beta`，dev 每次合入并通过 CI 后发布 `edge`（只改文档的推送除外）。

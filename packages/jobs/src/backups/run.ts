@@ -27,7 +27,7 @@ export interface BackupServices {
   /** The backups folder (`BLUEPAX_BACKUPS_DIR`). */
   dir: string;
   databaseUrl: string;
-  /** The retention rules and time zone as they are set now. */
+  /** The retention rules as they are set now. */
   policy: () => Promise<RetentionPolicy>;
   log: Logger;
   dump?: (options: DumpOptions) => Promise<DumpResult>;
