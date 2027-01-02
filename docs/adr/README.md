@@ -96,3 +96,4 @@
 | [0085](0085-more-built-in-crawlers.md)                | 内置爬虫从 20 个增加到 42 个                                               | 已采纳            |
 | [0086](0086-list-paging-and-media-indexing.md)        | 列表第 N 页指向自己；媒体文件跟随收录开关                                  | 已采纳            |
 | [0087](0087-back-links.md)                            | 返回链接回到来路页面                                                       | 已采纳            |
+| [0088](0088-drop-no-internal-links.md)                | 内容体检去掉“没有站内链接”一类                                             | 已采纳            |
