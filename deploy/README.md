@@ -301,7 +301,7 @@ The frontend has a folder of its own. Set `VERSION` to the version of your CMS (
 About page); the SDK the frontend uses has to be the same version:
 
 ```bash
-VERSION=1.4.2
+VERSION=1.4.3
 mkdir -p ~/bluepax-site && cd ~/bluepax-site
 curl -fsSL "https://github.com/bluepax/bluepax-cms/archive/refs/tags/v$VERSION.tar.gz" \
   | tar -xz --strip-components=3 "bluepax-cms-$VERSION/examples/minimal-site"
@@ -623,15 +623,16 @@ before migrating runs as usual. After the upgrade:
 
 ### Upgrading from 1.3 to 1.4
 
-Follow the steps above with `BLUEPAX_IMAGE` set to `ghcr.io/bluepax/bluepax-cms:1.4.2` and run `docker compose up -d`.
+Follow the steps above with `BLUEPAX_IMAGE` set to `ghcr.io/bluepax/bluepax-cms:1.4.3` and run `docker compose up -d`.
 There is one small database migration, with the usual backup before it. 1.4 removes the setting "Display time
-zone" of the site and the `timezone` field of `GET /site`. This image includes the changes of 1.4.1 and 1.4.2, so what is
-described for them below happens as well, and a few steps are yours, such as purging the cache of a CDN (see
-"[Upgrading from 1.4.1 to 1.4.2](#upgrading-from-141-to-142)").
+zone" of the site and the `timezone` field of `GET /site`. This image includes the changes of 1.4.1, 1.4.2 and 1.4.3, so
+what is described for them below happens as well, and a few steps are yours, such as purging the cache of a CDN (see
+"[Upgrading from 1.4.1 to 1.4.2](#upgrading-from-141-to-142)" and
+"[Upgrading from 1.4.2 to 1.4.3](#upgrading-from-142-to-143)").
 
 **The frontend can follow later.** One made for 1.3 keeps working with a 1.4 CMS; it only shows dates in the time zone of its
 own server (UTC in most containers) instead of the site's. To show visitors their own time, set `@bluepax/cms-client` to
-`1.4.2`, take out what reads `site.timezone` and convert times in the browser (see the
+`1.4.3`, take out what reads `site.timezone` and convert times in the browser (see the
 [frontend integration guide](../docs/frontend-integration.md)). A frontend of 1.4 works with a 1.3 CMS too, so the order is
 free.
 
@@ -679,10 +680,10 @@ frontend has to ask for it: update `@bluepax/cms-client` and pass `listPage` and
 several pages" in the [frontend integration guide](../docs/frontend-integration.md)). A frontend that does not keeps
 working as before. **Upgrade the CMS first**: older ones ignore the two parameters.
 
-### Upgrading from 1.4.2 to a later version
+### Upgrading from 1.4.2 to 1.4.3
 
-Changing the image is enough: no database migrations, and the frontend stays as it is. A few things are different
-afterwards:
+Changing the image is enough: no database migrations, and the frontend stays as it is. From 1.4.1 or older you can go
+straight to 1.4.3; the steps of the section above are then yours as well. A few things are different afterwards:
 
 - **The content audit counts fewer problems at once.** The category "No internal links" is gone, and the total drops by
   exactly its entries; so does every past day of the trend. The other categories stay as they were.
@@ -690,10 +691,13 @@ afterwards:
   scroll position kept, instead of always to the list above it.
 - **A scheduled publication that comes due while the catalog module is off is not published.** It is recorded as failed;
   once the module is on again, the card "Scheduled" on the dashboard marks it in red, and someone
-  reschedules, publishes or cancels it.
+  reschedules, publishes or cancels it. What an older version published while the module was off stays published: unpublish
+  it yourself if it should not be online.
 - **The CSV export of the redirect table writes a `%` in a path as `%25`**, so that importing the file changes nothing.
   Export again what 1.4.2 or earlier exported if it has a `%`. Rows whose quotes are not in order are now an error, and
-  nothing of the file is imported.
+  nothing of the file is imported. A rule that an earlier import or edit changed is not put back: correct it by hand.
+- **AI translations no longer flag a number that stands alone in the source**, in a field, a paragraph or a table cell of its
+  own. Translations made before the upgrade keep such flags: choose "Checked", or translate again.
 
 ### PostgreSQL extensions
 
