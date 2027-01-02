@@ -592,6 +592,42 @@ describe.skipIf(!baseUrl)('seo: redirects and the 404 log', { timeout: 60_000 },
     expect(latest).toMatchObject({ action: 'seo.redirects_import' });
   });
 
+  it('reads back an exported table without changing a rule, percent signs included (#20)', async () => {
+    await db.delete(schema.redirects);
+    const rules: [string, string][] = [
+      ['/old', '/sku-%2541'],
+      ['/from-%2541', '/new'],
+      ['/sale-50%25', '/sale'],
+      ['/plain', '/sku-%2541?code=%2541&size=50%25#part-%2541'],
+      ['/outside', 'https://example.com/a%2541?q=%2541#x%25'],
+      ['/%E4%B8%AD%E6%96%87-100%25', '/%C3%BCber-100%25'],
+      ['/quoted,%22a%22', '/b,%22c%22'],
+      ['/twice-%252541', '/thrice-%252541'],
+    ];
+    for (const [from, to] of rules)
+      await saveRedirect(db, null, { from, to, status: '301' }, admin);
+    await saveRedirect(db, null, { from: '/gone-%2541', to: '', status: '410' }, admin);
+    const before = await table();
+    expect(before).toMatchObject({
+      '/old': '/sku-%41',
+      '/from-%41': '/new',
+      '/sale-50%': '/sale',
+      '/plain': '/sku-%41?code=%2541&size=50%25#part-%2541',
+      '/twice-%2541': '/thrice-%2541',
+      '/gone-%41': 410,
+    });
+    const exported = await exportRedirects(db);
+    const total = rules.length + 1;
+    expect(await importRedirects(db, csv(exported), admin)).toEqual({
+      rows: total,
+      created: 0,
+      updated: total,
+      followed: 0,
+    });
+    expect(await table()).toEqual(before);
+    expect(await exportRedirects(db)).toBe(exported);
+  });
+
   it('replays the slug and route changes logged before the table once', async () => {
     await db.delete(schema.redirects);
     await db.delete(schema.auditLog);

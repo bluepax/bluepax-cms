@@ -9,6 +9,7 @@ import {
   type RedirectStatus,
 } from '@bluepax/db';
 import { and, asc, count, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
+import { writtenPath, writtenTarget } from '#lib/redirect-paths.ts';
 import { audit } from '../../audit.ts';
 import { contentPaths, currentRouting } from '../../content/routes.ts';
 import { escapeLike, isUuid } from '../../content/status.ts';
@@ -349,14 +350,19 @@ function csvCell(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
-/** The whole table as a CSV file that `importRedirects` reads back, sources in order. */
+/**
+ * The whole table as a CSV file that `importRedirects` reads back as the same table, sources in
+ * order: paths are written so that decoding them gives what is stored (docs/adr/0090).
+ */
 export async function exportRedirects(db: Database): Promise<string> {
   const rows = await db
     .select({ from: r.fromPath, to: r.toPath, status: r.status })
     .from(r)
     .orderBy(asc(r.fromPath));
   const lines = rows.map((row) =>
-    [row.from, row.to ?? '', String(row.status)].map(csvCell).join(','),
+    [writtenPath(row.from), row.to === null ? '' : writtenTarget(row.to), String(row.status)]
+      .map(csvCell)
+      .join(','),
   );
   return `from,to,status\r\n${lines.map((l) => `${l}\r\n`).join('')}`;
 }

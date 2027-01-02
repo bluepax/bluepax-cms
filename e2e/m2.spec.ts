@@ -807,11 +807,32 @@ test('moved and deleted content answer 301 and 410, and the redirect table impor
     await expect(page.locator('main tr').filter({ hasText: '/en/blog/moving-day' })).toBeVisible();
 
     // The CSV export lists the table.
-    const exported = await page.request.get('/seo/redirects/export');
-    expect(exported.headers()['content-type']).toContain('text/csv');
-    const csv = await exported.text();
+    const exportCsv = async () => {
+      const exported = await page.request.get('/seo/redirects/export');
+      expect(exported.headers()['content-type']).toContain('text/csv');
+      return exported.text();
+    };
+    const csv = await exportCsv();
     expect(csv).toContain('/older-hello,/en/blog/hello-world,301');
     expect(csv).toContain('/en/blog/moved-day,,410');
+
+    // A percent sign in an address survives the edit form and a round trip (docs/adr/0090).
+    await page.goto('/seo/redirects/new');
+    await page.locator('input[name=from]').fill('/sale-50%25');
+    await page.locator('input[name=to]').fill('/sku-%2541');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page).toHaveURL(/\/seo\/redirects\?saved/);
+    await page.getByRole('link', { name: '/sale-50%', exact: true }).click();
+    await expect(page.locator('input[name=from]')).toHaveValue('/sale-50%25');
+    await expect(page.locator('input[name=to]')).toHaveValue('/sku-%2541');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page).toHaveURL(/\/seo\/redirects\?saved/);
+    const written = await exportCsv();
+    expect(written).toContain('/sale-50%25,/sku-%2541,301');
+    await importCsv(written);
+    await expect(page.getByText(/^Imported \d+ rows: 0 new/)).toBeVisible();
+    expect(await exportCsv()).toBe(written);
+    expect(await frontend('/sale-50%25')).toEqual({ status: 301, location: '/sku-%2541' });
   } finally {
     site.stop();
   }
