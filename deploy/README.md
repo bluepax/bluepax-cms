@@ -681,13 +681,19 @@ working as before. **Upgrade the CMS first**: older ones ignore the two paramete
 
 ### Upgrading from 1.4.2 to a later version
 
-Changing the image is enough: no database migrations, and the frontend stays as it is. Two things look different
+Changing the image is enough: no database migrations, and the frontend stays as it is. A few things are different
 afterwards:
 
 - **The content audit counts fewer problems at once.** The category "No internal links" is gone, and the total drops by
   exactly its entries; so does every past day of the trend. The other categories stay as they were.
 - **The link back at the top left of an editor leads to the page it was opened from**, with the filters of the list and the
   scroll position kept, instead of always to the list above it.
+- **A scheduled publication that comes due while the catalog module is off is not published.** It is recorded as failed;
+  once the module is on again, the card "Scheduled" on the dashboard marks it in red, and someone
+  reschedules, publishes or cancels it.
+- **The CSV export of the redirect table writes a `%` in a path as `%25`**, so that importing the file changes nothing.
+  Export again what 1.4.2 or earlier exported if it has a `%`. Rows whose quotes are not in order are now an error, and
+  nothing of the file is imported.
 
 ### PostgreSQL extensions
 
