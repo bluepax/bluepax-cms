@@ -1558,6 +1558,7 @@
   "schedule_failed_hint": "Nothing changed online. Fix the cause, then reschedule it or cancel the schedule.",
   "schedule_failed_fields": "Fields: {fields}",
   "schedule_error_not_allowed": "The account that scheduled it no longer exists, is disabled or may no longer publish.",
+  "schedule_error_module_off": "The module it belongs to was switched off at the planned time, so it was not published.",
   "schedule_error_error": "An unexpected error occurred while publishing: {message}",
   "schedule_saved": "Saved and scheduled for {time}.",
   "schedule_cancelled": "The scheduled publication was cancelled.",

@@ -4,7 +4,10 @@
 // account that scheduled it. Registered by the worker; it only ever sees the job, never a request.
 // A job that is no longer the schedule's current one does nothing. A publication the module
 // refuses (slug taken, content deleted, unconfirmed languages…) is recorded on the schedule and
-// in the audit log, never skipped silently; unexpected errors are retried by the queue.
+// in the audit log, never skipped silently; unexpected errors are retried by the queue. One
+// whose module is switched off at its time is recorded as well: nothing goes live, now or when the
+// module comes back, until someone schedules it again or publishes it (docs/adr/0090).
+import type { ModuleId } from '@bluepax/core';
 import type { Database } from '@bluepax/db';
 import { PUBLISH_RETRY_LIMIT } from '@bluepax/jobs';
 import { audit } from './audit.ts';
@@ -15,6 +18,8 @@ import {
   type ScheduleClaim,
 } from './content/schedules.ts';
 import { log } from './log.ts';
+import { inactiveModules } from './module-switches.ts';
+import { registry } from './modules.ts';
 import { CatalogError } from './modules/catalog/errors.ts';
 import { publishItem } from './modules/catalog/items.ts';
 import { CATALOG_PUBLISH } from './modules/catalog/manifest.ts';
@@ -37,8 +42,8 @@ export interface PublishJob {
 
 /** How a kind of content is published on schedule. */
 export interface ScheduledPublisher {
-  /** Module of the audit entries (`<module>.schedule_fail`). */
-  module: string;
+  /** Module of the content: it must be on, and names the audit entries (`<module>.schedule_fail`). */
+  module: ModuleId;
   /** Permission the scheduling account must still hold. */
   permission: string;
   publish(
@@ -151,6 +156,10 @@ export async function runScheduledPublication(
     );
     return recorded ? ('failed' as const) : ('stale' as const);
   };
+
+  if ((await inactiveModules(db, registry)).has(publisher.module)) {
+    return fail({ code: 'module_off', details: { module: publisher.module } });
+  }
 
   // It runs in the name of whoever scheduled it, who must still be allowed to publish.
   const user = row.scheduledBy ? await loadAuthUser(db, row.scheduledBy) : null;

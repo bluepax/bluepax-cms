@@ -1558,6 +1558,7 @@
   "schedule_failed_hint": "线上内容没有变化。处理原因后可以改期重新安排，或取消定时。",
   "schedule_failed_fields": "字段：{fields}",
   "schedule_error_not_allowed": "安排它的账号已不存在、已停用，或不再有发布权限。",
+  "schedule_error_module_off": "到计划时间时，它所属的模块是关闭的，所以没有发布。",
   "schedule_error_error": "发布时出现意外错误：{message}",
   "schedule_saved": "已保存，并定于 {time} 发布。",
   "schedule_cancelled": "已取消定时发布。",

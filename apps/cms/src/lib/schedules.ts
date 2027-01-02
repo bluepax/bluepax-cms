@@ -49,6 +49,7 @@ export function scheduleErrorText(
 ): string {
   const details = schedule.errorDetails ?? {};
   if (schedule.error === 'not_allowed') return m.schedule_error_not_allowed();
+  if (schedule.error === 'module_off') return m.schedule_error_module_off();
   if (schedule.error === 'error') {
     return m.schedule_error_error({ message: String(details.message ?? '') });
   }
