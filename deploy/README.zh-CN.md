@@ -530,7 +530,8 @@ docker compose exec site wget -qO- http://bluepax-cms:3001/api/health
 ### 从 1.3 升到 1.4
 
 照上面的步骤，把 `BLUEPAX_IMAGE` 改为 `ghcr.io/bluepax/bluepax-cms:1.4.2`，执行 `docker compose up -d`。有一个很小的数据库迁移，
-迁移前照常自动备份。1.4 去掉了站点的“前台显示时区”设置，也删掉了 `GET /site` 的 `timezone` 字段。
+迁移前照常自动备份。1.4 去掉了站点的“前台显示时区”设置，也删掉了 `GET /site` 的 `timezone` 字段。这个镜像已包含 1.4.1 与
+1.4.2 的改动，所以下面两段说的事同时发生，其中清 CDN 缓存等几步要手工做（见“[从 1.4.1 升到 1.4.2](#从-141-升到-142)”）。
 
 **前台可以晚些再升级。** 为 1.3 做的前台配 1.4 的 CMS 照常工作，只是日期不再按站点时区，而是按前台服务器自己的时区显示（容器里
 多半是 UTC）。要让访客看到自己的时间，把 `@bluepax/cms-client` 改为 `1.4.2`，去掉读取 `site.timezone` 的地方，改成在浏览器里
@@ -571,6 +572,14 @@ docker compose exec site wget -qO- http://bluepax-cms:3001/api/health
 **列表第 2 页起，canonical、hreflang、Open Graph 与 JSON-LD 指向这一页自己**，不再指向第 1 页。这要前台来要：升级
 `@bluepax/cms-client`，并传 `listPage` 与 `listPageSize`（见[前台接入指南](../docs/frontend-integration.zh-CN.md)的“分页的列表”）。
 不改的前台照旧工作。**先升 CMS**：旧版 CMS 会忽略这两个参数。
+
+### 从 1.4.2 升到之后的版本
+
+只需换镜像：没有数据库迁移，前台不用动。升级后有两处和原来不同：
+
+- **内容体检的问题总数会立即变少。** “没有站内链接”这一类去掉了，少的正好是它的条数；趋势图里过去每一天也同样减去，其余
+  各类不变。
+- **编辑页左上角的返回链接回到打开它的那个页面**，列表的筛选与滚动位置都在，不再一律回到上级列表。
 
 ### PostgreSQL 扩展
 
