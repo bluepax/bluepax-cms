@@ -2,6 +2,32 @@
 
 All notable changes to this project are documented in this file.
 
+## 1.4.3 - 2027-01-02
+
+### Bug fixes
+
+- **cms:** Lead back to the page an editor was opened from
+- **insights:** Drop the no internal links category from the content audit
+- **cms:** Correct admin texts that no longer match what the CMS does
+- **seo:** Keep percent signs when redirects are exported and edited
+- **seo:** Refuse redirect files whose quotes are not in order
+- **cms:** Highlight search results written in combining characters
+- **cms:** Keep search snippets short and search as far as the database
+- **cms:** Do not publish scheduled content of a module that is off
+- **cms:** Keep a scheduled time in the second of two equal hours
+- **insights:** Rank the addresses of popular posts by all their views
+- **ai:** Treat figures that are a whole text as part of the source
+
+### Documentation
+
+- Record the release of 1.4.2
+- **cms:** Specify the links back to where a page was opened
+- **insights:** Specify the content audit without internal links
+- Bring the spec and the documents in line with the implementation
+- Check the documents against the latest changes and the project's state
+- Specify how the fixes of issues 20-27 behave
+- Name 1.4.3 in the upgrade notes and the install examples
+
 ## 1.4.2 - 2027-01-01
 
 ### Bug fixes
