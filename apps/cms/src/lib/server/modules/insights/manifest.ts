@@ -13,7 +13,7 @@ export const insightsModule = defineModule({
   id: 'insights',
   version: '1.1.0',
   // The technical health panel reads the 404 log of `seo` and the publications of pages and
-  // posts; the brand terms and the time zone are the site's.
+  // posts; the brand terms are the site's.
   dependsOn: ['pages', 'posts', 'seo', 'site'],
   // The scans of the live content (docs/adr/0056).
   migrations: 'insights',

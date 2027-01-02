@@ -303,7 +303,7 @@ describe.skipIf(!baseUrl)('insights', { timeout: 60_000 }, () => {
     expect((await notFoundHealth(db, 90, now)).daily).toHaveLength(90);
   });
 
-  it('lists what was published in the range and counts it per day of the site', async () => {
+  it('lists what was published in the range and counts it per day of the viewer', async () => {
     const { db, actor } = await instance('insights_publishing', 'blog');
     const root = await mkdtemp(join(tmpdir(), 'bluepax-insights-'));
     roots.push(root);

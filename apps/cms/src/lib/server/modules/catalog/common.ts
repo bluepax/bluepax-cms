@@ -57,7 +57,7 @@ export async function brandsEnabled(db: Executor): Promise<boolean> {
 }
 
 /**
- * Content languages, the primary language, the time zone and the brand switch. It runs on every
+ * Content languages, the primary language and the brand switch. It runs on every
  * save and page of the catalog, so it reads the settings only, never the dictionaries.
  */
 export async function catalogSetup(db: Executor): Promise<CatalogSetup> {

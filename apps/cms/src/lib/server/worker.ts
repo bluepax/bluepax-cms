@@ -290,8 +290,8 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
       aiCalls,
     });
   });
-  // The content scan of the insights dashboards (docs/adr/0056): daily at 03:00 of the site's
-  // time zone, and whenever someone asks. While the module is off a job is taken and does
+  // The content scan of the insights dashboards (docs/adr/0056): daily at 03:00 UTC
+  // (docs/adr/0084), and whenever someone asks. While the module is off a job is taken and does
   // nothing (chapter 4, "任务停用").
   await jobs.work(
     'content-scan',

@@ -289,7 +289,7 @@ describe.skipIf(!baseUrl)('dashboard', { timeout: 60_000 }, () => {
       );
       await changeItemStatus(db, ids.item, 'en', 'publish', actor);
 
-      // Inquiries of the last seven days in the site zone, a handled one, honeypot spam, and two
+      // Inquiries of the last seven days in the viewer's zone, a handled one, honeypot spam, and two
       // just outside the days counted.
       const now = Date.now();
       const today = zonedDay(new Date(now), ZONE);
